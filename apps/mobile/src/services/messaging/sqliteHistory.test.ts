@@ -747,6 +747,30 @@ describe("leases and failures", () => {
     await history.close();
   });
 
+  it("never re-leases an accepted row and settles it from the authoritative echo", async () => {
+    const history = await open();
+    await history.enqueueOutgoing(outgoing);
+    const claim = await history.claimSubmitted(MESSAGE);
+    if (!claim) throw new Error("claim failed");
+
+    expect(await history.markOutgoingAccepted(claim.attempt)).toBe(true);
+    expect(await history.listOutbox()).toEqual([expect.objectContaining({
+      messageId: MESSAGE, status: "SENDING", attempts: 1, accepted: true })]);
+    // Replaying the acceptance does not rewrite the row.
+    expect(await history.markOutgoingAccepted(claim.attempt)).toBe(true);
+    expect(await history.listOutbox()).toHaveLength(1);
+    // The lane can never take an accepted row again.
+    expect(await history.claimSubmitted(MESSAGE)).toBeNull();
+
+    // The echo is still the only authority: it removes the row and stamps the
+    // server identity once. A late replay cannot recreate what it settled.
+    await history.persistInbound(echoOf());
+    expect(await history.listOutbox()).toEqual([]);
+    expect(await history.getMessage(MESSAGE)).toMatchObject({ server: { eventId: EVENT, sequence: 1 } });
+    expect(await history.markOutgoingAccepted(claim.attempt)).toBe(false);
+    await history.close();
+  });
+
   it("refuses a row an erase already removed from the outbox", async () => {
     const history = await open();
     await history.enqueueOutgoing(outgoing);

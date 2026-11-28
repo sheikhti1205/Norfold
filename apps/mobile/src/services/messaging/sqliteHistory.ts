@@ -97,6 +97,7 @@ interface OutboxRow {
   token: string | null;
   leaseUntil: number | null;
   expectedEpoch: string | null;
+  accepted: number;
 }
 
 interface TombstoneRow {
@@ -175,8 +176,10 @@ const SUPPORTED_PRIOR_VERSIONS: readonly string[] = [
   // moved to 11 and must keep migrating those files forward; omitting 10 made
   // every existing install refuse to open its own chat history. "11" is the
   // voice build, which gains the reply column on upgrade. "12" is the reply
-  // build; it opens here and gains the local unsent-hold table.
-  "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", String(MESSAGING_SQLITE_SCHEMA_VERSION),
+  // build; it opens here and gains the local unsent-hold table. "13"/"14" gained
+  // the hidden hold table and local enqueue order; both open here and gain the
+  // outbox acceptance marker on the same additive path.
+  "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", String(MESSAGING_SQLITE_SCHEMA_VERSION),
 ];
 
 function defaultToken(): string {
@@ -538,11 +541,15 @@ export async function openSqliteMessagingHistory(
     }
   }
   // Existing message rowid is the best available insertion ordering for v13.
+  // v15 rides the same transaction: the outbox gains its local acceptance
+  // marker, and every existing pending row keeps its status, attempts and lease.
   await driver.exec("begin immediate");
   try {
     const columns = await driver.all<{ name: string }>(S.messageColumns);
     if (!columns.some((column) => column.name === "enqueue_order")) await driver.exec(S.addMessageEnqueueOrder);
     await driver.run(S.backfillMessageEnqueueOrder);
+    const outboxColumns = await driver.all<{ name: string }>(S.outboxColumns);
+    if (!outboxColumns.some((column) => column.name === "accepted")) await driver.exec(S.addOutboxAccepted);
     await driver.run(S.setSchemaVersion, [String(MESSAGING_SQLITE_SCHEMA_VERSION)]);
     await driver.exec("commit");
   } catch (error) {
@@ -800,6 +807,7 @@ export async function openSqliteMessagingHistory(
       if (row.token !== null) entry.token = row.token;
       if (row.leaseUntil !== null) entry.leaseUntil = row.leaseUntil;
       if (row.expectedEpoch !== null) entry.expectedEpoch = row.expectedEpoch;
+      if (row.accepted !== 0) entry.accepted = true;
       return entry;
     });
   }
@@ -932,6 +940,20 @@ export async function openSqliteMessagingHistory(
         checkpoint: await readConversationCheckpoint(row.conversationId),
       };
     });
+  }
+
+  async function markOutgoingAccepted(input: OutgoingAttempt): Promise<boolean> {
+    await assertOpen();
+    const message = copyReceivedMessage(input?.message);
+    if (message.authorId !== scope.accountId) throw new Error("Invalid outgoing attempt scope");
+    if (!Number.isSafeInteger(input?.attempt) || input.attempt < 1) {
+      throw new Error("Invalid outgoing attempt generation");
+    }
+    const token = input.token;
+    if (typeof token !== "string" || !token) throw new Error("Invalid messaging lease token");
+    // Compare-and-set on the live lease only: a settled echo, a newer attempt or
+    // an already-failed row is untouched, and no row is ever recreated.
+    return (await driver.run(S.acceptOutbox, [message.id, token, input.attempt])) === 1;
   }
 
   async function retryOutgoing(messageId: string, expectedEpoch: string): Promise<boolean> {
@@ -1977,6 +1999,7 @@ export async function openSqliteMessagingHistory(
     recordConversationUnavailable: serial(recordConversationUnavailable), listConversationUnavailable: serial(listConversationUnavailable),
     claimNextOutgoing: serial(claimNextOutgoing), retryOutgoing: serial(retryOutgoing),
     failOutgoing: serial(failOutgoing), claimSubmitted: serial(claimSubmitted),
+    markOutgoingAccepted: serial(markOutgoingAccepted),
     persistInbound: serializedPersist, persistInboundAndAck, close,
     recordUnsend: serial(recordUnsend), deleteForMe: serial(deleteForMe), clearThrough: serial(clearThrough),
     exportSnapshot: serial(exportSnapshot),

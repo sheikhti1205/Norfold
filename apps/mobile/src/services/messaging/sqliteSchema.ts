@@ -54,7 +54,10 @@
 // v13 adds the local hidden `unsent_holds` copy. It is a separate table so no
 // existing read can render it, and it is excluded from snapshots by construction.
 // v14 persists local enqueue order; legacy rows use their best available rowid.
-export const MESSAGING_SQLITE_SCHEMA_VERSION = 14;
+// v15 adds the outbox `accepted` marker: the server acknowledged this exact
+// message id and only its authoritative echo remains. Additive, so a pending row
+// keeps its lease, attempts and status unchanged.
+export const MESSAGING_SQLITE_SCHEMA_VERSION = 15;
 
 /**
  * The v5 `messages` body CHECK, recognised in `sqlite_master`.
@@ -165,6 +168,8 @@ export const MESSAGING_SQLITE_SCHEMA = [
     on messages(conversation_id, server_sequence)`,
   // v8 retains the enqueue-time boundary; only pre-v8 rows may have a NULL epoch,
   // which the server refuses rather than guessing a new relationship boundary.
+  // v15 adds `accepted`: this device saw the server accept the id, and only the
+  // authoritative echo remains. It is never a server timestamp.
   `create table if not exists outbox (
     message_id text primary key references messages(id) on delete cascade,
     status text not null check (status in ('QUEUED','SENDING','FAILED')),
@@ -172,6 +177,7 @@ export const MESSAGING_SQLITE_SCHEMA = [
     token text,
     lease_until integer,
     expected_epoch text,
+    accepted integer not null default 0,
     check ((status = 'SENDING') = (token is not null and lease_until is not null))
   )`,
   // Identity of every applied envelope, validated before any receipt or ACK.
@@ -399,14 +405,18 @@ export const MESSAGING_SQLITE_STATEMENTS = {
     values (?, 'QUEUED', ?)`,
   listOutbox: `select o.message_id as messageId,
     case when m.message_type is null then 'NEEDS_REVIEW' else o.status end as status,
-    o.attempts, o.token, o.lease_until as leaseUntil, o.expected_epoch as expectedEpoch
+    o.attempts, o.token, o.lease_until as leaseUntil, o.expected_epoch as expectedEpoch,
+    o.accepted
     from outbox o join messages m on m.id=o.message_id order by o.message_id`,
   // Android24 ships SQLite older than RETURNING/UPSERT. The adapter executes
   // selection/claim/read-back under BEGIN IMMEDIATE, not as independent writes.
+  // An accepted row is excluded: the server already committed it, so only its
+  // echo may settle it and a second SEND would be duplicate work.
   nextOutbox: `
        select o.message_id as messageId from outbox o
         join messages m on m.id = o.message_id
-      where (o.status in ('QUEUED', 'FAILED')
+      where o.accepted = 0
+        and (o.status in ('QUEUED', 'FAILED')
           or (o.status = 'SENDING' and o.lease_until <= ?))
         and m.body is not null
         and m.unsent_at is null
@@ -427,6 +437,7 @@ export const MESSAGING_SQLITE_STATEMENTS = {
   claimSubmittedOutbox: `update outbox
     set status = 'SENDING', token = ?, lease_until = ?, attempts = attempts + 1
     where message_id = ?
+      and accepted = 0
       and (status in ('QUEUED', 'FAILED')
         or (status = 'SENDING' and lease_until <= ?))
       and exists (select 1 from messages m where m.id = outbox.message_id
@@ -434,11 +445,15 @@ export const MESSAGING_SQLITE_STATEMENTS = {
         and m.unsent_at is null
         and m.server_event_id is null
         and m.message_type is not null)`,
+  /** Local acceptance only; the echo still supplies the server identity. */
+  acceptOutbox: `update outbox set accepted = 1
+    where message_id = ? and token = ? and attempts = ? and status = 'SENDING'`,
   getOutboxClaim: `select message_id as messageId, attempts, expected_epoch as expectedEpoch
     from outbox where message_id = ?`,
   /** v7 -> v8 additive migration; `pragma table_info` makes it idempotent. */
   outboxColumns: `pragma table_info(outbox)`,
   addOutboxEpoch: `alter table outbox add column expected_epoch text`,
+  addOutboxAccepted: `alter table outbox add column accepted integer not null default 0`,
   /**
    * Explicit admission may bind the boundary to a row queued by a build that
    * predates the epoch. A boundary the row already carries is never overwritten:
@@ -450,8 +465,11 @@ export const MESSAGING_SQLITE_STATEMENTS = {
   retryOutbox: `update outbox
     set status = 'QUEUED', attempts = 0, token = null, lease_until = null, expected_epoch = ?
     where message_id = ? and status in ('QUEUED', 'FAILED')`,
+  /** An accepted row is never failed back into a retryable state: the server
+   * already committed that id, so only its echo may settle it. */
   failOutbox: `update outbox set status = 'FAILED', token = null, lease_until = null
-    where message_id = ? and token = ? and attempts = ? and status = 'SENDING'`,
+    where message_id = ? and token = ? and attempts = ? and status = 'SENDING'
+      and accepted = 0`,
   completeOutbox: `delete from outbox where message_id = ?`,
   deleteOutbox: `delete from outbox where message_id = ?`,
   deleteForMe: `insert or ignore into deleted_for_me (message_id, conversation_id, deleted_at)

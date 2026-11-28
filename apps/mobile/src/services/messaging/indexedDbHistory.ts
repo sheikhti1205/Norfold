@@ -518,6 +518,8 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
         });
         for (const entry of ordered) {
         if (skip.has(entry.messageId)) continue;
+        // The server already accepted this row; only its echo may settle it.
+        if (entry.accepted) continue;
         const now = Date.now();
         if (entry.status === "SENDING" && (entry.leaseUntil ?? Infinity) > now) {
           continue;
@@ -546,8 +548,8 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
   /**
    * The submit lane's whole pre-send read in one strict transaction: claim only
    * this row, re-read it as this device sees it, and read its conversation
-   * checkpoint. A leased, quarantined, echoed or erased row changes nothing and
-   * takes no lease.
+   * checkpoint. An already accepted, leased, quarantined, echoed or erased row
+   * changes nothing and takes no lease.
    */
   async function claimSubmitted(messageId: string): Promise<SubmitClaim | null> {
     assertOpen();
@@ -559,7 +561,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
         // No queued row: the echo already settled it, or it was never admitted.
         if (!entry) { result(null); return; }
         const now = Date.now();
-        if (entry.status === "SENDING" && (entry.leaseUntil ?? Infinity) > now) {
+        if (entry.accepted || (entry.status === "SENDING" && (entry.leaseUntil ?? Infinity) > now)) {
           result(null); return;
         }
         const messageRequest = tx.objectStore("messages").get(id);
@@ -597,6 +599,32 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
     });
   }
 
+  async function markOutgoingAccepted(input: OutgoingAttempt): Promise<boolean> {
+    assertOpen();
+    const message = copyReceivedMessage(input.message);
+    const token = input.token;
+    const attempt = input.attempt;
+    if (message.authorId !== scope.accountId || !Number.isSafeInteger(attempt) || attempt < 1) {
+      throw new Error("Invalid outgoing attempt scope");
+    }
+    if (typeof token !== "string" || !token) throw new Error("Invalid messaging lease token");
+    return transaction("readwrite", (tx, result, guard) => {
+      const outbox = tx.objectStore("outbox");
+      const request = outbox.get(message.id);
+      request.onsuccess = guard(() => {
+        const entry = request.result as OutboxEntry | undefined;
+        // A settled echo (row gone) or a newer attempt is never overwritten.
+        if (!entry || entry.status !== "SENDING" || entry.token !== token || entry.attempts !== attempt) {
+          result(false); return;
+        }
+        // Presentation only: the echo still supplies the server identity, so no
+        // timestamp or event id is invented here. Replaying it is a no-op.
+        if (!entry.accepted) outbox.put({ ...entry, accepted: true });
+        result(true);
+      });
+    });
+  }
+
   async function retryOutgoing(messageId: string, expectedEpoch: string): Promise<boolean> {
     assertOpen();
     const id = uuid(messageId);
@@ -628,7 +656,9 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
       const request = outbox.get(message.id);
       request.onsuccess = guard(() => {
         const entry = request.result as OutboxEntry | undefined;
-        if (!entry || entry.status !== "SENDING" || entry.token !== token || entry.attempts !== attempt) {
+        // An accepted row is never failed back into a retryable state: the server
+        // already committed that id, so only its echo may settle it.
+        if (!entry || entry.accepted || entry.status !== "SENDING" || entry.token !== token || entry.attempts !== attempt) {
           result(false); return;
         }
         const stored = tx.objectStore("messages").get(message.id);
@@ -1384,7 +1414,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
     getConversationCheckpoint: serial(getConversationCheckpoint), commitConversationCheckpoint: serial(commitConversationCheckpoint),
     recordConversationUnavailable: serial(recordConversationUnavailable), listConversationUnavailable: serial(listConversationUnavailable),
     applyStateChange: serial(applyStateChange), listOutbox: serial(listOutbox), claimNextOutgoing: serial(claimNextOutgoing),
-    claimSubmitted: serial(claimSubmitted),
+    claimSubmitted: serial(claimSubmitted), markOutgoingAccepted: serial(markOutgoingAccepted),
     getConversationProgress: serial(getConversationProgress), saveConversationProgress: serial(saveConversationProgress),
     retryOutgoing: serial(retryOutgoing), failOutgoing: serial(failOutgoing), persistInbound: serializedPersist, persistInboundAndAck, close,
     enqueueOutgoingWithMedia: serial(enqueueOutgoingWithMedia), claimNextMediaUpload: serial(claimNextMediaUpload),

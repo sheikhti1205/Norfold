@@ -223,6 +223,29 @@ describe("durable human messaging history (not AI chat)", () => {
     expect(await store.claimSubmitted(MESSAGE)).toBeNull();
   });
 
+  it("never re-leases an accepted row and settles it from the authoritative echo", async () => {
+    const store = await open();
+    await store.enqueueOutgoing(text);
+    const claim = await store.claimSubmitted(MESSAGE);
+    if (!claim) throw new Error("claim failed");
+
+    expect(await store.markOutgoingAccepted(claim.attempt)).toBe(true);
+    expect(await store.listOutbox()).toEqual([expect.objectContaining({
+      messageId: MESSAGE, status: "SENDING", attempts: 1, accepted: true })]);
+    // Replaying the acceptance does not rewrite the row.
+    expect(await store.markOutgoingAccepted(claim.attempt)).toBe(true);
+    expect(await store.listOutbox()).toHaveLength(1);
+    // The lane can never take an accepted row again.
+    expect(await store.claimSubmitted(MESSAGE)).toBeNull();
+
+    // The echo is still the only authority: it removes the row and stamps the
+    // server identity once. A late replay cannot recreate what it settled.
+    await store.persistInbound(envelope(text));
+    expect(await store.listOutbox()).toEqual([]);
+    expect((await store.getMessage(MESSAGE))?.server).toEqual({ eventId: EVENT, sequence: 1 });
+    expect(await store.markOutgoingAccepted(claim.attempt)).toBe(false);
+  });
+
   it("refuses a row an erase already removed from the outbox", async () => {
     const store = await open();
     await store.enqueueOutgoing(text);

@@ -152,6 +152,14 @@ export interface OutboxEntry {
    * the queued intent, not of the message, so a restart cannot re-bind an older
    * send to a newer request/connection boundary. */
   expectedEpoch?: string;
+  /**
+   * Explicit "the server accepted this exact message id, its echo has not
+   * landed yet" state. Local knowledge only: it carries no server timestamp and
+   * no server identity, and the authoritative echo still removes the entry and
+   * supplies the event/sequence. An accepted row is never leased again, because
+   * re-sending work the server already committed would duplicate the RPC.
+   */
+  accepted?: boolean;
 }
 
 export interface OutgoingAttempt {
@@ -319,13 +327,22 @@ export interface MessagingHistory {
    *
    * `null` means this lane has nothing to send: the row is not queued (its echo
    * already settled it), another attempt holds a live lease, its classification
-   * is quarantined, or it is not claimable (erased or unsent). No lease is taken
-   * in that case. A row this device already hides comes back with
-   * `message: null` instead, and anything else the turn cannot read back
+   * is quarantined, or it is not claimable (erased, unsent, already accepted).
+   * No lease is taken in that case. A row this device already hides comes back
+   * with `message: null` instead, and anything else the turn cannot read back
    * consistently refuses the claim, so the lane never sends a row the device has
    * since erased.
    */
   claimSubmitted(messageId: string): Promise<SubmitClaim | null>;
+  /**
+   * Records that the server accepted this attempt's exact message id, while its
+   * authoritative echo is still outstanding. Compare-and-set on the live lease
+   * (token + attempt + SENDING), so a settled echo (row gone) or a newer attempt
+   * is never overwritten and no row is recreated. Presentation state only: no
+   * server timestamp or event identity is invented, and the echo remains the
+   * only authority that settles the row.
+   */
+  markOutgoingAccepted(attempt: OutgoingAttempt): Promise<boolean>;
   /**
    * Explicit user retry only. Rebinds a queued/failed row to the boundary the
    * user is acting in and makes it claimable again; the flush loop must never

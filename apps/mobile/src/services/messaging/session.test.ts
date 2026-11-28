@@ -416,9 +416,9 @@ describe("human messaging session delivery",()=>{
   // The claim, the row's visibility and the applied checkpoint are one durable
   // turn. No HEAD is read: the checkpoint this device applied is the expected
   // head, and no other queued row is touched or leased.
-  expect(timeline).toEqual(["claimSubmitted","SEND"]);
+  expect(timeline).toEqual(["claimSubmitted","SEND","markOutgoingAccepted"]);
   expect(await history.listOutbox()).toEqual([expect.objectContaining({
-   messageId:ID,status:"SENDING",attempts:1})]);
+   messageId:ID,status:"SENDING",attempts:1,accepted:true})]);
  });
  it("does not let a thread read queued behind the lane's turn delay or reorder SEND",async()=>{
   const factory=new IDBFactory();
@@ -457,7 +457,43 @@ describe("human messaging session delivery",()=>{
   await queuedRead;
   // The read finished, but only after the SEND was already on the wire.
   expect(order).toEqual(["SEND","read"]);
-  expect((await history.listOutbox())[0]).toMatchObject({messageId:ID,status:"SENDING"});
+  expect((await history.listOutbox())[0]).toMatchObject({messageId:ID,status:"SENDING",accepted:true});
+ });
+ it("settles a message at server acceptance and leaves its echo authoritative",async()=>{
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const envelope:MailboxEnvelope={...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
+  let sent=false, acked=false;
+  const rpc:MessagingRpc=async(input)=>{
+   if(input.action==="HEAD") return emptyConversationHead(A,input.args.conversationId as string);
+   if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
+   if(input.action==="STATE_SYNC") return [];
+   if(input.action==="SEND"){ sent=true; return (input.args as {messageId:string}).messageId; }
+   if(input.action==="SYNC") return sent&&!acked?[envelope]:[];
+   if(input.action==="ACK"){ acked=true; return null; }
+   return null;
+  };
+  const session=createMessagingSession(scope,history,rpc);
+  await session.reconcileConversation(CONV);
+  await session.send(message);
+  await session.sendNow(CONV,ID);
+  // Acceptance flipped the local row once and invented no server identity: the
+  // timestamp and event the echo carries are still the only authority.
+  const accepted=(await history.listOutbox())[0];
+  expect(accepted).toMatchObject({messageId:ID,status:"SENDING",attempts:1,accepted:true});
+  expect(accepted?.accepted).toBe(true);
+  expect((await history.getMessage(ID))?.server).toBeUndefined();
+  const attempt={message:(await history.getMessage(ID))!,token:accepted!.token!,attempt:accepted!.attempts};
+  // Replaying the acceptance is idempotent: same row, same generation.
+  expect(await history.markOutgoingAccepted(attempt)).toBe(true);
+  expect(await history.listOutbox()).toEqual([accepted]);
+  // The authoritative echo removes the entry and stamps the server identity
+  // once; a late replay cannot recreate what the server settled.
+  await session.sync();
+  expect(await history.listOutbox()).toEqual([]);
+  expect((await history.getMessage(ID))?.server).toEqual({eventId:ID,sequence:1});
+  expect((await history.listMessages(CONV)).filter(row=>row.id===ID)).toHaveLength(1);
+  expect(await history.markOutgoingAccepted(attempt)).toBe(false);
  });
  it("releases the lease when the lane's attempt never becomes a send",async()=>{
   const f=await setup();

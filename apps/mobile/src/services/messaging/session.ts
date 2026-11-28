@@ -361,6 +361,10 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
           firstError ??= error;
           continue;
         }
+        // The server accepted this exact identity. Record that knowledge before
+        // the echo so the row is presented as sent from acceptance, not from the
+        // later sync; the echo still removes the entry and owns the identity.
+        await history.markOutgoingAccepted(attempt);
         // Echo persistence, not the HTTP result, removes the durable outbox entry.
         settled = await sync(undefined, true);
       }
@@ -391,7 +395,9 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
    * not settle stays queued for the next background pass.
    *
    * The claim, the row's visibility and the checkpoint are ONE history turn, so a
-   * queued thread read cannot sit between them and the SEND.
+   * queued thread read cannot sit between them and the SEND. After the server
+   * accepts, the row is marked accepted (still awaiting its authoritative echo),
+   * so the bubble can stop saying "Sending…" without inventing a server identity.
    */
   const sendNow = async (conversationId: string, messageId: string): Promise<void> => {
     assertOpen();
@@ -401,7 +407,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     const claim = await history.claimSubmitted(id);
     assertOpen();
     // A pass holds the lease, the echo already settled the row, or the row is
-    // quarantined or erased: this lane has nothing to send.
+    // accepted/quarantined/erased: this lane has nothing to send.
     if (!claim) return;
     const { attempt } = claim;
     try {
@@ -433,8 +439,10 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       await history.failOutgoing(attempt);
       throw error;
     }
-    // The SEND is on the wire. Its echo, and with it the durable outbox entry,
-    // is still persisted by the ordinary pass exactly as before.
+    // The server accepted this identity. Settle the local row now so it reads as
+    // sent without waiting for the echo; the echo remains authoritative for the
+    // server event/sequence and removes the durable outbox entry as before.
+    await history.markOutgoingAccepted(attempt);
   };
 
   const flushMedia = (): Promise<void> => {

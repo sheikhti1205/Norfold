@@ -2950,6 +2950,9 @@ export function ThreadSession({
                 : statusAttachment && !["READY", "EVICTED"].includes(statusAttachment.state)
                   ? (statusAttachment.state === "FAILED" ? (statusMessage.messageType === "VOICE" ? "Voice saved" : "Photo saved") : "Sending…")
                 : statusMessage.server ? <ReceiptTicks read={!!(statusMessage.readByPeer || readIds.has(statusMessage.id))} />
+                // The server accepted this id; only its echo is outstanding, so
+                // one tick is already true and "Sending…" would be a lie.
+                : statusPending?.accepted ? <ReceiptTicks read={false} />
                 : statusPending?.status === "FAILED" ? "Message saved" : "Sending…"}
               {localFailed && <button type="button" onClick={() => {
                 void admitText(message).then(() => {

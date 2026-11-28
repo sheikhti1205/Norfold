@@ -1477,6 +1477,14 @@ it("offers honest review instead of Sending or automatic retry for an unknown qu
   await waitFor(() => expect(m.recover).toHaveBeenCalledWith("account", "chat", "message"));
   expect(screen.queryAllByText("Text saved. Sending.")).toHaveLength(0);
 });
+it("shows the sent tick as soon as the server accepts, before the echo", async () => {
+  m.messages = [{ ...received("TEXT"), authorId: "account", recipientId: "peer", server: undefined }];
+  m.outbox = [{ messageId: "message", status: "SENDING", attempts: 1, accepted: true }];
+  await open();
+  const status = document.querySelector<HTMLElement>(".fb-chat-message-status")!;
+  expect(within(status).getByRole("img", { name: "Sent" })).toBeTruthy();
+  expect(screen.queryByText("Sending…")).toBeNull();
+});
 it("lets the user remove an unknown queued message without sending it", async () => {
   m.messages = [{ ...received(), authorId: "account", recipientId: "peer", server: undefined }];
   m.outbox = [{ messageId: "message", status: "NEEDS_REVIEW", attempts: 0 }]; await open();
