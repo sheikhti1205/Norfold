@@ -895,7 +895,7 @@ describe("human messaging session delivery",()=>{
   const burst=burstRpc(answer);
   return {factory,history,...burst,session:createMessagingSession(scope,history,burst.rpc)};
  }
- const acceptedBatch=(items:BatchArgs["messages"])=>items.map(item=>({messageId:item.messageId,status:"ACCEPTED"}));
+ const acceptedBatch=(items:BatchArgs["messages"])=>({outcomes:items.map(item=>({messageId:item.messageId,status:"ACCEPTED"}))});
  it("sends a burst of ready texts in one ordered SEND_BATCH call",async()=>{
   const f=await burstServer(acceptedBatch);
   const second=mailbox(1);
@@ -931,22 +931,22 @@ describe("human messaging session delivery",()=>{
   expect(await f.history.listOutbox()).toEqual([]);
  });
  it("applies mixed batch outcomes per entry and parks only the refused one",async()=>{
-  const ids=[ID,mailbox(1),mailbox(2)];
-  const f=await burstServer((items)=>items.map(item=>item.messageId===ids[0]
+  const first=ID,second=mailbox(1),third=mailbox(2),ids=[first,second,third];
+  const f=await burstServer((items)=>({outcomes:items.map(item=>item.messageId===first
    ? {messageId:item.messageId,status:"ACCEPTED"}
-   : item.messageId===ids[1] ? {messageId:item.messageId,status:"REPLAY"}
-   : {messageId:item.messageId,status:"REFUSED",code:"UNSUPPORTED_MESSAGE_TYPE"}));
+   : item.messageId===second ? {messageId:item.messageId,status:"REPLAY"}
+   : {messageId:item.messageId,status:"REFUSED",code:"UNSUPPORTED_MESSAGE_TYPE"})}));
   for(const [index,id] of ids.entries()) await f.session.send({...message,id,body:`m${index}`});
   await f.session.flush();
   // One call settled all three by their own outcome: the refused entry is the
   // only one parked, and nothing is retried by this pass.
   expect(f.batches).toHaveLength(1);
   expect(f.sends).toEqual([]);
-  expect(await f.history.listOutbox()).toEqual([{messageId:ids[2],status:"FAILED",attempts:1,
+  expect(await f.history.listOutbox()).toEqual([{messageId:third,status:"FAILED",attempts:1,
    expectedEpoch:"boundary",parked:true}]);
-  expect((await f.history.getMessage(ids[0]))?.server).toEqual({eventId:ids[0],sequence:1});
-  expect((await f.history.getMessage(ids[1]))?.server).toEqual({eventId:ids[1],sequence:2});
-  expect((await f.history.getMessage(ids[2]))?.server).toBeUndefined();
+  expect((await f.history.getMessage(first))?.server).toEqual({eventId:first,sequence:1});
+  expect((await f.history.getMessage(second))?.server).toEqual({eventId:second,sequence:2});
+  expect((await f.history.getMessage(third))?.server).toBeUndefined();
  });
  it("retries one refused batch once against the head the refusal disclosed",async()=>{
   const next={...emptyConversationHead(A,CONV),epoch:"boundary",revision:2,position:1,messageHead:1};
