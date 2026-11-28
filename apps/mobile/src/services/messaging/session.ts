@@ -46,6 +46,7 @@ function outgoingRetryAt(error: unknown, attempt: number): number | null {
     case "55P03":
     case "PGRST003":
     // Network errors, 5xx and unknown responses without a permanent body code.
+    // falls through
     default: {
       const ceiling = Math.min(30_000, 2_000 * 2 ** Math.min(attempt - 1, 4));
       return Date.now() + Math.floor(ceiling * (0.5 + Math.random() / 2));
