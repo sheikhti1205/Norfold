@@ -198,6 +198,43 @@ describe("durable human messaging history (not AI chat)", () => {
     expect((await reopened.getMessage(MESSAGE))?.server).toBeUndefined();
   });
 
+  it("claims one submitted row with its visible view and applied checkpoint in one turn", async () => {
+    const store = await open();
+    const head = { accountId: A, conversationId: CONVERSATION, streamId: "fixture-stream",
+      epoch: "0".repeat(64), revision: 1, position: 0, messageHead: 0, stateHead: 0, serverTime: 1_000 };
+    await store.commitConversationCheckpoint(head, null);
+    const earlier = { ...text, id: "00000000-0000-4000-8000-00000000000e", body: "Earlier" };
+    await store.enqueueOutgoing(earlier);
+    await store.enqueueOutgoing(text);
+
+    const claim = await store.claimSubmitted(MESSAGE);
+    expect(claim).toMatchObject({
+      attempt: { attempt: 1, message: { id: MESSAGE } },
+      message: { id: MESSAGE },
+      checkpoint: head,
+    });
+    expect(claim?.attempt.token).toEqual(expect.any(String));
+    // Only the submitted row was leased; the earlier queued row keeps its place.
+    expect(await store.listOutbox()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ messageId: MESSAGE, status: "SENDING", attempts: 1 }),
+      expect.objectContaining({ messageId: earlier.id, status: "QUEUED", attempts: 0 }),
+    ]));
+    // A second turn is refused while this lane holds the live lease.
+    expect(await store.claimSubmitted(MESSAGE)).toBeNull();
+  });
+
+  it("refuses a row an erase already removed from the outbox", async () => {
+    const store = await open();
+    await store.enqueueOutgoing(text);
+    await store.applyStateChange({ ...scope, change: { kind: "UNSEND", sequence: 1, eventId: EVENT,
+      conversationId: CONVERSATION, messageId: MESSAGE, messageSequence: 1,
+      authorId: A, recipientId: B, occurredAt: 5 } });
+
+    expect(await store.listOutbox()).toEqual([]);
+    expect(await store.claimSubmitted(MESSAGE)).toBeNull();
+    expect((await store.getMessage(MESSAGE))?.unsentAt).toBe(5);
+  });
+
   it("marks sent only from a matching authoritative echo and never requeues a sent message", async () => {
     const one = await open();
     await one.enqueueOutgoing(text);

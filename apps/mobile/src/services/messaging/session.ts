@@ -1,4 +1,4 @@
-import type { HumanMessage, MessageType, MessagingHistory, MessagingScope, OutgoingAttempt } from "./history";
+import type { HumanMessage, MessageType, MessagingHistory, MessagingScope, OutgoingAttempt, StoredHumanMessage } from "./history";
 import { copyContextMessage, copyLocationMessage, copyMediaMessage, copyOutgoingMessage, copyMessage, positiveSequence, uuid } from "./validation";
 import { copyMailboxEnvelope as mailbox } from "./mailbox";
 import { assessConversationHead, copyConversationHead, type ConversationGate, type ConversationHead } from "./conversationHead";
@@ -276,16 +276,23 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
   /**
    * A local erase can win after the claim, removing both parent visibility and
    * attachment metadata. Never downgrade its captured caption to TEXT.
+   *
+   * Pure: the caller supplies the row its own claim turn already re-read, so
+   * this check never becomes a second history turn between claim and SEND.
    */
-  const stillPending = async (message: HumanMessage) => {
-    const live = await history.getMessage(message.id);
-    assertOpen();
+  const assertStillPending = (message: HumanMessage, live: StoredHumanMessage | null) => {
     if (!live || live.server || live.unsentAt !== undefined || live.messageType !== message.messageType
       || live.contextReportId !== message.contextReportId
       || live.replyToId !== message.replyToId
       || JSON.stringify(live.location ?? null) !== JSON.stringify(message.location ?? null)) {
       throw new Error("Message is no longer pending");
     }
+  };
+  /** The pass's own read: it claims in one turn and sends in a later one. */
+  const stillPending = async (message: HumanMessage) => {
+    const live = await history.getMessage(message.id);
+    assertOpen();
+    assertStillPending(message, live);
   };
   const sendWire = (kind: MessageType, message: HumanMessage, attempt: OutgoingAttempt,
     expectedHead: ConversationHead) => ({
@@ -304,8 +311,12 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     ...(attempt.expectedEpoch ? { expectedEpoch: attempt.expectedEpoch } : {}),
   });
   const dispatch = async (kind: MessageType, message: HumanMessage, hasMedia: boolean,
-    attempt: OutgoingAttempt, expectedHead: ConversationHead) => {
-    await stillPending(message);
+    attempt: OutgoingAttempt, expectedHead: ConversationHead,
+    claimed: StoredHumanMessage | null | undefined = undefined) => {
+    // `claimed` is the row the submit lane's single claim turn already re-read;
+    // omitted, this reads the row again the way the pass always has.
+    if (claimed === undefined) await stillPending(message);
+    else assertStillPending(message, claimed);
     if (hasMedia) mediaContext().live();
     const accepted = await call("SEND", sendWire(kind, message, attempt, expectedHead));
     if (accepted !== message.id) throw new Error("Invalid messaging acknowledgement");
@@ -378,37 +389,33 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
    * Everything that keeps the row safe is unchanged: the client identity, the
    * captured boundary, the claim lease and echo settlement. A row this lane does
    * not settle stays queued for the next background pass.
+   *
+   * The claim, the row's visibility and the checkpoint are ONE history turn, so a
+   * queued thread read cannot sit between them and the SEND.
    */
   const sendNow = async (conversationId: string, messageId: string): Promise<void> => {
     assertOpen();
     const conversation = uuid(conversationId), id = uuid(messageId);
-    // Claim only this row: every other queued row is excluded, so a submit never
-    // holds a lease for work it is not going to attempt.
-    const queued = await history.listOutbox();
+    // One turn: this row only (every other queued row stays untouched), its
+    // current visibility, and the checkpoint this device applied.
+    const claim = await history.claimSubmitted(id);
     assertOpen();
-    if (!queued.some((row) => row.messageId === id)) return;
-    const attempt = await history.claimNextOutgoing(queued.filter((row) => row.messageId !== id)
-      .map((row) => row.messageId));
-    assertOpen();
-    // A pass holds the lease, or the echo already settled the row.
-    if (!attempt) return;
-    if (attempt.message.id !== id) {
-      // Another row was admitted between the read and the claim. Release the
-      // lease this lane will not use and leave that row to the ordinary pass.
-      await history.failOutgoing(attempt);
-      return;
-    }
+    // A pass holds the lease, the echo already settled the row, or the row is
+    // quarantined or erased: this lane has nothing to send.
+    if (!claim) return;
+    const { attempt } = claim;
     try {
+      // The claim re-read the row inside its own turn, so the same erase/echo
+      // revalidation the pass performs needs no second read here.
       const { kind, message, hasMedia } = await outbound(attempt);
       if (message.conversationId !== conversation) throw new Error("Invalid messaging conversation");
       // The head this device last applied is what a SEND is compared against, so
       // the common case needs no HEAD at all. A device that never applied one
       // reads it once instead of inventing a value the server would refuse.
-      const applied = await history.getConversationCheckpoint(conversation);
-      assertOpen();
-      const expectedHead = applied ?? copyConversationHead(await call("HEAD", { conversationId: conversation }));
+      const expectedHead = claim.checkpoint
+        ?? copyConversationHead(await call("HEAD", { conversationId: conversation }));
       try {
-        await dispatch(kind, message, hasMedia, attempt, expectedHead);
+        await dispatch(kind, message, hasMedia, attempt, expectedHead, claim.message);
       } catch (error) {
         // The shared transport reports a refusal as one message, so staleness is
         // established by asking for the live head once: only a head that moved
@@ -420,7 +427,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
         catch { /* a head read that also fails proves nothing: the failure stands */ }
         if (!live) throw error;
         if (!headMoved(expectedHead, live)) throw error;
-        await dispatch(kind, message, hasMedia, attempt, live);
+        await dispatch(kind, message, hasMedia, attempt, live, claim.message);
       }
     } catch (error) {
       await history.failOutgoing(attempt);

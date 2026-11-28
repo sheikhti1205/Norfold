@@ -419,6 +419,21 @@ export const MESSAGING_SQLITE_STATEMENTS = {
   claimOutbox: `update outbox
     set status = 'SENDING', token = ?, lease_until = ?, attempts = attempts + 1
     where message_id = ?`,
+  /**
+   * The submit lane's claim: one row, one turn. The EXISTS applies the same
+   * identity/classification guards `nextOutbox` applies, so an erased, unsent,
+   * echoed or quarantined row changes nothing and takes no lease.
+   */
+  claimSubmittedOutbox: `update outbox
+    set status = 'SENDING', token = ?, lease_until = ?, attempts = attempts + 1
+    where message_id = ?
+      and (status in ('QUEUED', 'FAILED')
+        or (status = 'SENDING' and lease_until <= ?))
+      and exists (select 1 from messages m where m.id = outbox.message_id
+        and m.body is not null
+        and m.unsent_at is null
+        and m.server_event_id is null
+        and m.message_type is not null)`,
   getOutboxClaim: `select message_id as messageId, attempts, expected_epoch as expectedEpoch
     from outbox where message_id = ?`,
   /** v7 -> v8 additive migration; `pragma table_info` makes it idempotent. */

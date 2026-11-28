@@ -380,4 +380,107 @@ describe("human messaging session delivery",()=>{
   expect((await history.getMessage(ID))?.server).toMatchObject({eventId:ID});
   expect((await history.getMessage(SECOND))?.server).toMatchObject({eventId:SECOND});
  });
+ /** Every history call and every RPC action land on one timeline, so a test can
+  * prove the order of durable turns against the wire instead of timing it. */
+ function recorded(inner: MessagingHistory, timeline: string[]): MessagingHistory {
+  return new Proxy(inner, {
+   get(target, key, receiver) {
+    const value: unknown = Reflect.get(target, key, receiver);
+    if (typeof value !== "function") return value;
+    return (...args: unknown[]) => {
+     timeline.push(String(key));
+     return (value as (...params: unknown[]) => unknown).apply(target, args);
+    };
+   },
+  });
+ }
+ it("reads the whole pre-send state as one history turn before SEND",async()=>{
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const timeline:string[]=[];
+  const rpc:MessagingRpc=async(input)=>{
+   timeline.push(input.action);
+   if(input.action==="HEAD") return emptyConversationHead(A,input.args.conversationId as string);
+   if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
+   if(input.action==="STATE_SYNC") return [];
+   if(input.action==="SYNC") return [];
+   if(input.action==="SEND") return (input.args as {messageId:string}).messageId;
+   return null;
+  };
+  const session=createMessagingSession(scope,recorded(history,timeline),rpc);
+  // A reconcile applies and commits the head this device then holds.
+  await session.reconcileConversation(CONV);
+  await session.send(message);
+  timeline.length=0;
+  await session.sendNow(CONV,ID);
+  // The claim, the row's visibility and the applied checkpoint are one durable
+  // turn. No HEAD is read: the checkpoint this device applied is the expected
+  // head, and no other queued row is touched or leased.
+  expect(timeline).toEqual(["claimSubmitted","SEND"]);
+  expect(await history.listOutbox()).toEqual([expect.objectContaining({
+   messageId:ID,status:"SENDING",attempts:1})]);
+ });
+ it("does not let a thread read queued behind the lane's turn delay or reorder SEND",async()=>{
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const order:string[]=[];
+  let queuedRead:Promise<unknown>=Promise.resolve();
+  const lane=new Proxy(history,{
+   get(target,key,receiver){
+    const value:unknown=Reflect.get(target,key,receiver);
+    if(typeof value!=="function") return value;
+    if(key!=="claimSubmitted"){
+     return (...args:unknown[])=>(value as (...params:unknown[])=>unknown).apply(target,args);
+    }
+    return async(...args:unknown[])=>{
+     const claim=await (value as (...params:unknown[])=>Promise<unknown>).apply(target,args);
+     // A reload queues exactly this kind of read behind the finished turn. It
+     // must not get in front of the SEND this submit is already making.
+     queuedRead=target.listMessages(CONV).then(()=>{order.push("read");});
+     return claim;
+    };
+   },
+  });
+  const rpc:MessagingRpc=async(input)=>{
+   if(input.action==="HEAD") return emptyConversationHead(A,input.args.conversationId as string);
+   if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
+   if(input.action==="STATE_SYNC") return [];
+   if(input.action==="SYNC") return [];
+   if(input.action==="SEND"){ order.push("SEND"); return (input.args as {messageId:string}).messageId; }
+   return null;
+  };
+  const session=createMessagingSession(scope,lane,rpc);
+  await session.reconcileConversation(CONV);
+  await session.send(message);
+  order.length=0;
+  await session.sendNow(CONV,ID);
+  await queuedRead;
+  // The read finished, but only after the SEND was already on the wire.
+  expect(order).toEqual(["SEND","read"]);
+  expect((await history.listOutbox())[0]).toMatchObject({messageId:ID,status:"SENDING"});
+ });
+ it("releases the lease when the lane's attempt never becomes a send",async()=>{
+  const f=await setup();
+  f.failSend("Offline");
+  await f.session.send(message);
+  await expect(f.session.sendNow(CONV,ID)).rejects.toThrow("Offline");
+  const failed=(await f.history.listOutbox())[0];
+  // The row keeps its place and its attempt, but not the lease this lane took
+  // for an attempt it could not complete.
+  expect(failed).toMatchObject({messageId:ID,status:"FAILED",attempts:1});
+  expect(failed?.token).toBeUndefined();
+  expect(failed?.leaseUntil).toBeUndefined();
+  expect((await f.history.getMessage(ID))?.server).toBeUndefined();
+ });
+ it("refuses an erased row instead of putting it on the wire",async()=>{
+  const f=await setup();
+  await f.session.send(message);
+  await f.history.applyStateChange({...scope,change:{kind:"DELETE_FOR_ME",sequence:1,eventId:MAIL,
+   conversationId:CONV,messageId:ID,messageSequence:1,authorId:A,recipientId:B,occurredAt:Date.now()}});
+  expect(await f.history.listOutbox()).toEqual([]);
+  await f.session.sendNow(CONV,ID);
+  // Nothing was claimed or sent; the device already erased what it would send.
+  expect(f.acked()).toBe(false);
+  expect((await f.history.getMessage(ID))?.server).toBeUndefined();
+ });
 });

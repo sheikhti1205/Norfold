@@ -1,7 +1,7 @@
 import type {
   HumanMessage, MailboxEnvelope, MessagingHistory, MessagingScope,
   OutboxEntry, OutgoingAttempt, PersistenceReceipt, StoredHumanMessage, MediaAttachment, MediaBytesPort, HistorySnapshot, ImportReport,
-  UnsentHold,
+  SubmitClaim, UnsentHold,
 } from "./history";
 import { MediaParentUnavailableError, UNSENT_HOLD_MS } from "./history";
 import { cachedMediaAllowed, copyOutgoingMessage, copyMediaMessage, copyReceivedMessage, compatibleMessageType, copyMediaAttachment, sameMessage, eraseMessageContent, positiveSequence, uuid } from "./validation";
@@ -540,6 +540,60 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
         result(null);
       });
       entries.onsuccess = complete; messages.onsuccess = complete;
+    });
+  }
+
+  /**
+   * The submit lane's whole pre-send read in one strict transaction: claim only
+   * this row, re-read it as this device sees it, and read its conversation
+   * checkpoint. A leased, quarantined, echoed or erased row changes nothing and
+   * takes no lease.
+   */
+  async function claimSubmitted(messageId: string): Promise<SubmitClaim | null> {
+    assertOpen();
+    const id = uuid(messageId);
+    return transaction<SubmitClaim | null>("readwrite", (tx, result, guard) => {
+      const entryRequest = tx.objectStore("outbox").get(id);
+      entryRequest.onsuccess = guard(() => {
+        const entry = entryRequest.result as OutboxEntry | undefined;
+        // No queued row: the echo already settled it, or it was never admitted.
+        if (!entry) { result(null); return; }
+        const now = Date.now();
+        if (entry.status === "SENDING" && (entry.leaseUntil ?? Infinity) > now) {
+          result(null); return;
+        }
+        const messageRequest = tx.objectStore("messages").get(id);
+        messageRequest.onsuccess = guard(() => {
+          visibleMessages(tx, guard, messageRequest.result ? [messageRequest.result as StoredHumanMessage] : [],
+            (visible) => {
+              const message = visible[0];
+              // Never send a row this device already hides, or one whose
+              // classification is still the durable quarantine.
+              if (!message || message.server || message.unsentAt !== undefined || !message.messageType) {
+                result(null); return;
+              }
+              const token = crypto.randomUUID();
+              const attempts = entry.attempts + 1;
+              tx.objectStore("outbox").put({ messageId: id, status: "SENDING", attempts, token,
+                leaseUntil: now + LEASE_MS,
+                ...(entry.expectedEpoch ? { expectedEpoch: entry.expectedEpoch } : {}) } satisfies OutboxEntry);
+              const checkpointRequest = tx.objectStore("conversationCheckpoints").get(message.conversationId);
+              checkpointRequest.onsuccess = guard(() => {
+                const checkpoint = checkpointRequest.result === undefined ? null : copyConversationHead(checkpointRequest.result);
+                if (checkpoint && (checkpoint.accountId !== scope.accountId
+                  || checkpoint.conversationId !== message.conversationId)) {
+                  throw new Error("Conversation checkpoint scope mismatch");
+                }
+                result({
+                  attempt: { message: copyReceivedMessage(message), token, attempt: attempts,
+                    ...(entry.expectedEpoch ? { expectedEpoch: entry.expectedEpoch } : {}) },
+                  message,
+                  checkpoint,
+                });
+              });
+            });
+        });
+      });
     });
   }
 
@@ -1330,6 +1384,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
     getConversationCheckpoint: serial(getConversationCheckpoint), commitConversationCheckpoint: serial(commitConversationCheckpoint),
     recordConversationUnavailable: serial(recordConversationUnavailable), listConversationUnavailable: serial(listConversationUnavailable),
     applyStateChange: serial(applyStateChange), listOutbox: serial(listOutbox), claimNextOutgoing: serial(claimNextOutgoing),
+    claimSubmitted: serial(claimSubmitted),
     getConversationProgress: serial(getConversationProgress), saveConversationProgress: serial(saveConversationProgress),
     retryOutgoing: serial(retryOutgoing), failOutgoing: serial(failOutgoing), persistInbound: serializedPersist, persistInboundAndAck, close,
     enqueueOutgoingWithMedia: serial(enqueueOutgoingWithMedia), claimNextMediaUpload: serial(claimNextMediaUpload),

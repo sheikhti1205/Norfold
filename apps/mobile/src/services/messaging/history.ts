@@ -163,6 +163,22 @@ export interface OutgoingAttempt {
 }
 
 /**
+ * Everything the submit lane needs for one SEND, read under one durable turn.
+ *
+ * The lease only ever covers `message.id`: no other queued row is touched, and
+ * an echo, erase or foreign lease that landed before this turn is visible here
+ * instead of between four separate reads.
+ */
+export interface SubmitClaim {
+  attempt: OutgoingAttempt;
+  /** The row as this device still sees it, re-read in the same turn; `null` when
+   * a delete-for-me/clear already hid it. */
+  message: StoredHumanMessage | null;
+  /** The head this device last applied for the claimed row's conversation. */
+  checkpoint: import("./conversationHead").ConversationHead | null;
+}
+
+/**
  * MUST come from a participant-authorized transport validator, not push payloads.
  * This local boundary checks shape/scope/idempotency, not server authorization.
    * Sequence is the legacy globally allocated message identity used by clear and
@@ -296,6 +312,20 @@ export interface MessagingHistory {
    * undeliverable message cannot starve the rest of the queue.
    */
   claimNextOutgoing(except?: readonly string[]): Promise<OutgoingAttempt | null>;
+  /**
+   * The submit lane's single durable turn: claim exactly this row, re-read it as
+   * this device sees it, and read the checkpoint of its conversation — all before
+   * any other history operation can interleave.
+   *
+   * `null` means this lane has nothing to send: the row is not queued (its echo
+   * already settled it), another attempt holds a live lease, its classification
+   * is quarantined, or it is not claimable (erased or unsent). No lease is taken
+   * in that case. A row this device already hides comes back with
+   * `message: null` instead, and anything else the turn cannot read back
+   * consistently refuses the claim, so the lane never sends a row the device has
+   * since erased.
+   */
+  claimSubmitted(messageId: string): Promise<SubmitClaim | null>;
   /**
    * Explicit user retry only. Rebinds a queued/failed row to the boundary the
    * user is acting in and makes it claimable again; the flush loop must never

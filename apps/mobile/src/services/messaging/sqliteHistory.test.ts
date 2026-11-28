@@ -721,6 +721,45 @@ describe("leases and failures", () => {
     expect(await history.listOutbox()).toHaveLength(1);
     await history.close();
   });
+
+  it("claims one submitted row with its visible view and applied checkpoint in one turn", async () => {
+    const history = await open();
+    const head = { accountId: A, conversationId: CONVERSATION, streamId: "fixture-stream",
+      epoch: "0".repeat(64), revision: 1, position: 0, messageHead: 0, stateHead: 0, serverTime: 1_000 };
+    await history.commitConversationCheckpoint(head, null);
+    await history.enqueueOutgoing(outgoing);
+    const later = { ...outgoing, id: MESSAGE_2, body: "Second" };
+    await history.enqueueOutgoing(later);
+
+    const claim = await history.claimSubmitted(MESSAGE);
+    expect(claim).toMatchObject({
+      attempt: { attempt: 1, token: `token-${clock}`, message: { id: MESSAGE } },
+      message: { id: MESSAGE },
+      checkpoint: head,
+    });
+    // Only the submitted row was leased; the other queued row keeps its place.
+    expect(await history.listOutbox()).toEqual([
+      { messageId: MESSAGE, status: "SENDING", attempts: 1, token: `token-${clock}`, leaseUntil: clock + 60_000 },
+      { messageId: MESSAGE_2, status: "QUEUED", attempts: 0 },
+    ]);
+    // A second turn is refused while this lane holds the live lease.
+    expect(await history.claimSubmitted(MESSAGE)).toBeNull();
+    await history.close();
+  });
+
+  it("refuses a row an erase already removed from the outbox", async () => {
+    const history = await open();
+    await history.enqueueOutgoing(outgoing);
+    await history.applyStateChange({ accountId: A, deviceId: DEVICE, change: { kind: "UNSEND",
+      sequence: 1, eventId: EVENT_2, conversationId: CONVERSATION, messageId: MESSAGE,
+      messageSequence: 1, authorId: A, recipientId: B, occurredAt: clock } });
+
+    expect(await history.listOutbox()).toEqual([]);
+    expect(await history.claimSubmitted(MESSAGE)).toBeNull();
+    expect((await history.getMessage(MESSAGE))?.unsentAt).toBe(clock);
+    expect((await history.getMessage(MESSAGE))?.server).toBeUndefined();
+    await history.close();
+  });
 });
 
 describe("inbound identity, scope and atomicity", () => {

@@ -13,7 +13,7 @@
 import type {
   HistorySnapshot, HumanMessage, ImportReport, MailboxEnvelope, MediaAttachment, MediaBytesPort,
   MessagingHistory, MessagingScope, OutboxEntry, OutgoingAttempt, PersistenceReceipt, StoredHumanMessage,
-  UnsentHold,
+  SubmitClaim, UnsentHold,
 } from "./history";
 import { MediaParentUnavailableError, UNSENT_HOLD_MS } from "./history";
 import { assertReadFact, readFactsFromMask, readFactsMask } from "./readFacts";
@@ -901,6 +901,39 @@ export async function openSqliteMessagingHistory(
     });
   }
 
+  /**
+   * The submit lane's whole pre-send read: claim exactly this row, re-read it as
+   * this device sees it, and read its conversation checkpoint under one
+   * transaction. Nothing else can be queued between those steps, and a row that
+   * fails any check rolls the claim back instead of leaving a lease behind.
+   */
+  async function claimSubmitted(messageId: string): Promise<SubmitClaim | null> {
+    await assertOpen();
+    const id = uuid(messageId);
+    const token = tokenFactory();
+    if (typeof token !== "string" || !token) throw new Error("Invalid messaging lease token");
+    return transaction(async () => {
+      const nowMs = positiveTimestamp(now());
+      const claimed = await driver.run(S.claimSubmittedOutbox, [token, nowMs + leaseMs, id, nowMs]);
+      if (claimed !== 1) return null;
+      const entry = (await driver.all<{ messageId: string; attempts: number; expectedEpoch: string | null }>(
+        S.getOutboxClaim, [id]))[0];
+      if (!entry) return null;
+      const row = await messageRow(entry.messageId);
+      if (!row || row.body === null || row.unsentAt !== null || row.eventId !== null) {
+        throw new Error("Messaging outbox identity conflict");
+      }
+      const attempt: OutgoingAttempt = { message: toStored(row), token, attempt: entry.attempts };
+      if (entry.expectedEpoch !== null) attempt.expectedEpoch = entry.expectedEpoch;
+      const visible = (await driver.all<MessageRow>(S.getVisibleMessage, [id]))[0];
+      return {
+        attempt,
+        message: visible ? toStored(visible) : null,
+        checkpoint: await readConversationCheckpoint(row.conversationId),
+      };
+    });
+  }
+
   async function retryOutgoing(messageId: string, expectedEpoch: string): Promise<boolean> {
     await assertOpen();
     const id = uuid(messageId);
@@ -1180,12 +1213,17 @@ export async function openSqliteMessagingHistory(
     return transaction(async () => await driver.run(S.purgeExpiredUnsentHolds, [at]));
   }
 
-  async function getConversationCheckpoint(conversationId: string): Promise<ConversationHead | null> {
+  /** Shared by the public read and the submit lane's single-turn claim. */
+  async function readConversationCheckpoint(conversationId: string): Promise<ConversationHead | null> {
     const id = uuid(conversationId);
     const row = (await driver.all<{ value: string }>(S.getMeta, [`conversation_head:${id}`]))[0];
     const value = row ? copyConversationHead(JSON.parse(row.value)) : null;
     if (value && (value.accountId !== scope.accountId || value.conversationId !== id)) throw new Error("Conversation checkpoint scope mismatch");
     return value;
+  }
+
+  async function getConversationCheckpoint(conversationId: string): Promise<ConversationHead | null> {
+    return readConversationCheckpoint(conversationId);
   }
 
   async function commitConversationCheckpoint(input: ConversationHead, expected: ConversationHead | null): Promise<void> {
@@ -1938,7 +1976,7 @@ export async function openSqliteMessagingHistory(
     getConversationCheckpoint: serial(getConversationCheckpoint), commitConversationCheckpoint: serial(commitConversationCheckpoint),
     recordConversationUnavailable: serial(recordConversationUnavailable), listConversationUnavailable: serial(listConversationUnavailable),
     claimNextOutgoing: serial(claimNextOutgoing), retryOutgoing: serial(retryOutgoing),
-    failOutgoing: serial(failOutgoing),
+    failOutgoing: serial(failOutgoing), claimSubmitted: serial(claimSubmitted),
     persistInbound: serializedPersist, persistInboundAndAck, close,
     recordUnsend: serial(recordUnsend), deleteForMe: serial(deleteForMe), clearThrough: serial(clearThrough),
     exportSnapshot: serial(exportSnapshot),
