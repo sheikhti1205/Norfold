@@ -10,7 +10,7 @@
   ],
   "navigationFallback": {
     "rewrite": "/index.html",
-    "exclude": ["/.well-known/*", "/api/*", "/assets/*", "/*.{png,jpg,jpeg,webp,svg,ico,json,txt,map}"]
+    "exclude": ["/.well-known/*", "/api/*", "/assets/*", "/*.{png,jpg,jpeg,webp,svg,ico,json,txt,xml,map}"]
   },
   "platform": {"apiRuntime": "node:22"},
   "mimeTypes": {".json": "application/json"},
