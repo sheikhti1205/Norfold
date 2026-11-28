@@ -855,10 +855,11 @@ describe("human messaging session delivery",()=>{
  type BatchArgs={messages:Array<{messageId:string;body:string}>;expectedHead:Record<string,unknown>;expectedEpoch?:string};
  type BurstAnswer=(items:BatchArgs["messages"],call:number,head:Record<string,unknown>)=>
   {head?:unknown;outcomes:Array<{messageId:string;status:string;code?:string}>};
+ const BURST_EPOCH="b0".repeat(32);
  const burstBoundary={conversationId:CONV,peerId:B,mode:"CONNECTED" as const,request:"NONE" as const,
-  requestEpoch:null,ownBlocked:false,ownDeclined:false,ownHidden:false,revision:1,epoch:"boundary"};
+  requestEpoch:null,ownBlocked:false,ownDeclined:false,ownHidden:false,revision:1,epoch:BURST_EPOCH};
  function burstRpc(answer:BurstAnswer) {
-  const initial={...emptyConversationHead(A,CONV),epoch:"boundary"};
+  const initial={...emptyConversationHead(A,CONV),epoch:BURST_EPOCH};
   const batches:BatchArgs[]=[],sends:Array<Record<string,unknown>>=[],actions:string[]=[];
   const inbox=new Map<string,MailboxEnvelope>(); let sequence=0,calls=0;
   const echo=(messageId:string,body:string,messageType?:unknown)=>{
@@ -904,7 +905,7 @@ describe("human messaging session delivery",()=>{
   await f.session.flush();
   expect(f.batches).toHaveLength(1);
   expect(f.batches[0]!.messages.map(item=>item.messageId)).toEqual([ID,second]);
-  expect(f.batches[0]!.expectedEpoch).toBe("boundary");
+  expect(f.batches[0]!.expectedEpoch).toBe(BURST_EPOCH);
   expect(f.sends).toEqual([]);
   expect(await f.history.listOutbox()).toEqual([]);
   expect((await f.history.getMessage(second))?.server).toEqual({eventId:second,sequence:2});
@@ -943,13 +944,13 @@ describe("human messaging session delivery",()=>{
   expect(f.batches).toHaveLength(1);
   expect(f.sends).toEqual([]);
   expect(await f.history.listOutbox()).toEqual([{messageId:third,status:"FAILED",attempts:1,
-   expectedEpoch:"boundary",parked:true}]);
+   expectedEpoch:BURST_EPOCH,parked:true}]);
   expect((await f.history.getMessage(first))?.server).toEqual({eventId:first,sequence:1});
   expect((await f.history.getMessage(second))?.server).toEqual({eventId:second,sequence:2});
   expect((await f.history.getMessage(third))?.server).toBeUndefined();
  });
  it("retries one refused batch once against the head the refusal disclosed",async()=>{
-  const next={...emptyConversationHead(A,CONV),epoch:"boundary",revision:2,position:1,messageHead:1};
+  const next={...emptyConversationHead(A,CONV),epoch:BURST_EPOCH,revision:2,position:1,messageHead:1};
   const f=await burstServer((items,call)=>({head:next,outcomes:items.map(item=>({
    messageId:item.messageId,status:call===1?"REFUSED":"ACCEPTED",...(call===1?{code:"STALE_HEAD"}:{})}))}));
   const second=mailbox(1);
@@ -995,16 +996,16 @@ describe("human messaging session delivery",()=>{
  it("does not kick a per-message wake for a settled batch",async()=>{
   const f=await setup();
   await f.history.cacheConversation({conversationId:CONV,peerId:B,mode:"CONNECTED",
-   request:"NONE",requestEpoch:null,ownBlocked:false,ownDeclined:false,ownHidden:false,revision:1,epoch:"fixture-epoch"});
+   request:"NONE",requestEpoch:null,ownBlocked:false,ownDeclined:false,ownHidden:false,revision:1,epoch:BURST_EPOCH});
   const actions:string[]=[];
   exchange.rpc.mockImplementation((_name:string,input:{p_action:string;
    p_args:{head?:unknown;messages?:Array<{messageId:string}>;messageId?:string}})=>({
    abortSignal:async()=>{
     actions.push(input.p_action);
-    if(input.p_action==="SEND_BATCH") return {data:{head:emptyConversationHead(A,CONV),
+    if(input.p_action==="SEND_BATCH") return {data:{head:{...emptyConversationHead(A,CONV),epoch:BURST_EPOCH},
      outcomes:(input.p_args.messages??[]).map(item=>({messageId:item.messageId,status:"REPLAY"}))},error:null,status:200};
     if(input.p_action==="SEND") return {data:input.p_args.messageId,error:null,status:200};
-    const data=input.p_action==="HEAD" ? emptyConversationHead(A,CONV)
+    const data=input.p_action==="HEAD" ? {...emptyConversationHead(A,CONV),epoch:BURST_EPOCH}
      : input.p_action==="CONVERSATION_SYNC" ? emptyConversationRange(input.p_args.head) : [];
     return {data,error:null,status:200};
    },

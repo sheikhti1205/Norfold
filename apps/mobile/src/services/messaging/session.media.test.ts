@@ -484,7 +484,7 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
 
   it("keeps a media row out of a ready text run instead of batching past it", async () => {
     const history = await open();
-    const epoch = "batch-boundary";
+    const epoch = "b0".repeat(32);
     await history.cacheConversation({ ...projection, revision: projection.revision + 1, epoch });
     const head = { ...emptyConversationHead(A, CONV), epoch };
     const batches: Array<{ messages: Array<{ messageId: string }> }> = [];
