@@ -2,11 +2,24 @@ begin;
 
 -- Batch triggers defer hints only while the private batch function is running.
 -- Audience, mailbox, and publication positions are still written for every item.
+--
+-- The deferral flag is a relation in the caller's temp schema, not a custom
+-- parameter: hosted postgres is not a superuser, and a dotted SET clause on a
+-- function definition is validated at DDL time and refused with SQLSTATE 42501,
+-- which is exactly how this migration failed in production. A temp relation
+-- needs no privilege beyond the session that created it, and the batch drops it
+-- before returning so single SEND in the same transaction keeps its own wakes.
+create or replace function public.findback_chat_batch_wakes_deferred() returns boolean
+language sql stable set search_path=pg_catalog,pg_temp as $$
+ select exists(select 1 from pg_catalog.pg_class
+  where relnamespace=pg_catalog.pg_my_temp_schema() and relname='norfold_chat_batch_wakes')
+$$;
+
 create or replace function public.findback_chat_wake_message_audience() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_conversation text; v_message text;
 begin
- if current_setting('norfold.chat_batch_wakes',true)='deferred' then return null; end if;
+ if public.findback_chat_batch_wakes_deferred() then return null; end if;
  select m.conversation_id,m.id into v_conversation,v_message
   from public.chat_messages m where m.id=new.message_id;
  perform public.findback_chat_wake_internal_targeted(new.user_id,v_conversation,v_message);
@@ -16,7 +29,7 @@ end $$;
 create or replace function public.findback_enqueue_chat_external_wake() returns trigger
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 begin
- if current_setting('norfold.chat_batch_wakes',true)='deferred' then return null; end if;
+ if public.findback_chat_batch_wakes_deferred() then return null; end if;
  perform public.findback_chat_enqueue_external_wake_internal(new.message_id,new.user_id);
  return null;
 end $$;
@@ -27,7 +40,7 @@ declare v_peer text;
 begin
  -- SEND can only publish member changes for the author and admitted peer.
  -- Both are covered by the batch's audience hint for the triggering message.
- if current_setting('norfold.chat_batch_wakes',true)='deferred' then return null; end if;
+ if public.findback_chat_batch_wakes_deferred() then return null; end if;
  if tg_op='INSERT' then
   perform public.findback_chat_wake_internal(new.user_id);
   return null;
@@ -179,14 +192,17 @@ returns jsonb language sql volatile security definer set search_path=public,pg_t
 $$;
 
 create or replace function public.findback_chat_send_batch_internal(p_uid text,p_device text,p_args jsonb)
-returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp
- set norfold.chat_batch_wakes='deferred' as $$
+returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare
  c public.chat_conversations%rowtype; v_conversation text:=p_args->>'conversationId';
  v_recipient text:=p_args->>'recipientId'; v_items jsonb:=p_args->'messages';
  v_item jsonb; v_id text; v_status text; v_code text; v_gate text; v_constraint text;
  v_head jsonb; v_outcomes jsonb:='[]'; v_written text[]:='{}'; w record;
 begin
+ -- Raised before any insert that can fire a wake trigger, and removed before the
+ -- batch returns: this call alone suppresses the per-row hint triggers. A failed
+ -- batch rolls the creation back with its own writes, so no flag outlives it.
+ create temp table if not exists pg_temp.norfold_chat_batch_wakes ();
  if not exists(select 1 from public.chat_devices where user_id=p_uid and device_id=p_device) then
   raise exception 'Device unavailable' using errcode='42501'; end if;
  if jsonb_typeof(v_items) is distinct from 'array' then
@@ -272,6 +288,7 @@ begin
   if found then perform public.findback_chat_enqueue_external_wake_internal(v_id,v_recipient); end if;
   v_head:=public.findback_chat_batch_head_internal(p_uid,c);
  end if;
+ drop table pg_temp.norfold_chat_batch_wakes;
  return jsonb_build_object('head',v_head,'outcomes',v_outcomes);
 end $$;
 
@@ -280,8 +297,7 @@ end $$;
 -- shorter deadline from inside its already-running statement. Burst protection
 -- comes from the send-only 250ms lock wait and the bounded batch.
 create or replace function public.findback_chat_exchange(p_account_id text,p_device_id text,p_action text,p_args jsonb)
-returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp
- set norfold.chat_batch_wakes='' as $$
+returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_result jsonb; v_other text; v_after bigint; v_id text; v_head jsonb;
 begin
  if v_uid is null then raise exception 'Not authenticated' using errcode='28000'; end if;
@@ -362,7 +378,8 @@ begin
 end $$;
 
 revoke all on function public.findback_chat_wake_message_audience(),public.findback_enqueue_chat_external_wake(),
- public.findback_chat_wake_member(),public.findback_chat_send_item_internal(text,text,text,text,text,jsonb,public.chat_conversations,text,text),
+ public.findback_chat_wake_member(),public.findback_chat_batch_wakes_deferred(),
+ public.findback_chat_send_item_internal(text,text,text,text,text,jsonb,public.chat_conversations,text,text),
  public.findback_chat_batch_head_internal(text,public.chat_conversations),public.findback_chat_send_batch_internal(text,text,jsonb)
  from public,anon,authenticated,service_role;
 revoke all on function public.findback_chat_send_internal(text,text,text,text,text,jsonb) from public,anon,authenticated;
