@@ -555,6 +555,62 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
   }
 
   /**
+   * The batch continuation of `claimNextOutgoing`: the same eligibility rules
+   * and the same enqueue order, restricted to one conversation and walked once,
+   * in one transaction.
+   *
+   * The rows named in `messageIds` are claimed as the prefix that is still this
+   * conversation's next claimable rows. Settled/parked/unclassified rows ahead
+   * are passed over like a single claim passes them; the walk stops at the first
+   * row this turn could not claim (cooldown or another live lease) and at the
+   * first requested row that is no longer next, so a run can never overtake
+   * work that still has to be sent. An aborted transaction claims nothing.
+   */
+  async function claimOutgoingRun(conversationId: string, messageIds: readonly string[], heldToken?: string): Promise<OutgoingAttempt[]> {
+    assertOpen();
+    const conversation = uuid(conversationId);
+    const run = messageIds.filter((id) => typeof id === "string" && id.length > 0);
+    return transaction("readwrite", (tx, result, guard) => {
+      const outbox = tx.objectStore("outbox");
+      const entries = outbox.getAll();
+      const messages = tx.objectStore("messages").getAll();
+      let remaining = 2;
+      const complete = guard(() => {
+        if (--remaining) return;
+        const byId = new Map((messages.result as OrderedMessage[]).map((message) => [message.id, message]));
+        const ordered = (entries.result as OutboxEntry[])
+          .filter((entry) => byId.get(entry.messageId)?.conversationId === conversation)
+          .sort((a, b) => pendingOrder(byId.get(a.messageId)!, byId.get(b.messageId)!));
+        const now = Date.now(), claims: OutgoingAttempt[] = [];
+        for (const entry of ordered) {
+          const message = byId.get(entry.messageId);
+          if (entry.status === "FAILED" && entry.leaseUntil !== undefined) {
+            if (entry.leaseUntil === OUTBOX_PARKED) continue;
+            if (entry.leaseUntil > now) break;
+          }
+          if (entry.accepted) continue;
+          if (entry.status === "SENDING" && (entry.leaseUntil ?? Infinity) > now) {
+            // The row this pass already holds is the run's anchor, not a barrier.
+            if (heldToken && entry.token === heldToken) continue;
+            break;
+          }
+          if (!message || message.server) throw new Error("Messaging outbox identity conflict");
+          if (!message.messageType) continue;
+          // The requested run is the only thing this call may claim, in order.
+          if (run[claims.length] !== entry.messageId) break;
+          const token = crypto.randomUUID(), attempts = entry.attempts + 1;
+          outbox.put({ messageId: entry.messageId, status: "SENDING", attempts, token, leaseUntil: now + LEASE_MS,
+            ...(entry.expectedEpoch ? { expectedEpoch: entry.expectedEpoch } : {}) } satisfies OutboxEntry);
+          claims.push({ message: copyReceivedMessage(message), token, attempt: attempts,
+            ...(entry.expectedEpoch ? { expectedEpoch: entry.expectedEpoch } : {}) });
+        }
+        result(claims);
+      });
+      entries.onsuccess = complete; messages.onsuccess = complete;
+    });
+  }
+
+  /**
    * The submit lane's whole pre-send read in one strict transaction: claim only
    * this row, re-read it as this device sees it, and read its conversation
    * checkpoint. An already accepted, leased, quarantined, echoed or erased row
@@ -1447,6 +1503,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
     getConversationCheckpoint: serial(getConversationCheckpoint), commitConversationCheckpoint: serial(commitConversationCheckpoint),
     recordConversationUnavailable: serial(recordConversationUnavailable), listConversationUnavailable: serial(listConversationUnavailable),
     applyStateChange: serial(applyStateChange), listOutbox: serial(listOutbox), claimNextOutgoing: serial(claimNextOutgoing),
+    claimOutgoingRun: serial(claimOutgoingRun),
     claimSubmitted: serial(claimSubmitted), markOutgoingAccepted: serial(markOutgoingAccepted),
     getConversationProgress: serial(getConversationProgress), saveConversationProgress: serial(saveConversationProgress),
     retryOutgoing: serial(retryOutgoing), failOutgoing: serial(failOutgoing), persistInbound: serializedPersist, persistInboundAndAck, close,

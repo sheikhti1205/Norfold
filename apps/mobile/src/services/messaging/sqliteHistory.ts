@@ -919,6 +919,55 @@ export async function openSqliteMessagingHistory(
   }
 
   /**
+   * The batch continuation of `claimNextOutgoing`: the same eligibility rules
+   * and the same enqueue order, walked once for one conversation inside one
+   * immediate transaction.
+   *
+   * The rows named in `messageIds` are claimed as the prefix that is still this
+   * conversation's next claimable rows. Settled/parked/quarantined rows ahead
+   * are passed over exactly as `nextOutbox` passes them; the walk stops at the
+   * first row this turn could not claim (cooldown or another live lease) and at
+   * the first requested row that is no longer next, so a run can never overtake
+   * work that still has to be sent. A throw rolls every claim of the run back.
+   */
+  async function claimOutgoingRun(conversationId: string, messageIds: readonly string[], heldToken?: string): Promise<OutgoingAttempt[]> {
+    await assertOpen();
+    const conversation = uuid(conversationId);
+    const run = messageIds.filter((id) => typeof id === "string" && id.length > 0);
+    return transaction(async () => {
+      const nowMs = positiveTimestamp(now());
+      const claims: OutgoingAttempt[] = [];
+      for (const entry of await driver.all<OutboxRow>(S.listConversationOutbox, [conversation])) {
+        if (entry.status === "FAILED" && entry.leaseUntil !== null) {
+          if (entry.leaseUntil === OUTBOX_PARKED) continue;
+          if (entry.leaseUntil > nowMs) break;
+        }
+        if (entry.accepted !== 0) continue;
+        if (entry.status === "SENDING" && (entry.leaseUntil ?? Infinity) > nowMs) {
+          // The row this pass already holds is the run's anchor, not a barrier.
+          if (heldToken && entry.token === heldToken) continue;
+          break;
+        }
+        // The requested run is the only thing this call may claim, in order.
+        if (run[claims.length] !== entry.messageId) break;
+        const row = await messageRow(entry.messageId);
+        if (!row || row.body === null || row.unsentAt !== null || row.eventId !== null) {
+          throw new Error("Messaging outbox identity conflict");
+        }
+        const token = tokenFactory();
+        if (typeof token !== "string" || !token) throw new Error("Invalid messaging lease token");
+        await driver.run(S.claimOutbox, [token, nowMs + leaseMs, entry.messageId]);
+        const claimed = (await driver.all<{ attempts: number }>(S.getOutboxClaim, [entry.messageId]))[0];
+        if (!claimed) throw new Error("Messaging outbox identity conflict");
+        const attempt: OutgoingAttempt = { message: toStored(row), token, attempt: claimed.attempts };
+        if (entry.expectedEpoch !== null) attempt.expectedEpoch = entry.expectedEpoch;
+        claims.push(attempt);
+      }
+      return claims;
+    });
+  }
+
+  /**
    * The submit lane's whole pre-send read: claim exactly this row, re-read it as
    * this device sees it, and read its conversation checkpoint under one
    * transaction. Nothing else can be queued between those steps, and a row that
@@ -2028,6 +2077,7 @@ export async function openSqliteMessagingHistory(
     getConversationCheckpoint: serial(getConversationCheckpoint), commitConversationCheckpoint: serial(commitConversationCheckpoint),
     recordConversationUnavailable: serial(recordConversationUnavailable), listConversationUnavailable: serial(listConversationUnavailable),
     claimNextOutgoing: serial(claimNextOutgoing), retryOutgoing: serial(retryOutgoing),
+    claimOutgoingRun: serial(claimOutgoingRun),
     failOutgoing: serial(failOutgoing), claimSubmitted: serial(claimSubmitted),
     markOutgoingAccepted: serial(markOutgoingAccepted),
     persistInbound: serializedPersist, persistInboundAndAck, close,

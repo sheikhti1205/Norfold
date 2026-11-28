@@ -481,4 +481,45 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
     expect(uploads).toEqual([]); // the overridden POST never commits, and no retry is eligible
     expect(acks).toEqual([]);
   });
+
+  it("keeps a media row out of a ready text run instead of batching past it", async () => {
+    const history = await open();
+    const epoch = "batch-boundary";
+    await history.cacheConversation({ ...projection, revision: projection.revision + 1, epoch });
+    const head = { ...emptyConversationHead(A, CONV), epoch };
+    const batches: Array<{ messages: Array<{ messageId: string }> }> = [];
+    const scoped: MessagingRpc = async ({ action, args }) => {
+      if (action === "HEAD") return head;
+      if (action === "CONVERSATION_SYNC") return emptyConversationRange(args.head);
+      if (action === "STATE_SYNC" || action === "SYNC") return [...mailbox];
+      if (action === "ACK") { mailbox = mailbox.filter((row) => row.mailboxId !== args.mailboxId); return null; }
+      if (action === "SEND_BATCH") {
+        batches.push(args as { messages: Array<{ messageId: string }> });
+        return { head, outcomes: (args.messages as Array<{ messageId: string }>)
+          .map((item) => ({ messageId: item.messageId, status: "ACCEPTED" })) };
+      }
+      if (action !== "SEND") return null;
+      sends.push(args);
+      const value = { id: args.messageId, conversationId: CONV, authorId: A,
+        recipientId: B, body: args.body,
+        ...(args.messageType ? { messageType: args.messageType as "MEDIA" } : {}) } as HumanMessage;
+      mailbox = [envelope(value, sends.length)]; return value.id;
+    };
+    const client = createMessagingSession(scope, history, scoped,
+      (identity, signal) => createMediaTransport(identity, signal, network(history)));
+    sessions.push(client);
+    const first = message(1, "one"), last = message(3, "three");
+    const photo = { ...message(2, "caption"), messageType: "MEDIA" as const };
+    const fixture = await mediaFixture(id(201), photo.id);
+    await client.send(first);
+    await history.enqueueOutgoingWithMedia(photo, fixture.metadata, fixture.bytes, epoch);
+    await client.send(last);
+    await client.flush();
+    // The ready text before the photo still travels alone: a batch cannot carry
+    // a media item, so the run ends there instead of skipping over it.
+    expect(batches).toEqual([]);
+    expect(sends.map((args) => args.messageId)).toEqual([first.id, photo.id, last.id]);
+    expect(sends.map((args) => args.messageType)).toEqual([undefined, "MEDIA", undefined]);
+    expect(await history.listOutbox()).toEqual([]);
+  });
 });

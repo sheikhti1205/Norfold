@@ -328,6 +328,20 @@ export interface MessagingHistory {
    */
   claimNextOutgoing(except?: readonly string[], inOrder?: boolean): Promise<OutgoingAttempt | null>;
   /**
+   * The batch continuation of `claimNextOutgoing`, in one durable turn.
+   *
+   * `messageIds` is the ordered run the pass decided to aggregate, the rows that
+   * follow the one it already holds; `heldToken` is that held row's live lease.
+   * The adapter claims the longest prefix of that run which is still exactly this
+   * conversation's next claimable rows in enqueue order: it passes over the row
+   * carrying `heldToken` (the caller's own claim), passes settled or parked rows
+   * over exactly as a single claim passes them, stops at the first row it can no
+   * longer claim, and stops at the first row a row still ahead of it would have
+   * to be overtaken for. Nothing outside the run is claimed, and every attempt
+   * carries its own lease just as `claimNextOutgoing` gives it.
+   */
+  claimOutgoingRun(conversationId: string, messageIds: readonly string[], heldToken?: string): Promise<OutgoingAttempt[]>;
+  /**
    * The submit lane's single durable turn: claim exactly this row, re-read it as
    * this device sees it, and read the checkpoint of its conversation — all before
    * any other history operation can interleave.

@@ -16,6 +16,10 @@ const exchange=vi.hoisted(()=>({rpc:vi.fn()}));
 vi.mock("../supabaseClient",()=>({getSupabase:()=>exchange,getSupabaseBackendUrl:()=>"https://fixture.example",
  fetchSupabaseFunction:vi.fn()}));
 vi.mock("./deviceEnrollment",()=>({createDeviceEnrollment:()=>({ready:async()=>undefined})}));
+// The wake is fire-and-forget at the transport edge; recording it proves which
+// accepted sends ask the recipient's devices to dispatch immediately.
+const wake=vi.hoisted(()=>({kick:vi.fn()}));
+vi.mock("./chatWake",()=>({kickChatWake:(accountId:string,messageId:string)=>wake.kick(accountId,messageId)}));
 
 const A="00000000-0000-4000-8000-000000000001";
 const B="00000000-0000-4000-8000-000000000002";
@@ -27,7 +31,8 @@ const mailbox=(n:number)=>`00000000-0000-4000-8000-${(500+n).toString(16).padSta
 const scope={accountId:A,deviceId:DEVICE};
 const message:HumanMessage={id:ID,conversationId:CONV,authorId:A,recipientId:B,body:"I found your bag."};
 const handles:MessagingHistory[]=[];
-afterEach(()=>{ vi.useRealTimers(); vi.restoreAllMocks(); exchange.rpc.mockReset(); for(const h of handles.splice(0)) h.close(); });
+afterEach(()=>{ vi.useRealTimers(); vi.restoreAllMocks(); exchange.rpc.mockReset(); wake.kick.mockReset();
+ for(const h of handles.splice(0)) h.close(); });
 function serverFor(history: MessagingHistory) {
  let envelope:MailboxEnvelope|null=null;
  let sendFailure:string|null=null; let currentAccount=A; let acknowledged=false;
@@ -842,5 +847,179 @@ describe("human messaging session delivery",()=>{
   // Nothing was claimed or sent; the device already erased what it would send.
   expect(f.acked()).toBe(false);
   expect((await f.history.getMessage(ID))?.server).toBeUndefined();
+ });
+ /** One epoch-boundary conversation for the burst path. `answer` decides every
+  * SEND_BATCH outcome and may move the head it discloses; accepted and replayed
+  * items get the durable echo a real server would publish, so one flush proves
+  * both the wire shape and the settlement. */
+ type BatchArgs={messages:Array<{messageId:string;body:string}>;expectedHead:Record<string,unknown>;expectedEpoch?:string};
+ type BurstAnswer=(items:BatchArgs["messages"],call:number,head:Record<string,unknown>)=>
+  {head?:unknown;outcomes:Array<{messageId:string;status:string;code?:string}>};
+ const burstBoundary={conversationId:CONV,peerId:B,mode:"CONNECTED" as const,request:"NONE" as const,
+  requestEpoch:null,ownBlocked:false,ownDeclined:false,ownHidden:false,revision:1,epoch:"boundary"};
+ function burstRpc(answer:BurstAnswer) {
+  const initial={...emptyConversationHead(A,CONV),epoch:"boundary"};
+  const batches:BatchArgs[]=[],sends:Array<Record<string,unknown>>=[],actions:string[]=[];
+  const inbox=new Map<string,MailboxEnvelope>(); let sequence=0,calls=0;
+  const echo=(messageId:string,body:string,messageType?:unknown)=>{
+   sequence+=1; const mailboxId=mailbox(60+sequence);
+   inbox.set(mailboxId,{...scope,mailboxId,event:{kind:"TEXT",eventId:messageId,sequence,
+    message:{id:messageId,conversationId:CONV,authorId:A,recipientId:B,body,...(messageType?{messageType:messageType as "MEDIA"}:{})}}});
+  };
+  const rpc:MessagingRpc=async(input)=>{
+   actions.push(input.action);
+   if(input.action==="HEAD") return initial;
+   if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
+   if(input.action==="STATE_SYNC") return [];
+   if(input.action==="SYNC") return [...inbox.values()];
+   if(input.action==="ACK"){ inbox.delete(input.args.mailboxId as string); return null; }
+   if(input.action==="SEND"){
+    const args=input.args as {messageId:string;body:string;messageType?:string};
+    sends.push(args); echo(args.messageId,args.body,args.messageType); return args.messageId;
+   }
+   if(input.action!=="SEND_BATCH") return null;
+   const args=input.args as BatchArgs; batches.push(args);
+   const reply=answer(args.messages,++calls,args.expectedHead);
+   for(const outcome of reply.outcomes) if(outcome.status==="ACCEPTED"||outcome.status==="REPLAY") {
+    const item=args.messages.find(row=>row.messageId===outcome.messageId);
+    if(item) echo(item.messageId,item.body);
+   }
+   return {head:reply.head??args.expectedHead,outcomes:reply.outcomes};
+  };
+  return {rpc,batches,sends,actions};
+ }
+ async function burstServer(answer:BurstAnswer) {
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  await history.cacheConversation(burstBoundary);
+  const burst=burstRpc(answer);
+  return {factory,history,...burst,session:createMessagingSession(scope,history,burst.rpc)};
+ }
+ const acceptedBatch=(items:BatchArgs["messages"])=>items.map(item=>({messageId:item.messageId,status:"ACCEPTED"}));
+ it("sends a burst of ready texts in one ordered SEND_BATCH call",async()=>{
+  const f=await burstServer(acceptedBatch);
+  const second=mailbox(1);
+  await f.session.send(message);
+  await f.session.send({...message,id:second,body:"Second"});
+  await f.session.flush();
+  expect(f.batches).toHaveLength(1);
+  expect(f.batches[0]!.messages.map(item=>item.messageId)).toEqual([ID,second]);
+  expect(f.batches[0]!.expectedEpoch).toBe("boundary");
+  expect(f.sends).toEqual([]);
+  expect(await f.history.listOutbox()).toEqual([]);
+  expect((await f.history.getMessage(second))?.server).toEqual({eventId:second,sequence:2});
+ });
+ it("caps one batch at 50 items and sends the remainder as its own call",async()=>{
+  const f=await burstServer(acceptedBatch);
+  const ids=Array.from({length:51},(_,index)=>mailbox(101+index));
+  for(const [index,id] of ids.entries()) await f.session.send({...message,id,body:`m${index}`});
+  await f.session.flush();
+  expect(f.batches).toHaveLength(1);
+  expect(f.batches[0]!.messages.map(item=>item.messageId)).toEqual(ids.slice(0,50));
+  expect(f.sends.map(args=>args.messageId)).toEqual(ids.slice(50));
+  expect(await f.history.listOutbox()).toEqual([]);
+ });
+ it("caps one batch at 100000 body units and never splits a message",async()=>{
+  const f=await burstServer(acceptedBatch);
+  const ids=[mailbox(1),mailbox(2),mailbox(3)];
+  for(const id of ids) await f.session.send({...message,id,body:"x".repeat(50_000)});
+  await f.session.flush();
+  expect(f.batches).toHaveLength(1);
+  expect(f.batches[0]!.messages.map(item=>item.messageId)).toEqual(ids.slice(0,2));
+  expect(f.batches[0]!.messages.reduce((total,item)=>total+item.body.length,0)).toBe(100_000);
+  expect(f.sends.map(args=>args.messageId)).toEqual(ids.slice(2));
+  expect(await f.history.listOutbox()).toEqual([]);
+ });
+ it("applies mixed batch outcomes per entry and parks only the refused one",async()=>{
+  const ids=[ID,mailbox(1),mailbox(2)];
+  const f=await burstServer((items)=>items.map(item=>item.messageId===ids[0]
+   ? {messageId:item.messageId,status:"ACCEPTED"}
+   : item.messageId===ids[1] ? {messageId:item.messageId,status:"REPLAY"}
+   : {messageId:item.messageId,status:"REFUSED",code:"UNSUPPORTED_MESSAGE_TYPE"}));
+  for(const [index,id] of ids.entries()) await f.session.send({...message,id,body:`m${index}`});
+  await f.session.flush();
+  // One call settled all three by their own outcome: the refused entry is the
+  // only one parked, and nothing is retried by this pass.
+  expect(f.batches).toHaveLength(1);
+  expect(f.sends).toEqual([]);
+  expect(await f.history.listOutbox()).toEqual([{messageId:ids[2],status:"FAILED",attempts:1,
+   expectedEpoch:"boundary",parked:true}]);
+  expect((await f.history.getMessage(ids[0]))?.server).toEqual({eventId:ids[0],sequence:1});
+  expect((await f.history.getMessage(ids[1]))?.server).toEqual({eventId:ids[1],sequence:2});
+  expect((await f.history.getMessage(ids[2]))?.server).toBeUndefined();
+ });
+ it("retries one refused batch once against the head the refusal disclosed",async()=>{
+  const next={...emptyConversationHead(A,CONV),epoch:"boundary",revision:2,position:1,messageHead:1};
+  const f=await burstServer((items,call)=>({head:next,outcomes:items.map(item=>({
+   messageId:item.messageId,status:call===1?"REFUSED":"ACCEPTED",...(call===1?{code:"STALE_HEAD"}:{})}))}));
+  const second=mailbox(1);
+  await f.session.send(message); await f.session.send({...message,id:second,body:"Second"});
+  await f.session.flush();
+  // One repair: the disclosed head is reused for the retry, with no extra HEAD
+  // read and no item sent twice as a new identity.
+  expect(f.batches).toHaveLength(2);
+  expect(f.batches.map(batch=>batch.messages.map(item=>item.messageId))).toEqual([[ID,second],[ID,second]]);
+  expect(f.batches.map(batch=>batch.expectedHead.position)).toEqual([0,1]);
+  expect(f.actions.filter(action=>action==="HEAD")).toHaveLength(1);
+  expect(await f.history.listOutbox()).toEqual([]);
+  expect((await f.history.getMessage(ID))?.server).toEqual({eventId:ID,sequence:1});
+ });
+ it("claims the same burst run through the SQLite adapter in enqueue order",async()=>{
+  const directory=mkdtempSync(join(tmpdir(),"norfold-burst-"));
+  const db=new DatabaseSync(join(directory,"history.db"));
+  const history=await openSqliteMessagingHistory({
+   exec:sql=>db.exec(sql),
+   all:<T>(sql:string,params:readonly SqliteValue[]=[])=>db.prepare(sql).all(...params) as T[],
+   run:(sql,params=[])=>Number(db.prepare(sql).run(...params).changes),
+   close:()=>db.close(),
+  },scope);
+  try {
+   await history.cacheConversation(burstBoundary);
+   const burst=burstRpc(acceptedBatch);
+   const session=createMessagingSession(scope,history,burst.rpc);
+   const second=mailbox(1);
+   await session.send(message); await session.send({...message,id:second,body:"Second"});
+   await session.flush();
+   // Both canonical stores claim the same ordered run; this lane's statements are
+   // not merely mirrored by the web adapter's tests.
+   expect(burst.batches).toHaveLength(1);
+   expect(burst.batches[0]!.messages.map(item=>item.messageId)).toEqual([ID,second]);
+   expect(burst.sends).toEqual([]);
+   expect(await history.listOutbox()).toEqual([]);
+   expect((await history.getMessage(second))?.server).toEqual({eventId:second,sequence:2});
+  } finally {
+   await history.close();
+   rmSync(directory,{recursive:true,force:true});
+  }
+ });
+ it("does not kick a per-message wake for a settled batch",async()=>{
+  const f=await setup();
+  await f.history.cacheConversation({conversationId:CONV,peerId:B,mode:"CONNECTED",
+   request:"NONE",requestEpoch:null,ownBlocked:false,ownDeclined:false,ownHidden:false,revision:1,epoch:"fixture-epoch"});
+  const actions:string[]=[];
+  exchange.rpc.mockImplementation((_name:string,input:{p_action:string;
+   p_args:{head?:unknown;messages?:Array<{messageId:string}>;messageId?:string}})=>({
+   abortSignal:async()=>{
+    actions.push(input.p_action);
+    if(input.p_action==="SEND_BATCH") return {data:{head:emptyConversationHead(A,CONV),
+     outcomes:(input.p_args.messages??[]).map(item=>({messageId:item.messageId,status:"REPLAY"}))},error:null,status:200};
+    if(input.p_action==="SEND") return {data:input.p_args.messageId,error:null,status:200};
+    const data=input.p_action==="HEAD" ? emptyConversationHead(A,CONV)
+     : input.p_action==="CONVERSATION_SYNC" ? emptyConversationRange(input.p_args.head) : [];
+    return {data,error:null,status:200};
+   },
+  }));
+  const session=createSupabaseMessagingSession(scope,f.history,{sessionId:DEVICE,platform:"web"});
+  const later=mailbox(2);
+  await session.send(message); await session.send({...message,id:mailbox(1),body:"Third"});
+  await session.flush();
+  expect(actions.filter(action=>action==="SEND_BATCH")).toHaveLength(1);
+  expect(actions).not.toContain("SEND");
+  // A batch is one accepted call; accepted items invent no per-message kick.
+  expect(wake.kick).not.toHaveBeenCalled();
+  // The single-row path still keeps the existing kick, so the recorder is live.
+  await session.send({...message,id:later,body:"Later"});
+  await session.flush();
+  expect(wake.kick).toHaveBeenCalledExactlyOnceWith(A,later);
  });
 });

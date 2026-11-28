@@ -430,6 +430,21 @@ export const MESSAGING_SQLITE_STATEMENTS = {
     set status = 'SENDING', token = ?, lease_until = ?, attempts = attempts + 1
     where message_id = ?`,
   /**
+   * One conversation's outbox in `nextOutbox` order, for a batch run claim. The
+   * join restates every identity/classification guard `nextOutbox` applies, so
+   * an erased, unsent, echoed or quarantined row is passed over exactly as a
+   * single claim passes it instead of being claimed or blocking the run.
+   */
+  listConversationOutbox: `select o.message_id as messageId, o.status, o.attempts, o.token,
+    o.lease_until as leaseUntil, o.expected_epoch as expectedEpoch, o.accepted
+    from outbox o join messages m on m.id = o.message_id
+    where m.conversation_id = ?
+      and m.body is not null
+      and m.unsent_at is null
+      and m.server_event_id is null
+      and m.message_type is not null
+    order by m.enqueue_order, m.id`,
+  /**
    * The submit lane's claim: one row, one turn. The EXISTS applies the same
    * identity/classification guards `nextOutbox` applies, so an erased, unsent,
    * echoed or quarantined row changes nothing and takes no lease.

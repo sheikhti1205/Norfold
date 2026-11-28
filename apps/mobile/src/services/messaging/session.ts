@@ -1,7 +1,7 @@
 import type { HumanMessage, MessageType, MessagingHistory, MessagingScope, OutboxEntry, OutgoingAttempt, StoredHumanMessage } from "./history";
 import { copyContextMessage, copyLocationMessage, copyMediaMessage, copyOutgoingMessage, copyMessage, positiveSequence, uuid } from "./validation";
 import { copyMailboxEnvelope as mailbox } from "./mailbox";
-import { assessConversationHead, copyConversationHead, type ConversationGate, type ConversationHead } from "./conversationHead";
+import { assessConversationHead, copyConversationHead, type ConversationGate, type ConversationHead, type ConversationUnavailable } from "./conversationHead";
 import { reconcileConversation as applyConversationPrefix } from "./conversationReconciliation";
 import { copyConversationProjection, type ConversationProjection } from "./conversationIndex";
 import { copyStateEnvelope, type StateChangeEnvelope } from "./stateChanges";
@@ -12,7 +12,7 @@ import { logError } from "../../utils/log";
 
 type MediaTransportFactory = (scope: MessagingScope, signal: AbortSignal) => ReturnType<typeof createMediaTransport>;
 
-type ChatAction = "REGISTER" | "CREATE" | "ACCEPT" | "END" | "BLOCK" | "SEND" | "SYNC" | "ACK" | "RECEIPT_VIEW" | "RECEIPT_OBSERVE" | "RECEIPTS" | "VIEWS" | "PRIVATE" | "PREFERENCES" | "CONTACT_MODE" | "MUTE" | "PIN"
+type ChatAction = "REGISTER" | "CREATE" | "ACCEPT" | "END" | "BLOCK" | "SEND" | "SEND_BATCH" | "SYNC" | "ACK" | "RECEIPT_VIEW" | "RECEIPT_OBSERVE" | "RECEIPTS" | "VIEWS" | "PRIVATE" | "PREFERENCES" | "CONTACT_MODE" | "MUTE" | "PIN"
   | "STATE_SYNC" | "STATE_ACK" | "UNSEND" | "DELETE_FOR_ME" | "CLEAR_FOR_ME" | "HEAD" | "CONVERSATION_SYNC";
 export interface MessagingPreferences { openMessages: boolean; readReceipts: boolean }
 export type MessagingRpc = (input: MessagingScope & {
@@ -57,6 +57,33 @@ function outgoingRetryAt(error: unknown, attempt: number): number | null {
 function outgoingNeedsWake(row: OutboxEntry): boolean {
   return (row.status === "FAILED" && row.nextAttemptAt !== undefined) || (row.status === "SENDING" && !row.accepted);
 }
+
+/**
+ * Client limits for one batch, tighter than the server's own 1..50 items and
+ * 1 MiB envelope. Whichever budget is reached first ends the batch, and one
+ * message is never split across two calls.
+ */
+const BATCH_MAX_ITEMS = 50;
+const BATCH_MAX_BODY_UNITS = 100_000;
+/**
+ * Outcome codes that permanently park the entry they name, matching exactly the
+ * single-send refusals `outgoingRetryAt` parks (`42501`, `22023`, `23xxx`).
+ * `STALE_EPOCH` is here for the same reason: a send captured at another
+ * relationship boundary is refused once and needs a deliberate retry, never a
+ * silent rebind to the current boundary.
+ */
+const BATCH_PARK_CODES: ReadonlySet<string> = new Set([
+  "MESSAGE_ID_CONFLICT", "UNSUPPORTED_MESSAGE_TYPE", "INVALID_MESSAGE", "MESSAGE_UNAVAILABLE", "STALE_EPOCH",
+]);
+
+/** One entry of a batch response, in the order its item was sent. */
+interface BatchOutcome { status: "ACCEPTED" | "REPLAY" | "CONFLICT" | "REFUSED"; code?: string }
+
+/** A claimed row and the captured payload revalidated for the wire. */
+interface BatchItem { attempt: OutgoingAttempt; message: HumanMessage }
+
+/** The outcome states a batch answer may report for one item. */
+const BATCH_STATUSES: ReadonlySet<unknown> = new Set(["ACCEPTED", "REPLAY", "CONFLICT", "REFUSED"]);
 
 /**
  * One account/installation lifetime. Session owner MUST close on sign-out/switch.
@@ -385,6 +412,167 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     throw error instanceof RepeatedStaleSend ? error.error : error;
   };
   /**
+   * One failed batch: every row it holds that has not already settled is
+   * classified by the same rule a failed single SEND uses, so a permanent code
+   * parks and everything else backs off. No row is lost and none is reordered.
+   */
+  const failBatch = async (run: OutgoingAttempt[], error: unknown): Promise<never> => {
+    for (const attempt of run) await history.failOutgoing(attempt, outgoingRetryAt(error, attempt.attempt));
+    throw error instanceof RepeatedStaleSend ? error.error : error;
+  };
+  /**
+   * The wire payload of one batch item: the captured fields a single SEND would
+   * carry. A batch carries plain text only, so the classification is omitted and
+   * the server's TEXT default applies exactly as it does for one message.
+   */
+  const batchWire = (message: HumanMessage) => ({
+    messageId: message.id, body: message.body,
+    ...(message.contextReportId ? { contextReportId: message.contextReportId } : {}),
+    ...(message.replyToId ? { replyToId: message.replyToId } : {}),
+    ...(message.createdAt !== undefined && message.createdAt > 0 ? { createdAt: message.createdAt } : {}),
+  });
+  /**
+   * One batch response, validated against the exact rows that were sent. The
+   * server answers once per item, in input order; an answer that does not line
+   * up with the ids and order this client sent is applied to no entry at all.
+   */
+  const batchOutcomes = (value: Record<string, unknown>, items: BatchItem[]): BatchOutcome[] => {
+    const outcomes = value.outcomes;
+    if (!Array.isArray(outcomes) || outcomes.length !== items.length) throw new Error("Invalid messaging batch response");
+    return outcomes.map((entry, index) => {
+      const outcome = object(entry), code = outcome.code;
+      if (outcome.messageId !== items[index]!.message.id
+        || !BATCH_STATUSES.has(outcome.status)
+        || (code !== undefined && typeof code !== "string")) throw new Error("Invalid messaging batch response");
+      return { status: outcome.status as BatchOutcome["status"], ...(typeof code === "string" ? { code } : {}) };
+    });
+  };
+  /**
+   * The head a refused batch is retried against: the one the server disclosed
+   * with the refusal, validated to this account and conversation. Nothing
+   * committed, so no checkpoint moves here.
+   */
+  const batchHead = (value: Record<string, unknown>, conversationId: string) => {
+    const head = copyConversationHead(value.head);
+    if (head.accountId !== scope.accountId || head.conversationId !== conversationId) {
+      throw new Error("Invalid conversation scope");
+    }
+    return head;
+  };
+  /**
+   * The run of ready rows that travels with `first`.
+   *
+   * Only rows captured at the boundary this device just reconciled can share a
+   * batch: the call names one epoch, and a row captured at another boundary must
+   * still be attempted alone so the server's refusal parks it exactly as one
+   * refused SEND parks it. After that the run is this conversation's ready rows
+   * in enqueue order, ending at the first row that is not plain text, sits at
+   * another boundary, is still cooling down, or would take the call past the
+   * item or character budget. Nothing is split, reordered or skipped.
+   */
+  const claimBatch = async (first: OutgoingAttempt, head: ConversationHead): Promise<OutgoingAttempt[]> => {
+    if (first.message.messageType !== "TEXT" || first.expectedEpoch !== head.epoch) return [first];
+    const conversationId = first.message.conversationId;
+    const entries = new Map((await history.listOutbox()).map((entry) => [entry.messageId, entry]));
+    // A lone ready row is the common single send: it takes the per-message path
+    // without reading the conversation's transcript to order a run of one.
+    const live = [...entries.values()].filter((entry) => !entry.accepted && !entry.parked
+      && entry.status !== "NEEDS_REVIEW");
+    if (live.length < 2) return [first];
+    const ready = (await history.listMessages(conversationId))
+      .filter((message) => !message.server && entries.has(message.id));
+    const run: string[] = [];
+    let items = 1, units = first.message.body.length, after = false;
+    for (const message of ready) {
+      if (message.id === first.message.id) { after = true; continue; }
+      if (!after) continue;
+      const entry = entries.get(message.id)!;
+      // An accepted or parked row is settled/terminal: it never needs this lane
+      // and never holds it, exactly as the single claim passes it.
+      if (entry.accepted || entry.parked) continue;
+      if (message.messageType !== "TEXT" || entry.expectedEpoch !== head.epoch) break;
+      if (entry.nextAttemptAt !== undefined && entry.nextAttemptAt > Date.now()) break;
+      if (items >= BATCH_MAX_ITEMS || units + message.body.length > BATCH_MAX_BODY_UNITS) break;
+      items += 1; units += message.body.length;
+      run.push(message.id);
+    }
+    if (!run.length) return [first];
+    return [first, ...await history.claimOutgoingRun(conversationId, run, first.token)];
+  };
+  /**
+   * Sends one claimed run as a single SEND_BATCH and settles every entry by its
+   * own outcome.
+   *
+   * Accepted and replayed are the same settled state a successful SEND
+   * produces; a permanent refusal parks that one row; a stale head gets the same
+   * repair a refused SEND gets — one fresh head from the refusal, one retry,
+   * then park — and anything else is the caller's to back off with the existing
+   * classification. A row the server already holds is not sent again.
+   */
+  const sendBatch = async (run: OutgoingAttempt[], expectedHead: ConversationHead) => {
+    const conversationId = run[0]!.message.conversationId, recipientId = run[0]!.message.recipientId;
+    const epoch = run[0]!.expectedEpoch;
+    // Recovery first checks authoritative history: a lost HTTP reply must not
+    // resend a message the prefix already settled. A first attempt has no lost
+    // reply to recover, so it skips that read.
+    const unavailable: ConversationUnavailable[] = run.some((attempt) => attempt.attempt > 1)
+      ? await history.listConversationUnavailable(conversationId) : [];
+    const travelling: BatchItem[] = [];
+    for (const attempt of run) {
+      const live = await history.getMessage(attempt.message.id);
+      assertOpen();
+      const settled = live?.server !== undefined || (attempt.attempt > 1 && unavailable.some((entry) =>
+        entry.streamId === expectedHead.streamId && entry.sourceId === attempt.message.id
+          && entry.messageId === attempt.message.id && entry.position <= expectedHead.position));
+      if (settled) { await history.markOutgoingAccepted(attempt); continue; }
+      const { kind, message, hasMedia } = await outbound(attempt);
+      // Media keeps its own path: only a plain text row can share a batch call.
+      if (kind !== "TEXT" || hasMedia) throw new Error("Invalid messaging batch");
+      assertStillPending(message, live);
+      if (message.conversationId !== conversationId || message.recipientId !== recipientId
+        || attempt.expectedEpoch !== epoch) throw new Error("Invalid messaging batch");
+      travelling.push({ attempt, message });
+    }
+    let head = expectedHead, pending = travelling, repairs = 0;
+    while (pending.length) {
+      const value = object(await call("SEND_BATCH", {
+        conversationId, recipientId, messages: pending.map((item) => batchWire(item.message)),
+        expectedHead: head,
+        ...(pending[0]!.attempt.expectedEpoch ? { expectedEpoch: pending[0]!.attempt.expectedEpoch } : {}),
+      }));
+      const outcomes = batchOutcomes(value, pending), stale: BatchItem[] = [];
+      for (let index = 0; index < pending.length; index++) {
+        const attempt = pending[index]!.attempt, outcome = outcomes[index]!;
+        if (outcome.status === "ACCEPTED" || outcome.status === "REPLAY") {
+          await history.markOutgoingAccepted(attempt); continue;
+        }
+        if (outcome.status === "REFUSED" && outcome.code === "STALE_HEAD") { stale.push(pending[index]!); continue; }
+        if (outcome.status === "CONFLICT" || (outcome.code !== undefined && BATCH_PARK_CODES.has(outcome.code))) {
+          await history.failOutgoing(attempt, null); continue;
+        }
+        throw new Error("Invalid messaging batch response");
+      }
+      if (!stale.length) return;
+      // The refused batch committed nothing that was not already replayed, so
+      // the disclosed head is the whole repair. A second refusal parks instead
+      // of retrying the same boundary again, exactly as a repeated stale SEND
+      // does.
+      if (repairs++ > 0) throw new RepeatedStaleSend(new Error("Conversation changed"));
+      head = batchHead(value, conversationId);
+      pending = [];
+      for (const item of stale) {
+        const live = await history.getMessage(item.attempt.message.id);
+        assertOpen();
+        // A row whose echo landed while the batch was refused is already settled.
+        if (live?.server) { await history.markOutgoingAccepted(item.attempt); continue; }
+        // The retry is a second wire attempt: it revalidates the row exactly as
+        // the single-send repair does before re-sending it.
+        assertStillPending(item.message, live);
+        pending.push(item);
+      }
+    }
+  };
+  /**
    * Moves the durable outbox and settles its echoes.
    *
    * `sync` is the number of mailbox envelopes this pass itself settled, or
@@ -406,28 +594,37 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       await syncState();
       while (true) {
         const processed = await withOutgoingTurn(async () => {
-          const attempt = await history.claimNextOutgoing(undefined, true);
-          if (!attempt) return false;
+          const first = await history.claimNextOutgoing(undefined, true);
+          if (!first) return false;
+          // Every row this turn holds. A failed batch classifies the whole run;
+          // a single row keeps exactly the per-message path below.
+          let batch: OutgoingAttempt[] = [first];
           try {
-            const expectedHead = await reconcileConversation(attempt.message.conversationId, undefined, true);
+            const expectedHead = await reconcileConversation(first.message.conversationId, undefined, true);
+            batch = await claimBatch(first, expectedHead);
+            if (batch.length > 1) {
+              await sendBatch(batch, expectedHead);
+              return true;
+            }
             // Recovery first checks authoritative history: a lost HTTP reply
             // must not resend a message the prefix already settled.
-            const unavailable = attempt.attempt > 1
-              && (await history.listConversationUnavailable(attempt.message.conversationId))
-                .some((entry) => entry.streamId === expectedHead.streamId && entry.sourceId === attempt.message.id
-                  && entry.messageId === attempt.message.id
+            const unavailable = first.attempt > 1
+              && (await history.listConversationUnavailable(first.message.conversationId))
+                .some((entry) => entry.streamId === expectedHead.streamId && entry.sourceId === first.message.id
+                  && entry.messageId === first.message.id
                   && entry.position <= expectedHead.position);
-            const live = await history.getMessage(attempt.message.id);
+            const live = await history.getMessage(first.message.id);
             if (!live?.server && !unavailable) {
-              const { kind, message, hasMedia } = await outbound(attempt);
-              await dispatch(kind, message, hasMedia, attempt, expectedHead, hasMedia ? undefined : live);
+              const { kind, message, hasMedia } = await outbound(first);
+              await dispatch(kind, message, hasMedia, first, expectedHead, hasMedia ? undefined : live);
             }
           } catch (error) {
-            // Budget: one failed row per pass. A later wake can progress past
-            // a parked row without pushing this whole burst through a refusal.
-            return failAttempt(attempt, error);
+            // Budget: one failed send per pass — for a batch, the rows it held.
+            // A later wake can progress past a parked row without pushing this
+            // whole burst through a refusal.
+            return batch.length > 1 ? failBatch(batch, error) : failAttempt(first, error);
           }
-          await history.markOutgoingAccepted(attempt);
+          await history.markOutgoingAccepted(first);
           return true;
         });
         if (!processed) break;
