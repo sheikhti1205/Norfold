@@ -84,7 +84,17 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     // Hold the turn from claim through acceptance/failure, even if the durable
     // crash-recovery lease expires while this request is still in flight.
     const locks = globalThis.navigator?.locks;
-    if (locks) return locks.request(key, { mode: "exclusive", signal: controller.signal }, run);
+    if (locks) {
+      // `LockManager.request` holds the lock until the callback's own promise
+      // settles, but its DOM typing nests that promise inside the result. The
+      // await below unwraps one level to the value the caller actually gets, at
+      // the same moment the lock is released.
+      const hold = async (manager: NonNullable<typeof locks>): Promise<T> => {
+        const value = await manager.request(key, { mode: "exclusive", signal: controller.signal }, run);
+        return value;
+      };
+      return hold(locks);
+    }
     const next = (sendTails.get(key) ?? Promise.resolve()).then(run);
     const tail = next.catch(() => undefined);
     sendTails.set(key, tail);

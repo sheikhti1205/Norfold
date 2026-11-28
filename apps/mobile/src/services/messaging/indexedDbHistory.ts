@@ -569,6 +569,9 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
         const entry = entryRequest.result as OutboxEntry | undefined;
         // No queued row: the echo already settled it, or it was never admitted.
         if (!entry) { result(null); return; }
+        // Narrowed once for the closures below: the hoisted `claim` cannot carry
+        // this early-return narrowing into its own body.
+        const outboxRow = entry;
         const now = Date.now();
         if (entry.accepted || (entry.status === "SENDING" && (entry.leaseUntil ?? Infinity) > now)
           || (entry.status === "FAILED" && (entry.leaseUntil === OUTBOX_PARKED || (entry.leaseUntil ?? 0) > now))
@@ -604,10 +607,10 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
                 result(null); return;
               }
               const token = crypto.randomUUID();
-              const attempts = entry.attempts + 1;
+              const attempts = outboxRow.attempts + 1;
               tx.objectStore("outbox").put({ messageId: id, status: "SENDING", attempts, token,
                 leaseUntil: now + LEASE_MS,
-                ...(entry.expectedEpoch ? { expectedEpoch: entry.expectedEpoch } : {}) } satisfies OutboxEntry);
+                ...(outboxRow.expectedEpoch ? { expectedEpoch: outboxRow.expectedEpoch } : {}) } satisfies OutboxEntry);
               const checkpointRequest = tx.objectStore("conversationCheckpoints").get(message.conversationId);
               checkpointRequest.onsuccess = guard(() => {
                 const checkpoint = checkpointRequest.result === undefined ? null : copyConversationHead(checkpointRequest.result);
@@ -617,7 +620,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
                 }
                 result({
                   attempt: { message: copyReceivedMessage(message), token, attempt: attempts,
-                    ...(entry.expectedEpoch ? { expectedEpoch: entry.expectedEpoch } : {}) },
+                    ...(outboxRow.expectedEpoch ? { expectedEpoch: outboxRow.expectedEpoch } : {}) },
                   message,
                   checkpoint,
                 });
