@@ -159,6 +159,15 @@ beforeEach(async () => {
         expect(await owner.history.readMedia(key)).toEqual(remote.get(key)!.bytes);
         acked.add(key); return new Response(null, { status: 204 });
       }
+      // Receipt reads have their own RPC, not the exchange's p_action envelope.
+      // One read can be parked to prove that a hinted paint does not wait behind
+      // the screen's receipt work.
+      if (request.url.endsWith("findback_chat_receipt_view")) {
+        requestLog.push("RECEIPT_VIEW");
+        receiptEntered?.resolve();
+        if (receiptGate) await receiptGate.promise;
+        return Response.json({ context: null, readIds: [] });
+      }
       const action = args.p_action as string, fields = args.p_args as Record<string, unknown>;
       requestLog.push(action);
       if (action === "HEAD") return Response.json({ accountId: account, conversationId: fields.conversationId,
@@ -193,13 +202,6 @@ beforeEach(async () => {
          // conflict the durable cache must refuse, so the fixture must move the
          // revision with mode the way the server does.
          revision: (muted.get(account) ? 2 : 1) + (connected ? 0 : 1) }]);
-      if (action === "RECEIPT_VIEW") {
-        // One receipt read can be parked to prove that a hinted paint does not
-        // wait behind the screen's receipt work.
-        receiptEntered?.resolve();
-        if (receiptGate) await receiptGate.promise;
-        return Response.json({ context: null, readIds: [] });
-      }
       if (action === "END") {
         mutationEntered.resolve(); if (mutationGate) await mutationGate.promise;
         connected = false; return Response.json(null);
