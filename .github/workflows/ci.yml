@@ -182,6 +182,12 @@ jobs:
         run: node --test supabase/tests/migration_parity.test.mjs
       - name: Run migration SQL syntax guard
         run: node --test supabase/tests/migration_sql_syntax.test.mjs
+      - name: Run migration hosted-privilege guard
+        # Hosted postgres is NOSUPERUSER and refuses a stored custom SET
+        # parameter at DDL time (SQLSTATE 42501); the container's postgres is
+        # superuser, so the apply above cannot see that class of defect. This is
+        # the text half; the live replay runs in roles-capabilities-sql.
+        run: node --test supabase/tests/migration_privilege_guard.test.mjs
       - name: Android catalogue and same-origin metadata proxy
         run: node --test scripts/write-android-catalogue.test.mjs scripts/android-updates-proxy.test.mjs scripts/device-list-deployment.test.mjs scripts/history-peer-deployment.test.mjs
       - name: Run report-edit contract and mutation guards
@@ -269,6 +275,15 @@ jobs:
         # Empty SELECT probes and SQL errors fail; fixtures run once and roll
         # back. Platform stubs are local-only, never hosted or JWT evidence.
         run: node scripts/sql-behavior.mjs --apply-chain --probe supabase/tests/verify_20261022143000_roles_capabilities.sql --probe supabase/tests/verify_roles_invitation_regressions.sql
+      - name: Replay the newest migrations as a NOSUPERUSER owner
+        # The apply above runs as the container superuser, exactly the privilege
+        # gap that let a superuser-only function SET clause reach production.
+        # The same bytes run again under SET ROLE to a NOSUPERUSER login role
+        # that owns the replaced objects, in one rolled-back transaction, so the
+        # DDL-time privilege check runs under hosted conditions. --latest 2
+        # tracks the unapplied frontier; older files are covered by the static
+        # migration hosted-privilege guard.
+        run: node scripts/migration-privilege-replay.mjs --latest 2
       - name: Photo commit publication and canonical chat regressions
         # Same migrated disposable DB. Synthetic SQL actors are not real
         # Storage bytes, OAuth or deployed two-account acceptance evidence.
