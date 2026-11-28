@@ -895,14 +895,24 @@ describe("foreground fast path", () => {
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
     // A watched thread is the warm case: the head this device applied is already
     // durable, so not even a HEAD precedes the SEND.
+    let gateMark = 0;
     const detach = runtime.watchMessagingThread(A, CONV);
-    await waitForState((state) => state.threadSync?.mode === "ready");
-    await vi.waitFor(() => expect(requestLog).toContain("delivery"), { timeout: 3000 });
+    await waitForState((state) => {
+      if (state.threadSync?.mode !== "ready") return false;
+      // Synchronous at the gate publication, inside the pass that published it.
+      gateMark = requestLog.length;
+      return true;
+    });
+    // That pass still owes its own delivery probe; the mount pass probes too, so
+    // measuring from anywhere else would count the wrong pass' tail.
+    await vi.waitFor(() => expect(requestLog.slice(gateMark)).toContain("delivery"), { timeout: 3000 });
     requestLog.length = 0;
     await expect(runtime.sendMessagingText(A, CONV, B, "straight to the relay")).resolves.toEqual(expect.any(String));
     // The first request this submit makes is the person's own send: projections,
     // state reads, HEAD and the mailbox all wait until it is settled.
-    expect(requestLog[0]).toBe("SEND");
+    expect(requestLog.filter((entry) => entry !== "delivery")[0]).toBe("SEND");
+    // The head this device applied was enough; nothing read the live head first.
+    expect(requestLog.slice(0, requestLog.indexOf("SEND"))).not.toContain("HEAD");
     expect(sent.map((fields) => fields.body)).toEqual(["straight to the relay"]);
     // The ordinary pass still settles the echo afterwards, off the send path.
     await vi.waitFor(async () =>
@@ -1119,6 +1129,10 @@ describe("foreground fast path", () => {
     rangeGate = deferred(); rangeEntered = deferred();
     try {
       await runtime.sendMessagingText(A, CONV, B, "hello");
+      // The submit's own SEND already queued this account's echo. This fixture's
+      // mailbox is not account-keyed, and the replacement account's scope check
+      // would refuse a row it inherited from the account that left.
+      mail = [];
       await rangeEntered.promise;
       const prior = boundary.handles[0]!;
       account = B; runtime.setMessagingAccount(B, id(13));
