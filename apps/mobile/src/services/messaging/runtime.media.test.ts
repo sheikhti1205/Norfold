@@ -1033,9 +1033,10 @@ describe("foreground fast path", () => {
     const claim = history.claimNextOutgoing.bind(history), claimed = deferred(), release = deferred();
     let claims = 0;
     vi.spyOn(history, "claimNextOutgoing").mockImplementation(async (...args) => {
-      // The submit lane claims its own row first; parking the pass's later drain
-      // proves what the pass does after that row is already on its way.
-      if (++claims === 2) { claimed.resolve(); await release.promise; }
+      // The submit lane claims its own row through claimSubmitted, so the first
+      // claimNextOutgoing here is the pass's drain; parking it proves what the
+      // pass does after that row is already on its way.
+      if (++claims === 1) { claimed.resolve(); await release.promise; }
       return claim(...args);
     });
     try {
@@ -1062,9 +1063,10 @@ describe("foreground fast path", () => {
     const claim = history.claimNextOutgoing.bind(history), claimed = deferred(), release = deferred();
     let claims = 0;
     vi.spyOn(history, "claimNextOutgoing").mockImplementation(async (...args) => {
-      // The submit lane claims its own row first; parking the pass's later drain
-      // proves what the pass does after that row is already on its way.
-      if (++claims === 2) { claimed.resolve(); await release.promise; }
+      // The submit lane claims its own row through claimSubmitted, so the first
+      // claimNextOutgoing here is the pass's drain; parking it proves what the
+      // pass does after that row is already on its way.
+      if (++claims === 1) { claimed.resolve(); await release.promise; }
       return claim(...args);
     });
     try {
@@ -1105,9 +1107,10 @@ describe("foreground fast path", () => {
     const claim = history.claimNextOutgoing.bind(history), claimed = deferred(), release = deferred();
     let claims = 0;
     vi.spyOn(history, "claimNextOutgoing").mockImplementation(async (...args) => {
-      // The submit lane claims its own row first; parking the pass's later drain
-      // proves what the pass does after that row is already on its way.
-      if (++claims === 2) { claimed.resolve(); await release.promise; }
+      // The submit lane claims its own row through claimSubmitted, so the first
+      // claimNextOutgoing here is the pass's drain; parking it proves what the
+      // pass does after that row is already on its way.
+      if (++claims === 1) { claimed.resolve(); await release.promise; }
       return claim(...args);
     });
     try {
@@ -1135,9 +1138,10 @@ describe("foreground fast path", () => {
     const claim = history.claimNextOutgoing.bind(history), claimed = deferred(), release = deferred();
     let claims = 0;
     vi.spyOn(history, "claimNextOutgoing").mockImplementation(async (...args) => {
-      // The submit lane claims its own row first; parking the pass's later drain
-      // proves what the pass does after that row is already on its way.
-      if (++claims === 2) { claimed.resolve(); await release.promise; }
+      // The submit lane claims its own row through claimSubmitted, so the first
+      // claimNextOutgoing here is the pass's drain; parking it proves what the
+      // pass does after that row is already on its way.
+      if (++claims === 1) { claimed.resolve(); await release.promise; }
       return claim(...args);
     });
     try {
