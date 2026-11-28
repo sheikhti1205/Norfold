@@ -15,7 +15,7 @@ import type {
   MessagingHistory, MessagingScope, OutboxEntry, OutgoingAttempt, PersistenceReceipt, StoredHumanMessage,
   SubmitClaim, UnsentHold,
 } from "./history";
-import { MediaParentUnavailableError, UNSENT_HOLD_MS } from "./history";
+import { MediaParentUnavailableError, OUTBOX_PARKED, UNSENT_HOLD_MS } from "./history";
 import { assertReadFact, readFactsFromMask, readFactsMask } from "./readFacts";
 import { BackupError, normaliseSnapshot, validateSnapshot } from "./backup";
 import {
@@ -805,7 +805,11 @@ export async function openSqliteMessagingHistory(
     return (await driver.all<OutboxRow>(S.listOutbox)).map((row) => {
       const entry: OutboxEntry = { messageId: row.messageId, status: row.status, attempts: row.attempts };
       if (row.token !== null) entry.token = row.token;
-      if (row.leaseUntil !== null) entry.leaseUntil = row.leaseUntil;
+      if (row.leaseUntil !== null) {
+        if (row.status !== "FAILED") entry.leaseUntil = row.leaseUntil;
+        else if (row.leaseUntil === OUTBOX_PARKED) entry.parked = true;
+        else entry.nextAttemptAt = row.leaseUntil;
+      }
       if (row.expectedEpoch !== null) entry.expectedEpoch = row.expectedEpoch;
       if (row.accepted !== 0) entry.accepted = true;
       return entry;
@@ -877,17 +881,22 @@ export async function openSqliteMessagingHistory(
     });
   }
 
-  async function claimNextOutgoing(except: readonly string[] = []): Promise<OutgoingAttempt | null> {
+  async function claimNextOutgoing(except: readonly string[] = [], inOrder = false): Promise<OutgoingAttempt | null> {
     await assertOpen();
     const token = tokenFactory();
     if (typeof token !== "string" || !token) throw new Error("Invalid messaging lease token");
     const skip = except.filter((id) => typeof id === "string" && id.length > 0);
-    const sql = skip.length
-      ? S.nextOutbox.replace("/*exclude*/", `and o.message_id not in (${skip.map(() => "?").join(",")})`)
-      : S.nextOutbox.replace("/*exclude*/", "");
+    const sql = S.nextOutbox.replace("/*exclude*/", `
+      and (o.status <> 'FAILED' or o.lease_until is null or o.lease_until between 1 and ?)
+      and not exists (select 1 from outbox prior join messages p on p.id = prior.message_id
+        where p.conversation_id = m.conversation_id and p.message_type is not null
+          and prior.lease_until > ? and (prior.status = 'FAILED'
+            or (? = 1 and prior.status = 'SENDING' and prior.accepted = 0))
+          and (p.enqueue_order < m.enqueue_order or (p.enqueue_order = m.enqueue_order and p.id < m.id)))
+      ${skip.length ? `and o.message_id not in (${skip.map(() => "?").join(",")})` : ""}`);
     return transaction(async () => {
       const nowMs = positiveTimestamp(now());
-      const candidate = (await driver.all<{ messageId: string }>(sql, [nowMs, ...skip]))[0];
+      const candidate = (await driver.all<{ messageId: string }>(sql, [nowMs, nowMs, nowMs, inOrder ? 1 : 0, ...skip]))[0];
       if (!candidate) return null;
       await driver.run(S.claimOutbox, [token, nowMs + leaseMs, candidate.messageId]);
       const claimed = (await driver.all<{ messageId: string; attempts: number; expectedEpoch: string | null }>(
@@ -915,13 +924,27 @@ export async function openSqliteMessagingHistory(
    * transaction. Nothing else can be queued between those steps, and a row that
    * fails any check rolls the claim back instead of leaving a lease behind.
    */
-  async function claimSubmitted(messageId: string): Promise<SubmitClaim | null> {
+  async function claimSubmitted(messageId: string, freshInOrder = false): Promise<SubmitClaim | null> {
     await assertOpen();
     const id = uuid(messageId);
     const token = tokenFactory();
     if (typeof token !== "string" || !token) throw new Error("Invalid messaging lease token");
     return transaction(async () => {
       const nowMs = positiveTimestamp(now());
+      const blocked = await driver.all(`select 1 from outbox
+        where message_id = ? and status = 'FAILED' and (lease_until = ? or lease_until > ?)`,
+      [id, OUTBOX_PARKED, nowMs]);
+      if (blocked.length) return null;
+      if (freshInOrder) {
+        const ready = await driver.all(`select 1 from outbox o join messages m on m.id = o.message_id
+          where o.message_id = ? and o.status = 'QUEUED' and o.attempts = 0
+            and not exists (select 1 from outbox prior join messages p on p.id = prior.message_id
+              where p.conversation_id = m.conversation_id and p.message_type is not null and prior.accepted = 0
+                and (prior.lease_until is null or prior.lease_until <> ?)
+                and (p.enqueue_order < m.enqueue_order or (p.enqueue_order = m.enqueue_order and p.id < m.id)))`,
+        [id, OUTBOX_PARKED]);
+        if (!ready.length) return null;
+      }
       const claimed = await driver.run(S.claimSubmittedOutbox, [token, nowMs + leaseMs, id, nowMs]);
       if (claimed !== 1) return null;
       const entry = (await driver.all<{ messageId: string; attempts: number; expectedEpoch: string | null }>(
@@ -962,10 +985,13 @@ export async function openSqliteMessagingHistory(
     if (typeof expectedEpoch !== "string" || !/^[0-9a-f]{64}$/.test(expectedEpoch)) {
       throw new Error("Invalid messaging boundary");
     }
-    return transaction(async () => (await driver.run(S.retryOutbox, [expectedEpoch, id])) === 1);
+    return transaction(async () => (await driver.run(`update outbox
+      set status = 'QUEUED', token = null, lease_until = null, expected_epoch = ?
+      where message_id = ? and status in ('QUEUED', 'FAILED')
+        and (lease_until is null or lease_until <= ?)`, [expectedEpoch, id, now()])) === 1);
   }
 
-  async function failOutgoing(attempt: OutgoingAttempt): Promise<boolean> {
+  async function failOutgoing(attempt: OutgoingAttempt, retryAt?: number | null): Promise<boolean> {
     await assertOpen();
     const message = copyReceivedMessage(attempt?.message);
     if (message.authorId !== scope.accountId) throw new Error("Invalid outgoing attempt scope");
@@ -980,7 +1006,11 @@ export async function openSqliteMessagingHistory(
       if (row.body === null) return false;
       // A failure must describe the exact immutable message that was leased.
       if (row.body !== message.body) throw new Error("Outgoing attempt identity conflict");
-      return (await driver.run(S.failOutbox, [message.id, token, attempt.attempt])) === 1;
+      if ((await driver.run(S.failOutbox, [message.id, token, attempt.attempt])) !== 1) return false;
+      if (retryAt !== undefined) {
+        await driver.run("update outbox set lease_until = ? where message_id = ?", [retryAt ?? OUTBOX_PARKED, message.id]);
+      }
+      return true;
     });
   }
 

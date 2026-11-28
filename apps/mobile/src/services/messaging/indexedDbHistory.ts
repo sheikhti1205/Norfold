@@ -3,7 +3,7 @@ import type {
   OutboxEntry, OutgoingAttempt, PersistenceReceipt, StoredHumanMessage, MediaAttachment, MediaBytesPort, HistorySnapshot, ImportReport,
   SubmitClaim, UnsentHold,
 } from "./history";
-import { MediaParentUnavailableError, UNSENT_HOLD_MS } from "./history";
+import { MediaParentUnavailableError, OUTBOX_PARKED, UNSENT_HOLD_MS } from "./history";
 import { cachedMediaAllowed, copyOutgoingMessage, copyMediaMessage, copyReceivedMessage, compatibleMessageType, copyMediaAttachment, sameMessage, eraseMessageContent, positiveSequence, uuid } from "./validation";
 import { isMediaSha256, sameMediaIdentity, verifyMediaBytes, type MediaMetadata, type MediaUploadAttempt } from "./media";
 import { verifyMediaContent, type MediaDecoder } from "./mediaContent";
@@ -419,8 +419,13 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
         if (--remaining) return;
         const classified = new Set((messages.result as StoredHumanMessage[])
           .filter((message) => message.messageType !== undefined).map((message) => message.id));
-        result((request.result as OutboxEntry[]).map((entry) => classified.has(entry.messageId)
-          ? entry : { ...entry, status: "NEEDS_REVIEW" }));
+        result((request.result as OutboxEntry[]).map((entry) => {
+          const { leaseUntil, ...rest } = entry;
+          const projected: OutboxEntry = leaseUntil === undefined || entry.status !== "FAILED" ? entry
+            : leaseUntil === OUTBOX_PARKED ? { ...rest, parked: true }
+            : { ...rest, nextAttemptAt: leaseUntil };
+          return classified.has(entry.messageId) ? projected : { ...projected, status: "NEEDS_REVIEW" };
+        }));
       });
       request.onsuccess = complete; messages.onsuccess = complete;
     });
@@ -502,7 +507,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
     });
   }
 
-  async function claimNextOutgoing(except: readonly string[] = []): Promise<OutgoingAttempt | null> {
+  async function claimNextOutgoing(except: readonly string[] = [], inOrder = false): Promise<OutgoingAttempt | null> {
     const skip = new Set(except.filter((id) => typeof id === "string" && id.length > 0));
     return transaction("readwrite", (tx, result, guard) => {
       const outbox = tx.objectStore("outbox");
@@ -516,25 +521,29 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
           const left = byId.get(a.messageId), right = byId.get(b.messageId);
           return left && right ? pendingOrder(left, right) : a.messageId.localeCompare(b.messageId);
         });
+        const now = Date.now(), blocked = new Set<string>();
         for (const entry of ordered) {
-        if (skip.has(entry.messageId)) continue;
-        // The server already accepted this row; only its echo may settle it.
-        if (entry.accepted) continue;
-        const now = Date.now();
-        if (entry.status === "SENDING" && (entry.leaseUntil ?? Infinity) > now) {
-          continue;
-        }
           const message = byId.get(entry.messageId);
+          if (entry.status === "FAILED" && entry.leaseUntil !== undefined) {
+            if (entry.leaseUntil === OUTBOX_PARKED) continue;
+            if (entry.leaseUntil > now) {
+              if (message?.messageType) blocked.add(message.conversationId);
+              continue;
+            }
+          }
+          if (entry.accepted) continue;
+          if (entry.status === "SENDING" && (entry.leaseUntil ?? Infinity) > now) {
+            if (inOrder && message?.messageType) blocked.add(message.conversationId);
+            continue;
+          }
+          if (skip.has(entry.messageId) || (message && blocked.has(message.conversationId))) continue;
           if (!message || message.server) throw new Error("Messaging outbox identity conflict");
-          // NULL/absent classification itself is the durable quarantine. Do not
-          // lease or increment attempts; later classified sends must progress.
+          // Unknown classification is itself a durable quarantine.
           if (!message.messageType) continue;
           const token = crypto.randomUUID();
           const attempts = entry.attempts + 1;
           outbox.put({ messageId: entry.messageId, status: "SENDING", attempts, token, leaseUntil: now + LEASE_MS,
             ...(entry.expectedEpoch ? { expectedEpoch: entry.expectedEpoch } : {}) } satisfies OutboxEntry);
-          // A legacy row has no boundary; leaving it absent makes the server
-          // refuse the send instead of this client inventing one for it.
           result({ message: copyReceivedMessage(message), token, attempt: attempts,
             ...(entry.expectedEpoch ? { expectedEpoch: entry.expectedEpoch } : {}) });
           return;
@@ -551,7 +560,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
    * checkpoint. An already accepted, leased, quarantined, echoed or erased row
    * changes nothing and takes no lease.
    */
-  async function claimSubmitted(messageId: string): Promise<SubmitClaim | null> {
+  async function claimSubmitted(messageId: string, freshInOrder = false): Promise<SubmitClaim | null> {
     assertOpen();
     const id = uuid(messageId);
     return transaction<SubmitClaim | null>("readwrite", (tx, result, guard) => {
@@ -561,12 +570,32 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
         // No queued row: the echo already settled it, or it was never admitted.
         if (!entry) { result(null); return; }
         const now = Date.now();
-        if (entry.accepted || (entry.status === "SENDING" && (entry.leaseUntil ?? Infinity) > now)) {
+        if (entry.accepted || (entry.status === "SENDING" && (entry.leaseUntil ?? Infinity) > now)
+          || (entry.status === "FAILED" && (entry.leaseUntil === OUTBOX_PARKED || (entry.leaseUntil ?? 0) > now))
+          || (freshInOrder && (entry.status !== "QUEUED" || entry.attempts !== 0))) {
           result(null); return;
         }
         const messageRequest = tx.objectStore("messages").get(id);
-        messageRequest.onsuccess = guard(() => {
-          visibleMessages(tx, guard, messageRequest.result ? [messageRequest.result as StoredHumanMessage] : [],
+        const entries = freshInOrder ? tx.objectStore("outbox").getAll() : null;
+        let remaining = entries ? 2 : 1;
+        const complete = guard(() => {
+          if (--remaining) return;
+          const stored = messageRequest.result as OrderedMessage | undefined;
+          if (stored && entries) {
+            const pending = new Set((entries.result as OutboxEntry[])
+              .filter((row) => !row.accepted && row.leaseUntil !== OUTBOX_PARKED).map((row) => row.messageId));
+            const parents = tx.objectStore("messages").index("conversation").getAll(stored.conversationId);
+            parents.onsuccess = guard(() => {
+              if ((parents.result as OrderedMessage[]).some((parent) => parent.messageType
+                && pending.has(parent.id) && pendingOrder(parent, stored) < 0)) result(null);
+              else claim(stored);
+            });
+          } else claim(stored);
+        });
+        messageRequest.onsuccess = complete;
+        if (entries) entries.onsuccess = complete;
+        function claim(stored: OrderedMessage | undefined) {
+          visibleMessages(tx, guard, stored ? [stored] : [],
             (visible) => {
               const message = visible[0];
               // Never send a row this device already hides, or one whose
@@ -594,7 +623,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
                 });
               });
             });
-        });
+        }
       });
     });
   }
@@ -636,14 +665,14 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
       const request = outbox.get(id);
       request.onsuccess = guard(() => {
         const entry = request.result as OutboxEntry | undefined;
-        if (!entry || entry.status === "SENDING") { result(false); return; }
-        outbox.put({ messageId: id, status: "QUEUED", attempts: 0, expectedEpoch } satisfies OutboxEntry);
+        if (!entry || entry.status === "SENDING" || (entry.leaseUntil ?? 0) > Date.now()) { result(false); return; }
+        outbox.put({ messageId: id, status: "QUEUED", attempts: entry.attempts, expectedEpoch } satisfies OutboxEntry);
         result(true);
       });
     });
   }
 
-  async function failOutgoing(input: OutgoingAttempt): Promise<boolean> {
+  async function failOutgoing(input: OutgoingAttempt, retryAt?: number | null): Promise<boolean> {
     assertOpen();
     const message = copyReceivedMessage(input.message);
     const token = uuid(input.token);
@@ -665,6 +694,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
         stored.onsuccess = guard(() => {
           if (!stored.result || !sameMessage(stored.result as StoredHumanMessage, message)) throw new Error("Outgoing attempt identity conflict");
           outbox.put({ messageId: message.id, status: "FAILED", attempts: attempt,
+            ...(retryAt === undefined ? {} : { leaseUntil: retryAt ?? OUTBOX_PARKED }),
             ...(entry.expectedEpoch ? { expectedEpoch: entry.expectedEpoch } : {}) } satisfies OutboxEntry);
           result(true);
         });

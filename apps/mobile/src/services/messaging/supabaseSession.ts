@@ -82,8 +82,10 @@ export function createSupabaseMessagingSession(identity: MessagingScope, history
         : sdk.rpc("findback_chat_exchange", {
             p_account_id: accountId, p_device_id: deviceId, p_action: action, p_args: args,
           });
-    const { data, error } = await request.abortSignal(signal);
-    if (error) throw new Error("Chat could not sync. Try again.");
+    const { data, error, status } = await request.abortSignal(signal);
+    if (error) throw Object.assign(new Error("Chat could not sync. Try again."), {
+      code: error.code, serverMessage: error.message, details: error.details, status,
+    });
     // The message is accepted server-side: wake the recipient's devices now
     // instead of waiting for the scheduled dispatch lane. Never awaited and
     // never allowed to fail this send.

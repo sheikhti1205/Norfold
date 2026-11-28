@@ -897,6 +897,53 @@ describe("foreground fast path", () => {
     expect(requestLog).not.toContain("REGISTER");
     expect(runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV]?.mode).toBe("CONNECTED");
   });
+  it.each([
+    { name: "reconciles the open thread when only a parked send remains", queued: false },
+    { name: "lets queued work reconcile and send without touching a parked row", queued: true },
+  ])("$name", async ({ queued }) => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    let gateMark = 0;
+    const detach = runtime.watchMessagingThread(A, CONV);
+    try {
+      await waitForState((state) => {
+        if (state.threadSync?.mode !== "ready") return false;
+        gateMark = requestLog.length;
+        return true;
+      });
+      await vi.waitFor(() => expect(requestLog.slice(gateMark)).toContain("delivery"), { timeout: 3000 });
+      const { history } = boundary.handles[0]!;
+      const parkedId = id(701), queuedId = id(702);
+      const parked = { id: parkedId, conversationId: CONV, authorId: A, recipientId: B, body: "Needs explicit retry" };
+      await history.enqueueOutgoing(parked);
+      const attempt = await history.claimNextOutgoing();
+      expect(attempt?.message.id).toBe(parkedId);
+      expect(await history.failOutgoing(attempt!, null)).toBe(true);
+      const before = (await history.listOutbox())[0];
+      expect(before).toMatchObject({ messageId: parkedId, status: "FAILED", parked: true, attempts: 1 });
+      if (queued) await history.enqueueOutgoing({ ...parked, id: queuedId, body: "Still queued" });
+
+      const revision = runtime.getMessagingRuntimeSnapshot().revision;
+      requestLog.length = 0;
+      // A full refresh resets the gate to checking and would mask the bug.
+      runtime.invalidateMessaging(A);
+      await waitForState((state) => state.revision > revision && requestLog.includes("SYNC"));
+
+      if (queued) {
+        const sendIndex = requestLog.indexOf("SEND");
+        expect(sendIndex).toBeGreaterThan(0);
+        expect(requestLog.slice(0, sendIndex).filter((action) => action === "STATE_SYNC" || action === "HEAD"))
+          .toEqual(["STATE_SYNC", "HEAD"]);
+        expect(sent.map((args) => args.messageId)).toEqual([queuedId]);
+      } else {
+        expect(requestLog).toContain("HEAD");
+        expect(sent).toEqual([]);
+      }
+      const thread = await runtime.readMessagingThreadState(A, CONV);
+      expect(thread.outbox).toEqual([before]);
+      expect(thread.messages).toContainEqual(expect.objectContaining({ id: parkedId, body: parked.body }));
+    } finally { detach(); }
+  });
   it("meets the open thread once for a queued send instead of reconciling it twice", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);

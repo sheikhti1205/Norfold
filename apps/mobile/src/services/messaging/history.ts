@@ -139,6 +139,9 @@ export class MediaParentUnavailableError extends Error {
   }
 }
 
+// Stored in the outbox's existing lease slot while FAILED (and no token is held).
+export const OUTBOX_PARKED = -1;
+
 export interface OutboxEntry {
   messageId: string;
   /** NEEDS_REVIEW is the durable unknown-classification quarantine projected
@@ -148,6 +151,10 @@ export interface OutboxEntry {
   attempts: number;
   token?: string;
   leaseUntil?: number;
+  /** Only on a transient FAILED row: earliest automatic retry, in epoch milliseconds. */
+  nextAttemptAt?: number;
+  /** Only on a terminal FAILED row: explicit retry is required. */
+  parked?: true;
   /** Opaque relationship epoch observed when the send was queued. It is part of
    * the queued intent, not of the message, so a restart cannot re-bind an older
    * send to a newer request/connection boundary. */
@@ -316,10 +323,10 @@ export interface MessagingHistory {
   listOutbox(): Promise<OutboxEntry[]>;
   /**
    * A 60-second durable lease; expired SENDING is eligible after crash/reopen.
-   * `except` lets one flush pass walk past rows it already failed, so a single
-   * undeliverable message cannot starve the rest of the queue.
+   * `inOrder` also holds later messages in a conversation behind a live lease.
+   * Rows in cooldown are skipped and hold later messages in their conversation.
    */
-  claimNextOutgoing(except?: readonly string[]): Promise<OutgoingAttempt | null>;
+  claimNextOutgoing(except?: readonly string[], inOrder?: boolean): Promise<OutgoingAttempt | null>;
   /**
    * The submit lane's single durable turn: claim exactly this row, re-read it as
    * this device sees it, and read the checkpoint of its conversation — all before
@@ -333,7 +340,7 @@ export interface MessagingHistory {
    * consistently refuses the claim, so the lane never sends a row the device has
    * since erased.
    */
-  claimSubmitted(messageId: string): Promise<SubmitClaim | null>;
+  claimSubmitted(messageId: string, freshInOrder?: boolean): Promise<SubmitClaim | null>;
   /**
    * Records that the server accepted this attempt's exact message id, while its
    * authoritative echo is still outstanding. Compare-and-set on the live lease
@@ -350,8 +357,8 @@ export interface MessagingHistory {
    * relationship epoch exists to prevent.
    */
   retryOutgoing(messageId: string, expectedEpoch: string): Promise<boolean>;
-  /** A late failure cannot overwrite a newer attempt or authoritative success. */
-  failOutgoing(attempt: OutgoingAttempt): Promise<boolean>;
+  /** CAS on the current lease. `null` parks, a timestamp backs off, and omitted retains legacy behavior. */
+  failOutgoing(attempt: OutgoingAttempt, retryAt?: number | null): Promise<boolean>;
   /** Requires accepted strict write durability, then transaction completion. Echo confirms sent. */
   persistInbound(envelope: MailboxEnvelope): Promise<PersistenceReceipt>;
   persistInboundAndAck(envelope: MailboxEnvelope, ack: (receipt: PersistenceReceipt) => Promise<void>): Promise<void>;

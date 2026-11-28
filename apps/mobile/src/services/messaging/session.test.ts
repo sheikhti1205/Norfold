@@ -1,10 +1,21 @@
 // @vitest-environment node
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { IDBFactory } from "fake-indexeddb";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openWebMessagingHistory } from "./indexedDbHistory";
+import { openSqliteMessagingHistory, type SqliteDriver, type SqliteValue } from "./sqliteHistory";
 import type { HumanMessage, MailboxEnvelope, MessagingHistory } from "./history";
 import { createMessagingSession, type MessagingRpc } from "./session";
 import { emptyConversationHead, emptyConversationRange } from "./headTestDoubles";
+import { createSupabaseMessagingSession } from "./supabaseSession";
+
+const exchange=vi.hoisted(()=>({rpc:vi.fn()}));
+vi.mock("../supabaseClient",()=>({getSupabase:()=>exchange,getSupabaseBackendUrl:()=>"https://fixture.example",
+ fetchSupabaseFunction:vi.fn()}));
+vi.mock("./deviceEnrollment",()=>({createDeviceEnrollment:()=>({ready:async()=>undefined})}));
 
 const A="00000000-0000-4000-8000-000000000001";
 const B="00000000-0000-4000-8000-000000000002";
@@ -16,7 +27,7 @@ const mailbox=(n:number)=>`00000000-0000-4000-8000-${(500+n).toString(16).padSta
 const scope={accountId:A,deviceId:DEVICE};
 const message:HumanMessage={id:ID,conversationId:CONV,authorId:A,recipientId:B,body:"I found your bag."};
 const handles:MessagingHistory[]=[];
-afterEach(()=>{ for(const h of handles.splice(0)) h.close(); });
+afterEach(()=>{ vi.useRealTimers(); vi.restoreAllMocks(); exchange.rpc.mockReset(); for(const h of handles.splice(0)) h.close(); });
 function serverFor(history: MessagingHistory) {
  let envelope:MailboxEnvelope|null=null;
  let sendFailure:string|null=null; let currentAccount=A; let acknowledged=false;
@@ -61,16 +72,26 @@ describe("human messaging session delivery",()=>{
   expect(await f.history.listOutbox()).toEqual([]);
   expect((await f.history.getMessage(ID))?.body).toBe(message.body);
  });
- it("retains failed sends across reopen and retries the same message identity",async()=>{
+ it("retains the cooldown across reopen, then retries the same message identity",async()=>{
+  vi.useFakeTimers({toFake:["Date"]});
+  const now=1_000_000;
+  vi.setSystemTime(now);
+  vi.spyOn(Math,"random").mockReturnValue(0.5);
   const f=await setup(); await f.session.send(message); f.failSend("Offline");
   await expect(f.session.flush()).rejects.toThrow("Offline");
-  expect((await f.history.listOutbox())[0]?.status).toBe("FAILED");
-  f.session.close();
+  expect((await f.history.listOutbox())[0]).toMatchObject({status:"FAILED",attempts:1,nextAttemptAt:now+1500});
+  await f.session.close();
   const reopened=await openWebMessagingHistory(scope,{indexedDB:f.factory}); handles.push(reopened);
   expect((await reopened.listOutbox())[0]?.messageId).toBe(ID);
   // The durable identity survives and a later session sends the same message.
   const server=serverFor(reopened);
   const retry=createMessagingSession(scope,reopened,server.rpc);
+  vi.setSystemTime(now+1499);
+  await expect(retry.flush()).rejects.toThrow("Some messages could not send");
+  expect(await reopened.claimNextOutgoing()).toBeNull();
+  expect(await reopened.claimSubmitted(ID)).toBeNull();
+  expect(server.acked()).toBe(false);
+  vi.setSystemTime(now+1500);
   await retry.flush();
   expect(server.acked()).toBe(true);
   expect(await reopened.listOutbox()).toEqual([]);
@@ -143,9 +164,10 @@ describe("human messaging session delivery",()=>{
   expect(calls).toEqual([expect.objectContaining({messageId:ID,replyToId:REPLY})]);
   expect((await history.getMessage(ID))?.replyToId).toBe(REPLY);
  });
- it("does not starve the queue behind a refused boundary and recovers it only on explicit retry",async()=>{
+ it("stops a five-message burst at its first permanent refusal and rebinds only on explicit retry",async()=>{
   const EPOCH_A="a".repeat(64), EPOCH_B="b".repeat(64);
-  const SECOND="00000000-0000-4000-8000-000000000009";
+  const ids=[ID,mailbox(4),mailbox(3),mailbox(2),mailbox(1)];
+  const sends:string[]=[];
   const factory=new IDBFactory();
   const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
   const boundary=(epoch:string,revision:number)=>({conversationId:CONV,peerId:B,mode:"CONNECTED" as const,
@@ -158,39 +180,41 @@ describe("human messaging session delivery",()=>{
      if(input.action==="SEND"){
     const args=input.args as {messageId:string;expectedEpoch?:string;body:string};
     // The server refuses intent composed at a boundary that has since moved.
-    if(args.expectedEpoch!==EPOCH_B) throw new Error("Relationship boundary moved");
+    sends.push(args.messageId);
+    if(args.messageId===ID && args.expectedEpoch!==EPOCH_B) {
+     throw Object.assign(new Error("Relationship boundary moved"),{code:"42501"});
+    }
     sequence+=1;
-    envelopes.set(args.messageId,{...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:args.messageId,
+    envelopes.set(args.messageId,{...scope,mailboxId:mailbox(sequence),event:{kind:"TEXT",eventId:args.messageId,
      sequence,message:{id:args.messageId,conversationId:CONV,authorId:A,recipientId:B,body:args.body}}});
     return args.messageId;
    }
    if(input.action==="SYNC") return [...envelopes.values()];
    if(input.action==="STATE_SYNC") return [];
-   if(input.action==="ACK") return null;
+   if(input.action==="ACK"){
+    for(const [id,entry] of envelopes) if(entry.mailboxId===input.args.mailboxId) envelopes.delete(id);
+    return null;
+   }
    return null;
   };
   const session=createMessagingSession(scope,history,rpc);
-  await session.send(message);
-  await session.send({...message,id:SECOND,body:"Second"});
-  // One pass must attempt both rows: the refused one may not monopolise the queue.
+  for(const id of ids) await session.send({...message,id});
   await expect(session.flush()).rejects.toThrow("Relationship boundary moved");
-  expect(await history.listOutbox()).toEqual([
-   {messageId:ID,status:"FAILED",attempts:1,expectedEpoch:EPOCH_A},
-   {messageId:SECOND,status:"FAILED",attempts:1,expectedEpoch:EPOCH_A},
-  ]);
-  // The sync that delivered the new boundary does not, by itself, resend anything.
+  expect(sends).toEqual([ID]);
+  const rows=new Map((await history.listOutbox()).map(row=>[row.messageId,row]));
+  expect(rows.get(ID)).toMatchObject({status:"FAILED",attempts:1,parked:true,expectedEpoch:EPOCH_A});
+  expect((await history.listMessages(CONV)).map(row=>row.id)).toEqual(ids);
+  for(const id of ids.slice(1)) expect(rows.get(id)).toMatchObject({status:"QUEUED",attempts:0,expectedEpoch:EPOCH_A});
   await history.cacheConversation(boundary(EPOCH_B,2));
-  await expect(session.flush()).rejects.toThrow("Relationship boundary moved");
-  expect((await history.listOutbox()).find((row)=>row.messageId===ID)?.expectedEpoch).toBe(EPOCH_A);
-  // Only the human retry re-binds the queued intent to the boundary they see now.
+  await session.flush();
+  expect(sends).toEqual(ids);
+  expect((await history.listOutbox())[0]).toMatchObject({messageId:ID,attempts:1,parked:true,expectedEpoch:EPOCH_A});
   await session.retryOutgoing(ID);
-  expect((await history.listOutbox()).find((row)=>row.messageId===ID)?.expectedEpoch).toBe(EPOCH_B);
-  // The re-bound row delivers; the still-stale one keeps its own boundary.
-  await expect(session.flush()).rejects.toThrow("Relationship boundary moved");
+  expect((await history.listOutbox())[0]).toMatchObject({messageId:ID,status:"QUEUED",attempts:1,expectedEpoch:EPOCH_B});
+  await session.flush();
+  expect(sends).toEqual([...ids,ID]);
   expect((await history.getMessage(ID))?.server).toMatchObject({eventId:ID});
-  expect(await history.listOutbox()).toEqual([
-   {messageId:SECOND,status:"FAILED",attempts:3,expectedEpoch:EPOCH_A},
-  ]);
+  expect(await history.listOutbox()).toEqual([]);
  });
  it("settles one state read for one send instead of repeating it at every step",async()=>{
   const factory=new IDBFactory();
@@ -286,7 +310,9 @@ describe("human messaging session delivery",()=>{
     heads.push((args.expectedHead as {position:number}).position);
     // The gateway refuses a head that no longer matches the live one, ignoring
     // only the server instant.
-    if(identity(args.expectedHead)!==identity(liveHead())) throw new Error("Chat could not sync. Try again.");
+    if(identity(args.expectedHead)!==identity(liveHead())) {
+     throw Object.assign(new Error("Chat could not sync. Try again."),{code:"40001"});
+    }
     return args.messageId;
    }
    return null;
@@ -306,7 +332,9 @@ describe("human messaging session delivery",()=>{
   expect(heads).toEqual([0,1]);
   expect((await history.listOutbox())[0]).toMatchObject({messageId:ID,status:"SENDING"});
  });
- it("keeps one attempt and the ordinary failure path when the refusal is not a stale head",async()=>{
+ it("does not read HEAD or retry immediately on an unclassified submit failure",async()=>{
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(1_000_000);
   const factory=new IDBFactory();
   const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
   const actions:string[]=[]; let refuse=true; const envelopes=new Map<string,MailboxEnvelope>();
@@ -331,17 +359,16 @@ describe("human messaging session delivery",()=>{
   await session.send(message);
   actions.length=0;
   await expect(session.sendNow(CONV,ID)).rejects.toThrow("Chat could not sync. Try again.");
-  // The head this device holds is still the live one, so this was not staleness:
-  // the lane does not resend, and the row takes the ordinary failure path.
-  expect(actions).toEqual(["SEND","HEAD"]);
-  expect((await history.listOutbox())[0]).toMatchObject({messageId:ID,status:"FAILED",attempts:1});
-  // The durable outbox is still the retry record: the background pass drains it.
+  expect(actions).toEqual(["SEND"]);
+  const failed=(await history.listOutbox())[0];
+  expect(failed).toMatchObject({messageId:ID,status:"FAILED",attempts:1,nextAttemptAt:expect.any(Number)});
   refuse=false;
+  vi.setSystemTime(failed!.nextAttemptAt!);
   await session.flush();
   expect(await history.listOutbox()).toEqual([]);
   expect((await history.getMessage(ID))?.server).toMatchObject({eventId:ID});
  });
- it("claims only the submitted row and leaves the rest of the queue to the pass",async()=>{
+ it("does not let the submit lane overtake an earlier queued row",async()=>{
   const SECOND="00000000-0000-4000-8000-00000000000c";
   const factory=new IDBFactory();
   const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
@@ -370,15 +397,12 @@ describe("human messaging session delivery",()=>{
   await session.sendNow(CONV,SECOND);
   const rows=async()=>new Map((await history.listOutbox())
    .map((row)=>[row.messageId,{status:row.status,attempts:row.attempts}] as const));
-  // The submitted row is the one claimable row for this lane; the older row keeps
-  // its place in the queue instead of being leased and abandoned.
   expect(await rows()).toEqual(new Map([[ID,{status:"QUEUED",attempts:0}],
-   [SECOND,{status:"SENDING",attempts:1}]]));
-  // One background pass then drains both, settling the lease the lane left.
+   [SECOND,{status:"QUEUED",attempts:0}]]));
   await session.flush();
   expect(await rows()).toEqual(new Map());
   expect((await history.getMessage(ID))?.server).toMatchObject({eventId:ID});
-  expect((await history.getMessage(SECOND))?.server).toMatchObject({eventId:SECOND});
+  expect((await history.getMessage(SECOND))?.server).toEqual({eventId:SECOND,sequence:2});
  });
  /** Every history call and every RPC action land on one timeline, so a test can
   * prove the order of durable turns against the wire instead of timing it. */
@@ -494,6 +518,306 @@ describe("human messaging session delivery",()=>{
   expect((await history.getMessage(ID))?.server).toEqual({eventId:ID,sequence:1});
   expect((await history.listMessages(CONV)).filter(row=>row.id===ID)).toHaveLength(1);
   expect(await history.markOutgoingAccepted(attempt)).toBe(false);
+ });
+ it("recovers one accepted send after a crash before its echo without sending it again",async()=>{
+  // Simulated crash window only: close() aborts an in-process session, its
+  // IndexedDB handle and any request, and fake-indexeddb is memory-backed. This
+  // is not a real process kill, a real gateway or a power-loss durability proof.
+  const factory=new IDBFactory();
+  let sends=0, acks=0, delivered=0; let envelope:MailboxEnvelope|null=null;
+  const sendLog:string[]=[];
+  let ackSawDurable=false, ackOutboxRows=-1; let ackHistory:MessagingHistory|null=null;
+  const rpc:MessagingRpc=async(input)=>{
+   if(input.accountId!==A) throw new Error("Session changed");
+   if(input.action==="REGISTER"||input.action==="VIEWS") return [];
+   if(input.action==="HEAD") return emptyConversationHead(A,input.args.conversationId as string);
+   if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
+   if(input.action==="STATE_SYNC") return [];
+   if(input.action==="SEND"){
+    sends+=1;
+    // Record every wire attempt before it can be refused or swallowed.
+    sendLog.push((input.args as {messageId:string}).messageId);
+    if(sends>1) throw new Error("Duplicate SEND");
+    envelope={...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
+    return ID;
+   }
+   // The accepted mailbox row is a durable fixture entry, not a freshness- or
+   // expiry-bound page: SYNC serves it at any clock, and persistInbound applies
+   // no wall-clock freshness check.
+   if(input.action==="SYNC"){ if(envelope) delivered+=1; return envelope?[envelope]:[]; }
+   if(input.action==="ACK"){
+    // The fake server may discard only what durable storage already exposes.
+    const durable=await ackHistory!.getMessage(ID);
+    ackSawDurable=durable?.server?.eventId===ID;
+    ackOutboxRows=(await ackHistory!.listOutbox()).length;
+    acks+=1; envelope=null; return null;
+   }
+   return null;
+  };
+  // First session: the production submit path (sendMessagingText: session.send,
+  // sendNow) leaves exactly one SEND accepted and exits before any flush/sync.
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const first=createMessagingSession(scope,history,rpc);
+  await first.start("web");
+  await first.reconcileConversation(CONV);
+  await first.send(message);
+  await first.sendNow(CONV,ID);
+  expect(sends).toBe(1);
+  expect(sendLog).toEqual([ID]);
+  expect(acks).toBe(0);
+  const accepted=(await history.listOutbox())[0];
+  expect(accepted).toMatchObject({messageId:ID,status:"SENDING",attempts:1,accepted:true});
+  // The exact persisted lease, not a guessed one: recovery must start after it.
+  const leaseUntil=accepted?.leaseUntil;
+  expect(typeof leaseUntil).toBe("number");
+  expect(Number.isSafeInteger(leaseUntil)).toBe(true);
+  expect(leaseUntil).toBeGreaterThan(Date.now());
+  expect((await history.getMessage(ID))?.server).toBeUndefined();
+  await first.close();
+  // Reopen the same durable factory/account/installation: acceptance survived,
+  // the server identity did not, and no echo was ever applied.
+  const reopened=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(reopened);
+  ackHistory=reopened;
+  const persisted=(await reopened.listOutbox())[0];
+  expect(persisted).toMatchObject({messageId:ID,status:"SENDING",attempts:1,accepted:true});
+  expect(persisted?.leaseUntil).toBe(leaseUntil);
+  expect((await reopened.getMessage(ID))?.server).toBeUndefined();
+  // Production recovery equivalent: runtime.ts requestRefresh("full") startup
+  // pass: session.start(platform), refreshConversations(), flush() (whose
+  // mailbox sync settles the accepted row), then the bounded sync() drain. No
+  // active thread is open, so this pass has no separate thread read.
+  const recovered=createMessagingSession(scope,reopened,rpc);
+  // Fake only Date, past the exact persisted lease: IndexedDB's async events
+  // stay real, and the still-live lease can no longer be what blocks a resend.
+  // The accepted flag alone must stop the lane. Restored on every path.
+  vi.useFakeTimers({toFake:["Date"]});
+  try {
+   vi.setSystemTime(leaseUntil!+1);
+   await recovered.start("web");
+   await recovered.refreshConversations();
+   expect(await recovered.flush()).toEqual({sync:1});
+   for(let page=0;page<10;page++) if(await recovered.sync()<100) break;
+  } finally { vi.useRealTimers(); }
+  // Wire evidence independent of how a duplicate error would be surfaced: the
+  // only SEND the server ever saw is the first session's one attempt.
+  expect(sendLog).toEqual([ID]);
+  expect(sends).toBe(1);
+  expect(acks).toBe(1);
+  // The accepted mailbox row was still served once to the pass after the clock
+  // moved past the lease, so its fixture persistence has no wall-clock expiry.
+  expect(delivered).toBe(1);
+  // That one ACK ran only after the committed echo was readable and the durable
+  // outbox row was already gone.
+  expect(ackSawDurable).toBe(true);
+  expect(ackOutboxRows).toBe(0);
+  expect(await reopened.listOutbox()).toEqual([]);
+  expect(await reopened.listMessages(CONV)).toEqual([expect.objectContaining({
+   id:ID,body:message.body,server:{eventId:ID,sequence:1}})]);
+ });
+ it("rereads HEAD once after 40001, retries the same id once, then stays parked after reopen",async()=>{
+  const f=await setup();
+  const calls:Array<[string,unknown,unknown]>=[];
+  let revision=0;
+  const rpc:MessagingRpc=async({action,args})=>{
+   if(action==="HEAD"){
+    calls.push([action,++revision,null]);
+    return {...emptyConversationHead(A,CONV),revision};
+   }
+   if(action==="CONVERSATION_SYNC") return emptyConversationRange(args.head);
+   if(action==="STATE_SYNC"||action==="SYNC") return [];
+   if(action==="SEND"){
+    calls.push([action,args.messageId,(args.expectedHead as {revision:number}).revision]);
+    throw Object.assign(new Error("Conversation changed"),{code:"40001"});
+   }
+   return null;
+  };
+  const session=createMessagingSession(scope,f.history,rpc);
+  await session.send(message);
+  await expect(session.flush()).rejects.toThrow("Conversation changed");
+  expect(calls).toEqual([["HEAD",1,null],["SEND",ID,1],["HEAD",2,null],["SEND",ID,2]]);
+  expect(await f.history.listOutbox()).toEqual([{messageId:ID,status:"FAILED",attempts:1,parked:true}]);
+  await session.close();
+  const reopened=await openWebMessagingHistory(scope,{indexedDB:f.factory}); handles.push(reopened);
+  const resumed=createMessagingSession(scope,reopened,rpc);
+  await resumed.sendNow(CONV,ID);
+  await resumed.flush();
+  expect(calls).toHaveLength(4);
+  expect((await reopened.listOutbox())[0]?.parked).toBe(true);
+ });
+ it("skips a cooling row and its same-thread successor, then reclaims in enqueue order",async()=>{
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(1_000_000);
+  vi.spyOn(Math,"random").mockReturnValue(0.5);
+  const f=await setup();
+  const other={...message,id:mailbox(2),conversationId:mailbox(3)};
+  const later={...message,id:mailbox(1)};
+  const inbox=new Map<string,MailboxEnvelope>();
+  const sends:string[]=[];
+  let sequence=0;
+  const session=createMessagingSession(scope,f.history,async({action,args})=>{
+   if(action==="HEAD") return emptyConversationHead(A,args.conversationId as string);
+   if(action==="CONVERSATION_SYNC") return emptyConversationRange(args.head);
+   if(action==="STATE_SYNC") return [];
+   if(action==="SYNC") return [...inbox.values()];
+   if(action==="ACK"){ inbox.delete(args.mailboxId as string); return null; }
+   if(action!=="SEND") return null;
+   const sent=[message,later,other].find(row=>row.id===args.messageId)!;
+   sends.push(sent.id);
+   if(sends.length===1) throw Object.assign(new Error("Pool timeout"),{code:"PGRST003",status:504});
+   sequence++;
+   const mailboxId=mailbox(20+sequence);
+   inbox.set(mailboxId,{...scope,mailboxId,event:{kind:"TEXT",eventId:sent.id,sequence,message:sent}});
+   return sent.id;
+  });
+  await session.send(message); await session.send(later); await session.send(other);
+  await expect(session.flush()).rejects.toThrow("Pool timeout");
+  expect(sends).toEqual([ID]);
+  vi.setSystemTime(1_001_499);
+  await session.sendNow(CONV,later.id);
+  await expect(session.flush()).rejects.toThrow("Some messages could not send");
+  expect(sends).toEqual([ID,other.id]);
+  const before=new Map((await f.history.listOutbox()).map(row=>[row.messageId,row]));
+  expect(before.get(ID)).toMatchObject({attempts:1,nextAttemptAt:1_001_500});
+  expect(before.get(later.id)).toMatchObject({status:"QUEUED",attempts:0});
+  vi.setSystemTime(1_001_500);
+  await session.flush();
+  expect(sends).toEqual([ID,other.id,ID,later.id]);
+  expect(await f.history.listOutbox()).toEqual([]);
+ });
+ it("honors SQLite cooldown and park state across reopen in both claim paths",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"norfold-outbox-"));
+  let now=1_000_000;
+  const open=async()=>{
+   const db=new DatabaseSync(join(dir,"history.db"));
+   const driver:SqliteDriver={
+    exec:sql=>db.exec(sql),
+    all:<T>(sql:string,params:readonly SqliteValue[]=[])=>db.prepare(sql).all(...params) as T[],
+    run:(sql,params=[])=>Number(db.prepare(sql).run(...params).changes),
+    close:()=>db.close(),
+   };
+   return openSqliteMessagingHistory(driver,scope,{now:()=>now});
+  };
+  let history:MessagingHistory|undefined;
+  try {
+   history=await open();
+   const later=mailbox(1);
+   await history.enqueueOutgoing(message);
+   await history.enqueueOutgoing({...message,id:later});
+   const first=(await history.claimNextOutgoing())!;
+   expect(first.message.id).toBe(ID);
+   expect(await history.failOutgoing(first,now+1500)).toBe(true);
+   await history.close();
+   history=undefined;
+   history=await open();
+   now+=1499;
+   expect(await history.claimSubmitted(ID)).toBeNull();
+   expect(await history.claimSubmitted(later,true)).toBeNull();
+   expect(await history.claimNextOutgoing()).toBeNull();
+   now++;
+   const retry=(await history.claimNextOutgoing())!;
+   expect(retry).toMatchObject({message:{id:ID},attempt:2});
+   expect(await history.failOutgoing(retry,null)).toBe(true);
+   expect(await history.claimSubmitted(ID)).toBeNull();
+   expect((await history.claimNextOutgoing())?.message.id).toBe(later);
+   expect((await history.listOutbox()).find(row=>row.messageId===ID)).toMatchObject({status:"FAILED",attempts:2,parked:true});
+  } finally {
+   await history?.close();
+   rmSync(dir,{recursive:true,force:true});
+  }
+ });
+ it("serializes concurrent submit and flush without resending an accepted message",async()=>{
+  const f=await setup();
+  const second=mailbox(1);
+  const calls:unknown[]=[];
+  let enter!:()=>void, release!:()=>void;
+  const entered=new Promise<void>(resolve=>{enter=resolve;});
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  let active=0, peak=0;
+  const session=createMessagingSession(scope,f.history,async(input)=>{
+   if(input.action!=="SEND") return f.rpc(input);
+   calls.push(input.args.messageId);
+   peak=Math.max(peak,++active);
+   try {
+    if(input.args.messageId===ID){ enter(); await held; }
+    return input.args.messageId;
+   } finally { active--; }
+  });
+  await session.send(message); await session.send({...message,id:second});
+  const first=session.sendNow(CONV,ID);
+  await entered;
+  const overlapping=[session.flush(),session.sendNow(CONV,ID),session.sendNow(CONV,second)];
+  try {
+   // Let claims queued before this read run while the original RPC is held.
+   const rows=await f.history.listOutbox();
+   expect(rows.find(row=>row.messageId===second)).toMatchObject({status:"QUEUED",attempts:0});
+   expect(calls).toEqual([ID]);
+  } finally { release(); }
+  await Promise.all([first,...overlapping]);
+  await session.flush();
+  expect(peak).toBe(1);
+  expect(calls).toEqual([ID,second]);
+  expect((await f.history.listOutbox()).filter(row=>row.accepted)).toHaveLength(2);
+ });
+ it.each([true,false])("does not resend a committed id after a lost reply (body available: %s)",async(available)=>{
+  vi.useFakeTimers({toFake:["Date"]}); vi.setSystemTime(1_000_000);
+  const f=await setup();
+  let committed=false;
+  const sends:unknown[]=[];
+  const initial=emptyConversationHead(A,CONV);
+  const head={...initial,revision:2,position:1,messageHead:1};
+  const envelope:MailboxEnvelope={...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
+  const session=createMessagingSession(scope,f.history,async({action,args})=>{
+   if(action==="HEAD") return committed ? head : initial;
+   if(action==="CONVERSATION_SYNC") return committed ? {head,afterPosition:0,throughPosition:1,entries:[{
+    kind:"MESSAGE",position:1,sourceId:ID,messageId:ID,publishedAt:900,
+    ...(available ? {envelope} : {disposition:"UNAVAILABLE"}),
+   }]} : emptyConversationRange(args.head);
+   if(action==="STATE_SYNC"||action==="SYNC") return [];
+   if(action==="SEND"){
+    sends.push(args.messageId);
+    committed=true;
+    throw new TypeError("Response lost after commit");
+   }
+   return null;
+  });
+  await session.send(message);
+  await expect(session.flush()).rejects.toThrow("Response lost after commit");
+  const failed=(await f.history.listOutbox())[0];
+  vi.setSystemTime(failed!.nextAttemptAt!);
+  await session.flush();
+  await session.sendNow(CONV,ID);
+  expect(sends).toEqual([ID]);
+  if(available) expect((await f.history.getMessage(ID))?.server).toEqual({eventId:ID,sequence:1});
+  else expect((await f.history.listOutbox())[0]).toMatchObject({messageId:ID,accepted:true});
+ });
+ it.each([
+  {code:"55P03",status:400,parked:false}, {code:"PGRST003",status:504,parked:false},
+  {code:"",status:502,parked:false}, {code:"",status:503,parked:false},
+  {code:"42501",status:400,parked:true}, {code:"22023",status:400,parked:true},
+  {code:"23505",status:409,parked:true},
+ ])("classifies Supabase body $code (HTTP $status) without changing the UI error",async({code,status,parked})=>{
+  vi.useFakeTimers({toFake:["Date"]}); vi.setSystemTime(1_000_000);
+  const f=await setup();
+  const actions:unknown[]=[];
+  exchange.rpc.mockImplementation((_name:string,input:{p_action:string;p_args:{head?:unknown}})=>({
+   abortSignal:async()=>{
+    actions.push(input.p_action);
+    if(input.p_action==="SEND") return {data:null,status,error:{code,message:"Server refusal",details:"Fixture details"}};
+    const data=input.p_action==="HEAD" ? emptyConversationHead(A,CONV)
+     : input.p_action==="CONVERSATION_SYNC" ? emptyConversationRange(input.p_args.head) : [];
+    return {data,error:null,status:200};
+   },
+  }));
+  const session=createSupabaseMessagingSession(scope,f.history,{sessionId:DEVICE,platform:"web"});
+  await session.send(message);
+  await expect(session.flush()).rejects.toMatchObject({message:"Chat could not sync. Try again.",
+   code,serverMessage:"Server refusal",details:"Fixture details",status});
+  const row=(await f.history.listOutbox())[0];
+  expect(row).toMatchObject({messageId:ID,status:"FAILED",attempts:1});
+  expect(row?.parked===true).toBe(parked);
+  if(!parked) expect(row?.nextAttemptAt).toBeGreaterThan(Date.now());
+  expect(actions.filter(action=>action==="SEND")).toHaveLength(1);
+  expect(actions.filter(action=>action==="HEAD")).toHaveLength(1);
  });
  it("releases the lease when the lane's attempt never becomes a send",async()=>{
   const f=await setup();

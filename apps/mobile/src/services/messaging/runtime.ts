@@ -277,17 +277,16 @@ function invalidateAuthority(owner: Owner, options?: { keepDisplay?: boolean }) 
  * True when this pass's flush will meet the open thread before any SEND: the
  * thread already holds a settled gate and a claimable row is queued for it.
  * Flush reconciles that conversation itself, so repeating the state/HEAD read
- * here would only re-publish the gate the reader already has. A thread with no
- * settled gate, with only a leased or unclassified row, or with no queued row at
- * all keeps the read-path reconcile.
+ * here would only re-publish the gate the reader already has. With no settled
+ * gate or no dispatchable row, keep the read-path reconcile.
  */
 async function flushMeetsActiveThread(owner: Owner): Promise<boolean> {
   const thread = owner.activeThread, gate = snapshot.threadSync;
   if (!thread || !gate || gate.conversationId !== thread.conversationId || gate.mode !== "ready") return false;
   const now = Date.now();
   for (const row of await owner.handle.history.listOutbox()) {
-    // The rows claimNextOutgoing will actually dispatch: a live lease or an
-    // unclassified parent is durable quarantine, not work this pass performs.
+    if (row.parked || row.accepted || row.status === "NEEDS_REVIEW") continue;
+    if (row.status === "FAILED" && (row.nextAttemptAt ?? 0) > now) continue;
     if (row.status === "SENDING" && (row.leaseUntil ?? Infinity) > now) continue;
     const message = await owner.handle.history.getMessage(row.messageId);
     if (!message || message.server || !message.messageType) continue;

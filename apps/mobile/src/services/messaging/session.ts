@@ -1,4 +1,4 @@
-import type { HumanMessage, MessageType, MessagingHistory, MessagingScope, OutgoingAttempt, StoredHumanMessage } from "./history";
+import type { HumanMessage, MessageType, MessagingHistory, MessagingScope, OutboxEntry, OutgoingAttempt, StoredHumanMessage } from "./history";
 import { copyContextMessage, copyLocationMessage, copyMediaMessage, copyOutgoingMessage, copyMessage, positiveSequence, uuid } from "./validation";
 import { copyMailboxEnvelope as mailbox } from "./mailbox";
 import { assessConversationHead, copyConversationHead, type ConversationGate, type ConversationHead } from "./conversationHead";
@@ -26,15 +26,35 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-/**
- * The fields the server compares when it accepts a SEND. A head that moved
- * since this device applied it is the one refusal a resend can repair.
- */
-function headMoved(applied: ConversationHead, live: ConversationHead): boolean {
-  return applied.accountId !== live.accountId || applied.conversationId !== live.conversationId
-    || applied.streamId !== live.streamId || applied.epoch !== live.epoch || applied.revision !== live.revision
-    || applied.position !== live.position || applied.messageHead !== live.messageHead
-    || applied.stateHead !== live.stateHead;
+const sendTails = new Map<string, Promise<unknown>>();
+
+class RepeatedStaleSend {
+  constructor(readonly error: unknown) {}
+}
+
+function errorCode(error: unknown): unknown {
+  return error && typeof error === "object" && "code" in error ? error.code : undefined;
+}
+
+function outgoingRetryAt(error: unknown, attempt: number): number | null {
+  if (error instanceof RepeatedStaleSend) return null;
+  const code = errorCode(error);
+  if (typeof code === "string" && /^23[0-9A-Z]{3}$/.test(code)) return null;
+  switch (code) {
+    case "42501":
+    case "22023": return null;
+    case "55P03":
+    case "PGRST003":
+    // Network errors, 5xx and unknown responses without a permanent body code.
+    default: {
+      const ceiling = Math.min(30_000, 2_000 * 2 ** Math.min(attempt - 1, 4));
+      return Date.now() + Math.floor(ceiling * (0.5 + Math.random() / 2));
+    }
+  }
+}
+
+function outgoingNeedsWake(row: OutboxEntry): boolean {
+  return (row.status === "FAILED" && row.nextAttemptAt !== undefined) || (row.status === "SENDING" && !row.accepted);
 }
 
 /**
@@ -58,6 +78,19 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
    */
   let statePass: { synced: boolean } | null = null;
   const assertOpen = () => { if (controller.signal.aborted) throw new Error("Messaging session closed"); };
+  const withOutgoingTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const key = `findback-messaging-send:${scope.accountId}:${scope.deviceId}`;
+    const run = () => { assertOpen(); return work(); };
+    // Hold the turn from claim through acceptance/failure, even if the durable
+    // crash-recovery lease expires while this request is still in flight.
+    const locks = globalThis.navigator?.locks;
+    if (locks) return locks.request(key, { mode: "exclusive", signal: controller.signal }, run);
+    const next = (sendTails.get(key) ?? Promise.resolve()).then(run);
+    const tail = next.catch(() => undefined);
+    sendTails.set(key, tail);
+    void tail.then(() => { if (sendTails.get(key) === tail) sendTails.delete(key); });
+    return next;
+  };
   const prepare = async () => { assertOpen(); await admission?.(controller.signal); assertOpen(); };
   const mediaUnavailable = () => new Error("Photo could not sync. Try again.");
   /**
@@ -187,14 +220,18 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     }
     return envelopes.length;
   };
+  const readHead = async (id: string) => {
+    const head = copyConversationHead(await call("HEAD", { conversationId: id }));
+    if (head.accountId !== scope.accountId || head.conversationId !== id) throw new Error("Invalid conversation scope");
+    return head;
+  };
   const reconcileConversation = async (conversationId: string, onGate?: (gate: ConversationGate) => void,
     reusePassState = false) => {
     const id = uuid(conversationId);
     // Surviving-account suppression precedes thread repair, even if the peer or
     // conversation no longer exists and therefore cannot supply a readable HEAD.
     await syncState(reusePassState); assertOpen();
-    const head = copyConversationHead(await call("HEAD", { conversationId: id }));
-    if (head.accountId !== scope.accountId || head.conversationId !== id) throw new Error("Invalid conversation scope");
+    const head = await readHead(id);
     const checkpoint = await history.getConversationCheckpoint(id); assertOpen();
     const gate = assessConversationHead(checkpoint, head);
     onGate?.(gate);
@@ -288,12 +325,6 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       throw new Error("Message is no longer pending");
     }
   };
-  /** The pass's own read: it claims in one turn and sends in a later one. */
-  const stillPending = async (message: HumanMessage) => {
-    const live = await history.getMessage(message.id);
-    assertOpen();
-    assertStillPending(message, live);
-  };
   const sendWire = (kind: MessageType, message: HumanMessage, attempt: OutgoingAttempt,
     expectedHead: ConversationHead) => ({
     conversationId: message.conversationId, recipientId: message.recipientId,
@@ -313,13 +344,34 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
   const dispatch = async (kind: MessageType, message: HumanMessage, hasMedia: boolean,
     attempt: OutgoingAttempt, expectedHead: ConversationHead,
     claimed: StoredHumanMessage | null | undefined = undefined) => {
-    // `claimed` is the row the submit lane's single claim turn already re-read;
-    // omitted, this reads the row again the way the pass always has.
-    if (claimed === undefined) await stillPending(message);
-    else assertStillPending(message, claimed);
-    if (hasMedia) mediaContext().live();
-    const accepted = await call("SEND", sendWire(kind, message, attempt, expectedHead));
-    if (accepted !== message.id) throw new Error("Invalid messaging acknowledgement");
+    const send = async (head: ConversationHead, live: StoredHumanMessage | null) => {
+      assertStillPending(message, live);
+      if (hasMedia) mediaContext().live();
+      const accepted = await call("SEND", sendWire(kind, message, attempt, head));
+      if (accepted !== message.id) throw new Error("Invalid messaging acknowledgement");
+    };
+    const live = claimed === undefined ? await history.getMessage(message.id) : claimed;
+    assertOpen();
+    if (live?.server) return;
+    try {
+      await send(expectedHead, live);
+    } catch (error) {
+      if (errorCode(error) !== "40001") throw error;
+      const fresh = await readHead(message.conversationId);
+      const pending = await history.getMessage(message.id);
+      assertOpen();
+      if (pending?.server) return;
+      try {
+        await send(fresh, pending);
+      } catch (retryError) {
+        if (errorCode(retryError) === "40001") throw new RepeatedStaleSend(retryError);
+        throw retryError;
+      }
+    }
+  };
+  const failAttempt = async (attempt: OutgoingAttempt, error: unknown): Promise<never> => {
+    await history.failOutgoing(attempt, outgoingRetryAt(error, attempt.attempt));
+    throw error instanceof RepeatedStaleSend ? error.error : error;
   };
   /**
    * Moves the durable outbox and settles its echoes.
@@ -341,30 +393,33 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       statePass = { synced: false };
       let settled: number | null = null;
       await syncState();
-      // One undeliverable row must not starve the rest of the queue: a refused
-      // stale boundary is a permanent failure until the user retries it, and
-      // every later message would otherwise wait behind it forever.
-      const failed: string[] = [];
-      let firstError: unknown;
       while (true) {
-        const attempt = await history.claimNextOutgoing(failed);
-        if (!attempt) break;
-        try {
-          const { kind, message, hasMedia } = await outbound(attempt);
-          // This pass already applied account state, so the thread repair reads
-          // the HEAD it is gated on instead of re-ACKing and re-syncing first.
-          const expectedHead = await reconcileConversation(message.conversationId, undefined, true);
-          await dispatch(kind, message, hasMedia, attempt, expectedHead);
-        } catch (error) {
-          await history.failOutgoing(attempt);
-          failed.push(attempt.message.id);
-          firstError ??= error;
-          continue;
-        }
-        // The server accepted this exact identity. Record that knowledge before
-        // the echo so the row is presented as sent from acceptance, not from the
-        // later sync; the echo still removes the entry and owns the identity.
-        await history.markOutgoingAccepted(attempt);
+        const processed = await withOutgoingTurn(async () => {
+          const attempt = await history.claimNextOutgoing(undefined, true);
+          if (!attempt) return false;
+          try {
+            const expectedHead = await reconcileConversation(attempt.message.conversationId, undefined, true);
+            // Recovery first checks authoritative history: a lost HTTP reply
+            // must not resend a message the prefix already settled.
+            const unavailable = attempt.attempt > 1
+              && (await history.listConversationUnavailable(attempt.message.conversationId))
+                .some((entry) => entry.streamId === expectedHead.streamId && entry.sourceId === attempt.message.id
+                  && entry.messageId === attempt.message.id
+                  && entry.position <= expectedHead.position);
+            const live = await history.getMessage(attempt.message.id);
+            if (!live?.server && !unavailable) {
+              const { kind, message, hasMedia } = await outbound(attempt);
+              await dispatch(kind, message, hasMedia, attempt, expectedHead, hasMedia ? undefined : live);
+            }
+          } catch (error) {
+            // Budget: one failed row per pass. A later wake can progress past
+            // a parked row without pushing this whole burst through a refusal.
+            return failAttempt(attempt, error);
+          }
+          await history.markOutgoingAccepted(attempt);
+          return true;
+        });
+        if (!processed) break;
         // Echo persistence, not the HTTP result, removes the durable outbox entry.
         settled = await sync(undefined, true);
       }
@@ -372,10 +427,13 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       // mailbox even while the durable outbox lease remains active. A pass that
       // already settled its last echo, and left nothing behind, has nothing to
       // fetch: the caller's own read then waits for the next wake instead.
-      if ((await history.listOutbox()).length > 0) settled = await sync(undefined, true);
-      // The queue drained as far as it can; surface the first real failure so
-      // callers still see the error contract they test against.
-      if (firstError) throw firstError;
+      const remaining = await history.listOutbox();
+      if (remaining.length > 0) settled = await sync(undefined, true);
+      if (remaining.some(outgoingNeedsWake) && (await history.listOutbox()).some(outgoingNeedsWake)) {
+        // An early wake cancels the runtime's previous retry timer. Keep that
+        // scheduler armed without dispatching a row in cooldown or crash recovery.
+        throw new Error("Some messages could not send. Try again.");
+      }
       return { sync: settled };
     };
     // The pass's state scope ends with it, on success or failure. `flushing`
@@ -402,47 +460,23 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
   const sendNow = async (conversationId: string, messageId: string): Promise<void> => {
     assertOpen();
     const conversation = uuid(conversationId), id = uuid(messageId);
-    // One turn: this row only (every other queued row stays untouched), its
-    // current visibility, and the checkpoint this device applied.
-    const claim = await history.claimSubmitted(id);
-    assertOpen();
-    // A pass holds the lease, the echo already settled the row, or the row is
-    // accepted/quarantined/erased: this lane has nothing to send.
-    if (!claim) return;
-    const { attempt } = claim;
-    try {
-      // The claim re-read the row inside its own turn, so the same erase/echo
-      // revalidation the pass performs needs no second read here.
-      const { kind, message, hasMedia } = await outbound(attempt);
-      if (message.conversationId !== conversation) throw new Error("Invalid messaging conversation");
-      // The head this device last applied is what a SEND is compared against, so
-      // the common case needs no HEAD at all. A device that never applied one
-      // reads it once instead of inventing a value the server would refuse.
-      const expectedHead = claim.checkpoint
-        ?? copyConversationHead(await call("HEAD", { conversationId: conversation }));
+    await withOutgoingTurn(async () => {
+      // Retried/crash-recovered rows must reconcile before sending. The submit
+      // lane only moves a new row that is first in its conversation.
+      const claim = await history.claimSubmitted(id, true);
+      assertOpen();
+      if (!claim) return;
+      const { attempt } = claim;
       try {
+        const { kind, message, hasMedia } = await outbound(attempt);
+        if (message.conversationId !== conversation) throw new Error("Invalid messaging conversation");
+        const expectedHead = claim.checkpoint ?? await readHead(conversation);
         await dispatch(kind, message, hasMedia, attempt, expectedHead, claim.message);
       } catch (error) {
-        // The shared transport reports a refusal as one message, so staleness is
-        // established by asking for the live head once: only a head that moved
-        // since this device applied it can be repaired, and it is repaired with
-        // exactly one HEAD and one retry. Anything else takes the ordinary
-        // failure path below.
-        let live: ConversationHead | null = null;
-        try { live = copyConversationHead(await call("HEAD", { conversationId: conversation })); }
-        catch { /* a head read that also fails proves nothing: the failure stands */ }
-        if (!live) throw error;
-        if (!headMoved(expectedHead, live)) throw error;
-        await dispatch(kind, message, hasMedia, attempt, live, claim.message);
+        return failAttempt(attempt, error);
       }
-    } catch (error) {
-      await history.failOutgoing(attempt);
-      throw error;
-    }
-    // The server accepted this identity. Settle the local row now so it reads as
-    // sent without waiting for the echo; the echo remains authoritative for the
-    // server event/sequence and removes the durable outbox entry as before.
-    await history.markOutgoingAccepted(attempt);
+      await history.markOutgoingAccepted(attempt);
+    });
   };
 
   const flushMedia = (): Promise<void> => {
