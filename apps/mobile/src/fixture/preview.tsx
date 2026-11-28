@@ -17,10 +17,11 @@ import { ChromeFixtureRoute } from "./ChromeFixtureRoute";
  * two providers the components genuinely read (theme tokens, auth shape) and
  * starts auth in its no-session state, so nothing touches the network.
  *
- * `main.tsx` sends every `#/__fixture*` hash here, so the route table mirrors
- * the fixture surfaces: the section catalogue at `/__fixture`, and the
- * full-viewport chrome stage at `/__fixture/chrome` for surfaces that are
- * `position: fixed` and cannot be reviewed inside a frame.
+ * `main.tsx` mounts this module for every `/__fixture*` path, and a
+ * pre-migration `#/__fixture` bookmark is rewritten to that path at boot, so
+ * the route table mirrors the fixture surfaces: the section catalogue at
+ * `/__fixture`, and the full-viewport chrome stage at `/__fixture/chrome` for
+ * surfaces that are `position: fixed` and cannot be reviewed inside a frame.
  */
 export function mountFixturePreview(host: HTMLElement, initialEntry = "/"): void {
   createRoot(host).render(

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * X3/X4/X17 — external auth entry bridge for the HashRouter app.
+ * X3/X4/X17 — external auth entry bridge for the browser-router app.
  *
  * Pure parsing + origin allowlist + one-shot return-to storage + capture/strip.
  * No network, no Supabase: these are the safety properties an OAuth/recovery

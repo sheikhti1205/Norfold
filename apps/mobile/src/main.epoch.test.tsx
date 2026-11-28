@@ -31,10 +31,15 @@ describe('cold-launch preservation boundary',()=>{
     expect(document.documentElement.style.getPropertyValue('--fb-primary')).not.toBe('');
     expect(f.events).toEqual([]);
   });
-  it('preserves an ordinary pending route when compatibility markers change',async()=>{
+  it('rewrites a hash-era pending route to its path before preparation',async()=>{
     history.replaceState(null,'','/#/saved');f.prepare.mockResolvedValue(true);
     await import('./main');await waitFor(()=>expect(f.events).toContain('render'));
-    expect(location.hash).toBe('#/saved');
+    expect(location.pathname).toBe('/saved');expect(location.hash).toBe('');
+  });
+  it('leaves a page anchor alone so a deep-linked section still works',async()=>{
+    history.replaceState(null,'','/posts/p1#detail-comments');f.prepare.mockResolvedValue(true);
+    await import('./main');await waitFor(()=>expect(f.events).toContain('render'));
+    expect(location.pathname).toBe('/posts/p1');expect(location.hash).toBe('#detail-comments');
   });
   it('captures and keeps an auth callback for the canonical auth owner after preparation',async()=>{
     history.replaceState(null,'','/auth/callback?code=synthetic-callback');f.prepare.mockResolvedValue(true);

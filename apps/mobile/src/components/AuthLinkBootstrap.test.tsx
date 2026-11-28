@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * X3/X4/X17 — the external auth entry bridge inside the HashRouter.
+ * X3/X4/X17 — the external auth entry bridge inside the browser-router app.
  *
  * The bridge consumes a stashed callback entry (browser OAuth / recovery),
  * exchanges it exactly once, and routes to the right destination without ever

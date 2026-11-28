@@ -36,9 +36,9 @@ export function ReportLinkHandler() {
     };
     window.addEventListener(PUSH_REPORT_LINK_EVENT, onPushLink);
     if (!Capacitor.isNativePlatform()) {
-      // The public server returns the app shell at /r/:id; hash navigation
-      // thereafter preserves the current app's routing and authorization.
-      if (!window.location.hash && window.location.pathname.startsWith("/r/")) {
+      // The public server returns the app shell at the path itself, so the
+      // report link is whatever the address bar holds when the shell mounts.
+      if (window.location.pathname.startsWith("/r/")) {
         try { open(`${publicShareOrigin()}${window.location.pathname}${window.location.search}`); } catch { /* unconfigured dev server */ }
       }
       return () => window.removeEventListener(PUSH_REPORT_LINK_EVENT, onPushLink);

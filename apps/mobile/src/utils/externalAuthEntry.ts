@@ -1,8 +1,8 @@
 /**
- * External auth entry bridge for a HashRouter app (X3/X4).
+ * External auth entry bridge for the browser-router app (X3/X4).
  *
  * OAuth and password-recovery callbacks arrive as ordinary PATHS with a
- * `?code=...`/`?error=...` query, while the app routes from the hash. This
+ * `?code=...`/`?error=...` query, the same form the app routes on. This
  * module recognises the allowlisted auth paths, validates the origin, and
  * captures the credential-bearing query so it can be processed in-app and
  * stripped from the address bar immediately — the code is never left in the

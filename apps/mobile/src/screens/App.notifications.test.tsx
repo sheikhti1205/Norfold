@@ -58,7 +58,7 @@ afterEach(() => {
 
 describe("/notifications", () => {
   it("renders a truthful empty state inside the authenticated shell on a deep link", async () => {
-    window.history.replaceState(null, "", "/#/notifications");
+    window.history.replaceState(null, "", "/notifications");
     renderApp();
 
     expect(screen.getByRole("heading", { name: "Notifications" })).toBeTruthy();
@@ -73,11 +73,11 @@ describe("/notifications", () => {
     auth.user = null;
     localStorage.clear();
     sessionStorage.clear();
-    window.history.replaceState(null, "", "/#/notifications");
+    window.history.replaceState(null, "", "/notifications");
     renderApp();
 
     expect(await screen.findByRole("heading", { name: "Welcome to Norfold" })).toBeTruthy();
-    expect(window.location.hash).toBe("#/auth");
+    expect(window.location.pathname).toBe("/auth");
     expect(sessionStorage.getItem("findback.authReturnTo")).toContain("/notifications");
     expect(localStorage.getItem("findback.onboarding.version")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Notifications" })).toBeNull();
@@ -85,22 +85,22 @@ describe("/notifications", () => {
   });
 
   it("backs out of a cold deep link to Home", async () => {
-    window.history.replaceState(null, "", "/#/notifications");
+    window.history.replaceState(null, "", "/notifications");
     renderApp();
 
     fireEvent.click(screen.getByRole("button", { name: "Back to home" }));
     await waitFor(() => expect(screen.getByText("Home screen")).toBeTruthy());
-    expect(window.location.hash).toBe("#/");
+    expect(window.location.pathname).toBe("/");
   });
 
   it("handles Android Back on a cold deep link without exiting", async () => {
-    window.history.replaceState(null, "", "/#/notifications");
+    window.history.replaceState(null, "", "/notifications");
     renderApp();
 
     expect(screen.getByRole("heading", { name: "Notifications" })).toBeTruthy();
     expect(native.back).not.toBeNull();
     act(() => native.back?.());
     await waitFor(() => expect(screen.getByText("Home screen")).toBeTruthy());
-    expect(window.location.hash).toBe("#/");
+    expect(window.location.pathname).toBe("/");
   });
 });

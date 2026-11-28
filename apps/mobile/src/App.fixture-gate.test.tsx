@@ -79,8 +79,8 @@ vi.mock("./fixture/FixtureRoute", () => ({ FixtureRoute: () => <p>Fixture screen
 import { App, createAppRouter } from "./App";
 let router: ReturnType<typeof createAppRouter> | undefined;
 
-function renderAt(hash: string) {
-  window.history.replaceState(null, "", `/#${hash}`);
+function renderAt(path: string) {
+  window.history.replaceState(null, "", path);
   router = createAppRouter();
   return render(<App router={router} />);
 }

@@ -14,7 +14,7 @@ import { completeGoogleWebCallback } from "../services/auth/googleSignIn";
 import { getPendingReportRoute } from "../utils/pendingReportLink";
 
 /**
- * X3/X4 — external auth entry bridge for the HashRouter app.
+ * X3/X4 — external auth entry bridge for the browser-router app.
  *
  * Handles the two path-based callbacks the provider/email flows return to
  * (`/auth/callback`, `/recovery`) plus the same paths arriving as Android App

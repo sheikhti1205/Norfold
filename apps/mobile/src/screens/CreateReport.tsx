@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Capacitor } from "@capacitor/core";
 import { isReleasedCategory, type Category, type PostType } from "@norfold/shared";
 import { useAuth } from "../auth";
@@ -2129,28 +2129,16 @@ function ReportForm() {
                     <span>{aiSuggestError}</span>
                     {aiSuggestManageModels && (
                       // A real link, not a button: the models screen is a destination, so
-                      // it keeps link semantics and keyboard activation while navigation
-                      // still happens in-app. The href must be the HashRouter-canonical
-                      // form (`#/…`) because a hash-less literal does not match any route
-                      // this app can serve. Modifier clicks and non-primary buttons are
-                      // left alone so the browser's own new-tab/new-window handling wins,
-                      // exactly as a router <Link> would do — a <Link> itself is not
-                      // usable here because the frozen retry-7 suite mocks `react-router`
-                      // with `useNavigate` only.
-                      <a
-                        href="#/settings/local-intelligence/downloads"
+                      // it keeps link semantics and keyboard activation while the router
+                      // navigates in-app. The href is an ordinary path, so a copied or
+                      // modified click opens the same address in a new tab.
+                      <Link
+                        to="/settings/local-intelligence/downloads"
                         data-testid="report-suggestion-manage-models"
-                        onClick={(event) => {
-                          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
-                            return;
-                          }
-                          event.preventDefault();
-                          navigate("/settings/local-intelligence/downloads");
-                        }}
                         className="inline-flex min-h-[48px] items-center justify-center rounded-m3-md border border-outline px-5 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container"
                       >
                         Manage local tools
-                      </a>
+                      </Link>
                     )}
                   </div>
                 )}

@@ -126,9 +126,9 @@ let router: ReturnType<typeof createAppRouter> | undefined;
 const origin = "https://findbackapp.social";
 const postId = "5b6f7c8d-1234-4abc-8def-123456789012";
 
-function renderAt(hash: string) {
+function renderAt(path: string) {
   router?.dispose();
-  window.history.replaceState(null, "", `/#${hash}`);
+  window.history.replaceState(null, "", path);
   router = createAppRouter();
   return render(<App router={router} />);
 }
@@ -289,13 +289,12 @@ afterEach(() => {
 });
 
 describe("consumer route map", () => {
-  it.each([["/privacy", "Privacy policy"], ["/terms", "Terms of use"], ["/community-guidelines", "Community guidelines"]])("bridges direct clean legal path %s into the canonical router", (path, title) => {
+  it.each([["/privacy", "Privacy policy"], ["/terms", "Terms of use"], ["/community-guidelines", "Community guidelines"]])("serves direct legal path %s without rewriting the address", (path, title) => {
     window.history.replaceState(null, "", `${path}?from=footer`);
     router = createAppRouter();
     render(<App router={router} />);
     expect(screen.getByRole("heading", { level: 1, name: title })).toBeTruthy();
-    expect(window.location.pathname).toBe("/");
-    expect(window.location.hash).toBe(`#${path}`);
+    expect(window.location.pathname).toBe(path);
     expect(window.location.search).toBe("?from=footer");
   });
   it.each([false, true])("opens the public root with approved onboarding (native=%s)", platform => {
@@ -440,8 +439,8 @@ describe("consumer route map", () => {
     expect(screen.getByText("Home screen")).toBe(home);
     expect((screen.getByLabelText("Feed draft") as HTMLInputElement).value).toBe("Keep my context");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(window.location.hash).toBe("#/"));
-    // Hash history updates before React commits the corresponding route tree.
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+    // Browser history updates before React commits the corresponding route tree.
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Report" })).toBeNull());
     expect(screen.getByText("Home screen")).toBe(home);
     expect((screen.getByLabelText("Feed draft") as HTMLInputElement).value).toBe("Keep my context");
@@ -480,31 +479,33 @@ describe("consumer route map", () => {
     expect(screen.getByText("Home screen")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Report" })).toBeNull());
-    expect(window.location.hash).toBe("#/");
+    expect(window.location.pathname).toBe("/");
     expect(screen.getByText("Home screen")).toBeTruthy();
   });
 
   it("closes a reloaded report to Home even when history retains a positive index", async () => {
     signedIn();
-    window.history.replaceState({ idx: 3 }, "", "/#/posts/p1");
+    window.history.replaceState({ idx: 3 }, "", "/posts/p1");
     router = createAppRouter();
     render(<App router={router} />);
     const dialog = await screen.findByRole("dialog", { name: "Report" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(window.location.hash).toBe("#/"));
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
     expect(screen.getByText("Home screen")).toBeTruthy();
   });
 
   it("returns a reloaded report to its validated stated origin", async () => {
     signedIn();
     const origin = { pathname: "/notifications", search: "?filter=all", hash: "#older", key: "origin", state: null };
-    window.history.replaceState({ idx: 3, key: "report", usr: { postBackground: { location: origin, viewerId: "u1" } } }, "", "/#/posts/p1");
+    window.history.replaceState({ idx: 3, key: "report", usr: { postBackground: { location: origin, viewerId: "u1" } } }, "", "/posts/p1");
     router = createAppRouter();
     render(<App router={router} />);
     const dialog = await screen.findByRole("dialog", { name: "Report" });
     expect(screen.getByText("Notifications screen")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(window.location.hash).toBe("#/notifications?filter=all#older"));
+    await waitFor(() => expect(window.location.pathname).toBe("/notifications"));
+    expect(window.location.search).toBe("?filter=all");
+    expect(window.location.hash).toBe("#older");
     expect(screen.getByText("Notifications screen")).toBeTruthy();
   });
 
@@ -518,7 +519,7 @@ describe("consumer route map", () => {
     }); });
     const dialog = await screen.findByRole("dialog", { name: "Report" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(window.location.hash).toBe("#/notifications"));
+    await waitFor(() => expect(window.location.pathname).toBe("/notifications"));
     expect(screen.getByText("Notifications screen")).toBeTruthy();
   });
 
@@ -535,7 +536,7 @@ describe("consumer route map", () => {
     expect(screen.getByText("Home screen")).toBeTruthy();
   });
 
-  it("protects the actual cold hash Edit route on Android back, asking only once per press", async () => {
+  it("protects the actual cold Edit route on Android back, asking only once per press", async () => {
     signedIn();
     renderAt("/my/p1/edit");
     const title = await screen.findByLabelText("What did you lose?");
@@ -544,12 +545,12 @@ describe("consumer route map", () => {
     // One press asks once, through the canonical dialog rather than a browser prompt.
     act(() => native.back?.());
     await screen.findByRole("alertdialog", { name: "Leave without saving?" });
-    expect(window.location.hash).toBe("#/my/p1/edit");
+    expect(window.location.pathname).toBe("/my/p1/edit");
 
     // A second press is consumed by the open question, never asked twice.
     act(() => native.back?.());
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(window.location.hash).toBe("#/my/p1/edit");
+    expect(window.location.pathname).toBe("/my/p1/edit");
     expect((title as HTMLInputElement).value).toBe("Keep this draft");
 
     act(() => native.back?.());
@@ -557,7 +558,7 @@ describe("consumer route map", () => {
     fireEvent.click(within(second).getByRole("button", { name: "Leave without saving" }));
     // Leaving returns to the list the editor came from, once.
     await screen.findByText("MyPosts screen");
-    expect(window.location.hash).toBe("#/my");
+    expect(window.location.pathname).toBe("/my");
   });
 
   it("does not redirect a new destination when a save settles during the Edit exit animation", async () => {
@@ -572,7 +573,7 @@ describe("consumer route map", () => {
     await act(async () => { resolve({}); });
     // The settled save must not win over the destination the user asked for.
     fireEvent.click(within(guard).getByRole("button", { name: "Leave without saving" }));
-    await waitFor(() => expect(window.location.hash).toBe("#/profile"));
+    await waitFor(() => expect(window.location.pathname).toBe("/profile"));
     expect(await screen.findByText("Profile screen")).toBeTruthy();
   });
 
@@ -583,7 +584,7 @@ describe("consumer route map", () => {
     await act(async () => { await router!.navigate("/profile"); });
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave without saving" }));
     await act(async () => { await router!.navigate(-1); });
-    expect(window.location.hash).toBe("#/my/p1/edit");
+    expect(window.location.pathname).toBe("/my/p1/edit");
     const title = await screen.findByLabelText("What did you lose?");
     await waitFor(() => expect((title as HTMLInputElement).value).toBe("Original title"));
     fireEvent.change(title, { target: { value: "Returned title" } });
@@ -598,7 +599,7 @@ describe("consumer route map", () => {
     // Asked once for the departure…
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave without saving" }));
     await act(async () => { await router!.navigate("/my"); });
-    expect(window.location.hash).toBe("#/my");
+    expect(window.location.pathname).toBe("/my");
     // …and never again for the destination that follows it.
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
@@ -769,7 +770,7 @@ describe("consumer route map", () => {
 
   it("lets a guest browse public Home and still resume the protected destination", async () => {
     native.platform = false;
-    window.history.replaceState(null, "", "/#/profile/edit?from=search");
+    window.history.replaceState(null, "", "/profile/edit?from=search");
     router = createAppRouter();
     render(<App router={router} />);
     await waitFor(() => expect(router?.state.location.pathname).toBe("/auth"));
@@ -796,7 +797,7 @@ describe("consumer route map", () => {
 
   it("shows public Home ahead of the remembered-account chooser without clearing intent", async () => {
     signedIn(); rememberAccount(auth.user!); auth.user = null;
-    window.history.replaceState(null, "", "/#/profile/edit");
+    window.history.replaceState(null, "", "/profile/edit");
     router = createAppRouter();
     render(<App router={router} />);
     await waitFor(() => expect(router?.state.location.pathname).toBe("/auth"));
@@ -819,7 +820,7 @@ describe("consumer route map", () => {
     native.platform = false;
     sessionStorage.setItem("findback.pendingReportLink",
       JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }));
-    window.history.replaceState(null, "", "/#/profile/edit");
+    window.history.replaceState(null, "", "/profile/edit");
     router = createAppRouter();
     render(<App router={router} />);
     await waitFor(() => expect(router?.state.location.pathname).toBe("/auth"));

@@ -6,6 +6,7 @@
  * box; the title and description the person already wrote are the input.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { publishReportMock, suggestFieldsMock, suggestCategoryMock, nlHelperStateMock, prewarmNeedleMock, navigateMock, photo, nativeMedia } =
@@ -50,7 +51,13 @@ vi.mock("@capacitor/core", () => {
     Plugins: { ShortLinkResolver: shortLinks },
   };
 });
-vi.mock("react-router", () => ({ useNavigate: () => navigateMock }));
+// The screen owns its navigation through `useNavigate`, which these tests
+// assert against. Everything else stays real so <Link> behaves like the router
+// link the product renders instead of a hand-rolled double.
+vi.mock("react-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router")>();
+  return { ...actual, useNavigate: () => navigateMock };
+});
 vi.mock("../auth", () => ({ useAuth: () => ({ user: { id: "u1", username: "tester" } }) }));
 vi.mock("../services/posts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/posts")>();
@@ -100,6 +107,21 @@ import { categoryValue, chooseCategory } from "../test-utils/reportCategory";
 function confirmDiscardDraft() {
   const dialog = screen.getByRole("alertdialog");
   fireEvent.click(within(dialog).getByRole("button", { name: /discard draft/i }));
+}
+
+function LocationProbe() {
+  const { pathname } = useLocation();
+  return <output data-testid="router-location">{pathname}</output>;
+}
+
+/** The screen is mounted alone, so <Link> needs the router it normally lives in. */
+function renderReport() {
+  return render(
+    <MemoryRouter initialEntries={["/report"]}>
+      <CreateReport />
+      <LocationProbe />
+    </MemoryRouter>,
+  );
 }
 
 
@@ -208,7 +230,7 @@ describe("CreateReport suggestion failure — Manage local tools affordance (MIN
   };
 
   async function failSuggestion(itemText = "Black umbrella lost yesterday.") {
-    render(<CreateReport />);
+    renderReport();
     await screen.findByRole("textbox", { name: "Description" });
     fireEvent.change(screen.getByLabelText(/what did you lose/i), {
       target: { value: itemText },
@@ -223,20 +245,18 @@ describe("CreateReport suggestion failure — Manage local tools affordance (MIN
     await failSuggestion();
 
     await screen.findByText(/open Manage local tools to install it/i);
-    // A destination, not an action: link semantics, a hash-correct href (the app
-    // mounts HashRouter, so a hash-less literal matches no route), in-app
-    // navigation on a plain click, and the browser's own handling on a modifier
-    // click.
+    // A destination, not an action: link semantics, the ordinary path the
+    // router renders as its href, in-app navigation on a plain click, and the
+    // browser's own handling on a modifier click.
     const manage = screen.getByRole("link", { name: "Manage local tools" });
-    expect(manage.getAttribute("href")).toBe("#/settings/local-intelligence/downloads");
-    fireEvent.click(manage);
-    expect(navigateMock).toHaveBeenCalledTimes(1);
-    expect(navigateMock).toHaveBeenCalledWith("/settings/local-intelligence/downloads");
-
-    navigateMock.mockClear();
+    expect(manage.getAttribute("href")).toBe("/settings/local-intelligence/downloads");
     // Cmd/Ctrl-click must not be intercepted: the browser opens a new tab.
     expect(fireEvent.click(manage, { ctrlKey: true })).toBe(true);
-    expect(navigateMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("router-location").textContent).toBe("/report");
+    fireEvent.click(manage);
+    await waitFor(() =>
+      expect(screen.getByTestId("router-location").textContent).toBe("/settings/local-intelligence/downloads"),
+    );
   });
 
   it("keeps the install action inside the message it belongs to", async () => {
@@ -302,7 +322,7 @@ describe("CreateReport suggestion failure — Manage local tools affordance (MIN
     // The copy this affordance serves says to open Manage local tools and come
     // back. What the person already wrote must survive that trip, exactly like
     // the draft it belongs to.
-    render(<CreateReport />);
+    renderReport();
     await screen.findByRole("textbox", { name: "Description" });
     const input = screen.getByLabelText(/what did you lose/i);
     fireEvent.change(input, { target: { value: "Lost umbrella" } });
@@ -312,7 +332,7 @@ describe("CreateReport suggestion failure — Manage local tools affordance (MIN
     });
 
     cleanup();
-    render(<CreateReport />);
+    renderReport();
     await screen.findByRole("textbox", { name: "Description" });
     expect((screen.getByLabelText(/what did you lose/i) as HTMLInputElement).value).toBe(
       "Lost umbrella",
@@ -322,7 +342,7 @@ describe("CreateReport suggestion failure — Manage local tools affordance (MIN
   it("treats the typed title as draft content, so discard clears it", async () => {
     // The title is draft content: a draft holding nothing else must still be
     // discardable, and the discard must not leave it behind for the next report.
-    render(<CreateReport />);
+    renderReport();
     await screen.findByRole("textbox", { name: "Description" });
     fireEvent.change(screen.getByLabelText(/what did you lose/i), {
       target: { value: "Lost umbrella" },
@@ -349,7 +369,7 @@ describe("CreateReport suggestion failure — Manage local tools affordance (MIN
     suggestFieldsMock.mockImplementation(cancellable(CANCELLED));
     suggestCategoryMock.mockImplementation(cancellable(CANCELLED));
     seedDescription("a black umbrella lost near the market");
-    render(<CreateReport />);
+    renderReport();
     await screen.findByRole("textbox", { name: "Description" });
     fireEvent.change(screen.getByLabelText(/what did you lose/i), { target: { value: "Lost umbrella" } });
     await chooseCategory("Electronics");
@@ -423,7 +443,7 @@ describe("CreateReport suggestion lifecycle — round-3 review closures (revisio
     suggestFieldsMock.mockImplementation(cancellable(ENGINE_FAILURE));
     suggestCategoryMock.mockImplementation(cancellable(ENGINE_FAILURE));
     const probe = deferredProbe();
-    render(<CreateReport />);
+    renderReport();
     await screen.findByRole("textbox", { name: "Description" });
     fireEvent.change(screen.getByLabelText(/what did you lose/i), {
       target: { value: "Lost umbrella" },
@@ -456,7 +476,7 @@ describe("CreateReport suggestion lifecycle — round-3 review closures (revisio
     suggestFieldsMock.mockImplementation(cancellable(ENGINE_FAILURE));
     suggestCategoryMock.mockImplementation(cancellable(ENGINE_FAILURE));
     const probe = deferredProbe();
-    render(<CreateReport />);
+    renderReport();
     await screen.findByRole("textbox", { name: "Description" });
     const box = screen.getByLabelText(/what did you lose/i);
     fireEvent.change(box, { target: { value: "Lost umbrella" } });
@@ -477,7 +497,7 @@ describe("CreateReport suggestion lifecycle — round-3 review closures (revisio
     suggestFieldsMock.mockImplementation(cancellable(ENGINE_FAILURE));
     suggestCategoryMock.mockImplementation(cancellable(ENGINE_FAILURE));
     nlHelperStateMock.mockResolvedValue("not-set-up");
-    render(<CreateReport />);
+    renderReport();
     await screen.findByRole("textbox", { name: "Description" });
     fireEvent.change(screen.getByLabelText(/what did you lose/i), {
       target: { value: "Lost umbrella" },
@@ -494,7 +514,7 @@ describe("CreateReport suggestion lifecycle — round-3 review closures (revisio
   it("does not persist a removed helper field as a draft field", async () => {
     // The second text box is gone, so the draft must not grow an
     // `aiSuggestInput` key either: the title and description are the input.
-    render(<CreateReport />);
+    renderReport();
     await screen.findByRole("textbox", { name: "Description" });
     fireEvent.change(screen.getByLabelText(/what did you lose/i), { target: { value: "Lost umbrella" } });
     await waitFor(() => {

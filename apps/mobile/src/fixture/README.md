@@ -6,14 +6,16 @@ acceptance.
 
 ## Reviewer URL
 
-Web dev server (HashRouter, so the route is a hash path):
+Web dev server (ordinary path):
 
-- `http://localhost:5173/#/__fixture`
+- `http://localhost:5173/__fixture`
 
-On a device build, open the same hash route in the WebView
-(`…/#/​__fixture`). The route needs no login and makes no network calls;
-fixture photo URLs are intentionally non-resolving (`fixture://…`) so media
-frames show their deterministic loading/error placeholder.
+On a device build, open the same path in the WebView
+(`…/__fixture`). An address saved before the app routed on paths is rewritten
+to this form at boot, so a hash-era bookmark still lands here. The route needs
+no login and makes no network calls; fixture photo URLs are intentionally
+non-resolving (`fixture://…`) so media frames show their deterministic
+loading/error placeholder.
 
 ## Sections and variants
 

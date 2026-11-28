@@ -1,8 +1,13 @@
 import './index.css';
+import {migrateLegacyHashUrl} from './utils/legacyHashUrl';
 import {prepareLocalDataEpoch} from './services/dataEpoch';
 import {captureExternalAuthEntryFromWindow} from './utils/externalAuthEntry';
 import {colorTokensFor} from './design/colorSystem';
 
+// A `#/...` address minted by the retired hash router becomes its ordinary
+// path before anything reads the URL: credential capture, the fixture gate and
+// the router itself all see the route the address actually meant.
+migrateLegacyHashUrl();
 // Strip credential-bearing callback URLs immediately,without starting Auth.
 captureExternalAuthEntryFromWindow();
 
@@ -35,14 +40,20 @@ async function boot(){
   }
   // L-FIXTURE: the static visual-preflight route is login-free by contract
   // (src/fixture/README.md), so it mounts outside the app shell instead of
-  // waiting on a session restore it does not need.
-  if(window.location.hash.startsWith('#/__fixture')){
+  // waiting on a session restore it does not need. It answers its path — the
+  // catalogue and the chrome stage — and still answers the hash form a
+  // pre-migration bookmark carries.
+  const fixturePath=window.location.pathname;
+  const fixtureRoute=fixturePath==='/__fixture'||fixturePath.startsWith('/__fixture/')
+    ? `${fixturePath}${window.location.search}`
+    : window.location.hash.startsWith('#/__fixture')?window.location.hash.slice(1):'';
+  if(fixtureRoute){
     const root=document.getElementById('root');
     if(root){
       const {mountFixturePreview}=await import('./fixture/preview');
-      // The hash carries the route, including any reviewer flag such as
+      // The route carries its own query, including any reviewer flag such as
       // `?chooser=1`, so a MemoryRouter mount can still be deep-linked.
-      mountFixturePreview(root, window.location.hash.slice(1) || '/__fixture');
+      mountFixturePreview(root, fixtureRoute);
       return;
     }
   }

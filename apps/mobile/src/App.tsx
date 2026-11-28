@@ -1,4 +1,4 @@
-import { createHashRouter, Navigate, Route, RouterProvider, Routes, useLocation, useNavigate, useNavigationType, type Location } from "react-router";
+import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocation, useNavigate, useNavigationType, type Location } from "react-router";
 import { MotionConfig } from "framer-motion";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { AuthProvider } from "./auth";
@@ -120,12 +120,10 @@ function SettingsDeepLink({ destination }: { destination?: string } = {}) {
 // existing descendant route tree; a data router enables supported blockers
 // for every navigation source (links, imperative navigation and history POP).
 export function createAppRouter() {
-  // Direct public links work on the existing hash-routed web/native app.
-  // Deliberately do not reinterpret provider callbacks, share paths or queries.
-  if (!window.location.hash && ["/privacy", "/terms", "/community-guidelines"].includes(window.location.pathname)) {
-    window.history.replaceState(window.history.state, "", `/${window.location.search}#${window.location.pathname}`);
-  }
-  return createHashRouter([{ path: "*", element: <AppRouteTree /> }]);
+  // Direct public links are ordinary paths now, so the router reads the real
+  // address: no `/privacy` rewrite and no hash leg. A `#/...` address from
+  // before this change is rewritten once by main.tsx, ahead of the first read.
+  return createBrowserRouter([{ path: "*", element: <AppRouteTree /> }]);
 }
 
 export function App({ router }: { router: ReturnType<typeof createAppRouter> }) {
@@ -292,6 +290,12 @@ function AppRouteTree() {
               <Route path="/help" element={<Help />} />
               <Route path="/ai-connection" element={<AiConnection />} />
             </Route>
+            {/* Path entry points a cold link lands on. The one-shot handlers
+                above read the address bar themselves, so the placeholder
+                shows the splash in place instead of replacing the URL with
+                /splash and racing the decision they own. */}
+            <Route path="/r/:id" element={<Splash />} />
+            <Route path="/auth/callback" element={<Splash />} />
             <Route path="*" element={<Navigate to="/splash" replace />} />
            </Routes>
             {background && <Routes location={location}>

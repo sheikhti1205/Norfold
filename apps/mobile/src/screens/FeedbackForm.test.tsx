@@ -80,13 +80,13 @@ function renderScreen() {
 
 describe("the one feedback form", () => {
   it.each([
-    "#/settings/feedback?email=synthetic-person@example.invalid",
-    "#/u/synthetic-member-id?access_token=synthetic-not-a-credential",
-    `#/settings/feedback?context=${"synthetic-".repeat(20)}`,
-  ])("never adds URL parameters or dynamic identity to opted-in screen context: %s", async (hash) => {
+    "/settings/feedback?email=synthetic-person@example.invalid",
+    "/u/synthetic-member-id?access_token=synthetic-not-a-credential",
+    `/settings/feedback?context=${"synthetic-".repeat(20)}`,
+  ])("never adds URL parameters or dynamic identity to opted-in screen context: %s", async (path) => {
     const previous = window.location.href;
     try {
-      window.history.replaceState(null, "", hash);
+      window.history.replaceState(null, "", path);
       renderScreen();
       fireEvent.click(screen.getByRole("switch", { name: /include technical details/i }));
       fireEvent.click(screen.getByRole("radio", { name: /an idea/i }));

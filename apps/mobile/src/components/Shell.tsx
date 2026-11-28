@@ -85,10 +85,11 @@ const HIDE_NAV = ["/help", "/posts/", "/ai-connection", "/connections/", "/chats
 /**
  * The floating settings window's path for a rendered link, or null.
  *
- * The app is a hash router, so React Router renders `href="#/settings/..."`,
- * while hand-written anchors use the plain path. Both have to resolve to the
- * same window entry. The owner's profile is part of that surface: a `/profile`
- * link opens the window instead of replacing the page behind it.
+ * React Router renders an ordinary path (`href="/settings/..."`), while a link
+ * copied from a legacy hash address still carries `#/...`. Both have to
+ * resolve to the same window entry. The owner's profile is part of that
+ * surface: a `/profile` link opens the window instead of replacing the page
+ * behind it.
  */
 function settingsPathFromHref(href: string | null): string | null {
   if (!href) return null;

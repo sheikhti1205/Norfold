@@ -2,10 +2,10 @@
  * Auth redirect / callback configuration (X3/X6).
  *
  * The browser Google flow and the password-recovery email both return the user
- * to an ordinary PATH on a known web origin, while the app routes from the
- * hash (HashRouter). This module is the single owner of which origins and
- * paths are valid auth entry points, so the callback bridge, the OAuth
- * redirect builder, and the config validator all agree.
+ * to an ordinary PATH on a known web origin — the same form the app routes on.
+ * This module is the single owner of which origins and paths are valid auth
+ * entry points, so the callback bridge, the OAuth redirect builder, and the
+ * config validator all agree.
  *
  * These are PUBLIC origins — no secrets live here and none may be added.
  */
@@ -16,9 +16,9 @@ export const PROD_AUTH_ORIGIN = "https://findbackapp.social";
 export const AZURE_DEFAULT_AUTH_ORIGIN =
   "https://ambitious-wave-0f1b6c500.3.azurestaticapps.net";
 
-/** Provider/email callback path the app handles outside the hash. */
+/** Provider/email callback path the app handles. */
 export const AUTH_CALLBACK_PATH = "/auth/callback";
-/** Password-recovery landing path outside the hash. */
+/** Password-recovery landing path. */
 export const RECOVERY_PATH = "/recovery";
 
 type Env = Record<string, string | undefined>;
