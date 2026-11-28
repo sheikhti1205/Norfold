@@ -1181,9 +1181,12 @@ describe("foreground fast path", () => {
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    // The watched pass still owes its media tail and its final publication.
+    // A running full pass publishes no views while it works, and the receipt
+    // context below needs them. Wait for the watched pass's own final frame,
+    // past the reconcile publish, so the hint meets a settled owner.
     const watched = runtime.getMessagingRuntimeSnapshot().revision;
-    await waitForState((state) => state.status === "ready" && state.revision > watched);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections
+      && state.revision > watched);
     await new Promise((resolve) => setTimeout(resolve, 0));
     requestLog.length = 0;
     headPosition = 1; headRevision = 2;
