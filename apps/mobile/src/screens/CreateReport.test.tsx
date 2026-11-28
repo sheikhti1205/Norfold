@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import type { ReactNode } from "react";
 import { CLIENT_ERROR_MESSAGES, ClientError, PhotoImportError } from "../utils/clientErrors";
 
 const { navigateMock, publishReportMock, publishReportWithPhotosMock, photo, nativeMedia, announceMock } = vi.hoisted(() => ({
@@ -44,7 +45,14 @@ vi.mock("@capacitor/core", () => ({
   Capacitor: { isNativePlatform: () => false, getPlatform: () => "web" },
   Plugins: { ShortLinkResolver: { resolve: vi.fn() } },
 }));
-vi.mock("react-router", () => ({ useNavigate: () => navigateMock }));
+vi.mock("react-router", async () => {
+  const { createElement } = await import("react");
+  return {
+    useNavigate: () => navigateMock,
+    Link: ({ to, children }: { to: string; children?: ReactNode }) =>
+      createElement("a", { href: to }, children),
+  };
+});
 vi.mock("../auth", () => ({ useAuth: () => ({ user: { id: "u1", username: "tester" } }) }));
 vi.mock("../services/posts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/posts")>();

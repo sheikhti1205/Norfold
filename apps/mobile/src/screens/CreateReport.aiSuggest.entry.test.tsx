@@ -8,6 +8,7 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 
 const { suggestFieldsMock, suggestCategoryMock, nlHelperStateMock, prewarmNeedleMock, photo, nativeMedia } = vi.hoisted(() => ({
   suggestFieldsMock: vi.fn(),
@@ -48,7 +49,14 @@ vi.mock("@capacitor/core", () => {
     Plugins: { ShortLinkResolver: shortLinks },
   };
 });
-vi.mock("react-router", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("react-router", async () => {
+  const { createElement } = await import("react");
+  return {
+    useNavigate: () => vi.fn(),
+    Link: ({ to, children }: { to: string; children?: ReactNode }) =>
+      createElement("a", { href: to }, children),
+  };
+});
 vi.mock("../auth", () => ({ useAuth: () => ({ user: { id: "u1", username: "tester" } }) }));
 vi.mock("../services/posts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/posts")>();
