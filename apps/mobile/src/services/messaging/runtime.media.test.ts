@@ -1,6 +1,7 @@
 // @vitest-environment node
-/** Canonical runtime + session + platform IndexedDB storage + real SDK, fake
- * network only. Decoder replaced: no rendered/native/hosted acceptance claim. */
+/** Canonical runtime + session + platform IndexedDB storage + real SDK, with the
+ * network and the realtime fan-out faked. Decoder replaced: no rendered/native/
+ * hosted acceptance claim. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { createClient } from "@supabase/supabase-js";
@@ -26,6 +27,22 @@ vi.mock("./platformHistory", async (original) => {
   } };
 });
 vi.mock("../media/webTranscode", () => ({ transcodeImageForWeb: async () => new Uint8Array(1) }));
+/**
+ * Runtime subscribes to `chat:invalidate` through the realtime fan-out. This
+ * fixture has no socket, so the fan-out is replaced by an in-process emitter
+ * that delivers the exact payload the private inbox topic would broadcast.
+ */
+const chatHints = vi.hoisted(() => ({ handlers: new Set<(payload: Record<string, unknown>) => void>() }));
+vi.mock("../realtime", () => ({
+  onRealtime: (event: string, handler: (payload: Record<string, unknown>) => void) => {
+    if (event !== "chat:invalidate") return () => undefined;
+    chatHints.handlers.add(handler);
+    return () => { chatHints.handlers.delete(handler); };
+  },
+  emitChatInvalidate: (payload: Record<string, unknown>) => {
+    for (const handler of [...chatHints.handlers]) handler(payload);
+  },
+}));
 
 // All identities and keys are synthetic test values, never credentials.
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
@@ -48,6 +65,7 @@ let rangeMalformedOnce: boolean;
 let authSession: string | null, enrollmentGate: ReturnType<typeof deferred> | null;
 let enrollmentCalls: string[], challenges: Map<string, Record<string, unknown>>;
 let peerCalls: Array<{action: string; args: Record<string, unknown>}>;
+let receiptGate: ReturnType<typeof deferred> | null, receiptEntered: ReturnType<typeof deferred> | null;
 
 async function waitForState(predicate: (state: ReturnType<typeof runtime.getMessagingRuntimeSnapshot>) => boolean) {
   if (predicate(runtime.getMessagingRuntimeSnapshot())) return;
@@ -59,10 +77,17 @@ async function waitForState(predicate: (state: ReturnType<typeof runtime.getMess
   });
 }
 
+type ChatHintEmitter = { emitChatInvalidate(payload: Record<string, unknown>): void };
+/** Deliver one `chat:invalidate` hint, exactly as the private inbox topic would. */
+async function emitChatHint(payload: Record<string, unknown>) {
+  (await import("../realtime") as unknown as ChatHintEmitter).emitChatInvalidate(payload);
+}
+
 beforeEach(async () => {
   vi.resetModules(); boundary.handles = []; account = A; online = true; uploadFails = false;
+  chatHints.handlers.clear();
   authSession = id(11); enrollmentGate = null; enrollmentCalls = []; challenges = new Map();
-  peerCalls=[];
+  peerCalls=[]; receiptGate = null; receiptEntered = null;
   headPosition = 0; headRevision = 1; headState = 0; rangeGate = null; rangeEntered = null;
   rangeMail = new Map(); rangeMalformedOnce = false;
   requestLog = []; mail = []; remote = new Map(); acked = new Set(); deliveryGate = null;
@@ -168,6 +193,13 @@ beforeEach(async () => {
          // conflict the durable cache must refuse, so the fixture must move the
          // revision with mode the way the server does.
          revision: (muted.get(account) ? 2 : 1) + (connected ? 0 : 1) }]);
+      if (action === "RECEIPT_VIEW") {
+        // One receipt read can be parked to prove that a hinted paint does not
+        // wait behind the screen's receipt work.
+        receiptEntered?.resolve();
+        if (receiptGate) await receiptGate.promise;
+        return Response.json({ context: null, readIds: [] });
+      }
       if (action === "END") {
         mutationEntered.resolve(); if (mutationGate) await mutationGate.promise;
         connected = false; return Response.json(null);
@@ -213,6 +245,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   runtime.clearMessagingRuntime(); deliveryGate?.resolve(); mutationGate?.resolve(); rangeGate?.resolve(); enrollmentGate?.resolve();
+  receiptGate?.resolve();
   await Promise.all(boundary.handles.map((handle) => handle.close()));
   vi.unstubAllGlobals(); vi.restoreAllMocks();
 });
@@ -1142,6 +1175,100 @@ describe("foreground fast path", () => {
         .some((row) => row.conversationId === CONV && row.unreadCount > 0)).toBe(false);
       await expect(prior.history.listConversations()).rejects.toThrow();
     } finally { rangeGate?.resolve(); }
+  });
+  it("paints a hinted open thread's new row before the rest of the pass", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    // The watched pass still owes its media tail and its final publication.
+    const watched = runtime.getMessagingRuntimeSnapshot().revision;
+    await waitForState((state) => state.status === "ready" && state.revision > watched);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    requestLog.length = 0;
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "Peer reply"));
+
+    // The screen's receipt read for this open thread is already in flight when
+    // the hint arrives, exactly as the read receipt effect runs on a device.
+    const receiptRead = deferred();
+    receiptGate = deferred(); receiptEntered = receiptRead;
+    const receipts = runtime.fetchMessagingReceiptView(A, CONV, [id(1502)], new AbortController().signal)
+      .catch(() => undefined);
+    await receiptRead.promise;
+    expect(requestLog).toEqual(["RECEIPT_VIEW"]);
+    const hintMark = requestLog.length;
+
+    let frame: { log: string[]; revision: number } | null = null;
+    const stop = runtime.subscribeMessagingRuntime(() => {
+      const state = runtime.getMessagingRuntimeSnapshot();
+      if (frame || state.conversations.find((row) => row.conversationId === CONV)?.unreadCount !== 1) return;
+      // The settled frame: the rows are published and the ready gate that now
+      // covers them follows in the same synchronous burst, so the composer is
+      // never left under the old gate.
+      if (state.threadSync?.conversationId !== CONV || state.threadSync.mode !== "ready"
+        || state.threadSync.appliedRevision !== state.revision) return;
+      frame = { log: requestLog.slice(hintMark), revision: state.revision };
+    });
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7702) });
+      await vi.waitFor(() => expect(frame).not.toBeNull(), { timeout: 3000 });
+      // From the hint to the frame the pass did nothing but settle and publish
+      // the conversation it was told about: no views, receipts, peer history or
+      // media work went first, and the receipt read is still parked.
+      expect(frame!.log).toEqual(["STATE_SYNC", "HEAD", "CONVERSATION_SYNC", "ACK"]);
+      expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({
+        conversationId: CONV, appliedRevision: frame!.revision });
+      // The rest of the pass still runs afterwards.
+      await vi.waitFor(() => expect(requestLog.slice(hintMark + frame!.log.length)).toContain("SYNC"),
+        { timeout: 3000 });
+    } finally {
+      stop(); receiptGate?.resolve(); receiptGate = null; await receipts; detach();
+    }
+  });
+  it("paints a hinted conversation before the pass's outbox and media work when it is not the open thread", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    requestLog.length = 0;
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "Peer reply"));
+    let frame: string[] | null = null;
+    const stop = runtime.subscribeMessagingRuntime(() => {
+      const state = runtime.getMessagingRuntimeSnapshot();
+      if (frame || state.conversations.find((row) => row.conversationId === CONV)?.unreadCount !== 1) return;
+      frame = [...requestLog];
+    });
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7703) });
+      await vi.waitFor(() => expect(frame).not.toBeNull(), { timeout: 3000 });
+      // The named conversation is settled and handed to the reader first; the
+      // account-wide projection scan is not what painted it.
+      expect(frame).toEqual(["STATE_SYNC", "HEAD", "CONVERSATION_SYNC", "ACK"]);
+      expect(frame).not.toContain("VIEWS");
+      // Everything else still happens afterwards.
+      await vi.waitFor(() => expect(requestLog.slice(frame!.length)).toContain("SYNC"), { timeout: 3000 });
+    } finally { stop(); }
+  });
+  it("never turns a hint's message id into content", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const history = boundary.handles[0]!.history;
+    const foreign = id(8899);
+    // A hinted conversation still reads only its authorized pages. There is no
+    // per-message read, so the payload's id can paint nothing by itself.
+    requestLog.length = 0;
+    await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: foreign });
+    await vi.waitFor(() => expect(requestLog).toContain("SYNC"), { timeout: 3000 });
+    expect((await history.listMessages(CONV)).some((message) => message.id === foreign)).toBe(false);
+    expect(sent).toEqual([]);
+    // An id the account does not know still runs the ordinary account-wide pass.
+    requestLog.length = 0;
+    const orphan = id(8898);
+    await emitChatHint({ accountId: A, invalidate: true, messageId: orphan });
+    await vi.waitFor(() => expect(requestLog).toContain("VIEWS"), { timeout: 3000 });
+    expect((await history.listMessages(CONV)).some((message) => message.id === orphan)).toBe(false);
   });
 
   describe("durable admission boundary", () => {

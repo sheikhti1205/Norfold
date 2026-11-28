@@ -373,7 +373,8 @@ function attachResume(owner: Owner): () => void {
   };
   const unsubscribeChat = onRealtime("chat:invalidate", (payload) => {
     if (current !== owner || owner.generation !== generation || payload.accountId !== owner.handle.scope.accountId) return;
-    // The payload is a content-free hint, never a message or receipt. The fast
+    // The payload is a content-free hint, never a message or receipt, and its
+    // message id is never read: there is no per-message read to scope. The fast
     // path settles the new message and the sender's own echo; unrelated
     // projections and media work stay with the full pass. When the server names
     // a conversation this account already knows, settle only that one.
@@ -438,6 +439,9 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
       // and request state only change through a view), and a targeted fast pass
       // deliberately skips that scan and reconciles just the named conversation.
       let projections: ConversationProjection[] | null = null;
+      // Set when this pass settled and painted the open thread above, so the
+      // read-path reconcile below does not repeat that read.
+      let settledEarly = false;
       if (run === "full") {
         await owner.session.start(owner.handle.platform);
         // Resolve own end/block before considering cached media send eligibility.
@@ -451,28 +455,48 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
         // change produces. Refetching views here keeps the open conversation's
         // strip and state live instead of waiting for focus or a remount.
         projections = await owner.session.refreshConversations();
-      } else if (target !== owner.activeThread?.conversationId) {
+      } else {
         // Targeted wake: the hint named a conversation this account already
         // knows, so reconcile that conversation's durable thread (HEAD, state,
         // missing prefix, ACK) instead of paging every projection. There is no
         // per-conversation projection read; relationship state for the rest of
-        // the account stays with the next full pass. The active thread is
-        // reconciled by reconcileActiveThread below, so it is skipped here.
+        // the account stays with the next full pass. The open thread is settled
+        // here as well, not later: a hint is the first evidence of the new row,
+        // so its settle-and-paint must not wait behind this pass's outbox, media
+        // or peer work. When the target is the open thread, the frame below
+        // publishes the rows and then, in the same synchronous burst before this
+        // pass awaits anything else, the ready gate that now covers them: a
+        // subscriber never settles a frame under the previous gate. The submit
+        // lane keeps its own refusal/one-retry path: this read only moves the
+        // checkpoint that lane compares against forward.
+        const early = target;
+        const live = () => current === owner && owner.generation === generation
+          && owner.authorityVersion === authorityVersion && conversationTarget(owner, early) === early;
+        // Identity, not just the id: a thread switched during the read must not
+        // receive a late gate.
+        const thread = owner.activeThread?.conversationId === early ? owner.activeThread : null;
         try {
-          await owner.session.reconcileConversation(target);
+          await owner.session.reconcileConversation(early);
           assertOwner(owner);
           // The reconciled rows are durable now. Hand them to the reader before
           // this pass does unrelated outbox/media work, but only under the
           // authority the reconcile ran beneath: reload checks `live` at the
           // publication point, so a newer full pass or account replacement
           // cannot emit or paint this early frame.
-          const early = target;
-          const live = () => current === owner && owner.generation === generation
-            && owner.authorityVersion === authorityVersion && conversationTarget(owner, early) === early;
           if (live()) {
             try {
               const published = await reload(owner, live); // Publishes the rows this reconcile stored.
-              if (published && live()) markConversationPainted(early);
+              if (published && live()) {
+                if (thread && owner.activeThread === thread) {
+                  publish({ ...snapshot, threadSync: {
+                    conversationId: early, mode: "ready", missing: 0, appliedRevision: snapshot.revision,
+                  } });
+                  // Only this pass's own settle earns the skip below; a thread
+                  // switched or replaced meanwhile still owes its read.
+                  settledEarly = true;
+                }
+                markConversationPainted(early);
+              }
             } catch (error) {
               // A local read failure here is not this pass's outcome: the final
               // reload below still reports it, and a replaced account still
@@ -491,8 +515,9 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
       // A thread failure stays gated while unrelated mailbox recovery can proceed.
       // A ready thread with a claimable row is met by flush's own reconcile before
       // that SEND, so this pass does not repeat the same state/HEAD read for it.
+      // A hinted open thread was already settled and painted above.
       const flushMeetsThread = await flushMeetsActiveThread(owner);
-      if (!flushMeetsThread) await reconcileActiveThread(owner);
+      if (!settledEarly && !flushMeetsThread) await reconcileActiveThread(owner);
       assertOwner(owner);
       let sendFailed = false;
       let flushSync: number | null = null;
