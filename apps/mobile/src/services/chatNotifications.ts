@@ -1,16 +1,19 @@
-/** What a chat notification actually carries across the bridge: a wake id and
- * the conversation it belongs to. Sender, preview and reply token stay native,
- * and a wake names no message, so coverage is decided from the conversation's
- * own read state rather than from metadata the payload does not have. */
+/** What a chat notification actually carries across the bridge: a wake id, the
+ * conversation it belongs to, and - when the server named one - the message the
+ * wake announces. Sender, preview and reply token stay native, and a wake with no
+ * message identity is judged from the conversation's own read state instead. */
 export interface ChatNotificationArrival {
   notificationId: string;
   conversationId: string;
+  /** The wake's own message, when the server named it. Identity only. */
+  messageId?: string;
 }
 
-/** One local message, reduced to the facts unread state is decided from: who
- *  wrote it, whether this device read or erased it, and the server position it
- *  was accepted at. */
+/** One local message, reduced to the facts unread state is decided from: which
+ *  message it is, who wrote it, whether this device read or erased it, and the
+ *  server position it was accepted at. */
 export interface ChatUnreadMessage {
+  id?: string;
   authorId: string;
   readLocally?: boolean;
   unsentAt?: number;
@@ -32,7 +35,15 @@ export function parseChatNotificationArrivals(value: unknown): ChatNotificationA
     const row = entry as Record<string, unknown>;
     if (typeof row.notificationId !== "string" || !uuid.test(row.notificationId)) continue;
     if (typeof row.conversationId !== "string" || !uuid.test(row.conversationId)) continue;
-    arrivals.push({ notificationId: row.notificationId, conversationId: row.conversationId });
+    // A wake that names its message is kept with that identity; a malformed one
+    // is dropped to unnamed, which falls back to the movement proof rather than
+    // trusting an id nobody can match.
+    const messageId = typeof row.messageId === "string" && uuid.test(row.messageId) ? row.messageId : undefined;
+    arrivals.push({
+      notificationId: row.notificationId,
+      conversationId: row.conversationId,
+      ...(messageId ? { messageId } : {}),
+    });
   }
   return arrivals;
 }
@@ -166,12 +177,26 @@ export function wakeCovered(
 }
 
 /**
+ * Whether the wake's own message is proven read.
+ *
+ * A wake that names its message can be judged exactly: the message is in local
+ * state and this device marked it read. A message that is absent, unread or
+ * erased is not coverage - a wake its reader has not seen stays in the shade.
+ */
+function namedMessageRead(messages: readonly ChatUnreadMessage[], messageId: string): boolean {
+  return messages.some((message) => message.id === messageId && message.readLocally === true);
+}
+
+/**
  * The wakes a completed read clears: this conversation's own wakes, and only the
  * ones whose coverage this state proves.
  *
- * `floors` holds the read position each wake was listed at. A wake with no
- * recorded position is never named: without it there is nothing to show the
- * read moved past the wake.
+ * A wake that names its own message needs exactly that message read. Every other
+ * wake - an older server that names nothing, or a payload whose identity was not
+ * a usable id - keeps the movement proof, because a client cannot verify what it
+ * was never told: `floors` holds the read position each wake was listed at and a
+ * wake with no recorded position is never named, since without it there is
+ * nothing to show the read moved past the wake.
  */
 export function dismissibleWakes(
   arrivals: readonly ChatNotificationArrival[],
@@ -183,6 +208,7 @@ export function dismissibleWakes(
   return arrivals
     .filter((entry) => entry.conversationId === conversationId)
     .filter((entry) => {
+      if (entry.messageId !== undefined) return namedMessageRead(messages, entry.messageId);
       const floor = floors.get(entry.notificationId);
       return floor !== undefined && wakeCovered(messages, accountId, floor);
     })

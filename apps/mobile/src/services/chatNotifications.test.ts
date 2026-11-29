@@ -163,7 +163,51 @@ describe("a wake is cleared by the read that moves the position past it", () => 
   });
 });
 
+describe("a wake that names its own message", () => {
+  const MESSAGE = "9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f";
+  const named = (notificationId = WAKE): ChatNotificationArrival =>
+    ({ notificationId, conversationId: CONVERSATION, messageId: MESSAGE });
+
+  it("is cleared only by that message being read, never by movement", () => {
+    // The position moved past the floor, but the wake's own message is not in
+    // local state, so nothing proves the message the reader was told about.
+    expect(dismissibleWakes([named()], CONVERSATION, [read(9)], ACCOUNT, floors([WAKE, 5]))).toEqual([]);
+    // The message itself is read: the wake is named even with no recorded floor.
+    const own = read(5);
+    own.id = MESSAGE;
+    expect(dismissibleWakes([named()], CONVERSATION, [own], ACCOUNT, floors())).toEqual([WAKE]);
+  });
+
+  it("stays while its message is present but unread, or erased", () => {
+    const unread = peer(5);
+    unread.id = MESSAGE;
+    expect(dismissibleWakes([named()], CONVERSATION, [unread], ACCOUNT, floors([WAKE, 5]))).toEqual([]);
+    const erased = peer(5, { unsentAt: 6 });
+    erased.id = MESSAGE;
+    expect(dismissibleWakes([named()], CONVERSATION, [erased], ACCOUNT, floors([WAKE, 5]))).toEqual([]);
+  });
+
+  it("leaves an unnamed wake on the movement proof", () => {
+    expect(dismissibleWakes([arrival(WAKE)], CONVERSATION, [read(9)], ACCOUNT, floors([WAKE, 5])))
+      .toEqual([WAKE]);
+  });
+});
+
 describe("the bridge list is untrusted input", () => {
+  it("keeps a named message only when it is a uuid", () => {
+    const message = "9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f";
+    const parsed = parseChatNotificationArrivals({
+      notifications: [
+        { notificationId: WAKE, conversationId: CONVERSATION, messageId: message },
+        { notificationId: SECOND_WAKE, conversationId: CONVERSATION, messageId: "not-a-uuid" },
+        { notificationId: WAKE, conversationId: CONVERSATION, messageId: null },
+      ],
+    });
+    expect(parsed[0]).toEqual({ notificationId: WAKE, conversationId: CONVERSATION, messageId: message });
+    // A malformed or absent id is dropped to unnamed, which falls back to movement.
+    expect(parsed.slice(1).every((entry) => !("messageId" in entry))).toBe(true);
+  });
+
   it("keeps identity only and drops a malformed row", () => {
     const parsed = parseChatNotificationArrivals({
       notifications: [

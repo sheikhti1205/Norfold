@@ -236,10 +236,12 @@ describe("dismissing read notifications", () => {
     return runtime;
   }
 
-  type Row = { authorId: string; readLocally?: boolean; server?: { eventId: string; sequence: number } };
-  const wake = (notificationId: string, conversationId = CONVERSATION) => ({ notificationId, conversationId });
-  const row = (sequence: number, read = true): Row => ({
+  type Row = { id?: string; authorId: string; readLocally?: boolean; server?: { eventId: string; sequence: number } };
+  const wake = (notificationId: string, conversationId = CONVERSATION, messageId?: string) =>
+    ({ notificationId, conversationId, ...(messageId ? { messageId } : {}) });
+  const row = (sequence: number, read = true, id?: string): Row => ({
     authorId: PEER, readLocally: read, server: { eventId: `event-${sequence}`, sequence },
+    ...(id ? { id } : {}),
   });
   const state = (...messages: Row[]) => ({ messages, outbox: [], media: [] });
   /** One report reads the local state twice: before the commit and after it. */
@@ -275,6 +277,22 @@ describe("dismissing read notifications", () => {
     // the marking precedes the report, so the captures are what clear the
     // ordinary case; this pins the report's own ordering.
     reading(state(row(5)), state(row(5), row(7)));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
+  });
+
+  it("clears a named wake only when its own message is read", async () => {
+    const { reportConversationRead } = await bound();
+    const MESSAGE = "9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f";
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE, CONVERSATION, MESSAGE)]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    // The position advances, but the wake's own message is not in local state, so
+    // nothing proves the message the reader was told about.
+    reading(state(row(5)), state(row(5), row(9)));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+    // The message arrives and this read marks it: the wake names it exactly.
+    reading(state(row(5), row(9)), state(row(5), row(9, true, MESSAGE)));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
