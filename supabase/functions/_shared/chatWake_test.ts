@@ -23,14 +23,17 @@ const signingPem = btoa(
   String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey("pkcs8", signingKey.privateKey))),
 );
 let senders = 0;
+/** Token-endpoint path of the sender created last; `harness` adopts it. */
+let currentTokenPath = "";
 
 /** A sender identity nothing real can match, unique to one test. */
 function syntheticSender(): string {
   senders += 1;
+  currentTokenPath = `/token/${senders}`;
   return JSON.stringify({
     client_email: `wake-test-${senders}@example.invalid`,
     private_key: signingPem,
-    token_uri: "https://oauth.example.invalid/token",
+    token_uri: `https://oauth.example.invalid${currentTokenPath}`,
   });
 }
 
@@ -66,6 +69,10 @@ function harness(devices: FakeDevice[], options: HarnessOptions = {}) {
     claim_token: `claim-${index + 1}`,
   }));
   const byId = new Map(devices.map((device) => [device.id, device]));
+  // The sender this harness answers for. A suppressed delivery never awaits the
+  // token prefetch it starts, so the previous test's exchange can still be in
+  // flight when this harness takes over `fetch`; it is not this test's exchange.
+  const tokenPath = currentTokenPath;
   const stats = {
     claimCalls: 0,
     deliveryReads: 0,
@@ -144,6 +151,7 @@ function harness(devices: FakeDevice[], options: HarnessOptions = {}) {
   globalThis.fetch = async (input, init) => {
     const url = new URL(new Request(input, init).url);
     if (url.hostname === "oauth.example.invalid") {
+      if (url.pathname !== tokenPath) throw new Error(`Stray wake exchange ${url.pathname}`);
       stats.oauth += 1;
       return Response.json({ access_token: "test-only-access", expires_in: 3600 });
     }
