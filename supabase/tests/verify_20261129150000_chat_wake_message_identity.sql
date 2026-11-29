@@ -63,13 +63,26 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('session_id',s)::text,true);
  return s;
 end $$;
-create function pg_temp.wake_view(p_device text) returns jsonb language plpgsql as $$
+create function pg_temp.wake_head(p_device text,p_conversation text) returns jsonb language plpgsql as $$
 begin
  perform pg_temp.wake_use(p_device);
- return (select value from jsonb_array_elements(public.findback_chat_exchange(auth.uid()::text,p_device,'VIEWS','{}')) value
-  where value->>'conversationId'=current_setting('wake.conversation'));
+ return public.findback_chat_exchange(auth.uid()::text,p_device,'HEAD',
+  jsonb_build_object('conversationId',p_conversation));
 end $$;
-grant execute on function pg_temp.wake_use(text),pg_temp.wake_view(text) to authenticated;
+-- SEND is fenced on the head this installation has already applied, so the same
+-- HEAD the client would read is what the fixture presents.
+create function pg_temp.wake_send(p_device text,p_conversation text,p_recipient text,
+ p_message text,p_body text) returns jsonb language plpgsql as $$
+declare h jsonb;
+begin
+ perform pg_temp.wake_use(p_device);
+ h:=public.findback_chat_exchange(auth.uid()::text,p_device,'HEAD',jsonb_build_object('conversationId',p_conversation));
+ return public.findback_chat_exchange(auth.uid()::text,p_device,'SEND',jsonb_build_object(
+  'conversationId',p_conversation,'recipientId',p_recipient,'messageId',p_message,'body',p_body,
+  'messageType','TEXT','expectedEpoch',h->>'epoch','expectedHead',h));
+end $$;
+grant execute on function pg_temp.wake_use(text),pg_temp.wake_head(text,text),
+ pg_temp.wake_send(text,text,text,text,text) to authenticated;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9e00-000000000001',true);
@@ -86,10 +99,9 @@ select pg_temp.wake_use('00000000-0000-4000-9e00-000000000011');
 select set_config('wake.conversation',public.findback_chat_exchange(
  auth.uid()::text,'00000000-0000-4000-9e00-000000000011','CREATE',
  '{"otherId":"00000000-0000-4000-9e00-000000000002"}')#>>'{}',true);
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9e00-000000000011','SEND',jsonb_build_object(
- 'conversationId',current_setting('wake.conversation'),'recipientId','00000000-0000-4000-9e00-000000000002',
- 'messageId','00000000-0000-4000-9e00-000000000101','body','A first approach that names its own message',
- 'messageType','TEXT','expectedEpoch',pg_temp.wake_view('00000000-0000-4000-9e00-000000000011')->>'epoch'));
+select pg_temp.wake_send('00000000-0000-4000-9e00-000000000011',current_setting('wake.conversation'),
+ '00000000-0000-4000-9e00-000000000002','00000000-0000-4000-9e00-000000000101',
+ 'A first approach that names its own message');
 
 -- ---------------------------------------------------------------------------
 -- 1. The request wake's delivery names message 101 and keeps every legacy key.
@@ -133,13 +145,12 @@ select set_config('request.jwt.claim.sub','00000000-0000-4000-9e00-000000000002'
 select pg_temp.wake_use('00000000-0000-4000-9e00-000000000021');
 select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9e00-000000000021','ACCEPT',
  jsonb_build_object('conversationId',current_setting('wake.conversation'),
-  'expectedEpoch',pg_temp.wake_view('00000000-0000-4000-9e00-000000000021')->>'epoch'));
+  'expectedEpoch',pg_temp.wake_head('00000000-0000-4000-9e00-000000000021',
+   current_setting('wake.conversation'))->>'epoch'));
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9e00-000000000001',true);
-select pg_temp.wake_use('00000000-0000-4000-9e00-000000000011');
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9e00-000000000011','SEND',jsonb_build_object(
- 'conversationId',current_setting('wake.conversation'),'recipientId','00000000-0000-4000-9e00-000000000002',
- 'messageId','00000000-0000-4000-9e00-000000000102','body','Connected wake names its own message',
- 'messageType','TEXT','expectedEpoch',pg_temp.wake_view('00000000-0000-4000-9e00-000000000011')->>'epoch'));
+select pg_temp.wake_send('00000000-0000-4000-9e00-000000000011',current_setting('wake.conversation'),
+ '00000000-0000-4000-9e00-000000000002','00000000-0000-4000-9e00-000000000102',
+ 'Connected wake names its own message');
 
 reset role;
 do $$
