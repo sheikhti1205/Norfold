@@ -177,14 +177,8 @@ jobs:
         # values; CI holds none of them). No --allow-net: all outbound calls
         # are stubbed, so a test that reached the network would be a
         # hermeticity bug and should fail rather than pass silently.
-        #
-        # --node-modules-dir=none: the root package.json names
-        # `@supabase/server`, so Deno otherwise insists on a synced
-        # `node_modules/` that this job never installs. Resolving the `npm:`
-        # specifiers from the registry cache is also what the Edge bundler
-        # does, so the tests see the same modules the deployed functions get.
         run: |
-          deno test --lock=deno.lock --node-modules-dir=none \
+          deno test --lock=deno.lock \
             --allow-read=supabase/functions,supabase/migrations \
             --allow-env=SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY,FCM_PROJECT_ID,FIREBASE_SERVICE_ACCOUNT_JSON,PUSH_DISPATCH_SECRET,PUBLIC_SHARE_ORIGIN,TELEGRAM_WEBHOOK_SECRET,TELEGRAM_BOT_TOKEN,WEB_PUSH_PUBLIC_KEY,WEB_PUSH_PRIVATE_KEY,WEB_PUSH_SUBJECT \
             supabase/functions
