@@ -538,19 +538,21 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     if (follow) {
       const fast = await followPage(id);
       if (fast) {
-        // The ordinary path reports the gate it assessed and then applies every
-        // gate except `ready`; the only thing the fast path may change is how
-        // many exchanges the page took. So the gate is assessed exactly as it
-        // is below, and anything it would block — a changed conversation or
-        // stream, an epoch this checkpoint does not belong to, a regressed or
-        // inconsistent head — falls through to that path untouched. The one
-        // exception is a participant-view revision move: the ordinary path
-        // reports it and then applies the prefix anyway, so it is judged here on
-        // the same terms and reported the same way.
+        // The ordinary path below reports every gate it assesses and then
+        // applies the prefix for all of them except `ready`; `integrity` is its
+        // only refusal. A follow page is the page that path would have served
+        // for the same head, so it is judged on the same terms: a replay gap and
+        // a pending state change apply, while an inconsistent prefix, or an
+        // authority verdict that a participant-view revision move does not
+        // explain, falls through to the unchanged reads below. A revision move
+        // alone applies, because the ordinary path reports it and then applies
+        // the prefix anyway.
         const gate = assessConversationHead(fast.checkpoint, fast.head);
-        const applicable = gate.mode === "blocking" && gate.reason === "authority"
-          ? assessConversationHead({ ...fast.checkpoint, revision: fast.head.revision }, fast.head) : gate;
-        if (applicable.mode !== "blocking") {
+        const applies = (verdict: ConversationGate) => verdict.mode !== "blocking"
+          || verdict.reason === "gap" || verdict.reason === "state";
+        const revisionOnly = gate.mode === "blocking" && gate.reason === "authority"
+          ? assessConversationHead({ ...fast.checkpoint, revision: fast.head.revision }, fast.head) : null;
+        if (revisionOnly ? applies(revisionOnly) : applies(gate)) {
           onGate?.(gate);
           if (gate.mode === "ready") return { head: fast.head, settleAcks: () => Promise.resolve() };
           // The page is validated against the server-named head exactly like an
