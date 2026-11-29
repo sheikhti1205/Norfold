@@ -955,6 +955,7 @@ describe("human messaging session delivery",()=>{
   expect((await history.listOutbox())[0]?.expectedEpoch).toBe(epoch);
  });
 
+ it.each([true,false])("does not resend a committed id after a lost reply (body available: %s)",async(available)=>{
   vi.useFakeTimers({toFake:["Date"]}); vi.setSystemTime(1_000_000);
   const f=await setup();
   let committed=false;
