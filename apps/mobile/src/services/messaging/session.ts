@@ -1,4 +1,4 @@
-import type { HumanMessage, MessageType, MessagingHistory, MessagingScope, OutboxEntry, OutgoingAttempt, PersistenceReceipt, StoredHumanMessage } from "./history";
+import type { HumanMessage, MessageType, MessagingHistory, MessagingScope, OutboxEntry, OutgoingAttempt, StoredHumanMessage } from "./history";
 import { copyContextMessage, copyLocationMessage, copyMediaMessage, copyOutgoingMessage, copyMessage, positiveSequence, uuid } from "./validation";
 import { copyMailboxEnvelope as mailbox } from "./mailbox";
 import { assessConversationHead, copyConversationHead, type ConversationGate, type ConversationHead, type ConversationUnavailable } from "./conversationHead";
@@ -13,7 +13,8 @@ import { logError } from "../../utils/log";
 type MediaTransportFactory = (scope: MessagingScope, signal: AbortSignal) => ReturnType<typeof createMediaTransport>;
 
 type ChatAction = "REGISTER" | "CREATE" | "ACCEPT" | "END" | "BLOCK" | "SEND" | "SEND_BATCH" | "SYNC" | "ACK" | "RECEIPT_VIEW" | "RECEIPT_OBSERVE" | "RECEIPTS" | "VIEWS" | "PRIVATE" | "PREFERENCES" | "CONTACT_MODE" | "MUTE" | "PIN"
-  | "STATE_SYNC" | "STATE_ACK" | "UNSEND" | "DELETE_FOR_ME" | "CLEAR_FOR_ME" | "HEAD" | "CONVERSATION_SYNC";
+  | "STATE_SYNC" | "STATE_ACK" | "UNSEND" | "DELETE_FOR_ME" | "CLEAR_FOR_ME" | "HEAD" | "CONVERSATION_SYNC"
+  | "ACK_CONVERSATION";
 export interface MessagingPreferences { openMessages: boolean; readReceipts: boolean }
 export type MessagingRpc = (input: MessagingScope & {
   action: ChatAction;
@@ -295,25 +296,72 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     }
   };
   /**
-   * Acknowledges durable rows with bounded concurrency.
+   * Settles durable mailbox progress through one bounded cursor per installation
+   * and conversation.
    *
-   * Every receipt handed here belongs to a row that was already persisted, and
-   * the caller awaits the whole set before advancing a checkpoint, so the durable
-   * order is unchanged: no row is acknowledged before it is durable, and none is
-   * skipped. Only the round trips overlap, which keeps a 100-row backlog from
-   * costing 100 serial RPCs.
+   * Every position queued here was reached only after the row naming it was made
+   * durable, so nothing is acknowledged before it is applied. The owner keeps the
+   * greatest position per conversation and raises them with one device-scoped
+   * `ACK_CONVERSATION` call each, never one exchange per row: a caught-up page of
+   * a hundred messages is one cursor, and receipts that arrive while a round is
+   * out join the next pass of the same owner instead of starting a second one.
+   *
+   * An ambiguous failure — a dropped reply, a timeout — keeps the same positions
+   * queued and retries them as one bulk raise after a backoff. There is no
+   * per-row fallback: a server that predates the cursor leaves the rows
+   * unacknowledged, the next SYNC redelivers them, and re-persisting one is
+   * idempotent. That is the compatibility boundary — the legacy single-row
+   * acknowledgement still exists server-side for clients that shipped before this
+   * one, but this client never fans a failed settlement out into it. A message can
+   * therefore never be lost to a lost acknowledgement.
    */
-  const ACK_CONCURRENCY = 8;
-  const ackBatch = async (receipts: readonly PersistenceReceipt[], signal?: AbortSignal) => {
-    let next = 0;
-    const worker = async () => {
-      while (next < receipts.length) {
-        const receipt = receipts[next++]!;
-        assertOpen();
-        await call("ACK", { mailboxId: receipt.mailboxId }, signal);
+  const ACK_RETRY_BASE_MS = 500;
+  const ACK_RETRY_MAX_MS = 30_000;
+  const pendingCursors = new Map<string, number>();
+  let settlement: Promise<void> | null = null;
+  let settlementRound = 0, settlementRetryAt = 0;
+  /** The greatest position seen for one conversation; a lower one cannot undo it. */
+  const queueCursor = (conversationId: string, position: number | undefined) => {
+    if (position === undefined || !Number.isSafeInteger(position) || position <= 0) return;
+    if (position > (pendingCursors.get(conversationId) ?? 0)) pendingCursors.set(conversationId, position);
+  };
+  const drainSettlement = async (signal?: AbortSignal) => {
+    while (pendingCursors.size) {
+      if (Date.now() < settlementRetryAt) return;
+      assertOpen();
+      // One round is a snapshot. A cursor queued while it is out stays for the
+      // next pass instead of extending this one.
+      const round = [...pendingCursors.entries()];
+      pendingCursors.clear();
+      try {
+        for (const [conversationId, appliedThrough] of round) {
+          const settled = await call("ACK_CONVERSATION", { conversationId, appliedThrough }, signal);
+          if (typeof settled !== "number" || !Number.isSafeInteger(settled)) throw new Error("Invalid messaging cursor");
+        }
+        settlementRound = 0; settlementRetryAt = 0;
+      } catch (error) {
+        if (signal?.aborted || controller.signal.aborted) throw error;
+        // Nothing in this round is known to have applied, so the same positions
+        // return to the queue and the next attempt sends them again. The server
+        // keeps the greatest value, so a partial application is harmless and a
+        // duplicate cannot lower or scatter it.
+        for (const [conversationId, appliedThrough] of round) queueCursor(conversationId, appliedThrough);
+        settlementRound += 1;
+        settlementRetryAt = Date.now()
+          + Math.min(ACK_RETRY_MAX_MS, ACK_RETRY_BASE_MS * 2 ** Math.min(settlementRound - 1, 6));
+        return;
       }
-    };
-    await Promise.all(Array.from({ length: Math.min(ACK_CONCURRENCY, receipts.length) }, worker));
+    }
+  };
+  const settleAcks = async (signal?: AbortSignal) => {
+    while (pendingCursors.size && Date.now() >= settlementRetryAt) {
+      // Join the round already in flight; a caller never starts a second one.
+      while (settlement) await settlement;
+      if (!pendingCursors.size || Date.now() < settlementRetryAt) break;
+      const run = drainSettlement(signal);
+      settlement = run;
+      try { await run; } finally { if (settlement === run) settlement = null; }
+    }
   };
   // Abort in-flight media work without pausing it: the next attempt builds a
   // fresh transport, but any response already in flight can no longer commit.
@@ -411,18 +459,18 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       assertOpen();
       onRestore(new Set(envelopes.filter(envelope => !existing.has(envelope.event.message.id)).map(envelope => envelope.event.message.id)).size);
     }
-    const receipts: PersistenceReceipt[] = [];
     for (const envelope of envelopes) {
       assertOpen();
-      // Persist in sequence order; the callback only collects the receipt. The
-      // acknowledgement is issued below, after the row is durable, so a batch of
-      // caught-up messages costs one round trip per ACK_CONCURRENCY rows instead
-      // of one per row.
-      await history.persistInboundAndAck(envelope, async (receipt) => { receipts.push(receipt); });
+      // Persist first; the cursor below only ever names a row this loop already
+      // made durable. The server reports the position when it has one — a peer
+      // photo still waiting to become visible has none — and a page that reports
+      // none simply stays unacknowledged and is redelivered.
+      await history.persistInbound(envelope);
+      queueCursor(envelope.event.message.conversationId, envelope.position);
       if ((envelope.event.message.messageType === "MEDIA" || envelope.event.message.messageType === "VOICE")
         && envelope.event.message.authorId !== scope.accountId) mediaDiscoveryRevision++;
     }
-    await ackBatch(receipts, signal);
+    await settleAcks(signal);
     return envelopes.length;
   };
   const readHead = async (id: string, deadlineMs = MESSAGING_REQUEST_DEADLINE_MS, signal?: AbortSignal) => {
@@ -450,21 +498,18 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     onGate?.(gate);
     if (gate.mode === "ready") return { head, settleAcks: () => Promise.resolve() };
     if (gate.mode === "blocking" && gate.reason === "integrity") throw new Error("Conversation progress could not be verified");
-    const deferred: PersistenceReceipt[] = [];
     const settled = await applyConversationPrefix(scope, history, head,
       (target, afterPosition) => call("CONVERSATION_SYNC", { head: target, afterPosition }, signal),
-      receipts => ackBatch(receipts, signal), assertOpen,
-      () => { mediaDiscoveryRevision++; },
-      deferAcks ? deferred : undefined);
+      assertOpen, () => { mediaDiscoveryRevision++; });
     assertOpen(); onGate?.({ mode: "ready", missing: 0 });
-    return {
-      head: settled,
-      // Deferred mode hands the acknowledgement back to a caller that paints the
-      // durable rows first. The checkpoint already covers them and a lost ACK is
-      // redelivered and re-applied, so acknowledging after the reader sees the
-      // rows loses nothing.
-      settleAcks: deferAcks && deferred.length ? () => ackBatch(deferred, signal) : () => Promise.resolve(),
-    };
+    // The prefix committed every row it applied, so its final position is exactly
+    // the cursor for them. Queueing is local: a caller that paints first hands the
+    // drain to the settlement owner without paying a round trip here, and a pass
+    // settles once after all of its turns.
+    queueCursor(id, settled.position);
+    const settle = () => settleAcks(signal);
+    if (!deferAcks) await settle();
+    return { head: settled, settleAcks: deferAcks ? settle : () => Promise.resolve() };
   };
   const refreshConversations = async (): Promise<ConversationProjection[]> => {
     const mutationEpochAtStart = mediaMutationEpoch;
@@ -783,17 +828,20 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       statePass = { synced: false };
       let settled: number | null = null;
       await syncState();
-      while (true) {
-        let processed: boolean;
-        try {
-          processed = await withOutgoingTurn(async (signal) => {
+      try {
+        while (true) {
+          const processed = await withOutgoingTurn(async (signal) => {
             const first = await history.claimNextOutgoing(undefined, true);
             if (!first) return false;
             // Every row this turn holds. A failed batch classifies the whole run;
             // a single row keeps exactly the per-message path below.
             let batch: OutgoingAttempt[] = [first];
             try {
-              const { head: expectedHead } = await reconcileConversation(first.message.conversationId, undefined, true, signal);
+              const { head: expectedHead } = await reconcileConversation(
+                first.message.conversationId, undefined, true, signal, true);
+              // The prefix rows are durable and their cursor is queued. The pass
+              // settles once after all of its turns instead of paying a round trip
+              // before the next batch; queueing is local and never a round trip.
               batch = await claimBatch(first, expectedHead);
               if (batch.length > 1) {
                 await sendBatch(batch, expectedHead, signal);
@@ -820,24 +868,30 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
             await history.markOutgoingAccepted(first);
             return true;
           });
-        } catch (error) {
-          // A turn that expired before the lane was granted never reached its
-          // work, so nothing was claimed and its row is exactly as queued. The
-          // caller keeps its retry armed for it instead of publishing a send
-          // failure for a message this pass never attempted.
-          if (!(error instanceof SendLaneExpired)) throw error;
-          return { sync: settled, inFlight: true };
+          if (!processed) break;
         }
-        if (!processed) break;
-        // Echo persistence, not the HTTP result, removes the durable outbox entry.
-        settled = await sync(undefined, true);
+      } catch (error) {
+        // A turn that expired before the lane was granted never reached its
+        // work, so nothing was claimed and its row is exactly as queued. The
+        // caller keeps its retry armed for it instead of publishing a send
+        // failure for a message this pass never attempted. Any row an earlier
+        // turn already accepted is settled by the caller's own read, which a
+        // `null` count asks it to perform.
+        if (!(error instanceof SendLaneExpired)) throw error;
+        return { sync: settled, inFlight: true };
       }
-      // A prior HTTP send can succeed before persistence/ACK fails. Retry its
-      // mailbox even while the durable outbox lease remains active. A pass that
-      // already settled its last echo, and left nothing behind, has nothing to
-      // fetch: the caller's own read then waits for the next wake instead.
+      // Echo persistence, not the HTTP result, removes the durable outbox entry.
+      // Every turn is dispatched before this pass reads its echoes, so a burst of
+      // N sends pays one settlement read instead of one per send, and the next
+      // batch never queues behind the previous batch's mailbox round trip. A row
+      // the server already accepted is skipped by the claim above, so deferring
+      // the echo cannot resend one; a lost acknowledgement is redelivered by the
+      // next SYNC. A prior HTTP send can succeed before persistence/ACK fails, so
+      // its mailbox is retried even while its durable lease remains active.
       const remaining = await history.listOutbox();
       if (remaining.length > 0) settled = await sync(undefined, true);
+      // No echo page is due, but the turns may have queued prefix receipts.
+      else await settleAcks();
       // A pass reports a row it could not send only when no attempt is going to
       // settle it: a cooldown, or a claim lease that lapsed with the attempt that
       // took it. A live lease belongs to a lane still inside its own bounded

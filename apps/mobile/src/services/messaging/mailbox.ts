@@ -20,7 +20,13 @@ export function copyMailboxEnvelope(value: unknown, scope: MessagingScope): Mail
   const message = createdAt === undefined || createdAt === received.createdAt
     ? received : { ...received, createdAt };
   if (message.authorId !== scope.accountId && message.recipientId !== scope.accountId) throw new Error("Invalid messaging participant");
-  return { ...scope, mailboxId: uuid(row.mailboxId as string), event: {
+  // The publication cursor is a convenience for settlement, never authority: a
+  // missing, null or malformed value only costs this page a cursor advance, so
+  // it is tolerated instead of failing an otherwise valid delivery.
+  const position = row.position;
+  return { ...scope, mailboxId: uuid(row.mailboxId as string),
+    ...(typeof position === "number" && Number.isSafeInteger(position) && position > 0 ? { position } : {}),
+    event: {
     kind: "TEXT", eventId: uuid(event.eventId as string), sequence: positiveSequence(event.sequence), message,
   } };
 }

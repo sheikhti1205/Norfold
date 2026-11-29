@@ -27,6 +27,7 @@ const message = (n = 1, body = ""): HumanMessage => ({ id: id(100 + n), conversa
 const projection: ConversationProjection = { conversationId: CONV, peerId: B, mode: "CONNECTED",
   request: "NONE", requestEpoch: null, ownBlocked: false, ownDeclined: false, ownHidden: false, revision: 1 };
 const envelope = (value: HumanMessage, n = 1): MailboxEnvelope => ({ ...scope, mailboxId: id(400 + n),
+  position: n,
   event: { kind: "TEXT", eventId: id(300 + n), sequence: n, message: value } });
 
 describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend) => {
@@ -103,7 +104,10 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
         recipientId: args.recipientId, body: args.body, messageType: args.messageType } as HumanMessage;
       mailbox = [envelope(value, sends.length)]; return value.id;
     }
-    if (action === "ACK") { mailbox = mailbox.filter((row) => row.mailboxId !== args.mailboxId); return null; }
+    if (action === "ACK_CONVERSATION") {
+      const through = args.appliedThrough as number;
+      mailbox = mailbox.filter((row) => (row.position ?? 0) > through); return through;
+    }
     if (action === "SYNC") return [...mailbox];
     if (action === "STATE_SYNC") return [];
     if (action === "VIEWS") return [view];
@@ -492,7 +496,10 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
       if (action === "HEAD") return head;
       if (action === "CONVERSATION_SYNC") return emptyConversationRange(args.head);
       if (action === "STATE_SYNC" || action === "SYNC") return [...mailbox];
-      if (action === "ACK") { mailbox = mailbox.filter((row) => row.mailboxId !== args.mailboxId); return null; }
+      if (action === "ACK_CONVERSATION") {
+        const through = args.appliedThrough as number;
+        mailbox = mailbox.filter((row) => (row.position ?? 0) > through); return through;
+      }
       if (action === "SEND_BATCH") {
         batches.push(args as { messages: Array<{ messageId: string }> });
         return { head, outcomes: (args.messages as Array<{ messageId: string }>)

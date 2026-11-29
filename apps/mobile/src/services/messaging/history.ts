@@ -202,6 +202,13 @@ export interface SubmitClaim {
  */
 export interface MailboxEnvelope extends MessagingScope {
   mailboxId: string;
+  /**
+   * Publication position in this conversation for this account, when the server
+   * reports it. A pre-cursor server omits it (or sends null); the page is then
+   * left unacknowledged and redelivered by the next SYNC instead of being
+   * settled through a cursor the server does not have.
+   */
+  position?: number;
   event: {
     kind: "TEXT";
     eventId: string;

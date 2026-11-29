@@ -758,6 +758,7 @@ const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "findback_can_upload_comment_object",
   "findback_cancel_match",
   "findback_change_post_status_client",
+  "findback_chat_ack_conversation",
   "findback_chat_exchange",
   "findback_chat_file_budget_ok",
   "findback_chat_file_participant",

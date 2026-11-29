@@ -50,6 +50,8 @@ const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12,
 const A = id(1), B = id(2), DEVICE = id(3), CONV = id(4);
 let runtime: typeof import("./runtime"), account: string, online: boolean, uploadFails: boolean;
 let requestLog: string[], mail: MailboxEnvelope[], remote: Map<string, { metadata: MediaMetadata; bytes: ArrayBuffer }>;
+/** Publication position of the next synthetic mailbox row; only ever rises. */
+let mailPosition: number;
 let acked: Set<string>, deliveryGate: ReturnType<typeof deferred> | null, entered: ReturnType<typeof deferred>;
 let lastGetSignal: AbortSignal | null;
 let mutationGate: ReturnType<typeof deferred> | null, mutationEntered: ReturnType<typeof deferred>, connected: boolean;
@@ -95,7 +97,7 @@ beforeEach(async () => {
   peerCalls=[]; receiptGate = null; receiptEntered = null; stateSyncGate = null;
   headPosition = 0; headRevision = 1; headState = 0; rangeGate = null; rangeEntered = null;
   rangeMail = new Map(); rangeMalformedOnce = false;
-  requestLog = []; mail = []; remote = new Map(); acked = new Set(); deliveryGate = null;
+  requestLog = []; mail = []; mailPosition = 0; remote = new Map(); acked = new Set(); deliveryGate = null;
   entered = deferred(); lastGetSignal = null;
   mutationGate = null; mutationEntered = deferred(); connected = true;
     downloadStatus = 200; sent = []; stallSend = null; muted = new Map(); muteFails = false; wakes = [];
@@ -140,6 +142,15 @@ beforeEach(async () => {
        if(request.url.endsWith("findback_history_peer")){
          peerCalls.push({action:args.p_action as string,args:args.p_args as Record<string,unknown>});
          return Response.json([]);
+       }
+       // The cursor names no p_account_id: one call settles every row this
+       // device holds at or below the position, the way the server does it.
+       if (request.url.endsWith("findback_chat_ack_conversation")) {
+         expect(args.p_device_id).toBe(DEVICE);
+         const through = args.p_applied_through as number;
+         requestLog.push("ACK_CONVERSATION");
+         mail = mail.filter((row) => (row.position ?? 0) > through);
+         return Response.json(through);
        }
        expect(args.p_account_id).toBe(account); expect(args.p_device_id).toBe(DEVICE);
        if (request.url.endsWith("findback_chat_set_muted")) {
@@ -220,13 +231,13 @@ beforeEach(async () => {
           stallSend = null;
           return new Promise<Response>(() => undefined);
         }
-        mail.push({ accountId: account, deviceId: DEVICE, mailboxId: id(400), event: { kind: "TEXT", eventId: id(300),
+        mail.push({ accountId: account, deviceId: DEVICE, mailboxId: id(400), position: ++mailPosition,
+          event: { kind: "TEXT", eventId: id(300),
           sequence: 1, message: { id: fields.messageId as string, conversationId: fields.conversationId as string,
             authorId: account, recipientId: fields.recipientId as string, body: fields.body as string } } });
         return Response.json(fields.messageId);
       }
       if (action === "SYNC") return Response.json(mail);
-      if (action === "ACK") { mail = mail.filter((row) => row.mailboxId !== fields.mailboxId); return Response.json(null); }
       throw new Error(`unexpected action ${action}`);
     }
     const key = request.headers.get("x-attachment-id")!;
@@ -804,7 +815,7 @@ describe("production messaging media owner", () => {
     expect(state.messages[0]?.body).toBe(""); expect(state.outbox).toEqual([]);
     expect(state.media[0]?.state).toBe("READY");
     expect(await runtime.readMessagingMedia(A, id(201))).toEqual(fixture.bytes);
-    expect(requestLog.indexOf("ACK")).toBeLessThan(requestLog.indexOf(`POST:${id(201)}`));
+    expect(requestLog.indexOf("ACK_CONVERSATION")).toBeLessThan(requestLog.indexOf(`POST:${id(201)}`));
     expect(requestLog).toContain(`media-ack:${id(201)}`); expect(requestLog).not.toContain(`GET:${id(201)}`);
   });
 
@@ -984,7 +995,8 @@ describe("foreground fast path", () => {
     requestLog.length = 0;
     const inbound = await mediaFixture(id(202), id(102), { direction: "IN", expiresAt: Date.now() + 60_000 });
     remote.set(id(202), inbound);
-    mail.push({ accountId: A, deviceId: DEVICE, mailboxId: id(402), event: { kind: "TEXT", eventId: id(302), sequence: 2,
+    mail.push({ accountId: A, deviceId: DEVICE, mailboxId: id(402), position: ++mailPosition,
+      event: { kind: "TEXT", eventId: id(302), sequence: 2,
       message: { id: id(102), conversationId: CONV, authorId: B, recipientId: A, body: "Committed caption", messageType: "MEDIA" } } });
     runtime.invalidateMessaging(A);
     await vi.waitFor(async () => {
@@ -1020,10 +1032,10 @@ describe("foreground fast path", () => {
     await vi.waitFor(async () =>
       expect((await runtime.readMessagingThreadState(A, CONV)).outbox).toEqual([]), { timeout: 3000 });
 
-    // The send is admitted, its echo settled, and the durable mailbox ACKed.
+    // The send is admitted, its echo settled, and the durable mailbox cursor raised.
     expect(requestLog).toContain("SEND");
     expect(requestLog).toContain("SYNC");
-    expect(requestLog).toContain("ACK");
+    expect(requestLog).toContain("ACK_CONVERSATION");
     // The send named a conversation this account already knows, so the fast
     // pass reconciles that thread and skips the whole-account VIEWS scan.
     expect(requestLog).not.toContain("VIEWS");
@@ -1119,7 +1131,7 @@ describe("foreground fast path", () => {
     // The state page and the head are independent reads issued together; the
     // submit lane still sends first and the flush still settles the echo last.
     expect([...afterSubmit.slice(1, 3)].sort()).toEqual(["HEAD", "STATE_SYNC"]);
-    expect(afterSubmit.slice(3)).toEqual(["STATE_SYNC", "SYNC", "ACK"]);
+    expect(afterSubmit.slice(3)).toEqual(["STATE_SYNC", "SYNC", "ACK_CONVERSATION"]);
     expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({ conversationId: CONV, mode: "ready" });
     detach();
   });
@@ -1551,7 +1563,7 @@ describe("foreground fast path", () => {
         conversationId: CONV, appliedRevision: frame!.revision });
       // The acknowledgement the paint no longer waits for still goes out, on
       // the pass's own time and before its unrelated work.
-      await vi.waitFor(() => expect(requestLog.slice(hintMark)).toContain("ACK"), { timeout: 3000 });
+      await vi.waitFor(() => expect(requestLog.slice(hintMark)).toContain("ACK_CONVERSATION"), { timeout: 3000 });
       // The rest of the pass still runs afterwards.
       await vi.waitFor(() => expect(requestLog.slice(hintMark + frame!.log.length)).toContain("SYNC"),
         { timeout: 3000 });

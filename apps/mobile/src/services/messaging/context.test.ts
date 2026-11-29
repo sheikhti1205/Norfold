@@ -86,7 +86,7 @@ function serverFor(history: MessagingHistory) {
       sends.push(input.args as Record<string, unknown>);
       const args = input.args as Record<string, unknown>;
       envelope = {
-        ...scope, mailboxId: MAIL,
+        ...scope, mailboxId: MAIL, position: 1,
         event: {
           kind: "TEXT", eventId: args.messageId as string, sequence: 1,
           message: {
@@ -101,11 +101,11 @@ function serverFor(history: MessagingHistory) {
     }
     if (input.action === "SYNC") return envelope ? [envelope] : [];
     if (input.action === "STATE_SYNC") return [];
-    if (input.action === "ACK") {
+    if (input.action === "ACK_CONVERSATION") {
       // A fake server may discard only after the real local store is readable.
       expect((await history.getMessage(ID))?.server?.eventId).toBe(ID);
       envelope = null;
-      return null;
+      return input.args.appliedThrough as number;
     }
     if (input.action === "CREATE") return CONV;
     return null;

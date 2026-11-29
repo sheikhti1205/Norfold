@@ -56,6 +56,10 @@ select pg_temp.r4_check('only documented chat RPCs are callable by ordinary acco
     'findback_fetch_chat_media_delivery','findback_ack_chat_media_delivery','findback_chat_set_muted',
    'findback_chat_media_target_client','findback_register_chat_device',
    'findback_chat_history_authority','findback_chat_set_pin',
+   -- Applied-position cursor for a caught-up mailbox page: one device-scoped
+   -- call replaces one ACK exchange per row. It acknowledges only the caller's
+   -- own installation, added by 20261129130000_chat_ack_cursor.sql.
+   'findback_chat_ack_conversation',
    -- Photo transport participant test: a boolean relationship read for the
    -- signed-in caller only, added by 20261112170000_chat_file_transport.sql.
    'findback_chat_file_participant',

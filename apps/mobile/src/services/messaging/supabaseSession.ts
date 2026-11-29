@@ -79,6 +79,13 @@ export function createSupabaseMessagingSession(identity: MessagingScope, history
       : action === "RECEIPT_OBSERVE"
         ? sdk.rpc("findback_chat_receipt_observe", { p_account_id: accountId, p_device_id: deviceId,
             p_conversation_id: args.conversationId, p_context: args.context, p_message_id: args.messageId })
+        // One device-scoped cursor settles a caught-up page. The server keeps the
+        // greatest position, so a retry or a duplicate cannot lower or scatter
+        // it; the legacy per-row acknowledgement remains callable for installed
+        // clients, but this client never sends a row list here.
+        : action === "ACK_CONVERSATION"
+        ? sdk.rpc("findback_chat_ack_conversation", { p_device_id: deviceId,
+            p_conversation_id: args.conversationId, p_applied_through: args.appliedThrough })
         : sdk.rpc("findback_chat_exchange", {
             p_account_id: accountId, p_device_id: deviceId, p_action: action, p_args: args,
           });

@@ -42,16 +42,16 @@ function serverFor(history: MessagingHistory) {
   if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
   if(input.action==="SEND" && sendFailure) throw new Error(sendFailure);
   if(input.action==="SEND") {
-   envelope={...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
+   envelope={...scope,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
    return ID;
   }
   if(input.action==="SYNC") return envelope?[envelope]:[];
   // No server-side state changes in this fixture; the session still syncs first.
   if(input.action==="STATE_SYNC") return [];
-  if(input.action==="ACK") {
+  if(input.action==="ACK_CONVERSATION") {
    // A fake server is allowed to discard only after real local storage is readable.
    expect((await history.getMessage(ID))?.server?.eventId).toBe(ID);
-   acknowledged=true; envelope=null; return null;
+   acknowledged=true; envelope=null; return input.args.appliedThrough as number;
   }
   if(input.action==="CREATE") return CONV;
   return null;
@@ -81,13 +81,13 @@ function stalledExchange() {
   if(input.action==="SEND"){
    const id=input.args.messageId as string;
    sends.push(id);
-   envelope={...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:id,sequence:1,
+   envelope={...scope,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:id,sequence:1,
     message:{...message,id,body:input.args.body as string}}};
    if(!stalled){ stalled=true; return new Promise<never>(()=>undefined); }
    return id;
   }
   if(input.action==="SYNC") return envelope?[envelope]:[];
-  if(input.action==="ACK"){ envelope=null; return null; }
+  if(input.action==="ACK_CONVERSATION"){ envelope=null; return input.args.appliedThrough as number; }
   return null;
  };
  return {rpc,sends};
@@ -136,9 +136,9 @@ describe("human messaging session delivery",()=>{
  it("never ACKs a storage failure",async()=>{
   const f=await setup();
   let writable=false;
-  const broken:MessagingHistory={...f.history,persistInboundAndAck:async(...args)=>{
+  const broken:MessagingHistory={...f.history,persistInbound:async(...args)=>{
    if(!writable) throw new Error("disk full");
-   return f.history.persistInboundAndAck(...args);
+   return f.history.persistInbound(...args);
   }};
   const session=createMessagingSession(scope,broken,f.rpc);
   await session.send(message);
@@ -151,7 +151,7 @@ describe("human messaging session delivery",()=>{
  });
  it("rejects a foreign-account envelope before persisting or ACKing",async()=>{
   const f=await setup();
-  f.replaceEnvelope({...scope,accountId:B,mailboxId:MAIL,event:{kind:"TEXT",eventId:ID,sequence:1,message}});
+  f.replaceEnvelope({...scope,accountId:B,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:ID,sequence:1,message}});
   await expect(f.session.sync()).rejects.toThrow();
   expect(await f.history.getMessage(ID)).toBeNull(); expect(f.acked()).toBe(false);
  });
@@ -185,14 +185,14 @@ describe("human messaging session delivery",()=>{
    if(input.action==="SEND"){
     calls.push(input.args);
     const args=input.args as {messageId:string;body:string;replyToId?:string};
-    envelopes.set(args.messageId,{...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:args.messageId,sequence:1,
+    envelopes.set(args.messageId,{...scope,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:args.messageId,sequence:1,
      message:{id:args.messageId,conversationId:CONV,authorId:A,recipientId:B,body:args.body,
       ...(args.replyToId?{replyToId:args.replyToId}:{})}}});
     return args.messageId;
    }
    if(input.action==="SYNC") return [...envelopes.values()];
    if(input.action==="STATE_SYNC") return [];
-   if(input.action==="ACK") return null;
+   if(input.action==="ACK_CONVERSATION") return input.args.appliedThrough as number;
    return null;
   };
   const session=createMessagingSession(scope,history,rpc);
@@ -222,15 +222,16 @@ describe("human messaging session delivery",()=>{
      throw Object.assign(new Error("Relationship boundary moved"),{code:"42501"});
     }
     sequence+=1;
-    envelopes.set(args.messageId,{...scope,mailboxId:mailbox(sequence),event:{kind:"TEXT",eventId:args.messageId,
+    envelopes.set(args.messageId,{...scope,mailboxId:mailbox(sequence),position:sequence,event:{kind:"TEXT",eventId:args.messageId,
      sequence,message:{id:args.messageId,conversationId:CONV,authorId:A,recipientId:B,body:args.body}}});
     return args.messageId;
    }
    if(input.action==="SYNC") return [...envelopes.values()];
    if(input.action==="STATE_SYNC") return [];
-   if(input.action==="ACK"){
-    for(const [id,entry] of envelopes) if(entry.mailboxId===input.args.mailboxId) envelopes.delete(id);
-    return null;
+   if(input.action==="ACK_CONVERSATION"){
+    const through=input.args.appliedThrough as number;
+    for(const [id,entry] of envelopes) if((entry.position??0)<=through) envelopes.delete(id);
+    return through;
    }
    return null;
   };
@@ -270,11 +271,11 @@ describe("human messaging session delivery",()=>{
    if(input.action==="HEAD") return emptyConversationHead(A,input.args.conversationId as string);
    if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
    if(input.action==="SEND") {
-    envelope={...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
+    envelope={...scope,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
     return ID;
    }
    if(input.action==="SYNC") return envelope?[envelope]:[];
-   if(input.action==="ACK") { envelope=null; return null; }
+   if(input.action==="ACK_CONVERSATION") { envelope=null; return input.args.appliedThrough as number; }
    return null;
   };
   const session=createMessagingSession(scope,history,rpc);
@@ -309,12 +310,12 @@ describe("human messaging session delivery",()=>{
    if(input.action==="HEAD") return emptyConversationHead(A,input.args.conversationId as string);
    if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
    if(input.action==="SEND") {
-    envelope={...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
+    envelope={...scope,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
     return ID;
    }
    if(input.action==="SYNC") return envelope?[envelope]:[];
    if(input.action==="STATE_SYNC") return [];
-   if(input.action==="ACK") { envelope=null; return null; }
+   if(input.action==="ACK_CONVERSATION") { envelope=null; return input.args.appliedThrough as number; }
    return null;
   };
   const session=createMessagingSession(scope,history,rpc);
@@ -386,12 +387,12 @@ describe("human messaging session delivery",()=>{
    if(input.action==="SEND"){
     if(refuse) throw new Error("Chat could not sync. Try again.");
     const args=input.args as {messageId:string;body:string};
-    envelopes.set(args.messageId,{...scope,mailboxId:mailbox(1),event:{kind:"TEXT",eventId:args.messageId,sequence:1,
+    envelopes.set(args.messageId,{...scope,mailboxId:mailbox(1),position:1,event:{kind:"TEXT",eventId:args.messageId,sequence:1,
      message:{id:args.messageId,conversationId:CONV,authorId:A,recipientId:B,body:args.body}}});
     return args.messageId;
    }
    if(input.action==="SYNC") return [...envelopes.values()];
-   if(input.action==="ACK"){ envelopes.clear(); return null; }
+   if(input.action==="ACK_CONVERSATION"){ envelopes.clear(); return input.args.appliedThrough as number; }
    return null;
   };
   const session=createMessagingSession(scope,history,rpc);
@@ -420,14 +421,15 @@ describe("human messaging session delivery",()=>{
    if(input.action==="SEND"){
     const args=input.args as {messageId:string;body:string};
     sequence+=1;
-    envelopes.set(args.messageId,{...scope,mailboxId:mailbox(sequence),event:{kind:"TEXT",eventId:args.messageId,
+    envelopes.set(args.messageId,{...scope,mailboxId:mailbox(sequence),position:sequence,event:{kind:"TEXT",eventId:args.messageId,
      sequence,message:{id:args.messageId,conversationId:CONV,authorId:A,recipientId:B,body:args.body}}});
     return args.messageId;
    }
    if(input.action==="SYNC") return [...envelopes.values()];
-   if(input.action==="ACK"){
-    for(const [id,envelope] of envelopes) if(envelope.mailboxId===input.args.mailboxId){ envelopes.delete(id); break; }
-    return null;
+   if(input.action==="ACK_CONVERSATION"){
+    const through=input.args.appliedThrough as number;
+    for(const [id,envelope] of envelopes) if((envelope.position??0)<=through){ envelopes.delete(id); break; }
+    return through;
    }
    return null;
   };
@@ -457,7 +459,7 @@ describe("human messaging session delivery",()=>{
     const args=input.args as {messageId:string;body:string};
     sends.push(args.messageId);
     sequence+=1;
-    envelopes.set(args.messageId,{...scope,mailboxId:mailbox(sequence),event:{kind:"TEXT",eventId:args.messageId,
+    envelopes.set(args.messageId,{...scope,mailboxId:mailbox(sequence),position:sequence,event:{kind:"TEXT",eventId:args.messageId,
      sequence,message:{id:args.messageId,conversationId:CONV,authorId:A,recipientId:B,body:args.body}}});
     return args.messageId;
    }
@@ -465,9 +467,10 @@ describe("human messaging session delivery",()=>{
    // this fixture, so nothing here can be the unrelated wake that used to
    // unstick a queued row.
    if(input.action==="SYNC") return [...envelopes.values()];
-   if(input.action==="ACK"){
-    for(const [id,envelope] of envelopes) if(envelope.mailboxId===input.args.mailboxId){ envelopes.delete(id); break; }
-    return null;
+   if(input.action==="ACK_CONVERSATION"){
+    const through=input.args.appliedThrough as number;
+    for(const [id,envelope] of envelopes) if((envelope.position??0)<=through){ envelopes.delete(id); break; }
+    return through;
    }
    return null;
   };
@@ -553,13 +556,20 @@ describe("human messaging session delivery",()=>{
   vi.setSystemTime(1_000_000);
   const factory=new IDBFactory();
   const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
-  const sends:string[]=[]; let stateSyncs=0;
+  const sends:string[]=[]; let stateSyncs=0; const inbox=new Map<string,MailboxEnvelope>();
   const rpc:MessagingRpc=async(input)=>{
    if(input.accountId!==A) throw new Error("Session changed");
    if(input.action==="STATE_SYNC"){ stateSyncs+=1; return []; }
    if(input.action==="HEAD") return emptyConversationHead(A,input.args.conversationId as string);
    if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
-   if(input.action==="SEND"){ sends.push(input.args.messageId as string); return input.args.messageId; }
+   if(input.action==="SEND"){
+    const id=input.args.messageId as string; sends.push(id);
+    inbox.set(MAIL,{...scope,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:id,sequence:1,
+     message:{...message,id,body:input.args.body as string}}});
+    return id;
+   }
+   if(input.action==="SYNC") return [...inbox.values()];
+   if(input.action==="ACK_CONVERSATION"){ inbox.clear(); return input.args.appliedThrough as number; }
    return null;
   };
   const session=createMessagingSession(scope,history,rpc);
@@ -583,6 +593,10 @@ describe("human messaging session delivery",()=>{
   expect(sends).toEqual([]);
   expect(await history.listOutbox())
    .toEqual([expect.objectContaining({messageId:ID,status:"QUEUED",attempts:0})]);
+  // The row is not stranded: the next pass owns the lane and drains it.
+  await session.flush();
+  expect(sends).toEqual([ID]);
+  expect(await history.listOutbox()).toEqual([]);
  });
  /** A stalled *read* inside the turn, not the SEND: one HEAD the network never
   * answers used to hold the exclusive send turn (and every later send with it)
@@ -632,34 +646,70 @@ describe("human messaging session delivery",()=>{
   expect((await history.listOutbox()).every(row=>row.accepted)).toBe(true);
  });
  /** A caught-up page must not cost one round trip per row. */
- it("acknowledges a caught-up mailbox page concurrently, after every row is durable",async()=>{
+ it("acknowledges a caught-up mailbox page with one conversation cursor, after every row is durable",async()=>{
   const factory=new IDBFactory();
   const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
   const rows=Array.from({length:20},(_,index)=>{
    const id=mailbox(100+index);
-   return {...scope,mailboxId:mailbox(index+1),event:{kind:"TEXT" as const,eventId:id,sequence:index+1,
+   return {...scope,mailboxId:mailbox(index+1),position:index+1,event:{kind:"TEXT" as const,eventId:id,sequence:index+1,
     message:{...message,id,body:`row ${index}`}}};
   });
-  let inFlight=0,peak=0,durableAtFirstAck=0,acks=0;
+  let durableAtPage=0,cursors=0,rowCalls=0,appliedThrough=0;
   const rpc:MessagingRpc=async(input)=>{
    if(input.action==="STATE_SYNC") return [];
    if(input.action==="SYNC") return rows;
-   if(input.action==="ACK"){
-    inFlight++;peak=Math.max(peak,inFlight);acks++;
-    if(!durableAtFirstAck) durableAtFirstAck=(await history.listMessages(CONV)).length;
-    await new Promise<void>(resolve=>setImmediate(resolve));
-    inFlight--;return null;
+   if(input.action==="ACK_CONVERSATION"){
+    cursors++;appliedThrough=input.args.appliedThrough as number;
+    if(!durableAtPage) durableAtPage=(await history.listMessages(CONV)).length;
+    return appliedThrough;
    }
+   if(input.action==="ACK"){ rowCalls++;return null; }
    return null;
   };
   const session=createMessagingSession(scope,history,rpc);
   await session.sync();
-  // Every row was durable before the first acknowledgement went out, and the
-  // page's acknowledgements overlapped instead of queuing one per round trip.
-  expect(durableAtFirstAck).toBe(20);
-  expect(acks).toBe(20);
-  expect(peak).toBeGreaterThan(1);
-  expect(peak).toBeLessThanOrEqual(8);
+  // Every row was durable before the cursor was raised, and one position settled
+  // the page: 20 rows no longer cost 20 ACK exchanges.
+  expect(durableAtPage).toBe(20);
+  expect(cursors).toBe(1);
+  expect(appliedThrough).toBe(20);
+  expect(rowCalls).toBe(0);
+ });
+ /** A settlement that fails ambiguously is retried as the same cursor, never
+  * fanned out into one acknowledgement per row. */
+ it("retries an ambiguous settlement as the same bulk cursor and never per row",async()=>{
+  vi.useFakeTimers({toFake:["Date"]}); vi.setSystemTime(1_000_000);
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const rows=Array.from({length:3},(_,index)=>{
+   const id=mailbox(500+index);
+   return {...scope,mailboxId:mailbox(600+index),position:index+1,event:{kind:"TEXT" as const,eventId:id,sequence:index+1,
+    message:{...message,id,body:`page ${index}`}}};
+  });
+  let cursors=0,rowCalls=0,fail=true; const cursorsSeen:number[]=[];
+  const rpc:MessagingRpc=async(input)=>{
+   if(input.action==="STATE_SYNC") return [];
+   if(input.action==="SYNC") return rows;
+   if(input.action==="ACK_CONVERSATION"){
+    cursors++;cursorsSeen.push(input.args.appliedThrough as number);
+    if(fail) throw new Error("Chat could not sync. Try again.");
+    return input.args.appliedThrough as number;
+   }
+   if(input.action==="ACK"){ rowCalls++;return null; }
+   return null;
+  };
+  const session=createMessagingSession(scope,history,rpc);
+  await session.sync();
+  // The failure kept the position queued and backed off; nothing was fanned out.
+  expect(cursors).toBe(1);
+  expect(rowCalls).toBe(0);
+  fail=false;
+  vi.setSystemTime(1_000_500);
+  await session.sync();
+  // The same position is sent again in bulk; a duplicate raise is harmless.
+  expect(cursors).toBe(2);
+  expect(cursorsSeen).toEqual([3,3]);
+  expect(rowCalls).toBe(0);
  });
  /** Every history call and every RPC action land on one timeline, so a test can
   * prove the order of durable turns against the wire instead of timing it. */
@@ -743,7 +793,7 @@ describe("human messaging session delivery",()=>{
  it("settles a message at server acceptance and leaves its echo authoritative",async()=>{
   const factory=new IDBFactory();
   const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
-  const envelope:MailboxEnvelope={...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
+  const envelope:MailboxEnvelope={...scope,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
   let sent=false, acked=false;
   const rpc:MessagingRpc=async(input)=>{
    if(input.action==="HEAD") return emptyConversationHead(A,input.args.conversationId as string);
@@ -751,7 +801,7 @@ describe("human messaging session delivery",()=>{
    if(input.action==="STATE_SYNC") return [];
    if(input.action==="SEND"){ sent=true; return (input.args as {messageId:string}).messageId; }
    if(input.action==="SYNC") return sent&&!acked?[envelope]:[];
-   if(input.action==="ACK"){ acked=true; return null; }
+   if(input.action==="ACK_CONVERSATION"){ acked=true; return input.args.appliedThrough as number; }
    return null;
   };
   const session=createMessagingSession(scope,history,rpc);
@@ -795,19 +845,19 @@ describe("human messaging session delivery",()=>{
     // Record every wire attempt before it can be refused or swallowed.
     sendLog.push((input.args as {messageId:string}).messageId);
     if(sends>1) throw new Error("Duplicate SEND");
-    envelope={...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
+    envelope={...scope,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
     return ID;
    }
    // The accepted mailbox row is a durable fixture entry, not a freshness- or
    // expiry-bound page: SYNC serves it at any clock, and persistInbound applies
    // no wall-clock freshness check.
    if(input.action==="SYNC"){ if(envelope) delivered+=1; return envelope?[envelope]:[]; }
-   if(input.action==="ACK"){
+   if(input.action==="ACK_CONVERSATION"){
     // The fake server may discard only what durable storage already exposes.
     const durable=await ackHistory!.getMessage(ID);
     ackSawDurable=durable?.server?.eventId===ID;
     ackOutboxRows=(await ackHistory!.listOutbox()).length;
-    acks+=1; envelope=null; return null;
+    acks+=1; envelope=null; return input.args.appliedThrough as number;
    }
    return null;
   };
@@ -916,14 +966,14 @@ describe("human messaging session delivery",()=>{
    if(action==="CONVERSATION_SYNC") return emptyConversationRange(args.head);
    if(action==="STATE_SYNC") return [];
    if(action==="SYNC") return [...inbox.values()];
-   if(action==="ACK"){ inbox.delete(args.mailboxId as string); return null; }
+   if(action==="ACK_CONVERSATION"){ inbox.clear(); return args.appliedThrough as number; }
    if(action!=="SEND") return null;
    const sent=[message,later,other].find(row=>row.id===args.messageId)!;
    sends.push(sent.id);
    if(sends.length===1) throw Object.assign(new Error("Pool timeout"),{code:"PGRST003",status:504});
    sequence++;
    const mailboxId=mailbox(20+sequence);
-   inbox.set(mailboxId,{...scope,mailboxId,event:{kind:"TEXT",eventId:sent.id,sequence,message:sent}});
+   inbox.set(mailboxId,{...scope,mailboxId,position:sequence,event:{kind:"TEXT",eventId:sent.id,sequence,message:sent}});
    return sent.id;
   });
   await session.send(message); await session.send(later); await session.send(other);
@@ -1081,7 +1131,7 @@ describe("human messaging session delivery",()=>{
   const sends:unknown[]=[];
   const initial=emptyConversationHead(A,CONV);
   const head={...initial,revision:2,position:1,messageHead:1};
-  const envelope:MailboxEnvelope={...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
+  const envelope:MailboxEnvelope={...scope,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
   const session=createMessagingSession(scope,f.history,async({action,args})=>{
    if(action==="HEAD") return committed ? head : initial;
    if(action==="CONVERSATION_SYNC") return committed ? {head,afterPosition:0,throughPosition:1,entries:[{
@@ -1163,19 +1213,21 @@ describe("human messaging session delivery",()=>{
   * SEND_BATCH outcome and may move the head it discloses; accepted and replayed
   * items get the durable echo a real server would publish, so one flush proves
   * both the wire shape and the settlement. */
- type BatchArgs={messages:Array<{messageId:string;body:string}>;expectedHead:Record<string,unknown>;expectedEpoch?:string};
+ type BatchArgs={conversationId:string;recipientId:string;messages:Array<{messageId:string;body:string}>;expectedHead:Record<string,unknown>;expectedEpoch?:string};
  type BurstAnswer=(items:BatchArgs["messages"],call:number,head:Record<string,unknown>)=>
   {head?:unknown;outcomes:Array<{messageId:string;status:string;code?:string}>};
  const BURST_EPOCH="b0".repeat(32);
  const burstBoundary={conversationId:CONV,peerId:B,mode:"CONNECTED" as const,request:"NONE" as const,
   requestEpoch:null,ownBlocked:false,ownDeclined:false,ownHidden:false,revision:1,epoch:BURST_EPOCH};
- function burstRpc(answer:BurstAnswer) {
+ /** `settle` stands in for the device-scoped cursor raise: undefined answers
+  * like the real RPC, a throw is a refused or ambiguous settlement. */
+ function burstRpc(answer:BurstAnswer, settle?:(through:number)=>unknown) {
   const initial={...emptyConversationHead(A,CONV),epoch:BURST_EPOCH};
   const batches:BatchArgs[]=[],sends:Array<Record<string,unknown>>=[],actions:string[]=[];
   const inbox=new Map<string,MailboxEnvelope>(); let sequence=0,calls=0;
   const echo=(messageId:string,body:string,messageType?:unknown)=>{
    sequence+=1; const mailboxId=mailbox(60+sequence);
-   inbox.set(mailboxId,{...scope,mailboxId,event:{kind:"TEXT",eventId:messageId,sequence,
+   inbox.set(mailboxId,{...scope,mailboxId,position:sequence,event:{kind:"TEXT",eventId:messageId,sequence,
     message:{id:messageId,conversationId:CONV,authorId:A,recipientId:B,body,...(messageType?{messageType:messageType as "MEDIA"}:{})}}});
   };
   const rpc:MessagingRpc=async(input)=>{
@@ -1183,8 +1235,16 @@ describe("human messaging session delivery",()=>{
    if(input.action==="HEAD") return initial;
    if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
    if(input.action==="STATE_SYNC") return [];
-   if(input.action==="SYNC") return [...inbox.values()];
-   if(input.action==="ACK"){ inbox.delete(input.args.mailboxId as string); return null; }
+   // The real mailbox read is capped at one page; a burst larger than a page is
+   // delivered over more than one pass, never as an invalid oversized batch.
+   if(input.action==="SYNC") return [...inbox.values()].slice(0,100);
+   if(input.action==="ACK_CONVERSATION"){
+    const through=input.args.appliedThrough as number;
+    // A thrown `settle` is a refused raise: nothing below it is applied.
+    if(settle) settle(through);
+    for(const [id,entry] of inbox) if((entry.position??0)<=through) inbox.delete(id);
+    return through;
+   }
    if(input.action==="SEND"){
     const args=input.args as {messageId:string;body:string;messageType?:string};
     sends.push(args); echo(args.messageId,args.body,args.messageType); return args.messageId;
@@ -1198,13 +1258,13 @@ describe("human messaging session delivery",()=>{
    }
    return {head:reply.head??args.expectedHead,outcomes:reply.outcomes};
   };
-  return {rpc,batches,sends,actions};
+  return {rpc,batches,sends,actions,pending:()=>inbox.size};
  }
- async function burstServer(answer:BurstAnswer) {
+ async function burstServer(answer:BurstAnswer, settle?:(through:number)=>unknown) {
   const factory=new IDBFactory();
   const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
   await history.cacheConversation(burstBoundary);
-  const burst=burstRpc(answer);
+  const burst=burstRpc(answer,settle);
   return {factory,history,...burst,session:createMessagingSession(scope,history,burst.rpc)};
  }
  const acceptedBatch=(items:BatchArgs["messages"])=>({outcomes:items.map(item=>({messageId:item.messageId,status:"ACCEPTED"}))});
@@ -1230,6 +1290,73 @@ describe("human messaging session delivery",()=>{
   expect(f.batches[0]!.messages.map(item=>item.messageId)).toEqual(ids.slice(0,50));
   expect(f.sends.map(args=>args.messageId)).toEqual(ids.slice(50));
   expect(await f.history.listOutbox()).toEqual([]);
+ });
+ /** The burst defect: 101 sends must not become 101 settlements, the last batch
+  * must not queue behind the previous batch's mailbox round trip, and the page
+  * the server can serve in one read (100 rows) is not the whole burst. */
+ it("dispatches a 101-message burst in two batches and a send, then settles one page and its remainder with two cursors",async()=>{
+  const f=await burstServer(acceptedBatch);
+  const ids=Array.from({length:101},(_,index)=>mailbox(1000+index));
+  for(const [index,id] of ids.entries()) await f.session.send({...message,id,body:`m${index}`});
+  await f.session.flush();
+  // Two ordered batch calls of 50, then the single remaining row on its own
+  // path, never a split or an oversized call.
+  expect(f.batches.map(batch=>batch.messages.map(item=>item.messageId)))
+   .toEqual([ids.slice(0,50),ids.slice(50,100)]);
+  expect(f.sends.map(args=>args.messageId)).toEqual(ids.slice(100));
+  expect(f.batches[0]!.conversationId).toBe(CONV);
+  expect(f.batches[0]!.recipientId).toBe(B);
+  // Both batches were on the wire before the pass read one echo page, and the
+  // whole burst is one cursor: 9 exchanges for 101 messages, then 3 more for the
+  // remainder — 12 in total, 2 of them settlements, not 101 ACKs.
+  expect(f.actions).toEqual(["STATE_SYNC","HEAD","SEND_BATCH","HEAD","SEND_BATCH",
+   "HEAD","SEND","SYNC","ACK_CONVERSATION"]);
+  // A regression to per-row settlement would add one ACK per delivered row here
+  // (101 across the two passes) and no ACK_CONVERSATION at all, so these exact
+  // arrays and the empty ACK filter both fail.
+  expect(f.actions.filter(action=>action==="ACK")).toEqual([]);
+  expect(f.actions.filter(action=>action==="ACK_CONVERSATION")).toHaveLength(1);
+  // The server page holds 100 rows; the 101st is still queued for the next pass.
+  expect(f.pending()).toBe(1);
+  expect(await f.history.listOutbox()).toEqual([expect.objectContaining({messageId:ids[100],accepted:true})]);
+  // Every message delivered so far carries its authoritative echo.
+  const messages=await f.history.listMessages(CONV);
+  expect(messages.filter(row=>row.server).map(row=>row.id).sort()).toEqual([...ids.slice(0,100)].sort());
+  // The next pass reads the remainder and raises the same cursor once more; no
+  // second settlement shape appears.
+  await f.session.flush();
+  expect(f.actions.slice(9)).toEqual(["STATE_SYNC","SYNC","ACK_CONVERSATION"]);
+  expect(f.actions.filter(action=>action==="ACK")).toEqual([]);
+  expect(f.actions.filter(action=>action==="ACK_CONVERSATION")).toHaveLength(2);
+  expect(f.pending()).toBe(0);
+  expect(await f.history.listOutbox()).toEqual([]);
+  expect((await f.history.listMessages(CONV)).filter(row=>row.server)).toHaveLength(101);
+ });
+ it("retries the same cursor after an ambiguous settlement and never falls back to per-row ACKs",async()=>{
+  let fail=true;
+  const f=await burstServer(acceptedBatch,through=>{
+   if(fail) throw new Error("Chat could not sync. Try again.");
+   return through;
+  });
+  const second=mailbox(1);
+  await f.session.send(message); await f.session.send({...message,id:second,body:"Second"});
+  await f.session.flush();
+  // The refusal keeps the position queued: one bulk raise, no per-row fallback,
+  // and the messages themselves are still durable and settled for the person.
+  expect(f.actions.filter(action=>action==="ACK_CONVERSATION")).toHaveLength(1);
+  expect(f.actions.filter(action=>action==="ACK")).toEqual([]);
+  expect(f.sends).toEqual([]);
+  expect(await f.history.listOutbox()).toEqual([]);
+  expect((await f.history.getMessage(ID))?.server).toEqual({eventId:ID,sequence:1});
+  expect((await f.history.getMessage(second))?.server).toEqual({eventId:second,sequence:2});
+  // The next pass sends the same position again, still in bulk; the server keeps
+  // the greatest value, so the duplicate raise is harmless.
+  fail=false;
+  vi.useFakeTimers({toFake:["Date"]}); vi.setSystemTime(Date.now()+60_000);
+  await f.session.sync();
+  expect(f.actions.filter(action=>action==="ACK_CONVERSATION")).toHaveLength(2);
+  expect(f.actions.filter(action=>action==="ACK")).toEqual([]);
+  expect(f.pending()).toBe(0);
  });
  it("caps one batch at 100000 body units and never splits a message",async()=>{
   const f=await burstServer(acceptedBatch);
@@ -1333,5 +1460,32 @@ describe("human messaging session delivery",()=>{
   await session.send({...message,id:later,body:"Later"});
   await session.flush();
   expect(wake.kick).toHaveBeenCalledExactlyOnceWith(A,later);
+ });
+ /** The caught-up page must reach the dedicated device-scoped cursor RPC, not the
+  * generic exchange: the page settlement is its own server contract. */
+ it("maps a caught-up page to the dedicated conversation cursor RPC",async()=>{
+  const f=await setup();
+  const rows=Array.from({length:4},(_,index)=>{
+   const id=mailbox(400+index);
+   return {...scope,mailboxId:mailbox(300+index),position:index+1,event:{kind:"TEXT" as const,eventId:id,sequence:index+1,
+    message:{...message,id,body:`page ${index}`}}};
+  });
+  const calls:Array<{name:string;args:Record<string,unknown>}>=[];
+  exchange.rpc.mockImplementation((name:string,args:Record<string,unknown>)=>({
+   abortSignal:async()=>{
+    calls.push({name,args});
+    if(name==="findback_chat_ack_conversation") return {data:args.p_applied_through,error:null,status:200};
+    return {data:name==="findback_chat_exchange"
+     ? (args.p_action==="SYNC" ? rows : [])
+     : null,error:null,status:200};
+   },
+  }));
+  const session=createSupabaseMessagingSession(scope,f.history,{sessionId:DEVICE,platform:"web"});
+  await session.sync();
+  const settled=calls.filter(call=>call.name==="findback_chat_ack_conversation");
+  expect(settled).toHaveLength(1);
+  expect(settled[0]!.args).toEqual({p_device_id:DEVICE,p_conversation_id:CONV,p_applied_through:4});
+  // No per-row exchange was issued for the page.
+  expect(calls.filter(call=>call.name==="findback_chat_exchange"&&call.args.p_action==="ACK")).toEqual([]);
  });
 });

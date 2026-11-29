@@ -1,4 +1,4 @@
-import type { MailboxEnvelope, MessagingHistory, MessagingScope, PersistenceReceipt } from "./history";
+import type { MailboxEnvelope, MessagingHistory, MessagingScope } from "./history";
 import { copyConversationHead, type ConversationHead, type ConversationUnavailable } from "./conversationHead";
 import { copyMailboxEnvelope } from "./mailbox";
 import { copyStateEnvelope, type StateChangeEnvelope } from "./stateChanges";
@@ -56,16 +56,13 @@ function page(input: unknown, target: ConversationHead, after: number, scope: Me
  * A fixed target closes finitely; missing/expired bodies become durable honest
  * dispositions, NOT fake messages or proof of complete body recovery.
  *
- * `deferredAcks` moves the acknowledgement off the caller's paint path: the
- * receipts are collected instead of being awaited before the checkpoint, and the
- * caller acknowledges them after publishing the durable rows. The ordering that
- * matters is unchanged — every row is durable before its receipt exists, and a
- * lost ACK is redelivered and re-applied idempotently — so the reader is not
- * held behind a round trip the durable row no longer needs. */
+ * Settlement is the caller's: every row here is durable before the checkpoint is
+ * committed, and the head's position is what the caller raises as its applied
+ * cursor. A lost acknowledgement is redelivered and re-applied idempotently, so
+ * the reader is not held behind a round trip the durable row no longer needs. */
 export async function reconcileConversation(scope: MessagingScope, history: MessagingHistory, input: ConversationHead,
   fetchPage: (head: ConversationHead, after: number) => Promise<unknown>,
-  ack: (receipts: PersistenceReceipt[]) => Promise<void>, live: () => void, onMedia: () => void = () => {},
-  deferredAcks?: PersistenceReceipt[]): Promise<ConversationHead> {
+  live: () => void, onMedia: () => void = () => {}): Promise<ConversationHead> {
   const target = copyConversationHead(input);
   if (target.accountId !== scope.accountId) throw new Error("Conversation account changed");
   live();
@@ -83,7 +80,6 @@ export async function reconcileConversation(scope: MessagingScope, history: Mess
     live();
     const response = await fetchPage(target, after); live();
     const validated = page(response, target, after, scope);
-    const receipts: PersistenceReceipt[] = [];
     // Erasure wins even over another entry in this same page. The canonical
     // adapters also enforce existing tombstones/clear cutoffs against replay.
     for (const entry of validated.entries) if (entry.kind === "STATE") {
@@ -92,10 +88,10 @@ export async function reconcileConversation(scope: MessagingScope, history: Mess
     for (const entry of validated.entries) if (entry.kind !== "STATE") {
       live();
       if ("envelope" in entry) {
-        // Durable first; the receipt is acknowledged after the whole page is
-        // applied, so one caught-up page costs bounded round trips instead of one
-        // per row while the order and the checkpoint below stay unchanged.
-        await history.persistInboundAndAck(entry.envelope, async receipt => { receipts.push(receipt); });
+        // Durable first; the caller raises one cursor for the whole page after
+        // this range commits, so a caught-up page costs bounded round trips
+        // instead of one per row while the order and the checkpoint stay unchanged.
+        await history.persistInbound(entry.envelope);
       } else {
         const unavailable: ConversationUnavailable = { accountId: target.accountId, conversationId: target.conversationId,
           streamId: target.streamId, position: entry.position, sourceId: entry.sourceId,
@@ -106,20 +102,12 @@ export async function reconcileConversation(scope: MessagingScope, history: Mess
       if (entry.kind === "MEDIA" || ("envelope" in entry
         && ["MEDIA", "VOICE"].includes(entry.envelope.event.message.messageType ?? ""))) onMedia();
     }
-    // Every row above is durable. By default the page is acknowledged before
-    // its checkpoint; a deferred caller paints first and acknowledges after, so
-    // the reader never waits on a round trip the durable row does not need.
-    if (receipts.length) {
-      if (deferredAcks) deferredAcks.push(...receipts);
-      else { live(); await ack(receipts); live(); }
-    }
     after = validated.through;
     if (after === target.position) {
       live(); await history.commitConversationCheckpoint(validated.head, expected); live(); return validated.head;
     }
-    // Save only after the full page's durable effects — and, in inline mode, its
-    // acknowledgements. This is an exact target retry token, not a partial HEAD
-    // that could unlock stale authority.
+    // Save only after the full page's durable effects. This is an exact target
+    // retry token, not a partial HEAD that could unlock stale authority.
     await history.saveConversationProgress({ target: validated.head, through: after }); live();
   }
   throw new Error("Conversation sync is incomplete. Try again.");
