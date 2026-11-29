@@ -2276,7 +2276,9 @@ export function ThreadSession({
       const pending = resumeCapture.current;
       resumeCapture.current = null;
       const captured = pending && pending.key === captureKey ? pending.promise : Promise.resolve();
-      void captured.then(() => markMessagingConversationRead(accountId, conversationId, throughSequence)).then(() => {
+      void captured.then(async () => {
+        if (document.visibilityState !== "visible" || !activeRef.current) { lastMarked.current = 0; return; }
+        await markMessagingConversationRead(accountId, conversationId, throughSequence);
         // The device list is snapshotted inside this report *before* the unread
         // state is read, so the snapshot is older than the evidence: a wake
         // posted while the read is being judged is not in it and cannot be

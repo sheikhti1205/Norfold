@@ -1074,34 +1074,44 @@ describe("human messaging session delivery",()=>{
   expect(await reopened.listMessages(CONV)).toEqual([expect.objectContaining({
    id:ID,body:message.body,server:{eventId:ID,sequence:1}})]);
  });
- it("rereads HEAD once after 40001, retries the same id once, then stays parked after reopen",async()=>{
+ it.each([
+  { where:"a second 40001", headFails:false, code:"40001", error:"Conversation changed" },
+  { where:"a failed retry", headFails:false, code:"PGRST003", error:"Pool timeout" },
+  { where:"a failed HEAD refetch", headFails:true, code:"PGRST003", error:"Pool timeout" },
+ ])("uses one fresh HEAD after 40001 and stays parked after $where",async({headFails,code,error})=>{
   const f=await setup();
   const calls:Array<[string,unknown,unknown]>=[];
-  let revision=0;
+  let revision=0, sends=0;
   const rpc:MessagingRpc=async({action,args})=>{
    if(action==="HEAD"){
     calls.push([action,++revision,null]);
+    if(headFails && revision===2) throw Object.assign(new Error(error),{code});
     return {...emptyConversationHead(A,CONV),revision};
    }
    if(action==="CONVERSATION_SYNC") return emptyConversationRange(args.head);
    if(action==="STATE_SYNC"||action==="SYNC") return [];
    if(action==="SEND"){
     calls.push([action,args.messageId,(args.expectedHead as {revision:number}).revision]);
-    throw Object.assign(new Error("Conversation changed"),{code:"40001"});
+    if(++sends===1) throw Object.assign(new Error("Conversation changed"),{code:"40001"});
+    throw Object.assign(new Error(error),{code});
    }
    return null;
   };
   const session=createMessagingSession(scope,f.history,rpc);
   await session.send(message);
-  await expect(session.flush()).rejects.toThrow("Conversation changed");
-  expect(calls).toEqual([["HEAD",1,null],["SEND",ID,1],["HEAD",2,null],["SEND",ID,2]]);
+  await expect(session.flush()).rejects.toThrow(error);
+  const expected:Array<[string,unknown,unknown]>=[["HEAD",1,null],["SEND",ID,1],["HEAD",2,null]];
+  if(!headFails) expected.push(["SEND",ID,2]);
+  expect(calls).toEqual(expected);
   expect(await f.history.listOutbox()).toEqual([{messageId:ID,status:"FAILED",attempts:1,parked:true}]);
   await session.close();
   const reopened=await openWebMessagingHistory(scope,{indexedDB:f.factory}); handles.push(reopened);
   const resumed=createMessagingSession(scope,reopened,rpc);
-  await resumed.sendNow(CONV,ID);
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(Date.now()+120_000);
+  expect(await resumed.sendNow(CONV,ID)).toBe("done");
   await resumed.flush();
-  expect(calls).toHaveLength(4);
+  expect(calls).toEqual(expected);
   expect((await reopened.listOutbox())[0]?.parked).toBe(true);
  });
  it("skips a cooling row and its same-thread successor, then reclaims in enqueue order",async()=>{

@@ -69,7 +69,7 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal, closed: () => Er
 
 const sendTails = new Map<string, Promise<unknown>>();
 
-class RepeatedStaleSend {
+class SendRepairFailed {
   constructor(readonly error: unknown) {}
 }
 
@@ -91,7 +91,7 @@ function errorCode(error: unknown): unknown {
 }
 
 function outgoingRetryAt(error: unknown, attempt: number): number | null {
-  if (error instanceof RepeatedStaleSend) return null;
+  if (error instanceof SendRepairFailed) return null;
   const code = errorCode(error);
   if (typeof code === "string" && /^23[0-9A-Z]{3}$/.test(code)) return null;
   switch (code) {
@@ -738,21 +738,22 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       await send(expectedHead, live);
     } catch (error) {
       if (errorCode(error) !== "40001") throw error;
-      const fresh = await readHead(message.conversationId, MESSAGING_SEND_DEADLINE_MS, signal);
-      const pending = await history.getMessage(message.id);
-      assertOpen();
-      if (pending?.server) return;
+      // One repair per send, not per lease. A failed refetch or retry must not
+      // leave a cooldown that lets another pass reopen the same repair budget.
       try {
+        const fresh = await readHead(message.conversationId, MESSAGING_SEND_DEADLINE_MS, signal);
+        const pending = await history.getMessage(message.id);
+        assertOpen();
+        if (pending?.server) return;
         await send(fresh, pending);
       } catch (retryError) {
-        if (errorCode(retryError) === "40001") throw new RepeatedStaleSend(retryError);
-        throw retryError;
+        throw new SendRepairFailed(retryError);
       }
     }
   };
   const failAttempt = async (attempt: OutgoingAttempt, error: unknown): Promise<never> => {
     await history.failOutgoing(attempt, outgoingRetryAt(error, attempt.attempt));
-    throw error instanceof RepeatedStaleSend ? error.error : error;
+    throw error instanceof SendRepairFailed ? error.error : error;
   };
   /**
    * One failed batch: every row it holds that has not already settled is
@@ -761,7 +762,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
    */
   const failBatch = async (run: OutgoingAttempt[], error: unknown): Promise<never> => {
     for (const attempt of run) await history.failOutgoing(attempt, outgoingRetryAt(error, attempt.attempt));
-    throw error instanceof RepeatedStaleSend ? error.error : error;
+    throw error instanceof SendRepairFailed ? error.error : error;
   };
   /**
    * The wire payload of one batch item: the captured fields a single SEND would
@@ -901,7 +902,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       // the disclosed head is the whole repair. A second refusal parks instead
       // of retrying the same boundary again, exactly as a repeated stale SEND
       // does.
-      if (repairs++ > 0) throw new RepeatedStaleSend(new Error("Conversation changed"));
+      if (repairs++ > 0) throw new SendRepairFailed(new Error("Conversation changed"));
       head = batchHead(value, conversationId);
       pending = [];
       for (const item of stale) {

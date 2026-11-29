@@ -1572,10 +1572,9 @@ export async function sendMessagingText(accountId: string, conversationId: strin
     // The lane left the row durably queued: it could not claim it, it could not
     // run at all, or its attempt failed. The pass above is the first retry, but
     // a pass can be superseded, can already have drained its outbox, or can be
-    // waiting on a stalled request. The existing bounded retry is asked for now,
-    // so even a stalled pass cannot leave the row waiting for an unrelated wake,
-    // and again once this pass settles.
-    retryRefresh(owner);
+    // waiting on a stalled request. Check the row now and after the pass so a
+    // real queued send gets a wake without arming one for a parked failure.
+    retryQueuedSubmit(owner, id);
     void pass.then(() => retryQueuedSubmit(owner, id), () => undefined);
   }
   return id;
