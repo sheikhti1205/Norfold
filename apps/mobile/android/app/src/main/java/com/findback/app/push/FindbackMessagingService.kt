@@ -1,5 +1,6 @@
 package com.findback.app.push
 
+import android.util.Log
 import com.capacitorjs.plugins.pushnotifications.PushNotificationsPlugin
 import com.findback.app.FindbackApp
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -31,7 +32,11 @@ class FindbackMessagingService : FirebaseMessagingService() {
                 PushPresence.visibleConversations, chat.conversationId, FindbackApp.foreground)
             try {
                 ChatPushState.deliver(this, chat, onScreen) { PushNotificationsPlugin.sendRemoteMessage(message) }
-            } catch (_: Exception) { /* Cached admission/persistence failed: never forward or present. */ }
+            } catch (error: Exception) {
+                // Nothing was presented and nothing was remembered: the wake is
+                // retryable, and this line is the only trace it left.
+                Log.w("FindbackPush", "chat wake=${chat.notificationId} conversation=${chat.conversationId} branch=drop reason=presentation-failed", error)
+            }
             return
         }
         // Always forward: foreground JS events, and the plugin's lastMessage

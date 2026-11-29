@@ -3,6 +3,7 @@ package com.findback.app.push
 import android.content.Context
 import android.content.Intent
 import android.app.NotificationManager
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,6 +17,9 @@ object ChatPushState {
     const val ACTION_TAP = "com.findback.app.CHAT_TAP"
     private const val PREFS = "findback.chat.push.v1"
     private const val TTL = 24 * 60 * 60 * 1000L
+
+    /** Where a wake went. A lost notification used to leave no trace at all. */
+    private const val TAG = "FindbackPush"
 
     /** How many wakes the cache keeps. Admission evicts to fit instead of
      * refusing, so this bounds memory, never delivery. */
@@ -241,17 +245,51 @@ object ChatPushState {
         return if (active == null) cleared.size else cleared.count { it in active }
     }
 
+    /**
+     * Whether a wake addressed to [recipientId] is this device's to present.
+     *
+     * An unbound store holds no account yet, but the server addressed a token this
+     * device owns, so the wake belongs here: dropping it is how a freshly installed
+     * device loses every chat notification until the SPA reports a sign-in. A store
+     * bound to someone else is a stale token from a previous user on this device,
+     * and that is the one case where suppression is right.
+     *
+     * Kept pure so the rule is exercised on the JVM.
+     */
+    internal fun wakeAdmitted(boundAccount: String, recipientId: String): Boolean =
+        boundAccount.isEmpty() || boundAccount == recipientId
+
     /** Called before Capacitor sees chat data. Reserve dedupe before notify:
      * a crash may lose one nudge, but cannot replay it after dismissal. At the
      * bound, forget the oldest safe wake rather than suppress the new one. */
     @Synchronized fun deliver(context: Context, push: ChatPushData, onScreen: Boolean, forward: () -> Unit) {
-        if (!storageReady) return
+        val wake = push.notificationId
+        val conversation = push.conversationId
+        if (!storageReady) {
+            Log.w(TAG, "chat wake=$wake conversation=$conversation bound=- branch=drop reason=store-not-ready")
+            return
+        }
         val state = load(context)
-        if (state.optString("account") != push.recipientId) return
+        val bound = state.optString("account")
+        // Identity only. A wake used to vanish without a trace, so the branch that
+        // decided it - and the account state it was decided from - is logged.
+        val owner = when {
+            bound.isEmpty() -> "unbound"
+            bound == push.recipientId -> "self"
+            else -> "other"
+        }
+        if (!wakeAdmitted(bound, push.recipientId)) {
+            Log.w(TAG, "chat wake=$wake conversation=$conversation bound=$owner branch=drop")
+            return
+        }
         val seen = entries(state)
         val duplicate = (0 until seen.length())
-            .any { try { seen.getJSONObject(it).optString("wake") } catch (_: Exception) { "" } == push.notificationId }
-        if (duplicate) { if (onScreen) forward(); return }
+            .any { try { seen.getJSONObject(it).optString("wake") } catch (_: Exception) { "" } == wake }
+        if (duplicate) {
+            Log.i(TAG, "chat wake=$wake conversation=$conversation bound=$owner branch=duplicate")
+            if (onScreen) forward()
+            return
+        }
         reserve(context, seen, state.optJSONObject("pending")?.optString("wake"))
         val tap = UUID.randomUUID().toString()
         val entry = JSONObject().put("wake", push.notificationId).put("account", push.recipientId)
@@ -265,6 +303,7 @@ object ChatPushState {
         if (onScreen) {
             // This conversation is the visible screen: update in-app state;
             // never stack a duplicate OS notification on top of it.
+            Log.i(TAG, "chat wake=$wake conversation=$conversation bound=$owner branch=in-app")
             forward()
             return
         }
@@ -282,6 +321,7 @@ object ChatPushState {
             try { save(context, state) } catch (_: Exception) { }
             throw error
         }
+        Log.i(TAG, "chat wake=$wake conversation=$conversation bound=$owner branch=presented")
     }
 
     /** The exported launcher is not an authority. A tap must match a private,
