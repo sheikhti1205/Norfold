@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { motion, type PanInfo } from "framer-motion";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
@@ -921,6 +921,307 @@ export type ThreadSurface = "route" | "dock";
    max-height cannot outrank it, so the cap rides this prop. */
 const INFO_POPOVER_MAX_HEIGHT_PX = 384;
 
+/**
+ * Publish identity for the transcript.
+ *
+ * A publish re-reads the thread and hands back a fresh object for every stored
+ * row, including the rows nothing touched. Keeping the object the previous
+ * publish already had is what lets a publish cost one changed row instead of
+ * every row: the row below refuses a render when its own inputs are unchanged,
+ * and a rebuilt object is otherwise indistinguishable from a changed one.
+ */
+function sameLocation(a: StaticLocation | undefined, b: StaticLocation | undefined): boolean {
+  return a === b || (!!a && !!b && a.lat === b.lat && a.lng === b.lng && a.accuracy === b.accuracy);
+}
+
+function sameMessage(a: StoredHumanMessage, b: StoredHumanMessage): boolean {
+  return a === b || (a.id === b.id && a.conversationId === b.conversationId
+    && a.authorId === b.authorId && a.recipientId === b.recipientId && a.body === b.body
+    && a.messageType === b.messageType && a.contextReportId === b.contextReportId
+    && a.replyToId === b.replyToId && a.createdAt === b.createdAt
+    && a.readByPeer === b.readByPeer && a.readLocally === b.readLocally
+    && a.receiptObserved === b.receiptObserved && a.unsentAt === b.unsentAt
+    && sameLocation(a.location, b.location)
+    && a.server?.eventId === b.server?.eventId && a.server?.sequence === b.server?.sequence);
+}
+
+function sameMedia(a: MediaAttachment | undefined, b: MediaAttachment | undefined): boolean {
+  return a === b || (!!a && !!b && a.id === b.id && a.messageId === b.messageId
+    && a.direction === b.direction && a.sha256 === b.sha256 && a.mime === b.mime
+    && a.byteSize === b.byteSize && a.width === b.width && a.height === b.height
+    && a.durationMs === b.durationMs && a.expiresAt === b.expiresAt && a.state === b.state);
+}
+
+function sameOutbox(a: OutboxEntry, b: OutboxEntry): boolean {
+  return a === b || (a.messageId === b.messageId && a.status === b.status && a.attempts === b.attempts
+    && a.accepted === b.accepted && a.parked === b.parked && a.nextAttemptAt === b.nextAttemptAt
+    && a.expectedEpoch === b.expectedEpoch);
+}
+
+/** The previous array's unchanged rows, in the new order. The array itself is
+ *  returned when every row is already the one it held, so a `useState` update
+ *  with no real change commits nothing. */
+function stableRows<T>(previous: T[], next: readonly T[], key: (row: T) => string,
+  same: (a: T, b: T) => boolean): T[] {
+  const known = new Map(previous.map((row) => [key(row), row] as const));
+  let unchanged = previous.length === next.length;
+  const merged = next.map((row, index) => {
+    const before = known.get(key(row));
+    if (before === undefined || !same(before, row)) { unchanged = false; return row; }
+    if (previous[index] !== before) unchanged = false;
+    return before;
+  });
+  return unchanged ? previous : merged;
+}
+
+/**
+ * Everything one row can ask the thread to do, resolved against the render that
+ * is current when the reader acts.
+ *
+ * The screen keeps one forwarder per action for the life of the thread, so a
+ * row's handler props never change identity just because a closure was rebuilt;
+ * the work itself still runs on this render's state, the same way the screen
+ * already keeps its Escape, Back and leave owners current.
+ */
+interface ChatRowActions {
+  /** Open the message actions and record this row as the menu target. */
+  openMenu: (messageId: string) => void;
+  /** Jump to the message this row quotes. */
+  showQuoted: (messageId: string) => void;
+  /** The one action list the canonical menu renders. */
+  messageActions: (message: StoredHumanMessage, own: boolean) => Array<MenuAction | MenuGroup>;
+  /** The live report card a message body links to. */
+  reportPreview: (reportId: string) => ReactNode;
+  openPhoto: (messageId: string, bytes: ArrayBuffer, mime: string) => void;
+  rememberPhoto: (attachmentId: string, content: { bytes: ArrayBuffer; mime: string } | null) => void;
+  /** Ask for one full media pass for an attachment that never arrived. */
+  checkAgain: () => void;
+  retryLocalFailed: (message: StoredHumanMessage) => void;
+  retryFailedMember: (message: StoredHumanMessage) => void;
+  review: (message: StoredHumanMessage) => void;
+  removePending: (message: StoredHumanMessage) => void;
+}
+
+/** A row that is not a voice note never reads its clock, and must not be
+ *  re-rendered by someone else's playback: one constant object, never replaced. */
+const IDLE_PLAYBACK: VoicePlaybackSnapshot = { playingId: null, currentId: null, positionMs: 0, durationMs: 0 };
+
+/** The same empty list for every row that has nothing to remove, so the row's
+ *  "is anything pending?" input is one identity rather than a new array. */
+const NO_REMOVABLE_MEMBERS: readonly string[] = [];
+
+interface ChatTranscriptRowProps {
+  accountId: string;
+  conversationId: string;
+  name: string | undefined;
+  message: StoredHumanMessage;
+  own: boolean;
+  grouped: boolean;
+  /** This row is the wide first cell of a stacked album. */
+  wideFirst: boolean;
+  overflowCount: number;
+  rowOverflow: boolean;
+  attachment: MediaAttachment | undefined;
+  /** The resolved own-status line: at most one of the next two is set, and a
+   *  received row resolves neither. */
+  statusText: string | null;
+  statusTicksRead: boolean | null;
+  localFailed: boolean;
+  reviewMember: boolean;
+  failedMember: boolean;
+  removableMembers: readonly string[];
+  quoted: StoredHumanMessage | undefined;
+  quotedAttachment: MediaAttachment | undefined;
+  photoAllowed: boolean;
+  busy: boolean;
+  reportSafetyKey: string;
+  flashClass: string;
+  showTime: boolean;
+  timeAt: number | undefined;
+  playback: VoicePlaybackPort;
+  voiceSnapshot: VoicePlaybackSnapshot | null;
+  voiceName: string | null | undefined;
+  voiceAvatarUrl: string | null | undefined;
+  actions: ChatRowActions;
+}
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a === b || (a.length === b.length && a.every((id, index) => id === b[index]));
+}
+
+function sameQuoted(a: StoredHumanMessage | undefined, b: StoredHumanMessage | undefined): boolean {
+  return a === b || (!!a && !!b && sameMessage(a, b));
+}
+
+/**
+ * Did anything this row paints move? The screen hands it already-resolved
+ * values, so the answer is a comparison of the bubble - never of the message,
+ * media and outbox arrays a publish rebuilds whether or not they changed.
+ */
+function sameRowProps(a: ChatTranscriptRowProps, b: ChatTranscriptRowProps): boolean {
+  if (a === b) return true;
+  return a.actions === b.actions && a.playback === b.playback
+    && a.accountId === b.accountId && a.conversationId === b.conversationId
+    && a.name === b.name && a.own === b.own && a.grouped === b.grouped
+    && a.wideFirst === b.wideFirst && a.overflowCount === b.overflowCount
+    && a.rowOverflow === b.rowOverflow && a.photoAllowed === b.photoAllowed
+    && a.busy === b.busy && a.reportSafetyKey === b.reportSafetyKey && a.flashClass === b.flashClass
+    && a.showTime === b.showTime && a.timeAt === b.timeAt
+    && a.statusText === b.statusText && a.statusTicksRead === b.statusTicksRead
+    && a.localFailed === b.localFailed && a.reviewMember === b.reviewMember
+    && a.failedMember === b.failedMember && sameIds(a.removableMembers, b.removableMembers)
+    && a.voiceName === b.voiceName && a.voiceAvatarUrl === b.voiceAvatarUrl
+    && sameMessage(a.message, b.message) && sameMedia(a.attachment, b.attachment)
+    && sameQuoted(a.quoted, b.quoted) && sameMedia(a.quotedAttachment, b.quotedAttachment)
+    // Only a voice note follows the transcript's one player.
+    && (a.message.messageType !== "VOICE" || a.voiceSnapshot === b.voiceSnapshot);
+}
+
+/**
+ * One message row.
+ *
+ * The DOM order, the day chips and the album wrapper belong to the screen; this
+ * component owns everything inside one row and repaints only when one of its own
+ * inputs moved. The status sentence and the run flags arrive already resolved,
+ * so a publish that changed one message renders one row and touches nothing else.
+ */
+function ChatTranscriptRowView({
+  accountId, conversationId, name, message, own, grouped, wideFirst, overflowCount, rowOverflow,
+  attachment, statusText, statusTicksRead, localFailed, reviewMember, failedMember, removableMembers,
+  quoted, quotedAttachment, photoAllowed, busy, reportSafetyKey, flashClass, showTime, timeAt,
+  playback, voiceSnapshot, voiceName, voiceAvatarUrl, actions,
+}: ChatTranscriptRowProps) {
+  // A bare emoji is the message: no bubble fill, no quote, no media.
+  const emojiOnly = message.unsentAt === undefined && message.messageType === "TEXT"
+    && !attachment && !message.replyToId && !message.contextReportId && !message.location
+    && isEmojiOnly(message.body);
+  // A Klipy GIF or sticker is the message too: no bubble fill, no
+  // padding, no frame around it.
+  const klipyOnly = message.unsentAt === undefined && message.messageType === "TEXT"
+    && !attachment && !message.replyToId && !message.contextReportId && !message.location
+    && isBareKlipyMediaBody(message.body);
+  // The kind is read from the same body that was just proven to be one
+  // bare provider URL. Pre-marker history answers `unknown`, so the
+  // surface never calls an old sticker a GIF.
+  const klipyKind = message.unsentAt === undefined && isBareKlipyMediaBody(message.body)
+    ? klipyMessageKind(message.body) : null;
+  const file = message.unsentAt === undefined ? parseChatFileMarker(message.body) : null;
+  // A bare grouped clip is a compact album tile: it has no caption,
+  // quote or report context to keep readable, so it fills a square cell
+  // instead of forcing the full-width stacked player.
+  const bareVideo = grouped && file?.kind === "video" && !message.replyToId
+    && !message.contextReportId && chatFileCaption(message.body).trim() === "";
+  // A bare document file is the message itself: only the untouched file
+  // row earns the compact surface. A caption, quote, report context or
+  // location is real bubble content, and every media kind keeps its own
+  // renderer, so all of those retain the ordinary padded bubble.
+  const documentOnly = file !== null && isDocumentChatFile(file) && !message.replyToId
+    && !message.contextReportId && !message.location && chatFileCaption(message.body) === "";
+  // A caption, quote, report, location, failure or control keeps the
+  // padded bubble readable; only a bare delivered photo owns the surface.
+  const mediaOnly = isMediaOnlyMessage(message, attachment, {
+    actionable: !!localFailed || !!reviewMember || !!failedMember || removableMembers.length > 0,
+  });
+  return <div data-chat-message={message.id} tabIndex={-1}
+    className={`fb-chat-line-row${wideFirst ? " fb-chat-line-row-wide" : ""}${rowOverflow ? " fb-chat-run-more" : ""}`}>
+    {/* The same contextual layer the feed and the report card use: a
+        400 ms hold (or right-click / Shift+F10) opens the app's own
+        menu anchored to this bubble, never a bottom sheet. */}
+    <LongPressArea label={own ? "Options for your message" : "Options for received message"}
+      disabled={!message.server} className="fb-chat-message-surface"
+      onOpen={() => actions.openMenu(message.id)}>
+    {({ open, setOpen }) => <>
+    <div data-receipt-message={message.messageType === "TEXT" && message.body && message.unsentAt === undefined ? message.id : undefined}
+      className={`fb-chat-message${own ? " fb-chat-message-own" : ""}${message.messageType === "VOICE" && attachment && message.unsentAt === undefined ? " fb-chat-message-voice" : ""}${emojiOnly ? " fb-chat-message-emoji" : ""}${klipyOnly ? " fb-chat-message-klipy" : ""}${mediaOnly ? " fb-chat-message-media" : ""}${bareVideo ? " fb-chat-message-video" : ""}${documentOnly ? " fb-chat-message-document" : ""}${flashClass}`}>
+    <span className="sr-only">{own ? "You: " : `${name || "Member"}: `}</span>
+    {message.unsentAt === undefined && message.replyToId && <button type="button" className="fb-chat-quote"
+      onClick={() => actions.showQuoted(message.replyToId!)}
+      aria-label={`Quoted message from ${quoted ? (quoted.authorId === accountId ? "you" : name || "this member") : "an unavailable message"}: ${quoted ? replyPreview(quoted) : "unavailable"}. Show original`}>
+      {photoAllowed && quotedAttachment && quotedAttachment.state !== "EVICTED"
+        && <ChatQuotePhoto accountId={accountId} attachment={quotedAttachment} />}
+      <span className="fb-chat-quote-copy">
+        <span className="fb-chat-quote-author">{quoted ? (quoted.authorId === accountId ? "You" : name || "Member") : "Quoted message"}</span>
+        <span className="fb-chat-quote-preview" dir="auto">{quoted ? replyPreview(quoted) : "Message unavailable"}</span>
+      </span>
+    </button>}
+    {message.unsentAt !== undefined ? <p>Message unsent</p> : <>
+    {message.messageType === "MEDIA" && !attachment && <div className="fb-chat-photo"
+      style={{ aspectRatio: String(4 / 3), "--fb-chat-photo-ratio": 4 / 3 } as CSSProperties}>
+      <div role="status">{missingAttachmentCopy(message)}
+        {missingAttachmentStale(message) && <button type="button" onClick={() => actions.checkAgain()}>Check again</button>}
+      </div>
+    </div>}
+    {message.messageType === "MEDIA" && attachment && photoAllowed && <ChatPhoto key={attachment.id} accountId={accountId} conversationId={conversationId} attachment={attachment} onOpen={actions.openPhoto} onReady={actions.rememberPhoto} overflowCount={rowOverflow ? overflowCount : undefined} />}
+    {message.messageType === "MEDIA" && attachment && !photoAllowed && <p>Photos are available when you're friends.</p>}
+    {message.messageType === "VOICE" && attachment && photoAllowed && <ChatVoice key={attachment.id} accountId={accountId} conversationId={conversationId} attachment={attachment} playback={playback} snapshot={voiceSnapshot ?? IDLE_PLAYBACK}
+      authorName={voiceName} avatarUrl={voiceAvatarUrl} />}
+    {message.messageType === "VOICE" && attachment && !photoAllowed && <p>Voice messages are available when you're friends.</p>}
+    {message.contextReportId && <ChatReportContext reportId={message.contextReportId} safetyKey={reportSafetyKey} />}
+    {message.location && <ChatLocation location={message.location} />}
+    {file ? <>
+      <ChatFile meta={file} tile={bareVideo} />
+      {chatFileCaption(message.body) !== "" && <ChatMessageText body={chatFileCaption(message.body)}
+        contextReportId={message.contextReportId} renderReportPreview={actions.reportPreview} />}
+    </> : message.body && message.unsentAt === undefined && isBareKlipyMediaBody(message.body)
+      ? <img className="fb-chat-klipy" src={klipyMessageUrl(message.body)}
+          data-media-kind={klipyKind ?? "unknown"}
+          alt={klipyKind === "gif" ? "GIF" : klipyKind === "sticker" ? "Sticker" : "Sticker or GIF"}
+          loading="lazy" referrerPolicy="no-referrer" />
+      : message.body ? (isChatFileMarkerBody(message.body)
+          ? <p dir="auto" className={emojiOnly ? "fb-chat-emoji-only" : undefined}>{message.body}</p>
+          : <ChatMessageText body={message.body}
+              className={emojiOnly ? "fb-chat-emoji-only" : undefined}
+              contextReportId={message.contextReportId} renderReportPreview={actions.reportPreview} />)
+      : message.messageType === "LOCATION" ? (!message.location && <p>Location unavailable</p>)
+      : !attachment && message.messageType !== "MEDIA" && <p>{missingAttachmentCopy(message)}</p>}
+    {!attachment && !message.body && message.messageType !== "MEDIA" && missingAttachmentStale(message) && <button type="button" onClick={() => {
+      // A message whose attachment never arrived is not stuck loading:
+      // ask for one full pass before telling the reader it is gone.
+      actions.checkAgain();
+    }}>Check again</button>}
+    <span className="fb-chat-message-status">
+      {showTime && timeAt ? <time className="fb-chat-time" dateTime={new Date(timeAt).toISOString()}>
+        {new Date(timeAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+      </time> : null}
+      {klipyKind && <span className="fb-chat-expressive-kind">{klipyPreviewLabel(klipyKind)}</span>}
+      {own && <>{statusTicksRead !== null ? <ReceiptTicks read={statusTicksRead} /> : statusText}
+      {localFailed && <button type="button" onClick={() => actions.retryLocalFailed(message)}>Retry</button>}
+      {failedMember && <button type="button" onClick={() => actions.retryFailedMember(message)}>Retry</button>}</>}
+    </span>
+    {own && reviewMember && <button type="button" disabled={busy} onClick={() => actions.review(message)}>Review message</button>}
+    {own && removableMembers.length > 0 && <button type="button" aria-label={message.messageType === "VOICE" ? "Remove pending voice message" : "Remove pending photo"} onClick={() => actions.removePending(message)}>Remove</button>}
+    </>}
+    {message.server && <button type="button" className="fb-chat-message-options"
+      aria-label={own ? "Options for your message" : "Options for received message"}
+      aria-haspopup="menu" aria-expanded={open}
+      onClick={() => { setOpen(true); actions.openMenu(message.id); }}>
+      <ChevronDown size={16} aria-hidden="true" />
+    </button>}
+    </div>
+    {message.server && <>
+      {/* One menu, anchored with an invisible anchor over the whole
+          long-press surface; the visible chevron lives in the bubble's
+          own corner and opens this same controlled menu. */}
+      <ActionMenu anchor label="Message actions"
+        placement={own ? "bottom end" : "bottom start"}
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          // Opening the actions is a deliberate press on a message: the
+          // same confirmation the media and reaction gestures give, and
+          // the target for whatever the chosen action destroys.
+          if (next) actions.openMenu(message.id);
+        }}
+        items={actions.messageActions(message, own)} />
+    </>}
+    </>}
+    </LongPressArea>
+    {rowOverflow && <span className="fb-chat-run-more-badge" aria-hidden="true">+{overflowCount}</span>}
+  </div>;
+}
+
+const ChatTranscriptRow = memo(ChatTranscriptRowView, sameRowProps);
+
 export function ThreadSession({
   accountId,
   conversationId,
@@ -1786,9 +2087,17 @@ export function ThreadSession({
     let cancelled = false;
     void readMessagingThreadState(accountId, conversationId).then((state) => {
       if (cancelled) return;
-      setMessages(state.messages); setOutbox(state.outbox); setMedia(state.media); setLoaded(true);
+      setMessages(previous => stableRows(previous, state.messages, (message) => message.id, sameMessage));
+      setOutbox(previous => stableRows(previous, state.outbox, (entry) => entry.messageId, sameOutbox));
+      setMedia(previous => stableRows(previous, state.media, (attachment) => attachment.id, sameMedia));
+      setLoaded(true);
       const ids = new Set(state.messages.map(message => message.id));
-      setLocalEchoes(previous => previous.filter(entry => !ids.has(entry.message.id)));
+      // The same array when nothing was echoed back: a publish is not a reason
+      // to hand the transcript a new list it then has to diff.
+      setLocalEchoes(previous => {
+        const next = previous.filter(entry => !ids.has(entry.message.id));
+        return next.length === previous.length ? previous : next;
+      });
       setRenderedRevision(chat.revision); setThreadReadFailed(false);
     }).catch(() => { if (!cancelled) setThreadReadFailed(true); });
     void readMessagingUnsentHoldIds(accountId, conversationId).then((ids) => {
@@ -2603,6 +2912,75 @@ export function ThreadSession({
   const reportPreview = (reportId: string) => <ChatReportContext reportId={reportId}
     safetyKey={view?.ownBlocked ? "blocked" : "clear"} />;
 
+  // The row is a memo boundary, so its handlers keep one identity for the life
+  // of the thread while still acting on this render's state: one bag of current
+  // implementations, one set of stable forwarders. A keystroke, a publish or a
+  // playback tick no longer hands every row a new callback.
+  const rowImpl = useRef<ChatRowActions | null>(null);
+  const rowActions = useRef<ChatRowActions | null>(null);
+  rowImpl.current = {
+    openMenu: (messageId) => { setSelectedMessageId(messageId); haptic("commit"); },
+    showQuoted: (messageId) => { transcript.suspend(); setJumpTo(messageId); },
+    messageActions,
+    reportPreview,
+    openPhoto: (messageId, bytes, mime) => { void openPhoto(messageId, bytes, mime); },
+    rememberPhoto,
+    checkAgain: () => {
+      void retryMessagingMedia(accountId).catch(() => setError("Could not check for this attachment. Try syncing again."));
+    },
+    retryLocalFailed: (message) => {
+      void admitText(message).then(() => {
+        if (!alive.current) return;
+        const revision = [...textAttempts.current].find(([, id]) => id === message.id)?.[0];
+        if (revision !== undefined) {
+          textAttempts.current.delete(revision);
+          if (draftRevision.current === revision) clearDraft();
+        }
+        if (message.contextReportId) clearReportContext(message.contextReportId);
+        setReplyTo(previous => previous?.id === message.replyToId ? null : previous);
+        setError(null);
+      }).catch(() => setError("Could not retry. Try again."));
+    },
+    retryFailedMember: (message) => {
+      // A refused send keeps its original boundary; re-flushing it can only
+      // fail again. The message-level retry rebinds that boundary because a
+      // human asked for it, then flushes. A failed upload on an already
+      // accepted message has no boundary to move.
+      const failedPending = outbox.find((entry) => entry.messageId === message.id);
+      const retry = !message.server && failedPending?.status === "FAILED"
+        ? retryMessagingMessage(accountId, conversationId, message.id)
+        : refreshMessaging(accountId);
+      void retry.catch(() => setError("Could not retry. Try syncing again."));
+    },
+    review: (message) => { setSelectedMessageId(message.id); setSheet("review"); },
+    removePending: (message) => {
+      void (async () => {
+        try { await removeMessagingMessage(accountId, conversationId, message.id, false); }
+        catch {
+          setError("Could not confirm this change. Sync and check your chat.");
+          void refreshMessaging(accountId).catch(() => undefined);
+        }
+      })();
+    },
+  };
+  if (rowActions.current === null) {
+    const latest = () => rowImpl.current!;
+    rowActions.current = {
+      openMenu: (messageId) => latest().openMenu(messageId),
+      showQuoted: (messageId) => latest().showQuoted(messageId),
+      messageActions: (message, own) => latest().messageActions(message, own),
+      reportPreview: (reportId) => latest().reportPreview(reportId),
+      openPhoto: (messageId, bytes, mime) => latest().openPhoto(messageId, bytes, mime),
+      rememberPhoto: (attachmentId, content) => latest().rememberPhoto(attachmentId, content),
+      checkAgain: () => latest().checkAgain(),
+      retryLocalFailed: (message) => latest().retryLocalFailed(message),
+      retryFailedMember: (message) => latest().retryFailedMember(message),
+      review: (message) => latest().review(message),
+      removePending: (message) => latest().removePending(message),
+    };
+  }
+  const rowActionHandlers = rowActions.current!;
+
   const selectedMessage = messages.find((message) => message.id === selectedMessageId);
   const selectedNeedsReview = selectedMessage?.authorId === accountId && !selectedMessage.server
     && selectedMessage.unsentAt === undefined
@@ -2824,199 +3202,60 @@ export function ThreadSession({
             {visibleMembers.map((message, member) => {
           const own = message.authorId === accountId;
           const attachment = media.find((entry) => entry.messageId === message.id);
-          const statusMembers = [message];
-          const statusMessage = statusMembers[statusMembers.length - 1]!;
+          const statusMessage = message;
           const timeMessage = grouped ? run.messages[run.messages.length - 1]! : message;
           const statusPending = outbox.find((entry) => entry.messageId === statusMessage.id);
           const localFailed = !storedMessages.some(entry => entry.id === message.id)
             && localEchoes.some(entry => entry.message.id === message.id && entry.failed);
-          const statusAttachment = media.find((entry) => entry.messageId === statusMessage.id);
-          const reviewMember = statusMembers.find((entry) => outbox.some((entryPending) => entryPending.messageId === entry.id && entryPending.status === "NEEDS_REVIEW"));
-          const failedMember = statusMembers.find((entry) => {
-            const entryAttachment = media.find((item) => item.messageId === entry.id);
-            const entryPending = outbox.find((entryPending) => entryPending.messageId === entry.id);
-            return entryAttachment?.state === "FAILED" || (!entry.server && entryPending?.status === "FAILED");
-          });
-          const removableMembers = statusMembers.filter((entry) => (entry.messageType === "MEDIA" || entry.messageType === "VOICE")
-            && media.some((item) => item.messageId === entry.id) && !entry.server);
-          // A caption, quote, report, location, failure or control keeps the
-          // padded bubble readable; only a bare delivered photo owns the surface.
-          const mediaOnly = isMediaOnlyMessage(message, attachment, {
-            actionable: !!localFailed || !!reviewMember || !!failedMember || removableMembers.length > 0,
-          });
+          const reviewMember = outbox.some((entry) => entry.messageId === message.id && entry.status === "NEEDS_REVIEW");
+          const failedMember = attachment?.state === "FAILED"
+            || (!message.server && statusPending?.status === "FAILED");
+          const removableMembers = (message.messageType === "MEDIA" || message.messageType === "VOICE")
+            && !!attachment && !message.server ? [message.id] : NO_REMOVABLE_MEMBERS;
+          // The own-status line is resolved here, once, so the row only paints
+          // it. It is the same chain it always was: the first fact that is true
+          // wins, and the ticks are a read state rather than a sentence. A
+          // received row never paints this line, so it is not resolved for one:
+          // a peer's row must not wake up because a read receipt moved.
+          let statusText: string | null = null;
+          let statusTicksRead: boolean | null = null;
+          if (own) {
+            if (localFailed) statusText = "Not sent";
+            else if (reviewMember) statusText = "Needs review";
+            else if (failedMember) statusText = message.messageType === "VOICE" ? "Voice saved"
+              : message.messageType === "MEDIA" ? "Photo saved" : "Message saved";
+            else if (message.messageType === "MEDIA" && !attachment) statusText = "Photo pending";
+            else if (message.messageType === "VOICE" && !attachment) statusText = "Voice pending";
+            else if (attachment && !["READY", "EVICTED"].includes(attachment.state)) {
+              statusText = attachment.state === "FAILED"
+                ? (message.messageType === "VOICE" ? "Voice saved" : "Photo saved") : "Sending…";
+            }
+            else if (message.server) statusTicksRead = !!(message.readByPeer || readIds.has(message.id));
+            // The server accepted this id; only its echo is outstanding, so
+            // one tick is already true and "Sending…" would be a lie.
+            else if (statusPending?.accepted) statusTicksRead = false;
+            else statusText = statusPending?.status === "FAILED" ? "Message saved" : "Sending…";
+          }
           const quoted = message.replyToId ? messages.find((entry) => entry.id === message.replyToId) : undefined;
           const quotedAttachment = quoted?.messageType === "MEDIA" && quoted.unsentAt === undefined
             ? media.find((entry) => entry.messageId === quoted.id) : undefined;
-          // A bare emoji is the message: no bubble fill, no quote, no media.
-          const emojiOnly = message.unsentAt === undefined && message.messageType === "TEXT"
-            && !attachment && !message.replyToId && !message.contextReportId && !message.location
-            && isEmojiOnly(message.body);
-          // A Klipy GIF or sticker is the message too: no bubble fill, no
-          // padding, no frame around it.
-          const klipyOnly = message.unsentAt === undefined && message.messageType === "TEXT"
-            && !attachment && !message.replyToId && !message.contextReportId && !message.location
-            && isBareKlipyMediaBody(message.body);
-          // The kind is read from the same body that was just proven to be one
-          // bare provider URL. Pre-marker history answers `unknown`, so the
-          // surface never calls an old sticker a GIF.
-          const klipyKind = message.unsentAt === undefined && isBareKlipyMediaBody(message.body)
-            ? klipyMessageKind(message.body) : null;
-          const file = message.unsentAt === undefined ? parseChatFileMarker(message.body) : null;
-          // A bare grouped clip is a compact album tile: it has no caption,
-          // quote or report context to keep readable, so it fills a square cell
-          // instead of forcing the full-width stacked player.
-          const bareVideo = grouped && file?.kind === "video" && !message.replyToId
-            && !message.contextReportId && chatFileCaption(message.body).trim() === "";
           const lastVisible = member === visibleMembers.length - 1;
           // The message list proves the count even before media bytes arrive.
           // Keep the badge outside the photo so it survives every loading state.
           const rowOverflow = lastVisible && overflowCount > 0;
-          // A bare document file is the message itself: only the untouched file
-          // row earns the compact surface. A caption, quote, report context or
-          // location is real bubble content, and every media kind keeps its own
-          // renderer, so all of those retain the ordinary padded bubble.
-          const documentOnly = file !== null && isDocumentChatFile(file) && !message.replyToId
-            && !message.contextReportId && !message.location && chatFileCaption(message.body) === "";
-          const flashClass = flash?.id === message.id ? ` fb-chat-flash-${flash.nonce % 2 ? "a" : "b"}` : "";
-          return <div key={message.id} data-chat-message={message.id} tabIndex={-1}
-            className={`fb-chat-line-row${wideFirst && member === 0 ? " fb-chat-line-row-wide" : ""}${rowOverflow ? " fb-chat-run-more" : ""}`}>
-            {/* The same contextual layer the feed and the report card use: a
-                400 ms hold (or right-click / Shift+F10) opens the app's own
-                menu anchored to this bubble, never a bottom sheet. */}
-            <LongPressArea label={own ? "Options for your message" : "Options for received message"}
-              disabled={!message.server} className="fb-chat-message-surface"
-              onOpen={() => { setSelectedMessageId(message.id); haptic("commit"); }}>
-            {({ open, setOpen }) => <>
-            <div data-receipt-message={message.messageType === "TEXT" && message.body && message.unsentAt === undefined ? message.id : undefined}
-              className={`fb-chat-message${own ? " fb-chat-message-own" : ""}${message.messageType === "VOICE" && attachment && message.unsentAt === undefined ? " fb-chat-message-voice" : ""}${emojiOnly ? " fb-chat-message-emoji" : ""}${klipyOnly ? " fb-chat-message-klipy" : ""}${mediaOnly ? " fb-chat-message-media" : ""}${bareVideo ? " fb-chat-message-video" : ""}${documentOnly ? " fb-chat-message-document" : ""}${flashClass}`}>
-            <span className="sr-only">{own ? "You: " : `${name || "Member"}: `}</span>
-            {message.unsentAt === undefined && message.replyToId && <button type="button" className="fb-chat-quote"
-              onClick={() => { transcript.suspend(); setJumpTo(message.replyToId!); }}
-              aria-label={`Quoted message from ${quoted ? (quoted.authorId === accountId ? "you" : name || "this member") : "an unavailable message"}: ${quoted ? replyPreview(quoted) : "unavailable"}. Show original`}>
-              {photoAllowed && quotedAttachment && quotedAttachment.state !== "EVICTED"
-                && <ChatQuotePhoto accountId={accountId} attachment={quotedAttachment} />}
-              <span className="fb-chat-quote-copy">
-                <span className="fb-chat-quote-author">{quoted ? (quoted.authorId === accountId ? "You" : name || "Member") : "Quoted message"}</span>
-                <span className="fb-chat-quote-preview" dir="auto">{quoted ? replyPreview(quoted) : "Message unavailable"}</span>
-              </span>
-            </button>}
-            {message.unsentAt !== undefined ? <p>Message unsent</p> : <>
-            {message.messageType === "MEDIA" && !attachment && <div className="fb-chat-photo"
-              style={{ aspectRatio: String(4 / 3), "--fb-chat-photo-ratio": 4 / 3 } as CSSProperties}>
-              <div role="status">{missingAttachmentCopy(message)}
-                {missingAttachmentStale(message) && <button type="button" onClick={() => {
-                  void retryMessagingMedia(accountId).catch(() => setError("Could not check for this attachment. Try syncing again."));
-                }}>Check again</button>}
-              </div>
-            </div>}
-            {message.messageType === "MEDIA" && attachment && photoAllowed && <ChatPhoto key={attachment.id} accountId={accountId} conversationId={conversationId} attachment={attachment} onOpen={openPhoto} onReady={rememberPhoto} overflowCount={rowOverflow ? overflowCount : undefined} />}
-            {message.messageType === "MEDIA" && attachment && !photoAllowed && <p>Photos are available when you're friends.</p>}
-            {message.messageType === "VOICE" && attachment && photoAllowed && <ChatVoice key={attachment.id} accountId={accountId} conversationId={conversationId} attachment={attachment} playback={voice.player} snapshot={playbackSnapshot}
-              authorName={own ? user?.displayName || user?.username : name} avatarUrl={own ? user?.avatarUrl : person?.avatarUrl} />}
-            {message.messageType === "VOICE" && attachment && !photoAllowed && <p>Voice messages are available when you're friends.</p>}
-            {message.contextReportId && <ChatReportContext reportId={message.contextReportId} safetyKey={view?.ownBlocked ? "blocked" : "clear"} />}
-            {message.location && <ChatLocation location={message.location} />}
-            {file ? <>
-              <ChatFile meta={file} tile={bareVideo} />
-              {chatFileCaption(message.body) !== "" && <ChatMessageText body={chatFileCaption(message.body)}
-                contextReportId={message.contextReportId} renderReportPreview={reportPreview} />}
-            </> : message.body && message.unsentAt === undefined && isBareKlipyMediaBody(message.body)
-              ? <img className="fb-chat-klipy" src={klipyMessageUrl(message.body)}
-                  data-media-kind={klipyKind ?? "unknown"}
-                  alt={klipyKind === "gif" ? "GIF" : klipyKind === "sticker" ? "Sticker" : "Sticker or GIF"}
-                  loading="lazy" referrerPolicy="no-referrer" />
-              : message.body ? (isChatFileMarkerBody(message.body)
-                  ? <p dir="auto" className={emojiOnly ? "fb-chat-emoji-only" : undefined}>{message.body}</p>
-                  : <ChatMessageText body={message.body}
-                      className={emojiOnly ? "fb-chat-emoji-only" : undefined}
-                      contextReportId={message.contextReportId} renderReportPreview={reportPreview} />)
-              : message.messageType === "LOCATION" ? (!message.location && <p>Location unavailable</p>)
-              : !attachment && message.messageType !== "MEDIA" && <p>{missingAttachmentCopy(message)}</p>}
-            {!attachment && !message.body && message.messageType !== "MEDIA" && missingAttachmentStale(message) && <button type="button" onClick={() => {
-              // A message whose attachment never arrived is not stuck loading:
-              // ask for one full pass before telling the reader it is gone.
-              void retryMessagingMedia(accountId).catch(() => setError("Could not check for this attachment. Try syncing again."));
-            }}>Check again</button>}
-            <span className="fb-chat-message-status">
-              {(!grouped || lastVisible) && timeMessage.createdAt ? <time className="fb-chat-time" dateTime={new Date(timeMessage.createdAt).toISOString()}>
-                {new Date(timeMessage.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-              </time> : null}
-              {klipyKind && <span className="fb-chat-expressive-kind">{klipyPreviewLabel(klipyKind)}</span>}
-              {own && <>{localFailed ? "Not sent"
-                : reviewMember ? "Needs review"
-                : failedMember ? (failedMember.messageType === "VOICE" ? "Voice saved" : failedMember.messageType === "MEDIA" ? "Photo saved" : "Message saved")
-                : statusMessage.messageType === "MEDIA" && !statusAttachment ? "Photo pending"
-                : statusMessage.messageType === "VOICE" && !statusAttachment ? "Voice pending"
-                : statusAttachment && !["READY", "EVICTED"].includes(statusAttachment.state)
-                  ? (statusAttachment.state === "FAILED" ? (statusMessage.messageType === "VOICE" ? "Voice saved" : "Photo saved") : "Sending…")
-                : statusMessage.server ? <ReceiptTicks read={!!(statusMessage.readByPeer || readIds.has(statusMessage.id))} />
-                // The server accepted this id; only its echo is outstanding, so
-                // one tick is already true and "Sending…" would be a lie.
-                : statusPending?.accepted ? <ReceiptTicks read={false} />
-                : statusPending?.status === "FAILED" ? "Message saved" : "Sending…"}
-              {localFailed && <button type="button" onClick={() => {
-                void admitText(message).then(() => {
-                  if (!alive.current) return;
-                  const revision = [...textAttempts.current].find(([, id]) => id === message.id)?.[0];
-                  if (revision !== undefined) {
-                    textAttempts.current.delete(revision);
-                    if (draftRevision.current === revision) clearDraft();
-                  }
-                  if (message.contextReportId) clearReportContext(message.contextReportId);
-                  setReplyTo(previous => previous?.id === message.replyToId ? null : previous);
-                  setError(null);
-                }).catch(() => setError("Could not retry. Try again."));
-              }}>Retry</button>}
-              {failedMember && <button type="button" onClick={() => {
-              // A refused send keeps its original boundary; re-flushing it can only
-              // fail again. The message-level retry rebinds that boundary because a
-              // human asked for it, then flushes. A failed upload on an already
-              // accepted message has no boundary to move.
-              const failedPending = outbox.find((entry) => entry.messageId === failedMember.id);
-              const retry = !failedMember.server && failedPending?.status === "FAILED"
-                ? retryMessagingMessage(accountId, conversationId, failedMember.id)
-                : refreshMessaging(accountId);
-              void retry.catch(() => setError("Could not retry. Try syncing again."));
-            }}>Retry</button>}</>}
-            </span>
-            {own && reviewMember && <button type="button" disabled={busy} onClick={() => { setSelectedMessageId(reviewMember.id); setSheet("review"); }}>Review message</button>}
-            {own && removableMembers.length > 0 && <button type="button" aria-label={message.messageType === "VOICE" ? "Remove pending voice message" : "Remove pending photo"} onClick={() => {
-              void (async () => {
-                try { for (const entry of removableMembers) await removeMessagingMessage(accountId, conversationId, entry.id, false); }
-                catch {
-                  setError("Could not confirm this change. Sync and check your chat.");
-                  void refreshMessaging(accountId).catch(() => undefined);
-                }
-              })();
-            }}>Remove</button>}
-            </>}
-            {message.server && <button type="button" className="fb-chat-message-options"
-              aria-label={own ? "Options for your message" : "Options for received message"}
-              aria-haspopup="menu" aria-expanded={open}
-              onClick={() => { setOpen(true); setSelectedMessageId(message.id); haptic("commit"); }}>
-              <ChevronDown size={16} aria-hidden="true" />
-            </button>}
-            </div>
-            {message.server && <>
-              {/* One menu, anchored with an invisible anchor over the whole
-                  long-press surface; the visible chevron lives in the bubble's
-                  own corner and opens this same controlled menu. */}
-              <ActionMenu anchor label="Message actions"
-                placement={own ? "bottom end" : "bottom start"}
-                open={open}
-                onOpenChange={(next) => {
-                  setOpen(next);
-                  // Opening the actions is a deliberate press on a message: the
-                  // same confirmation the media and reaction gestures give, and
-                  // the target for whatever the chosen action destroys.
-                  if (next) { setSelectedMessageId(message.id); haptic("commit"); }
-                }}
-                items={messageActions(message, own)} />
-            </>}
-            </>}
-            </LongPressArea>
-            {rowOverflow && <span className="fb-chat-run-more-badge" aria-hidden="true">+{overflowCount}</span>}
-          </div>;
+          return <ChatTranscriptRow key={message.id} accountId={accountId} conversationId={conversationId}
+            name={name} message={message} own={own} grouped={grouped}
+            wideFirst={wideFirst && member === 0} overflowCount={overflowCount} rowOverflow={rowOverflow}
+            attachment={attachment} statusText={statusText} statusTicksRead={statusTicksRead}
+            localFailed={localFailed} reviewMember={reviewMember} failedMember={failedMember}
+            removableMembers={removableMembers} quoted={quoted} quotedAttachment={quotedAttachment}
+            photoAllowed={photoAllowed} busy={busy} reportSafetyKey={view?.ownBlocked ? "blocked" : "clear"}
+            flashClass={flash?.id === message.id ? ` fb-chat-flash-${flash.nonce % 2 ? "a" : "b"}` : ""}
+            showTime={!grouped || lastVisible} timeAt={timeMessage.createdAt} playback={voice.player}
+            voiceSnapshot={message.messageType === "VOICE" && attachment ? playbackSnapshot : null}
+            voiceName={own ? user?.displayName || user?.username : name}
+            voiceAvatarUrl={own ? user?.avatarUrl : person?.avatarUrl}
+            actions={rowActionHandlers} />;
             })}
             </motion.li>
           </Fragment>;
