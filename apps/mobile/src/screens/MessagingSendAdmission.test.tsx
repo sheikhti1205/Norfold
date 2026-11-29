@@ -137,6 +137,17 @@ function deferAdmission() {
   return { admitted: () => admitted, finish: (value: string | { id: string; viewStale: true }) => finish(value) };
 }
 
+/** Every admission the composer starts, in call order, each with its own
+ *  durable callback, its own settle and its own refusal. */
+function admissions() {
+  const calls: Array<{ admitted: () => void; finish: (value: string) => void; reject: (error: Error) => void }> = [];
+  m.text.mockImplementation((...args: unknown[]) => new Promise<string>((resolve, reject) => {
+    const admitted = args[7] as (() => void) | undefined;
+    calls.push({ admitted: () => admitted?.(), finish: resolve, reject });
+  }));
+  return calls;
+}
+
 const REPORT_ID = "8f14e45f-ceea-467f-a1d2-3b5c4d6e7f80";
 
 /** The thread body without the route wrapper, so a rerender can serve the same
@@ -224,33 +235,34 @@ it("submits the draft captured at activation across the incoming-request accept 
   expect(screen.queryByText("Not sent")).toBeNull();
 });
 
-it("admits one text send per activation and lets the next deliberate send start before the refresh ends", async () => {
+it("starts the press behind an admission at its durable boundary, before the refresh ends", async () => {
   const admission = deferAdmission();
   await open();
   fireEvent.change(field(), { target: { value: "Once" } });
-  const button = sendButton();
-  act(() => { button.click(); button.click(); });
+  fireEvent.click(sendButton());
+  expect(m.text).toHaveBeenCalledTimes(1);
+  // The second press is new intent. It is held, not dropped, and not admitted
+  // alongside the uncommitted one.
+  fireEvent.change(field(), { target: { value: "Next" } });
+  fireEvent.click(sendButton());
   expect(m.text).toHaveBeenCalledTimes(1);
 
   act(() => admission.admitted()());
-  expect(field()).toHaveProperty("value", "");
-  // The first send's view refresh is still pending; a person's next message is
-  // new intent, not a duplicate of the activation that just committed.
-  fireEvent.change(field(), { target: { value: "Next" } });
-  fireEvent.click(sendButton());
+  // The first send's view refresh is still pending; the queued press starts on
+  // the durable boundary.
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
   expect(m.text.mock.calls[1]?.[3]).toBe("Next");
 });
 
-it("blocks a different draft revision until the first admission commits, then allows it", async () => {
-  const admission = deferAdmission();
+it("queues a press made after more typing and keeps the newer words out of the first message", async () => {
+  const calls = admissions();
   await open();
   fireEvent.change(field(), { target: { value: "First" } });
   fireEvent.click(sendButton());
   expect(m.text).toHaveBeenCalledTimes(1);
   fireEvent.change(field(), { target: { value: "Second" } });
-  // The field is never disabled, so the person keeps typing, but only one
-  // durable admission may be uncommitted at a time even for a new revision.
+  // The field is never disabled, so the person keeps typing; the press that
+  // follows is held for its turn instead of being discarded.
   expect(field()).toHaveProperty("disabled", false);
   fireEvent.click(sendButton());
   expect(m.text).toHaveBeenCalledTimes(1);
@@ -258,15 +270,91 @@ it("blocks a different draft revision until the first admission commits, then al
   const transcript = within(screen.getByRole("list", { name: "Messages" }));
   expect(transcript.getAllByText("First")).toHaveLength(1);
   expect(transcript.queryByText("Second")).toBeNull();
-  // The first send's durable callback ends its admission before the view read
-  // settles, so the newer draft can now leave on its own activation.
-  act(() => admission.admitted()());
-  expect(field()).toHaveProperty("value", "Second");
-  fireEvent.click(sendButton());
+
+  act(() => calls[0]?.admitted());
+  // The first admission bound the words it was pressed with, and the newer
+  // typing survives its durable boundary.
+  expect(m.text.mock.calls[0]?.[3]).toBe("First");
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
   expect(m.text.mock.calls[1]?.[3]).toBe("Second");
+  expect(field()).toHaveProperty("value", "Second");
+
+  // Only the second press owns those words, so only its admission clears them.
+  act(() => calls[1]?.admitted());
+  expect(field()).toHaveProperty("value", "");
   expect(transcript.getAllByText("Second")).toHaveLength(1);
   expect(screen.queryByText("Not sent")).toBeNull();
+  await act(async () => { calls[0]?.finish("saved"); calls[1]?.finish("saved"); });
+});
+
+it("admits three presses of one draft as three messages in press order", async () => {
+  const calls = admissions();
+  await open();
+  fireEvent.change(field(), { target: { value: "Three times" } });
+  const button = sendButton();
+  act(() => { button.click(); button.click(); button.click(); });
+  // The first press is admitted now; the other two wait instead of vanishing.
+  expect(m.text).toHaveBeenCalledTimes(1);
+  expect(calls).toHaveLength(1);
+
+  act(() => calls[0]?.admitted());
+  expect(m.text).toHaveBeenCalledTimes(2);
+  act(() => calls[1]?.admitted());
+  expect(m.text).toHaveBeenCalledTimes(3);
+
+  expect(m.text.mock.calls.map((call) => call[3])).toEqual(["Three times", "Three times", "Three times"]);
+  // Each press is its own message, never a retry of the one ahead of it.
+  expect(new Set(m.text.mock.calls.map((call) => call[6])).size).toBe(3);
+
+  await act(async () => { calls[0]?.finish("saved"); calls[1]?.finish("saved"); calls[2]?.finish("saved"); });
+  expect(within(screen.getByRole("list", { name: "Messages" })).getAllByText("Three times")).toHaveLength(3);
+  expect(screen.queryByText("Not sent")).toBeNull();
+});
+
+it("continues the queue after a rejected admission and reports the failure once", async () => {
+  const calls = admissions();
+  await open();
+  fireEvent.change(field(), { target: { value: "In order" } });
+  const button = sendButton();
+  act(() => { button.click(); button.click(); button.click(); });
+  expect(m.text).toHaveBeenCalledTimes(1);
+
+  act(() => calls[0]?.admitted());
+  expect(m.text).toHaveBeenCalledTimes(2);
+  await act(async () => calls[1]?.reject(new Error("refused")));
+  // The rejected admission does not drop the press behind it.
+  await waitFor(() => expect(m.text).toHaveBeenCalledTimes(3));
+  expect(m.text.mock.calls[2]?.[3]).toBe("In order");
+  expect(screen.getAllByText("Your message was not sent. Tap Retry on it.")).toHaveLength(1);
+  await act(async () => { calls[0]?.finish("saved"); calls[2]?.finish("saved"); });
+});
+
+it("queues an activation made during the incoming-request accept round trip", async () => {
+  m.view.mode = "REQUEST"; m.view.request = "INCOMING";
+  let accept!: () => void;
+  m.relationship.mockImplementation(() => new Promise<undefined>((resolve) => { accept = () => resolve(undefined); }));
+  const calls = admissions();
+  await open();
+  fireEvent.change(field(), { target: { value: "Reply" } });
+  const button = sendButton();
+  // Both activations are dispatched in one turn, before the read-only state of
+  // the accept has landed: the first starts the round trip, the second must
+  // wait its turn rather than disappear while that reply is being admitted.
+  act(() => { button.click(); button.click(); });
+  expect(m.relationship).toHaveBeenCalledTimes(1);
+  expect(m.text).not.toHaveBeenCalled();
+
+  await act(async () => { accept(); });
+  await waitFor(() => expect(m.text).toHaveBeenCalledTimes(1));
+  expect(m.text.mock.calls[0]?.[3]).toBe("Reply");
+  expect(m.relationship).toHaveBeenCalledTimes(1);
+
+  act(() => calls[0]?.admitted());
+  await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
+  expect(m.text.mock.calls[1]?.[3]).toBe("Reply");
+  // The queued reply reuses the accepted request instead of accepting it again.
+  expect(m.relationship).toHaveBeenCalledTimes(1);
+  await act(async () => { calls[0]?.finish("saved"); calls[1]?.finish("saved"); });
 });
 
 it("releases the admission latch after a rejection so a later deliberate send works", async () => {

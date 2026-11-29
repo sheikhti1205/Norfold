@@ -934,6 +934,26 @@ interface StagedChatPhoto {
   preparing: boolean;
 }
 
+/** One activation the composer accepted while another admission was still
+ *  uncommitted. Everything it submits is captured at its own press, so the
+ *  queue can drain in order without reading later state into an earlier
+ *  message. */
+interface PendingSend {
+  owner: { accountId: string; conversationId: string };
+  /** The words already converted, exactly as this press would have sent them. */
+  body: string;
+  report: string | null;
+  replyTargetId: string | undefined;
+  revision: number;
+  /** Whether this press must accept an incoming request before it leaves. */
+  needsAccept: boolean;
+  /** The staged batch this press carried; empty for a text-only press. */
+  staged: StagedChatPhoto[];
+  /** A queued press is its own message, never a retry of the one ahead. */
+  messageId: string;
+  queued: boolean;
+}
+
 export function MessagingThread() {
   const { user } = useAuth();
   const { conversationId = "" } = useParams();
@@ -1402,6 +1422,10 @@ export function ThreadSession({
   // per-send token, so an earlier send whose refresh is still settling can never
   // release a later send's admission.
   const admissionLatch = useRef<symbol | null>(null);
+  // Activations that arrived while an admission was still uncommitted, in the
+  // order they were pressed. The first is admitted when the admission ahead of
+  // it becomes durable, so one serial FIFO drains and nothing is discarded.
+  const pendingSends = useRef<PendingSend[]>([]);
   // A report-linked entry carries the subject once; the first send consumes it so
   // a later ordinary message is never silently tagged with the same report.
   const route = useLocation();
@@ -1471,6 +1495,10 @@ export function ThreadSession({
   // half-sent by the reply that is already in flight.
   const [requestAccepting, setRequestAccepting] = useState(false);
   const requestAcceptingRef = useRef(false);
+  // The relationship epoch whose incoming request this composer already
+  // accepted. A reply queued behind that accept sends without repeating a
+  // round trip the server would refuse as already connected.
+  const acceptedRequestEpoch = useRef<string | null>(null);
   const [filesSending, setFilesSending] = useState(false);
   const [draftViewer, setDraftViewer] = useState<{ key: string } | null>(null);
   // Voice is a real capability: one recorder and one transcript player per
@@ -2537,6 +2565,10 @@ export function ThreadSession({
    */
   async function acceptIncomingRequestForReply(): Promise<boolean> {
     if (view?.mode !== "REQUEST" || view.request !== "INCOMING") return true;
+    // This epoch's request is already accepted: a reply queued behind the
+    // accept must send, not accept the same request a second time.
+    const acceptKey = `${accountId}:${conversationId}:${view.epoch ?? ""}`;
+    if (acceptedRequestEpoch.current === acceptKey) return true;
     // A second Enter while the first accept is still in flight must not send a
     // second accept: the server would reject the already-connected second one
     // and paint an error over a message that actually went out.
@@ -2547,6 +2579,7 @@ export function ThreadSession({
     setSendStatus("Accepting this request…");
     try {
       await changeMessagingRelationship(accountId, conversationId, "accept");
+      acceptedRequestEpoch.current = acceptKey;
       return true;
     } catch {
       if (ownsThread(owner)) setError("That request could not be accepted. Try again.");
@@ -2558,45 +2591,105 @@ export function ThreadSession({
   }
 
   async function send() {
-    if (!runtimeOpen || !row || photoSending || requestAccepting || filesSending) return;
-    // The composer admits one send at a time. Typing stays editable, and the
-    // next admission begins as soon as this one is durable (its callback) or
-    // settles; never in parallel with an uncommitted one.
-    if (admissionLatch.current) return;
+    if (!runtimeOpen || !row) return;
     // Every staged item must be ready. Stills travel the photo lane; animations
     // keep their frames through the existing private file lane.
     const ready = photos.filter((item) => !!item.prepared || !!item.file);
     if (photos.length > 0 && ready.length !== photos.length) return;
     if (photos.length > 0 && (view?.mode !== "CONNECTED" || view.ownBlocked)) return;
     if (photos.length === 0 && !draft.trim()) return;
-    // Taken before the first await: accepting an incoming request is a round
-    // trip, and a second activation during it must not admit the reply twice.
+    // Captured now, before any admission yields: these words, this reply, this
+    // report context and this revision belong to this press. An activation that
+    // has to wait its turn must never read the field when its turn comes, or
+    // typing that arrived in between would be folded into an earlier message.
+    const entry: PendingSend = {
+      owner: { ...conversationOwner.current },
+      body: convertEmoticons(draft),
+      report: reportContext,
+      replyTargetId: replyTo?.id,
+      revision: draftRevision.current,
+      needsAccept: view?.mode === "REQUEST" && view.request === "INCOMING",
+      staged: photos.length > 0 ? [...photos] : [],
+      messageId: crypto.randomUUID(),
+      queued: false,
+    };
+    // A press clears the previous notice whether it starts now or waits its
+    // turn: a queued admission that begins later must never erase the failure
+    // its predecessor just reported.
+    setError(null); setSendStatus(null);
+    if (entry.staged.length > 0) {
+      // A staged batch is one composition of those exact items and carries its
+      // own sending phases; re-running it would send them twice. It keeps
+      // refusing while another admission owns the composer instead of queueing.
+      if (admissionLatch.current || photoSending || filesSending) return;
+      await admitSend(entry);
+      return;
+    }
+    // The button accepted this press, so it becomes exactly one durable
+    // admission in press order. While another admission is uncommitted it waits
+    // its turn instead of being discarded.
+    if (admissionLatch.current) {
+      entry.queued = true;
+      pendingSends.current.push(entry);
+      return;
+    }
+    await admitSend(entry);
+  }
+
+  /** Admit the next accepted press once no admission is uncommitted. */
+  function drainPendingSends() {
+    if (admissionLatch.current) return;
+    const next = pendingSends.current.shift();
+    if (!next) return;
+    if (!alive.current || !ownsThread(next.owner)) {
+      // The thread this press belonged to is gone; its words are still in the
+      // stored draft, so dropping the queued activation loses nothing.
+      pendingSends.current.length = 0;
+      return;
+    }
+    void admitSend(next);
+  }
+
+  /**
+   * One durable admission. The composer admits one send at a time: typing stays
+   * editable, and the next accepted press begins as soon as this one is durable
+   * (its callback) or settles; never in parallel with an uncommitted one.
+   */
+  async function admitSend(entry: PendingSend) {
     const latch = Symbol("send");
     admissionLatch.current = latch;
-    const releaseAdmission = () => { if (admissionLatch.current === latch) admissionLatch.current = null; };
-    // Captured before the first await, together with the body and revision it
-    // carries. The accept round trip yields, and whatever the field holds when
-    // it returns must never become the message this activation submitted: that
-    // would stamp the old draft with a newer revision and clear the new words.
-    const owner = { ...conversationOwner.current };
-    const submittedReport = reportContext;
-    const replyTargetId = replyTo?.id;
-    const body = convertEmoticons(draft);
-    const sendingRevision = draftRevision.current;
+    const owner = entry.owner;
+    const submittedReport = entry.report;
+    const replyTargetId = entry.replyTargetId;
+    const body = entry.body;
+    const sendingRevision = entry.revision;
     const stillOwner = () => ownsThread(owner);
+    // The lane, the items and their readiness are those of the press, never of
+    // whatever happens to be staged when a queued activation's turn comes.
+    const staged = entry.staged;
+    const ready = staged.filter((item) => !!item.prepared || !!item.file);
     // Only the invocation that added the revision may release it.
     let ownedTextRevision: number | null = null;
-    setError(null); setSendStatus(null);
+    const releaseAdmission = () => {
+      // The revision stops being in flight on the same boundary the admission
+      // leaves, so the queued press behind it may claim the same words.
+      if (ownedTextRevision !== null) { textInFlight.current.delete(ownedTextRevision); ownedTextRevision = null; }
+      if (admissionLatch.current === latch) admissionLatch.current = null;
+      drainPendingSends();
+    };
     try {
       // Only an incoming request needs the accept round trip. Every other send
       // must stay synchronous up to admission, or a queued draft would lose its
       // place to the next keystroke while this turn yields.
-      if (view?.mode === "REQUEST" && view.request === "INCOMING"
-        && !(await acceptIncomingRequestForReply())) return;
+      if (entry.needsAccept && !(await acceptIncomingRequestForReply())) return;
       if (ready.length === 0 && textInFlight.current.has(sendingRevision)) return;
       if (ready.length === 0) { textInFlight.current.add(sendingRevision); ownedTextRevision = sendingRevision; }
       if (ready.length === 0) {
-        const messageId = textAttempts.current.get(sendingRevision) ?? crypto.randomUUID();
+        // A queued press is its own message and never borrows the identity of
+        // the admission ahead of it; only the press that started immediately
+        // may reuse an unsettled attempt for the same revision.
+        const messageId = entry.queued ? entry.messageId
+          : textAttempts.current.get(sendingRevision) ?? entry.messageId;
         textAttempts.current.set(sendingRevision, messageId);
         // The durable outbox commit, not the view read, ends this send's
         // ownership of the submitted text. Clearing on that boundary means a
@@ -2639,7 +2732,7 @@ export function ThreadSession({
         // photo: the batch stays captionless and the link follows as text.
         const splitPreviewLink = isStandalonePreviewBody(body);
         let consumed = false;
-        for (const item of photos) {
+        for (const item of staged) {
           const admissionKey = item.key;
           const caption = consumed || splitPreviewLink ? "" : body;
           // The caption this item actually carries. A retry reuses the caption
@@ -2739,7 +2832,7 @@ export function ThreadSession({
       }
     } catch {
       if (stillOwner()) {
-        if (photos.length > 0) {
+        if (staged.length > 0) {
           setAdmissionFailed(true);
           setError(stagedAttachments
             ? "Those attachments could not all be saved. The unsent ones are still here."
@@ -2759,7 +2852,6 @@ export function ThreadSession({
       }
     } finally {
       releaseAdmission();
-      if (ownedTextRevision !== null) textInFlight.current.delete(ownedTextRevision);
       // Releasing a busy flag is always safe and is never a write into the new
       // thread's intent: not releasing it would leave a reused composer wedged.
       if (alive.current) setPhotoSending(false);
@@ -2778,7 +2870,11 @@ export function ThreadSession({
     // admission unless the composer refuses the second one synchronously.
     const latch = Symbol("sticker");
     admissionLatch.current = latch;
-    const releaseAdmission = () => { if (admissionLatch.current === latch) admissionLatch.current = null; };
+    const releaseAdmission = () => {
+      if (admissionLatch.current !== latch) return;
+      admissionLatch.current = null;
+      drainPendingSends();
+    };
     const replyTargetId = replyTo?.id;
     setError(null); setSendStatus(null);
     void (async () => {
@@ -2816,7 +2912,11 @@ export function ThreadSession({
     // interleaved with the remaining files would race the shared caption.
     const latch = Symbol("files");
     admissionLatch.current = latch;
-    const releaseAdmission = () => { if (admissionLatch.current === latch) admissionLatch.current = null; };
+    const releaseAdmission = () => {
+      if (admissionLatch.current !== latch) return;
+      admissionLatch.current = null;
+      drainPendingSends();
+    };
     const sendingRevision = draftRevision.current;
     const replyTargetId = replyTo?.id;
     // One pick is one composition: every file it carries is stamped with the
