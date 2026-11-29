@@ -534,9 +534,13 @@ async function receiveOnce(owner: Owner, request: ReceiveRequest): Promise<Recei
     && owner.authorityVersion === request.authorityVersion
     && (thread === null || owner.activeThread === thread);
   let acks: (() => Promise<void>) | undefined;
-  // Set when this read had a prefix to apply, i.e. when it wrote rows. Those
-  // rows are the frame's content but not the conversation-summary list `reload`
-  // compares, so a publish that waits for that list never carries them.
+  // Set when this read wrote rows, i.e. when it moved the applied position.
+  // Those rows are the frame's content but not the conversation-summary list
+  // `reload` compares, so a publish that waits for that list never carries
+  // them. A gate that is merely not `ready` is not enough: an authority or
+  // revision move with nothing new enters the prefix, writes no row and commits
+  // the same position, and publishing there would bump the revision for an
+  // identical frame and credit a paint the thread never got.
   let applied = false;
   try {
     // Account state is reused when this pass already established it (the whole
@@ -545,22 +549,22 @@ async function receiveOnce(owner: Owner, request: ReceiveRequest): Promise<Recei
     // conversation's own erasure/block/end state entries travel in its prefix,
     // so no authoritative change is skipped either way.
     const reconciled = await owner.session.reconcileConversation(conversationId, (gate) => {
-      if (gate.mode !== "ready") applied = true;
       if (live() && thread && gate.mode !== "ready") publishThreadGate(owner, {
         conversationId, mode: gate.mode, missing: gate.missing,
         ...(gate.mode === "blocking" ? { reason: gate.reason } : {}),
       });
     }, true, undefined, true, request.direct);
     acks = reconciled.settleAcks;
+    applied = reconciled.applied;
     if (!live()) return receiveResult(request);
     // A publish, not just a durable apply, is the gate's precondition: reload
     // refuses when a newer revision or a changed authority superseded it. A read
-    // that applied nothing leaves an unchanged frame unpublished — the gate
-    // below already covers it, and a second identical publication would make
-    // every consumer re-read. A read that applied rows publishes its frame even
-    // when the summary list is identical: the screen re-reads the thread on a
-    // new revision, and skipping that publish is what made a hinted row wait for
-    // the next pass (and the gate claim a revision without it).
+    // that wrote no row leaves an unchanged frame unpublished — the gate below
+    // already covers it, and a second identical publication would make every
+    // consumer re-read. A read that wrote rows publishes its frame even when the
+    // summary list is identical: the screen re-reads the thread on a new
+    // revision, and skipping that publish is what made a hinted row wait for the
+    // next pass (and the gate claim a revision without it).
     const outcome = await reload(owner, live, !applied);
     if (outcome.superseded || !live()) return receiveResult(request);
     if (thread) publishThreadGate(owner, {
@@ -694,6 +698,22 @@ function settleReceiveWaiters(owner: Owner, read: ReceiveRequest, result: Receiv
     owner.receiveWaiters.splice(index, 1);
     waiter.resolve(result);
   }
+}
+
+/**
+ * Retire every request still parked on this owner.
+ *
+ * A parked request is answered only by a read that covers it, and a retired
+ * owner starts no more reads: its drain refuses at the ownership guard. Without
+ * this the awaiters that parked — the pass's thread reconcile and its targeted
+ * read — would never complete, and their closures would keep the store
+ * reachable. Neutral, not failed: the owner is gone, so there is no thread left
+ * to report an error on.
+ */
+function abandonReceiveWaiters(owner: Owner): void {
+  owner.leaseReceive = null;
+  owner.pendingReceive = null;
+  for (const waiter of owner.receiveWaiters.splice(0)) waiter.resolve(receiveResult(waiter.request));
 }
 
 function startReceive(owner: Owner, request: ReceiveRequest): Promise<ReceiveResult> {
@@ -838,6 +858,9 @@ function closePlatformHandle(handle: PlatformMessagingHandle): Promise<void> {
 }
 
 function closeOwner(owner: Owner): Promise<void> {
+  // Nothing will read for this owner again, so every parked request is answered
+  // here instead of waiting for a follow-up that its drain will refuse.
+  abandonReceiveWaiters(owner);
   owner.peers?.close();
   if (owner.retryTimer !== null) clearTimeout(owner.retryTimer);
   owner.retryTimer = null;

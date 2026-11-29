@@ -1900,6 +1900,95 @@ describe("foreground fast path", () => {
     }
   });
   /**
+   * A gate that is not ready is not proof of a row. An authority or revision
+   * move with nothing new still enters the prefix, validates one empty page and
+   * commits the same position. Republishing the identical frame there would bump
+   * the revision every consumer re-reads and credit a paint the thread never got.
+   */
+  it("does not republish a frame for a revision move that wrote no row", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "Already read"));
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await boundary.handles.at(-1)!.history.getConversationCheckpoint(CONV)).not.toBeNull();
+    const before = runtime.getMessagingRuntimeSnapshot();
+    // Only the head's revision moves: the follow page carries no row.
+    headRevision = 3;
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7900) });
+      await vi.waitFor(() => expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({
+        conversationId: CONV, mode: "ready", appliedRevision: before.revision }), { timeout: 3000 });
+      // The ready gate rides the frame the reader already had; nothing was
+      // published for the empty prefix.
+      expect(runtime.getMessagingRuntimeSnapshot().revision).toBe(before.revision);
+    } finally {
+      detach();
+    }
+  });
+  /**
+   * A parked request is answered only by a read that covers it, and a retired
+   * owner starts no read: its drain refuses at the ownership guard. Closing the
+   * account must therefore answer what is parked, or the pass awaiting it never
+   * completes and its closure keeps the store reachable.
+   */
+  it("answers a parked read when its account closes", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const first = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // A pass parked in media leaves the hint lane as the only receive.
+    const inbound = await mediaFixture(id(220), id(120), { direction: "IN", expiresAt: Date.now() + 60_000 });
+    remote.set(id(220), inbound);
+    await boundary.handles[0]!.history.persistInbound({ accountId: A, deviceId: DEVICE, mailboxId: id(420),
+      event: { kind: "TEXT", eventId: id(320), sequence: 3,
+        message: { id: id(120), conversationId: CONV, authorId: B, recipientId: A, body: "", messageType: "MEDIA" } } });
+    deliveryGate = deferred();
+    const parkedPass = runtime.refreshMessaging(A);
+    await entered.promise;
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "Reopened reply"));
+    rangeGate = deferred(); rangeEntered = deferred();
+    let second: (() => void) | null = null;
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7780) });
+      await rangeEntered.promise;
+      // Replacing the lease fences the held read, so the follow-up it retains
+      // reads the reopened thread under the current lease.
+      first();
+      second = runtime.watchMessagingThread(A, CONV);
+      // The next head moves so that follow-up has a page to fetch, and that page
+      // is held too: it is the read the pass below cannot be covered by.
+      headPosition = 2; headRevision = 3;
+      rangeMail.set(2, prefixBody(3, "Second reply"));
+      rangeGate.resolve();
+      rangeGate = deferred(); rangeEntered = deferred();
+      await rangeEntered.promise;
+      // Let the media pass finish; the full refresh the reopen queued runs next
+      // and cannot be covered by the read still held under the old authority.
+      deliveryGate.resolve(); deliveryGate = null;
+      await parkedPass;
+      await waitForState((state) => state.currentProjections === null);
+      const next = runtime.refreshMessaging(A);
+      let done = false;
+      void next.then(() => { done = true; }, () => { done = true; });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(done).toBe(false);
+      runtime.clearMessagingRuntime();
+      // The parked pass is answered by the close instead of stranding forever.
+      await expect(next).resolves.toBeUndefined();
+    } finally {
+      rangeGate?.resolve(); rangeGate = null;
+      deliveryGate?.resolve(); deliveryGate = null;
+      second?.();
+    }
+  });
+  /**
    * A receive captures the thread it started under. If the reader closes or
    * switches that thread while the read is still in flight, the durable rows may
    * apply but nothing may be published under the thread that is gone.

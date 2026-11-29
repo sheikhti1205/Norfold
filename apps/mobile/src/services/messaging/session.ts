@@ -152,6 +152,20 @@ interface BatchItem { attempt: OutgoingAttempt; message: HumanMessage }
 const BATCH_STATUSES: ReadonlySet<unknown> = new Set(["ACCEPTED", "REPLAY", "CONFLICT", "REFUSED"]);
 
 /**
+ * True when a prefix actually wrote rows, i.e. moved the applied position.
+ *
+ * A gate that is not `ready` is not by itself proof of a row: an authority or
+ * revision move with nothing new still enters the prefix, which validates one
+ * empty page and commits the same position. Publishing a frame for that would
+ * bump the revision every consumer re-reads and credit a paint the thread never
+ * got. A new stream replays from zero, so any position past zero is rows.
+ */
+function prefixWroteRows(before: ConversationHead | null, after: ConversationHead): boolean {
+  if (after.position === 0) return false;
+  return before === null || before.streamId !== after.streamId || after.position > before.position;
+}
+
+/**
  * One account/installation lifetime. Session owner MUST close on sign-out/switch.
  * Reuses either canonical durable adapter; never ACKs a fetch or an in-memory copy.
  * No timers/presence/push payloads are treated as message authority.
@@ -493,7 +507,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
   };
   const reconcileConversation = async (conversationId: string, onGate?: (gate: ConversationGate) => void,
     reusePassState = false, signal?: AbortSignal, deferAcks = false, follow = false):
-    Promise<{ head: ConversationHead; settleAcks: () => Promise<void> }> => {
+    Promise<{ head: ConversationHead; settleAcks: () => Promise<void>; applied: boolean }> => {
     const id = uuid(conversationId);
     /**
      * The page a targeted wake can ask for without reading HEAD first.
@@ -554,7 +568,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
           ? assessConversationHead({ ...fast.checkpoint, revision: fast.head.revision }, fast.head) : null;
         if (revisionOnly ? applies(revisionOnly) : applies(gate)) {
           onGate?.(gate);
-          if (gate.mode === "ready") return { head: fast.head, settleAcks: () => Promise.resolve() };
+          if (gate.mode === "ready") return { head: fast.head, settleAcks: () => Promise.resolve(), applied: false };
           // The page is validated against the server-named head exactly like an
           // ordinary CONVERSATION_SYNC page, so a non-contiguous page applies
           // no row and falls through below. One that did not reach the head
@@ -573,7 +587,8 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
             queueCursor(id, settled.position);
             const settle = () => settleAcks(signal);
             if (!deferAcks) await settle();
-            return { head: settled, settleAcks: deferAcks ? settle : () => Promise.resolve() };
+            return { head: settled, settleAcks: deferAcks ? settle : () => Promise.resolve(),
+              applied: prefixWroteRows(fast.checkpoint, settled) };
           }
         }
       }
@@ -592,7 +607,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     const checkpoint = await history.getConversationCheckpoint(id); assertOpen();
     const gate = assessConversationHead(checkpoint, head);
     onGate?.(gate);
-    if (gate.mode === "ready") return { head, settleAcks: () => Promise.resolve() };
+    if (gate.mode === "ready") return { head, settleAcks: () => Promise.resolve(), applied: false };
     if (gate.mode === "blocking" && gate.reason === "integrity") throw new Error("Conversation progress could not be verified");
     const settled = await applyConversationPrefix(scope, history, head,
       (target, afterPosition) => call("CONVERSATION_SYNC", { head: target, afterPosition }, signal),
@@ -605,7 +620,8 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     queueCursor(id, settled.position);
     const settle = () => settleAcks(signal);
     if (!deferAcks) await settle();
-    return { head: settled, settleAcks: deferAcks ? settle : () => Promise.resolve() };
+    return { head: settled, settleAcks: deferAcks ? settle : () => Promise.resolve(),
+      applied: prefixWroteRows(checkpoint, settled) };
   };
   const refreshConversations = async (): Promise<ConversationProjection[]> => {
     const mutationEpochAtStart = mediaMutationEpoch;
