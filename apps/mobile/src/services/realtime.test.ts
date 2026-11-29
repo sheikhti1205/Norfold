@@ -11,21 +11,38 @@ const { clientMock, channels, subscribeState } = vi.hoisted(() => {
     subscribe: (cb?: (status: string) => void) => unknown;
     send: ReturnType<typeof vi.fn>;
     statusCb?: (status: string) => void;
+    /** Mirrors the SDK's join budget, which RealtimeChannel.subscribe() uses. */
+    timeout: number;
+    /** Phoenix channel state, as read by the arrival record. */
+    state: string;
   }> = [];
-  const subscribeState = { status: "SUBSCRIBED" as string };
+  const subscribeState = {
+    /** null keeps the subscribe pending: no terminal status is ever reported. */
+    status: "SUBSCRIBED" as string | null,
+    /** Topics whose subscribe() throws synchronously, like a failed socket open. */
+    throwing: new Set<string>(),
+  };
   function makeChannel(topic: string, opts: { config?: { private?: boolean } }) {
     const channel = {
       topic,
       opts,
       handlers: [] as Array<{ event: string; cb: (message: unknown) => void }>,
       statusCb: undefined as ((status: string) => void) | undefined,
+      timeout: 10_000,
+      state: "closed" as string,
       on(_type: string, filter: { event: string }, cb: (message: unknown) => void) {
         channel.handlers.push({ event: filter.event, cb });
         return channel;
       },
       subscribe(cb?: (status: string) => void) {
+        // The SDK reaches socket.connect() before installing status callbacks,
+        // so a thrown open leaves no callback behind.
+        if (subscribeState.throwing.has(topic)) throw new Error(`subscribe failed (${topic})`);
         channel.statusCb = cb;
-        cb?.(subscribeState.status);
+        channel.state = subscribeState.status === null
+          ? "joining"
+          : subscribeState.status === "SUBSCRIBED" ? "joined" : "errored";
+        if (subscribeState.status !== null) cb?.(subscribeState.status);
         return channel;
       },
       send: vi.fn(async () => "ok"),
@@ -81,6 +98,11 @@ function liveFeedCount() {
   return channels.filter((c) => c.topic === "feed" && !removed.has(c)).length;
 }
 
+function liveCount(topic: string) {
+  const removed = new Set(clientMock.removeChannel.mock.calls.map((call) => call[0]));
+  return channels.filter((c) => c.topic === topic && !removed.has(c)).length;
+}
+
 function captureAuthListener() {
   let listener: AuthListener | undefined;
   clientMock.auth.onAuthStateChange.mockImplementation((cb: AuthListener) => {
@@ -93,6 +115,7 @@ function captureAuthListener() {
 beforeEach(() => {
   channels.length = 0;
   subscribeState.status = "SUBSCRIBED";
+  subscribeState.throwing.clear();
   clientMock.channel.mockClear();
   clientMock.removeChannel.mockClear();
   clientMock.realtime.setAuth.mockClear();
@@ -292,6 +315,189 @@ describe("joinInboxRoom", () => {
     mod.joinInboxRoom("user-1");
     await flush();
     expect(channels.filter((c) => c.topic === "notification:user-1")).toHaveLength(0);
+  });
+});
+
+describe("inbox subscription lifecycle", () => {
+  it("clears the slot and retries once when subscribe throws synchronously", async () => {
+    vi.useFakeTimers();
+    try {
+      const mod = await load();
+      subscribeState.throwing.add("notification:u1");
+      mod.joinInboxRoom("u1");
+      await vi.advanceTimersByTimeAsync(0);
+
+      const first = find("notification:u1");
+      expect(liveCount("notification:u1")).toBe(0);
+      expect(clientMock.removeChannel).toHaveBeenCalledWith(first);
+
+      // One pending retry: nothing opens before its 1s slot.
+      await vi.advanceTimersByTimeAsync(999);
+      expect(channels.filter((c) => c.topic === "notification:u1")).toHaveLength(1);
+
+      subscribeState.throwing.clear();
+      await vi.advanceTimersByTimeAsync(1);
+      // A later join opens a new channel instead of early-returning on a stuck slot.
+      expect(liveCount("notification:u1")).toBe(1);
+      expect(channels.filter((c) => c.topic === "notification:u1")).toHaveLength(2);
+      expect(lastOf("notification:u1").statusCb).toBeDefined();
+
+      // Exactly one retry: the healthy channel is not replaced afterwards.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(channels.filter((c) => c.topic === "notification:u1")).toHaveLength(2);
+      expect(liveCount("notification:u1")).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails a silent attempt once the SDK join budget elapses, and only once", async () => {
+    vi.useFakeTimers();
+    try {
+      const mod = await load();
+      subscribeState.status = null; // never reports a terminal status
+      mod.joinInboxRoom("u1");
+      await vi.advanceTimersByTimeAsync(0);
+
+      const first = find("notification:u1");
+      const budget = first.timeout; // the SDK's own join budget
+      expect(budget).toBeGreaterThan(0);
+
+      await vi.advanceTimersByTimeAsync(budget - 1);
+      expect(liveCount("notification:u1")).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(liveCount("notification:u1")).toBe(0);
+      expect(clientMock.removeChannel).toHaveBeenCalledTimes(1);
+
+      // Exactly one retry for the failed attempt.
+      await vi.advanceTimersByTimeAsync(999);
+      expect(liveCount("notification:u1")).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(liveCount("notification:u1")).toBe(1);
+      expect(channels.filter((c) => c.topic === "notification:u1")).toHaveLength(2);
+
+      // A late status from the abandoned attempt settles nothing new.
+      first.statusCb?.("SUBSCRIBED");
+      expect(clientMock.removeChannel).toHaveBeenCalledTimes(1);
+      expect(liveCount("notification:u1")).toBe(1);
+    } finally {
+      subscribeState.status = "SUBSCRIBED";
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries exactly once per terminal failure and caps the wait at 30s", async () => {
+    vi.useFakeTimers();
+    try {
+      const mod = await load();
+      subscribeState.status = null; // drive every attempt's terminal status by hand
+      mod.joinInboxRoom("u1");
+      await vi.advanceTimersByTimeAsync(0);
+
+      const waits = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000];
+      const statuses = ["CHANNEL_ERROR", "TIMED_OUT", "CLOSED", "CHANNEL_ERROR", "TIMED_OUT", "CLOSED", "CHANNEL_ERROR"];
+      for (let i = 0; i < statuses.length; i++) {
+        lastOf("notification:u1").statusCb?.(statuses[i]!);
+        expect(liveCount("notification:u1")).toBe(0);
+        expect(clientMock.removeChannel).toHaveBeenCalledTimes(i + 1);
+
+        await vi.advanceTimersByTimeAsync(waits[i]! - 1);
+        expect(liveCount("notification:u1")).toBe(0);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(liveCount("notification:u1")).toBe(1);
+        expect(channels.filter((c) => c.topic === "notification:u1")).toHaveLength(i + 2);
+      }
+
+      // The ceiling holds: one more failure still waits 30s, not 60s.
+      lastOf("notification:u1").statusCb?.("TIMED_OUT");
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(liveCount("notification:u1")).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(liveCount("notification:u1")).toBe(1);
+    } finally {
+      subscribeState.status = "SUBSCRIBED";
+      vi.useRealTimers();
+    }
+  });
+
+  it("cannot reinstate a stale account's attempt after an account switch", async () => {
+    vi.useFakeTimers();
+    try {
+      const mod = await load();
+      const seen: Array<Record<string, unknown>> = [];
+      mod.onRealtime("chat:invalidate", (p) => seen.push(p));
+
+      subscribeState.status = null;
+      mod.joinInboxRoom("user-1");
+      await vi.advanceTimersByTimeAsync(0);
+      const stale = find("notification:user-1");
+      expect(stale.statusCb).toBeDefined();
+
+      subscribeState.status = "SUBSCRIBED";
+      mod.joinInboxRoom("user-2");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(liveCount("notification:user-2")).toBe(1);
+
+      seen.length = 0;
+      stale.statusCb?.("SUBSCRIBED"); // late success from the old account
+      expect(seen).toEqual([]);
+      expect(liveCount("notification:user-1")).toBe(0);
+      expect(liveCount("notification:user-2")).toBe(1);
+      expect(clientMock.removeChannel).toHaveBeenCalledTimes(1);
+
+      // The new account's channel still answers with its own identity.
+      emit(find("notification:user-2"), "chat:invalidate", {});
+      expect(seen).toEqual([{ accountId: "user-2" }]);
+    } finally {
+      subscribeState.status = "SUBSCRIBED";
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a healthy channel across a same-account token refresh", async () => {
+    const getListener = captureAuthListener();
+    const mod = await load();
+    mod.connectRealtime();
+    mod.joinInboxRoom("user-1");
+    await flush();
+
+    const channel = find("notification:user-1");
+    clientMock.realtime.setAuth.mockClear();
+    clientMock.removeChannel.mockClear();
+
+    getListener()?.("TOKEN_REFRESHED", { access_token: "tok-refreshed" });
+    expect(clientMock.realtime.setAuth).toHaveBeenCalledWith("tok-refreshed");
+
+    // A re-render of the same account must not churn the healthy channel:
+    // the SDK carries the refreshed token in band.
+    mod.joinInboxRoom("user-1");
+    await flush();
+    expect(clientMock.removeChannel).not.toHaveBeenCalled();
+    expect(channels.filter((c) => c.topic === "notification:user-1")).toHaveLength(1);
+    expect(find("notification:user-1")).toBe(channel);
+    expect(channel.statusCb).toBeDefined();
+  });
+
+  it("records a hint arrival with no conversation id and an unknown route", async () => {
+    const mod = await load();
+    const latency = await import("./messaging/latency");
+    mod.joinInboxRoom("user-1");
+    await flush();
+
+    const channel = find("notification:user-1");
+    emit(channel, "chat:invalidate", {});
+
+    const arrivals = latency.recentHintArrivals();
+    expect(arrivals).toHaveLength(1);
+    expect(arrivals[0]).toMatchObject({ conversationId: null, channelStatus: "joined", route: null });
+    expect(arrivals[0]?.at).toBeGreaterThanOrEqual(0);
+
+    // Recorded BEFORE the identity guard: a fenced hint still leaves a trace.
+    mod.leaveInboxRoom();
+    emit(channel, "chat:invalidate", { conversationId: "c-1" });
+    expect(latency.recentHintArrivals()).toHaveLength(2);
+    expect(latency.recentHintArrivals()[1]?.conversationId).toBe("c-1");
   });
 });
 

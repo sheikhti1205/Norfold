@@ -1,6 +1,7 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { getSupabase } from "./supabaseClient";
 import { invalidateFeedCaches } from "../hooks/feedCache";
+import { recordHintArrival, resetHintArrivals } from "./messaging/latency";
 
 export type RealtimeEvent =
   | "feed:changed"
@@ -45,6 +46,12 @@ let feedChannel: RealtimeChannel | null = null;
 let inboxChannel: RealtimeChannel | null = null;
 let boundInboxUser: string | null = null;
 let desiredInboxUser: string | null = null;
+/**
+ * Bumped whenever the desired inbox account changes. An open attempt captures
+ * it and is fenced by it, so a late callback from a signed-out or switched-away
+ * account can neither clear a newer slot nor reinstate the old account.
+ */
+let desiredInboxGeneration = 0;
 let appRatingChannel: RealtimeChannel | null = null;
 let appRatingSubscribers = 0;
 let appRatingOpening: Promise<RealtimeChannel | null> | null = null;
@@ -205,10 +212,13 @@ void ready.then(() => {
 export function disconnectRealtime(): void {
   desiredPosts.clear();
   desiredInboxUser = null;
+  desiredInboxGeneration += 1;
   boundInboxUser = null;
   appRatingSubscribers = 0;
   appRatingOpening = null;
   clearAllRetries();
+  // Arrivals belong to the account that is signing out, never to the next one.
+  resetHintArrivals();
   if (authUnsubscribe) {
     authUnsubscribe();
     authUnsubscribe = null;
@@ -290,6 +300,146 @@ export function leavePostRoom(postId: string): void {
 }
 
 /**
+ * Re-run the inbox open for whatever account is desired when the timer fires.
+ * The account is read here, never re-asserted from a captured attempt: a retry
+ * must not resurrect an account that has since been signed out or switched.
+ */
+function retryInboxOpen(c: SupabaseClient): void {
+  const userId = desiredInboxUser;
+  if (!userId || client !== c) return;
+  void openInboxAttempt(c, userId, desiredInboxGeneration);
+}
+
+/**
+ * Run one inbox open attempt for `userId`, fenced by desired-state generation
+ * `gen`. Every way an open can fail — a rejected preflight, a thrown
+ * `subscribe()`/socket open, a terminal failure status, or no terminal result
+ * within the SDK's own join budget — settles this attempt exactly once: it
+ * removes only the channel it opened, clears only its own slot, and re-arms the
+ * capped retry ladder. A stale attempt (signed out or switched away mid-open)
+ * cannot clear or replace a newer channel.
+ */
+async function openInboxAttempt(c: SupabaseClient, userId: string, gen: number): Promise<void> {
+  await ready;
+  if (client !== c || desiredInboxUser !== userId || desiredInboxGeneration !== gen) return;
+  // Tear down any stale channel bound to a different React user FIRST, so an
+  // account switch never leaves the previous user's topic listening even if
+  // the SDK-identity guard below throws or skips.
+  if (inboxChannel && boundInboxUser !== userId) {
+    clearRetry("inbox");
+    void c.removeChannel(inboxChannel);
+    inboxChannel = null;
+    boundInboxUser = null;
+  }
+  // SDK-before-React identity fencing: resolve the SDK session so teardown
+  // and subscription decisions are based on the actual token owner.
+  let sessionUserId: string | undefined;
+  try {
+    const { data } = await c.auth.getSession();
+    sessionUserId = data.session?.user?.id;
+  } catch {
+    // A refused preflight is one failed attempt, not a permanent one: retry
+    // under the fence so the next run re-reads who is desired by then.
+    if (client === c && desiredInboxUser === userId && desiredInboxGeneration === gen && !inboxChannel) {
+      scheduleRetry("inbox", () => retryInboxOpen(c));
+    }
+    return;
+  }
+  if (client !== c || desiredInboxUser !== userId || desiredInboxGeneration !== gen) return;
+  const skip = !!sessionUserId && sessionUserId !== userId;
+  // Also tear down a channel bound to the same React user whose SDK identity
+  // diverged, even when the guard skips, to close the stale leak.
+  if (skip && inboxChannel && sessionUserId !== boundInboxUser) {
+    clearRetry("inbox");
+    void c.removeChannel(inboxChannel);
+    inboxChannel = null;
+    boundInboxUser = null;
+  }
+  if (skip) return;
+  if (inboxChannel) return;
+
+  const channel = c.channel(`notification:${userId}`, { config: { private: true } });
+  bindHandlers(channel, [
+    ["notification:added", "notification:added"],
+    ["comment:invalidate", "comment:invalidate"],
+  ], () => client === c && inboxChannel === channel && boundInboxUser === userId && desiredInboxUser === userId && desiredInboxGeneration === gen);
+  channel.on("broadcast", { event: "chat:invalidate" }, (message) => {
+    // Recorded BEFORE the identity guard: a hint fenced off by a sign-out or
+    // switch is exactly the arrival the debug ring must still show.
+    const wire = (message?.payload ?? {}) as Record<string, unknown>;
+    const hinted = typeof wire.conversationId === "string" && wire.conversationId.length > 0
+      ? wire.conversationId
+      : null;
+    recordHintArrival(hinted, channel.state);
+    if (client !== c || inboxChannel !== channel || boundInboxUser !== userId || desiredInboxUser !== userId || desiredInboxGeneration !== gen) return;
+    // The private room is the authority for WHICH account this hint belongs
+    // to; the server may additionally name the conversation it concerns.
+    // Forward those ids verbatim (never interpreted here) so a consumer can
+    // scope its own authorized read, and keep the payload id-free when the
+    // server sends none — every existing subscriber keeps working.
+    const payload: ChatInvalidatePayload = { accountId: userId };
+    for (const key of ["conversationId", "messageId"] as const) {
+      const value = wire[key];
+      if (typeof value === "string" && value.length > 0) payload[key] = value;
+    }
+    dispatch("chat:invalidate", payload);
+  });
+
+  // Slot first: a synchronous subscribe() status or throw must be able to
+  // clear exactly this attempt, never a newer one.
+  inboxChannel = channel;
+  boundInboxUser = userId;
+
+  let settled = false;
+  let joinBudget: ReturnType<typeof setTimeout> | null = null;
+  const settleFailure = (): void => {
+    if (settled) return;
+    settled = true;
+    if (joinBudget !== null) {
+      clearTimeout(joinBudget);
+      joinBudget = null;
+    }
+    if (inboxChannel === channel) {
+      inboxChannel = null;
+      if (boundInboxUser === userId) boundInboxUser = null;
+      void c.removeChannel(channel);
+    }
+    if (client === c && desiredInboxUser === userId && desiredInboxGeneration === gen && !inboxChannel) {
+      scheduleRetry("inbox", () => retryInboxOpen(c));
+    }
+  };
+
+  try {
+    // subscribe() calls socket.connect() BEFORE installing its status
+    // callbacks and can throw synchronously; the join budget also covers a
+    // socket that opens but never answers the join. Either way this attempt
+    // must settle, or its slot would block every later join forever.
+    joinBudget = setTimeout(settleFailure, channel.timeout);
+    channel.subscribe((status: unknown) => {
+      if (settled) return;
+      if (isSubscribedStatus(status)) {
+        if (joinBudget !== null) {
+          clearTimeout(joinBudget);
+          joinBudget = null;
+        }
+        // Success for a stale attempt is not the desired account's join.
+        if (client !== c || desiredInboxUser !== userId || desiredInboxGeneration !== gen) return;
+        if (inboxChannel !== channel) return;
+        settled = true;
+        clearRetry("inbox");
+        dispatch("comment:invalidate", { userId, invalidate: true });
+        dispatch("chat:invalidate", { accountId: userId });
+        return;
+      }
+      if (!isFailedStatus(status)) return;
+      settleFailure();
+    });
+  } catch {
+    settleFailure();
+  }
+}
+
+/**
  * Subscribe to the signed-in user's private inbox topic. The server broadcasts
  * a data-free signal on new notifications; consumers refetch their own inbox.
  * A channel bound to another account is dropped first so an account switch can
@@ -298,85 +448,19 @@ export function leavePostRoom(postId: string): void {
 export function joinInboxRoom(userId: string): void {
   const c = ensureClient();
   if (!c) return;
-  desiredInboxUser = userId;
-  void ready.then(async () => {
-    if (client !== c || desiredInboxUser !== userId) return;
-    // Tear down any stale channel bound to a different React user FIRST, so
-    // an account switch never leaves the previous user's topic listening even
-    // if the SDK-identity guard below throws or skips.
-    if (inboxChannel && boundInboxUser !== userId) {
-      clearRetry("inbox");
-      void c.removeChannel(inboxChannel);
-      inboxChannel = null;
-      boundInboxUser = null;
-    }
-    // SDK-before-React identity fencing: resolve the SDK session so teardown
-    // and subscription decisions are based on the actual token owner.
-    let sessionUserId: string | undefined;
-    try {
-      const { data } = await c.auth.getSession();
-      if (client !== c || desiredInboxUser !== userId) return;
-      sessionUserId = data.session?.user?.id;
-    } catch {
-      return;
-    }
-    const skip = !!sessionUserId && sessionUserId !== userId;
-    // Also tear down a channel bound to the same React user whose SDK identity
-    // diverged, even when the guard skips, to close the stale leak.
-    if (skip && inboxChannel && sessionUserId !== boundInboxUser) {
-      clearRetry("inbox");
-      void c.removeChannel(inboxChannel);
-      inboxChannel = null;
-      boundInboxUser = null;
-    }
-    if (skip) return;
-    if (inboxChannel) return;
-    const channel = c.channel(`notification:${userId}`, { config: { private: true } });
-    bindHandlers(channel, [
-      ["notification:added", "notification:added"],
-      ["comment:invalidate", "comment:invalidate"],
-    ], () => client === c && inboxChannel === channel && boundInboxUser === userId && desiredInboxUser === userId);
-    channel.on("broadcast", { event: "chat:invalidate" }, (message) => {
-      if (client !== c || inboxChannel !== channel || boundInboxUser !== userId || desiredInboxUser !== userId) return;
-      // The private room is the authority for WHICH account this hint belongs
-      // to; the server may additionally name the conversation it concerns.
-      // Forward those ids verbatim (never interpreted here) so a consumer can
-      // scope its own authorized read, and keep the payload id-free when the
-      // server sends none — every existing subscriber keeps working.
-      const wire = (message?.payload ?? {}) as Record<string, unknown>;
-      const payload: ChatInvalidatePayload = { accountId: userId };
-      for (const key of ["conversationId", "messageId"] as const) {
-        const value = wire[key];
-        if (typeof value === "string" && value.length > 0) payload[key] = value;
-      }
-      dispatch("chat:invalidate", payload);
-    });
-    // Slot first (a synchronous subscribe failure must be able to clear it).
-    inboxChannel = channel;
-    boundInboxUser = userId;
-    channel.subscribe((status: unknown) => {
-      if (isSubscribedStatus(status)) {
-        if (inboxChannel !== channel || client !== c) return;
-        clearRetry("inbox");
-        dispatch("comment:invalidate", { userId, invalidate: true });
-        dispatch("chat:invalidate", { accountId: userId });
-        return;
-      }
-      if (!isFailedStatus(status)) return;
-      if (inboxChannel === channel) {
-        inboxChannel = null;
-        boundInboxUser = null;
-        void c.removeChannel(channel);
-      }
-      if (client === c && desiredInboxUser === userId) {
-        scheduleRetry("inbox", () => joinInboxRoom(userId));
-      }
-    });
-  });
+  if (desiredInboxUser !== userId) {
+    desiredInboxUser = userId;
+    // A different desired account invalidates every attempt and arrival that
+    // belonged to the previous one.
+    desiredInboxGeneration += 1;
+    resetHintArrivals();
+  }
+  void openInboxAttempt(c, userId, desiredInboxGeneration);
 }
 
 export function leaveInboxRoom(): void {
   desiredInboxUser = null;
+  desiredInboxGeneration += 1;
   boundInboxUser = null;
   clearRetry("inbox");
   if (!client || !inboxChannel) return;

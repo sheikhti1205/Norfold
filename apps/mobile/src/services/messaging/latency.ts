@@ -1,17 +1,20 @@
 /**
- * Chat wake → paint latency, memory only.
+ * Chat wake → paint latency and hint arrivals, memory only.
  *
  * This is diagnostic instrumentation for the message fast path: a wake hint
  * arrives over Realtime, and the pass it triggers must publish the conversation
  * the reader is looking at soon after. Nothing here is telemetry — there is no
  * network call, no storage, no analytics and no production console output. The
- * samples live in one ring buffer for the lifetime of the process, so a
- * developer can ask `recentLatencySamples()` from a devtools console instead of
- * instrumenting the app again.
+ * data lives in bounded ring buffers for the lifetime of the process, so a
+ * developer can ask `recentLatencySamples()` (or `recentHintArrivals()`) from a
+ * devtools console instead of instrumenting the app again.
  *
  * A hint is only ever paired with a paint that names the same conversation:
  * a hint whose conversation is unknown (or that never gets a matching paint) is
- * dropped rather than reported as an unmeasurable sample.
+ * dropped rather than reported as an unmeasurable sample. That is why the
+ * arrival ring exists: it records every hint that reached the inbox channel,
+ * with or without a conversation id, so an empty latency ring can be read as
+ * "no hint" instead of "hint arrived, unmeasured".
  */
 export interface ChatLatencySample {
   /** Conversation the hint named; absent signals are never sampled. */
@@ -22,15 +25,40 @@ export interface ChatLatencySample {
   at: number;
 }
 
+/** How a hint can be acted on once it has been routed. */
+export type ChatHintRoute = "direct" | "wide" | "synthetic" | "push";
+
+/** One hint as it reached the inbox channel, before it was acted on. */
+export interface ChatHintArrival {
+  /** Monotonic local timestamp (ms since the runtime started). */
+  at: number;
+  /** Conversation the hint named, or null when the server named none. */
+  conversationId: string | null;
+  /** Inbox channel status when the hint reached the handler, or null. */
+  channelStatus: string | null;
+  /** Acted-on route; unknown at arrival, so recorded as null. */
+  route: ChatHintRoute | null;
+}
+
 /** Samples retained for inspection; older ones are overwritten. */
 const SAMPLE_LIMIT = 50;
+/** Arrivals retained for inspection; older ones are overwritten. */
+const ARRIVAL_LIMIT = 100;
 /** Hints allowed to wait for a paint before the oldest is dropped. */
 const PENDING_LIMIT = 20;
 /** A hint with no paint in this window is treated as unmeasurable. */
 const PENDING_TTL_MS = 10_000;
 
 const samples: ChatLatencySample[] = [];
+const arrivals: ChatHintArrival[] = [];
 const pending: Array<{ conversationId: string; at: number }> = [];
+
+/** Monotonic where the runtime provides it; the wall clock is the fallback. */
+function monotonicNow(): number {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
 
 /**
  * Record that a wake hint for `conversationId` arrived. A hint without a
@@ -73,4 +101,33 @@ export function markConversationPainted(conversationId: string): void {
 /** Most recent samples, oldest first. A copy: callers cannot mutate the buffer. */
 export function recentLatencySamples(): readonly ChatLatencySample[] {
   return samples.slice();
+}
+
+/**
+ * Record that a hint reached the inbox channel, BEFORE any account/identity
+ * guard. A hint with no conversation id, or one fenced off by a sign-out, still
+ * appears here; the route is unknown at arrival and is left null. Memory only:
+ * no ids beyond the routing hint, no bodies, no persistence, no logging.
+ */
+export function recordHintArrival(
+  conversationId: string | null | undefined,
+  channelStatus: string | null | undefined,
+): void {
+  arrivals.push({
+    at: monotonicNow(),
+    conversationId: typeof conversationId === "string" && conversationId.length > 0 ? conversationId : null,
+    channelStatus: typeof channelStatus === "string" && channelStatus.length > 0 ? channelStatus : null,
+    route: null,
+  });
+  while (arrivals.length > ARRIVAL_LIMIT) arrivals.shift();
+}
+
+/** Drop every recorded arrival (account switch or sign-out). */
+export function resetHintArrivals(): void {
+  arrivals.length = 0;
+}
+
+/** Most recent arrivals, oldest first. A copy: callers cannot mutate the buffer. */
+export function recentHintArrivals(): readonly ChatHintArrival[] {
+  return arrivals.slice();
 }
