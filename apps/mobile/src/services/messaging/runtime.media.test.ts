@@ -271,6 +271,43 @@ describe("Auth session lifetime within the same account",()=>{
     expect(enrollmentCalls).toEqual(["challenge","commit"]);
     expect(await boundary.handles[0]!.history.listMessages(CONV)).toEqual([]);
   });
+  /**
+   * A burst from this account's other installation never enters this device's
+   * mailbox, so its positions stay UNAVAILABLE for the life of the conversation.
+   * Re-asking the peer layer on that unchanged condition restarted its exchange
+   * from every fast pass, which one idle tab turned into a PENDING about once a
+   * second for as long as it stayed open. Only new evidence may buy a look.
+   */
+  it("does not re-ask the peer layer for bodies that stay missing", async () => {
+    runtime.setMessagingAccount(A); await waitForState((state) => state.status === "ready");
+    // The mailbox carries none of the prefix: every position is an honest
+    // UNAVAILABLE record, exactly the shape a permanent burst leaves behind.
+    headPosition = 3;
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    const history = boundary.handles.at(-1)!.history;
+    expect((await history.listConversationUnavailable(CONV)).length).toBeGreaterThan(0);
+    // The record itself is new evidence, so the first wake does look.
+    peerCalls.length = 0;
+    await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7801) });
+    await runtime.refreshMessaging(A);
+    await vi.waitFor(() => expect(peerCalls.filter((call) => call.action === "DISCOVER")).toHaveLength(1), { timeout: 3000 });
+    peerCalls.length = 0;
+    // Five more wakes name the same thread while the missing set, its newest
+    // position and the head all stay the same. None of them is evidence.
+    for (let pass = 0; pass < 5; pass++) {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7810 + pass) });
+      await runtime.refreshMessaging(A);
+    }
+    // Let a ticket coalesced behind the last pass finish before counting.
+    await new Promise<void>((resolve) => setTimeout(resolve, 75));
+    // No discovery was bought by the unchanged records. The 4 s background tick
+    // is excluded from this count, and its own discovery fan is throttled to one
+    // per 15 s, so it cannot be the source of either number below.
+    expect(peerCalls.filter((call) => call.action === "DISCOVER")).toEqual([]);
+    expect(peerCalls.filter((call) => call.action === "PENDING").length).toBeLessThan(3);
+    detach();
+  });
   it("lets push join the latest same-session lifetime across StrictMode cleanup/setup", async () => {
     const shared = runtime.ensureMessagingDevice(A, id(11));
     runtime.clearMessagingRuntime();

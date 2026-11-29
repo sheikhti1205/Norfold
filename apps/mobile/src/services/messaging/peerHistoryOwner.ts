@@ -149,14 +149,31 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
     });
   }
   /**
-   * At most one look per conversation runs at a time.
+   * Hard floor between automatic looks for one conversation.
+   *
+   * A body this device's mailbox cannot carry can stay missing for the life of
+   * the relationship, so a look admitted per pass would be a permanent stream of
+   * them. The window is longer than one look plus its follow-up window (~1.6 s)
+   * and at least as long as the tick's own 15 s discovery throttle, so an
+   * automatic look never re-discovers more often than the cheap background path.
+   * The 4 s tick is deliberately outside this count: it is the repair of last
+   * resort, not the thing being bounded.
+   */
+  const REPAIR_FLOOR_MS=20_000;
+  const repairAt=new Map<string,number>();
+  /**
+   * At most one look per conversation runs at a time, and at most one automatic
+   * look per conversation starts inside the floor window.
    *
    * A burst asks for the same conversation from every pass, and a
    * PENDING+DISCOVER pair per call multiplies Data API traffic exactly when the
    * server is under load. A request that arrives while a look (or its follow-up
    * window) is running is remembered, not started; when the look ends the
    * remembered conversation is checked once more, without a second follow-up
-   * window. The `[400, 1200]` windows are therefore never multiplied.
+   * window. The `[400, 1200]` windows are therefore never multiplied. A request
+   * that arrives inside the floor window is refused outright instead of
+   * remembered: the next *new* need asks again, and the four-second tick keeps
+   * looking in the meantime.
    */
   let repairing=false,queuedRepair:string|null=null;
   function runRepair(id:string,follow:boolean):Promise<void>{
@@ -171,10 +188,17 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
     });
   }
   function repair(conversationId:string){
-    if(closed || !ports.active())return;
+    if(closed || !ports.active())return false;
     const id=uuid(conversationId);
-    if(repairing){queuedRepair=id;return;}
+    const now=Date.now();
+    // Prune what no longer rate-limits, so the map only ever holds conversations
+    // still inside their own window.
+    for(const [key,at] of repairAt)if(now-at>=REPAIR_FLOOR_MS)repairAt.delete(key);
+    if(repairAt.has(id))return false;
+    repairAt.set(id,now);
+    if(repairing){queuedRepair=id;return true;}
     void runRepair(id,true);
+    return true;
   }
   function schedule(){
     if(closed || !started || timer)return;

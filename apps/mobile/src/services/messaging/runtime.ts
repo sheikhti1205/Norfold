@@ -87,6 +87,13 @@ interface Owner {
   started: boolean;
   authorityVersion: number;
   activeThread: { conversationId: string } | null;
+  /**
+   * The evidence that last bought an automatic peer look for one conversation.
+   * A body this device's mailbox cannot carry can stay missing forever, so
+   * "still missing" is not new information and must not restart the peer
+   * exchange on every pass.
+   */
+  repairEvidence: { conversationId: string; evidence: string } | null;
   detach: () => void;
 }
 
@@ -322,15 +329,42 @@ async function reconcileActiveThread(owner: Owner) {
  * other installation never receives its own message in that mailbox, so only a
  * peer holding the body can fill the position. Nothing is applied ahead of
  * canonical order: the peer import itself waits for `session.syncState()`.
+ *
+ * A missing record can outlive every attempt to fill it — a burst from this
+ * account's other installation is never in this device's mailbox — so "there is
+ * still a missing body" is not new information. Re-asking on that unchanged
+ * condition restarted the peer exchange from every pass for as long as the tab
+ * stayed open. A look is therefore bought by new evidence only: the missing set
+ * changed (its size or newest position), or the conversation head advanced.
+ * `peers.repair` keeps its own per-conversation floor on top of that, so even a
+ * burst that keeps producing evidence cannot look more than once per window.
  */
 async function repairMissingPeerContent(owner: Owner): Promise<void> {
   const peers = owner.peers, thread = owner.activeThread;
   if (!peers || !thread) return;
+  const conversationId = thread.conversationId;
   // A missing-body record is only a reason to ask the peer layer; a local read
   // failure must not turn a working pass into an outage, so it simply skips.
-  const missing = await owner.handle.history.listConversationUnavailable(thread.conversationId).catch(() => []);
+  const [missing, head] = await Promise.all([
+    owner.handle.history.listConversationUnavailable(conversationId).catch(() => []),
+    owner.handle.history.getConversationCheckpoint(conversationId).catch(() => null),
+  ]);
   assertOwner(owner);
-  if (missing.length) peers.repair(thread.conversationId);
+  if (!missing.length) {
+    // Absent is its own evidence: a later record is a change even when it lands
+    // on the same positions as one this device already saw.
+    if (owner.repairEvidence?.conversationId === conversationId) owner.repairEvidence = null;
+    return;
+  }
+  let newest = 0;
+  for (const record of missing) if (record.position > newest) newest = record.position;
+  const evidence = `${missing.length}:${newest}:${head ? `${head.streamId}:${head.revision}` : "-"}`;
+  const seen = owner.repairEvidence;
+  if (seen?.conversationId === conversationId && seen.evidence === evidence) return;
+  // Only a look the peer layer actually admitted is remembered: a request the
+  // floor refuses leaves this evidence unclaimed, so the next pass can still
+  // buy the look once the window opens.
+  if (peers.repair(conversationId)) owner.repairEvidence = { conversationId, evidence };
 }
 
 /** One active transcript lease; closing/switching cannot publish a late old gate.
@@ -727,7 +761,7 @@ export function setMessagingAccount(accountId: string | null, sessionId?: string
       const owner: Owner = { handle, session: createSupabaseMessagingSession(handle.scope, handle.history,
         { sessionId: nextSession, platform: handle.platform }),
         generation: ticket, refreshing: null, pendingRefresh: null, started: false,
-        authorityVersion: 0, activeThread: null, restorations: new Map(), historyRevision: 0, threadCache: new Map(), retryTimer: null, retryAttempts: 0, detach: () => undefined };
+        authorityVersion: 0, activeThread: null, repairEvidence: null, restorations: new Map(), historyRevision: 0, threadCache: new Map(), retryTimer: null, retryAttempts: 0, detach: () => undefined };
       current = owner;
       // Scope belongs to this canonical owner. Native/browser signers remain in
       // its Supabase session; account switch closes peer jobs before storage.

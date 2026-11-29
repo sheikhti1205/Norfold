@@ -1,6 +1,7 @@
 // @vitest-environment node
-import { describe,expect,it } from "vitest";
+import { describe,expect,it,vi } from "vitest";
 import { createPeerHistoryOwner } from "./peerHistoryOwner";
+import type { MessagingHistory } from "./history";
 import { IDBFactory } from "fake-indexeddb";
 import { openWebMessagingHistory } from "./indexedDbHistory";
 const id=(n:number)=>`00000000-0000-4000-8000-${n.toString().padStart(12,"0")}`;
@@ -76,4 +77,38 @@ describe("one foreground peer discovery owner",()=>{
    expect(calls).toEqual([]);
   }finally{owner.close();await history.close();}
  });
+  it("bounds automatic looks to one per conversation floor and re-opens after it",async()=>{
+   vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date"]});
+   try{
+    vi.setSystemTime(1_000_000);
+    const controller=new AbortController(),calls:string[]=[];
+    // `repair` only touches the transport; the poll that reads conversations is
+    // never started here, so a stub keeps this test off storage timers.
+    const owner=createPeerHistoryOwner({accountId:id(1),deviceId:id(2)},
+     {listConversations:async()=>[]} as unknown as MessagingHistory,
+     {signal:controller.signal,backendUrl:"https://peer.example.test",
+      active:()=>true,rpc:async(action)=>{calls.push(action);return [];},
+      authority:async()=>[],signPeer:async()=>{throw new Error("must not sign");},beforeImport:async()=>{},onImport:()=>{}});
+    // One admitted look, including its own two follow-up listens.
+    owner.repair(id(9));
+    await settle(()=>calls.length===2);
+    expect(calls).toEqual(["PENDING","DISCOVER"]);
+    // One request per second for nineteen seconds buys nothing: the floor is per
+    // conversation, and the look's follow-ups are the only PENDINGs added.
+    for(let second=1;second<=19;second++){
+     await vi.advanceTimersByTimeAsync(1_000);
+     owner.repair(id(9));
+    }
+    expect(calls.filter(action=>action==="DISCOVER")).toHaveLength(1);
+    expect(calls.filter(action=>action==="PENDING")).toHaveLength(3);
+    // At the floor the next request is a new look again, and a second request in
+    // the same instant is still refused.
+    await vi.advanceTimersByTimeAsync(1_000);
+    owner.repair(id(9));owner.repair(id(9));
+    await settle(()=>calls.filter(action=>action==="DISCOVER").length===2);
+    expect(calls.filter(action=>action==="DISCOVER")).toHaveLength(2);
+    expect(calls.filter(action=>action==="PENDING")).toHaveLength(4);
+    owner.close();
+   }finally{vi.useRealTimers();}
+  });
 });
