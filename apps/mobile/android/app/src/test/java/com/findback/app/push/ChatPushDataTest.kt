@@ -8,14 +8,86 @@ class ChatPushDataTest {
         "recipientId" to "11111111-1111-4111-8111-111111111111",
         "conversationId" to "22222222-2222-4222-8222-222222222222",
         "notificationId" to "33333333-3333-4333-8333-333333333333")
+    private val connected = data + ("type" to "CHAT_CONNECTED")
+    private val token = "A".repeat(43)
 
-    @Test fun `only exact content free chat variants parse`() {
+    @Test fun `only the frozen chat variants and keys parse`() {
         assertNotNull(ChatPushData.fromData(data))
-        assertNotNull(ChatPushData.fromData(data + ("type" to "CHAT_CONNECTED")))
+        assertNotNull(ChatPushData.fromData(connected))
         assertNull(ChatPushData.fromData(data + ("type" to "CHAT_UNKNOWN")))
         assertNull(ChatPushData.fromData(data + ("body" to "private")))
         assertNull(ChatPushData.fromData(data + ("conversationId" to "../signin")))
         assertNull(ChatPushData.fromData(data - "recipientId"))
         assertNull(PushData.fromData(data + ("url" to "https://findbackapp.social/r/p1") + ("postId" to "p1")))
+    }
+
+    @Test fun `the presentation fields parse on a connected message`() {
+        val push = ChatPushData.fromData(connected + ("sender" to "Amina") +
+            ("preview" to "Are you still there?") + ("replyToken" to token))!!
+        assertEquals("CHAT_CONNECTED", push.type)
+        assertEquals("Amina", push.sender)
+        assertEquals("Are you still there?", push.preview)
+        assertEquals(token, push.replyToken)
+        assertTrue(push.canReply)
+    }
+
+    @Test fun `missing optional fields fall back to no content`() {
+        val push = ChatPushData.fromData(connected)!!
+        assertNull(push.sender)
+        assertNull(push.preview)
+        assertNull(push.replyToken)
+        assertFalse(push.canReply)
+    }
+
+    @Test fun `a request never exposes content even when the server sends it`() {
+        val push = ChatPushData.fromData(data + ("sender" to "Amina") +
+            ("preview" to "hello") + ("replyToken" to token))!!
+        assertNull(push.sender)
+        assertNull(push.preview)
+        assertNull(push.replyToken)
+        assertFalse(push.canReply)
+    }
+
+    @Test fun `oversized blank or multi-line values are dropped, not shown`() {
+        val oversized = ChatPushData.fromData(connected + ("sender" to "a".repeat(65)) +
+            ("preview" to "p".repeat(201)))!!
+        assertNull(oversized.sender)
+        assertNull(oversized.preview)
+        val multiline = ChatPushData.fromData(connected + ("sender" to "Amina\nBola") +
+            ("preview" to "line one\nline two"))!!
+        assertNull(multiline.sender)
+        assertNull(multiline.preview)
+        val blank = ChatPushData.fromData(connected + ("sender" to "   ") + ("preview" to ""))!!
+        assertNull(blank.sender)
+        assertNull(blank.preview)
+    }
+
+    @Test fun `a value at the exact limit is kept`() {
+        val push = ChatPushData.fromData(connected + ("sender" to "a".repeat(64)) +
+            ("preview" to "p".repeat(200)))!!
+        assertEquals("a".repeat(64), push.sender)
+        assertEquals("p".repeat(200), push.preview)
+    }
+
+    @Test fun `a malformed reply token never becomes an action`() {
+        val malformed = listOf(
+            "A".repeat(42),
+            "A".repeat(44),
+            "A".repeat(42) + "!",
+            "A".repeat(43).replace('A', '+'),
+            "A".repeat(43).replace('A', '/'),
+            "",
+        )
+        for (value in malformed) {
+            assertNull(ChatPushData.fromData(connected + ("replyToken" to value))!!.replyToken)
+        }
+        assertEquals(token, ChatPushData.fromData(connected + ("replyToken" to " $token "))!!.replyToken)
+    }
+
+    @Test fun `the chat reply body carries the token, text and id`() {
+        val json = chatReplyRequestJson("tok", "say \"hi\"\nnow", "m1")
+        assertTrue(json.contains("\"token\":\"tok\""))
+        assertTrue(json.contains("\"messageId\":\"m1\""))
+        assertTrue(json.contains("say \\\"hi\\\"\\nnow"))
     }
 }

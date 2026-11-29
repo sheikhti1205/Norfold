@@ -22,6 +22,10 @@
     <string name="findback_channel_chat_messages_description">New messages in your connected conversations.</string>
     <string name="findback_chat_message_title">New message</string>
     <string name="findback_chat_message_body">Open Norfold to read it.</string>
+    <!-- Shown on a locked device instead of the sender and the message. -->
+    <string name="findback_chat_private_body">New message</string>
+    <!-- Group header only: how many, never who or what. -->
+    <string name="findback_chat_group_summary">New messages</string>
     <string name="findback_reply_sent">Reply sent</string>
     <string name="findback_reply_failed">Reply failed — open Norfold to try again</string>
     <string name="findback_reply_too_fast">Too fast — reply again in %1$ds</string>

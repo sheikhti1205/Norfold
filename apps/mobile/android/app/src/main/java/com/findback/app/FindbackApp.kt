@@ -3,7 +3,9 @@ package com.findback.app
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import com.findback.app.push.ChatPushState
 import com.findback.app.push.PushChannels
+import com.findback.app.push.PushPresence
 import org.maplibre.android.MapLibre
 
 /**
@@ -28,8 +30,19 @@ class FindbackApp : Application() {
             object : ActivityLifecycleCallbacks {
                 var startedActivities = 0
 
-                override fun onActivityStarted(activity: Activity) {                    startedActivities += 1
+                override fun onActivityStarted(activity: Activity) {
+                    startedActivities += 1
                     foreground = true
+                    // JS reports a route only when it changes, so reopening the
+                    // app on a conversation it already shows never re-reports
+                    // it. Clear whatever thread the reported route names; a
+                    // failure here must never break the activity start.
+                    try {
+                        val conversation = PushPresence.conversationIdIn(PushPresence.activeRoute)
+                        if (conversation != null) {
+                            ChatPushState.clearConversation(activity.applicationContext, conversation)
+                        }
+                    } catch (_: Exception) { /* A stale notification is not worth a crash. */ }
                 }
 
                 override fun onActivityStopped(activity: Activity) {

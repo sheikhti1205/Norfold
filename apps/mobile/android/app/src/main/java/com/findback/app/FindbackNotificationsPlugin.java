@@ -67,10 +67,20 @@ public class FindbackNotificationsPlugin extends Plugin {
      * The FCM service cannot read the WebView from its own thread, so this is
      * the only route signal it trusts when deciding whether an incoming chat is
      * already on screen. An absent or empty route means "no specific screen".
+     *
+     * Reading a conversation also clears its notification if one is still in
+     * the shade. The JS router reports a path only when it changes, so the
+     * clear is not gated on a change: it is idempotent and cheap.
      */
     @PluginMethod
     public void setActiveRoute(PluginCall call) {
-        call.resolve(new JSObject().put("route", PushPresence.setRoute(call.getString("route", ""))));
+        String route = PushPresence.setRoute(call.getString("route", ""));
+        String conversation = PushPresence.conversationIdIn(route);
+        if (conversation != null) {
+            try { ChatPushState.clearConversation(getContext(), conversation); }
+            catch (Exception ignored) { /* A stale notification is not a route failure. */ }
+        }
+        call.resolve(new JSObject().put("route", route));
     }
 
     @PluginMethod

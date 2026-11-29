@@ -61,6 +61,8 @@ object ChatPushState {
             context.getSystemService(NotificationManager::class.java)?.activeNotifications?.forEach {
                 if (it.tag?.startsWith("chat:") == true) NotificationManagerCompat.from(context).cancel(it.tag, it.id)
             }
+            NotificationManagerCompat.from(context)
+                .cancel(NotificationPresenter.CHAT_SUMMARY_TAG, NotificationPresenter.CHAT_SUMMARY_ID)
             state.remove("pending")
             for (i in 0 until seen.length()) {
                 val item = seen.getJSONObject(i)
@@ -71,6 +73,36 @@ object ChatPushState {
         state.put("account", accountId ?: "")
         save(context, state)
         storageReady = true
+    }
+
+    /**
+     * Clears the shade entries for one conversation the user has just read.
+     *
+     * Reading is not consuming: the dedupe entry stays, so a later duplicate
+     * wake is still suppressed and the tap capability keeps its own lifecycle.
+     * Only the OS surface is cancelled. Malformed ids clear nothing. Returns how
+     * many notifications were actually presented and removed.
+     */
+    @JvmStatic @Synchronized fun clearConversation(context: Context, conversationId: String): Int {
+        if (!ChatPushData.isUuid(conversationId)) return 0
+        val state = load(context)
+        val seen = entries(state)
+        val presented = NotificationManagerCompat.from(context)
+        val activeTags = context.getSystemService(NotificationManager::class.java)
+            ?.activeNotifications?.mapNotNull { it.tag }?.toSet()
+        val cleared = HashSet<String>()
+        for (i in 0 until seen.length()) {
+            val item = seen.getJSONObject(i)
+            if (item.optString("conversation") != conversationId) continue
+            cleared += "chat:" + item.getString("wake")
+        }
+        if (cleared.isEmpty()) return 0
+        for (tag in cleared) presented.cancel(tag, 0)
+        // A summary with no children claims messages that are no longer there.
+        if (activeTags == null || activeTags.none { it.startsWith("chat:") && it !in cleared }) {
+            presented.cancel(NotificationPresenter.CHAT_SUMMARY_TAG, NotificationPresenter.CHAT_SUMMARY_ID)
+        }
+        return if (activeTags == null) cleared.size else cleared.count { it in activeTags }
     }
 
     /** Called before Capacitor sees chat data. Reserve dedupe before notify:

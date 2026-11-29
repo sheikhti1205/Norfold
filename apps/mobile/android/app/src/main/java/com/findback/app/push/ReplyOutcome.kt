@@ -60,3 +60,27 @@ fun replyOutcomeFor(status: Int, reason: String?, retryAfter: Int?): ReplyOutcom
     status == 429 -> ReplyOutcome.TooFast(retryAfter ?: 30)
     else -> ReplyOutcome.Failed
 }
+
+/**
+ * One chat reply answer: the shared outcome plus whether the same token can
+ * still succeed. A 400 or a 409 spent token fails identically on a retry, so
+ * the action is retired; a wait, a transient 5xx or a transport failure keeps
+ * it for a second attempt.
+ */
+data class ChatReplyResult(val outcome: ReplyOutcome, val retryable: Boolean)
+
+/**
+ * Classify one chat-reply response.
+ *
+ * `conversation_unavailable` is a 403 like the standing refusal, but it names
+ * the thread, not the account, so it is reported as a failure that opening
+ * Norfold answers — the restriction copy would be false.
+ */
+fun chatReplyOutcomeFor(status: Int, reason: String?, retryAfter: Int?): ChatReplyResult = when {
+    status in 200..299 -> ChatReplyResult(ReplyOutcome.Sent, retryable = false)
+    reason == "account_restricted" -> ChatReplyResult(ReplyOutcome.Restricted, retryable = false)
+    status == 429 && reason == "daily_limit" -> ChatReplyResult(ReplyOutcome.DailyLimit, retryable = false)
+    status == 429 -> ChatReplyResult(ReplyOutcome.TooFast(retryAfter ?: 30), retryable = true)
+    status >= 500 -> ChatReplyResult(ReplyOutcome.Failed, retryable = true)
+    else -> ChatReplyResult(ReplyOutcome.Failed, retryable = false)
+}

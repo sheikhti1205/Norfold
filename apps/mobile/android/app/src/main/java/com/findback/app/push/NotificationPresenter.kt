@@ -1,5 +1,6 @@
 package com.findback.app.push
 
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -20,18 +21,11 @@ class NotificationPresenter(private val context: Context) {
     fun showChatRequest(push: ChatPushData, tap: String) {
         if (!notificationsAllowed()) return
         PushChannels.ensureCreated(context)
-        val intent = Intent(context, MainActivity::class.java).apply {
-            action = ChatPushState.ACTION_TAP
-            data = Uri.Builder().scheme("findback-chat").authority("tap").appendPath(tap).build()
-            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val pending = PendingIntent.getActivity(context, 0, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, PushChannels.CHAT_REQUESTS)
             .setSmallIcon(R.drawable.ic_stat_findback)
             .setContentTitle(context.getString(R.string.findback_chat_request_title))
             .setContentText(context.getString(R.string.findback_chat_request_body))
-            .setContentIntent(pending)
+            .setContentIntent(chatTapIntent(tap))
             .setAutoCancel(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)
@@ -42,33 +36,41 @@ class NotificationPresenter(private val context: Context) {
     }
 
     /**
-     * Normal incoming message in a connected conversation. Content-free by
-     * design: the push carries ids only, so the body never names the sender or
-     * quotes the message. The tap capability routes to the conversation once
-     * the authenticated session is ready.
+     * A message in a connected conversation. The sender and preview are
+     * untrusted server input that `ChatPushData` already bounded; the public
+     * (lock-screen) copy deliberately repeats neither. The tap capability
+     * routes to the conversation once the authenticated session is ready.
      */
     fun showChatMessage(push: ChatPushData, tap: String) {
         if (!notificationsAllowed()) return
         PushChannels.ensureCreated(context)
-        val intent = Intent(context, MainActivity::class.java).apply {
-            action = ChatPushState.ACTION_TAP
-            data = Uri.Builder().scheme("findback-chat").authority("tap").appendPath(tap).build()
-            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pending = chatTapIntent(tap)
+        val content = chatNotificationContent(
+            sender = push.sender,
+            preview = push.preview,
+            fallbackTitle = context.getString(R.string.findback_chat_message_title),
+            fallbackBody = context.getString(R.string.findback_chat_message_body),
+            appName = context.getString(R.string.app_name),
+            privateBody = context.getString(R.string.findback_chat_private_body),
+        )
+        val builder = baseChatMessage(content.title, content.body, pending)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(content.body))
+            .setPublicVersion(publicVersion(pending, content))
+        val replyToken = push.replyToken
+        if (push.canReply && replyToken != null) {
+            builder.addAction(
+                chatReplyAction(
+                    notificationId = push.notificationId,
+                    conversationId = push.conversationId,
+                    sender = content.title,
+                    replyToken = replyToken,
+                    tap = tap,
+                ),
+            )
         }
-        val pending = PendingIntent.getActivity(context, 0, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(context, PushChannels.CHAT_MESSAGES)
-            .setSmallIcon(R.drawable.ic_stat_findback)
-            .setContentTitle(context.getString(R.string.findback_chat_message_title))
-            .setContentText(context.getString(R.string.findback_chat_message_body))
-            .setContentIntent(pending)
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .build()
-        NotificationManagerCompat.from(context).notify("chat:" + push.notificationId, 0, notification)
+        val manager = NotificationManagerCompat.from(context)
+        manager.notify("chat:" + push.notificationId, 0, builder.build())
+        manager.notify(CHAT_SUMMARY_TAG, CHAT_SUMMARY_ID, summary())
     }
 
     fun show(push: PushData) {
@@ -96,7 +98,128 @@ class NotificationPresenter(private val context: Context) {
         NotificationManagerCompat.from(context).notify(PushData.notificationIdFor(push), builder.build())
     }
 
-    private fun build(push: PushData): android.app.Notification {
+    /**
+     * Replaces the body of one chat notification after an inline reply. The tap
+     * target is kept in every case; `keepReply` leaves the action only when the
+     * same token can still succeed.
+     */
+    fun updateChatStatus(
+        notificationId: String,
+        conversationId: String,
+        tap: String,
+        sender: String?,
+        text: String,
+        keepReply: Boolean,
+        replyToken: String?,
+    ) {
+        if (!notificationsAllowed()) return
+        PushChannels.ensureCreated(context)
+        val title = boundedSingleLine(sender, ChatPushData.MAX_SENDER_LENGTH)
+            ?: context.getString(R.string.findback_chat_message_title)
+        val builder = baseChatMessage(title, text, chatTapIntent(tap)).setSilent(true)
+        if (keepReply && replyToken != null) {
+            builder.addAction(
+                chatReplyAction(notificationId, conversationId, title, replyToken, tap),
+            )
+        }
+        val manager = NotificationManagerCompat.from(context)
+        manager.notify("chat:" + notificationId, 0, builder.build())
+        manager.notify(CHAT_SUMMARY_TAG, CHAT_SUMMARY_ID, summary())
+    }
+
+    private fun baseChatMessage(
+        title: String,
+        body: String,
+        pending: PendingIntent,
+    ): NotificationCompat.Builder = NotificationCompat.Builder(context, PushChannels.CHAT_MESSAGES)
+        .setSmallIcon(R.drawable.ic_stat_findback)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setContentIntent(pending)
+        .setAutoCancel(true)
+        .setOnlyAlertOnce(true)
+        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setGroup(CHAT_GROUP)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+
+    /**
+     * What a locked device may render: the app and a neutral label. Never the
+     * sender, and never a line of the message.
+     */
+    private fun publicVersion(pending: PendingIntent, content: ChatNotificationContent): Notification =
+        NotificationCompat.Builder(context, PushChannels.CHAT_MESSAGES)
+            .setSmallIcon(R.drawable.ic_stat_findback)
+            .setContentTitle(content.publicTitle)
+            .setContentText(content.publicBody)
+            .setContentIntent(pending)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+
+    /** Group header: says that chat arrived, never who or what. */
+    private fun summary(): Notification =
+        NotificationCompat.Builder(context, PushChannels.CHAT_MESSAGES)
+            .setSmallIcon(R.drawable.ic_stat_findback)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setContentText(context.getString(R.string.findback_chat_group_summary))
+            .setGroup(CHAT_GROUP)
+            .setGroupSummary(true)
+            .setAutoCancel(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+
+    private fun chatTapIntent(tap: String): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = ChatPushState.ACTION_TAP
+            data = Uri.Builder().scheme("findback-chat").authority("tap").appendPath(tap).build()
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return PendingIntent.getActivity(context, 0, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    /**
+     * Inline reply for one connected message. The tap capability travels with
+     * it so the receiver can repost the notification still tappable after the
+     * outcome.
+     */
+    private fun chatReplyAction(
+        notificationId: String,
+        conversationId: String,
+        sender: String?,
+        replyToken: String,
+        tap: String,
+    ): NotificationCompat.Action {
+        val intent = Intent(context, ChatReplyReceiver::class.java).apply {
+            action = ChatReplyReceiver.ACTION_REPLY
+            data = Uri.parse("findback://chat-reply/$notificationId")
+            putExtra(ChatReplyReceiver.EXTRA_REPLY_TOKEN, replyToken)
+            putExtra(ChatReplyReceiver.EXTRA_NOTIFICATION_ID, notificationId)
+            putExtra(ChatReplyReceiver.EXTRA_CONVERSATION_ID, conversationId)
+            putExtra(ChatReplyReceiver.EXTRA_SENDER, sender)
+            putExtra(ChatReplyReceiver.EXTRA_TAP, tap)
+        }
+        // RemoteInput needs a mutable PendingIntent on API 31+.
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        val pending = PendingIntent.getBroadcast(context, notificationId.hashCode(), intent, flags)
+        val remoteInput = RemoteInput.Builder(ChatReplyReceiver.KEY_REPLY_TEXT)
+            .setLabel(context.getString(R.string.findback_reply_label))
+            .build()
+        return NotificationCompat.Action.Builder(
+            R.drawable.ic_stat_findback,
+            context.getString(R.string.findback_reply_label),
+            pending,
+        )
+            .addRemoteInput(remoteInput)
+            .setAllowGeneratedReplies(true)
+            .build()
+    }
+
+    private fun build(push: PushData): Notification {
         val builder = NotificationCompat.Builder(context, PushChannels.channelIdFor(push.type))
             .setSmallIcon(R.drawable.ic_stat_findback)
             .setContentTitle(push.title)
@@ -143,4 +266,17 @@ class NotificationPresenter(private val context: Context) {
     }
 
     private fun notificationsAllowed(): Boolean = PushChannels.notificationsAllowed(context)
+
+    companion object {
+        /** One Norfold stack for every chat message. */
+        const val CHAT_GROUP = "findback.chat"
+
+        /**
+         * Stable identity for the group summary: its own tag and id, so no
+         * per-message id can collide with it and `chat:` prefix scans stay
+         * about real messages.
+         */
+        const val CHAT_SUMMARY_TAG = "findback.chat.summary"
+        const val CHAT_SUMMARY_ID = 0x43484154
+    }
 }

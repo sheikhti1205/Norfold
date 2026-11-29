@@ -219,6 +219,10 @@ android {
         // CI/local can point at a different project.
         def nativeSupabaseUrl = System.getenv("VITE_SUPABASE_URL") ?: System.getenv("SUPABASE_URL") ?: "https://nfjhpigbsyyoaaktfaev.supabase.co"
         buildConfigField "String", "REPLY_ENDPOINT", "\"${nativeSupabaseUrl}/functions/v1/reply-comment\""
+        // Chat inline reply: same token-authenticated, publishable-key-free
+        // contract as REPLY_ENDPOINT above (one buildConfigField per endpoint,
+        // inherited by every build type).
+        buildConfigField "String", "CHAT_REPLY_ENDPOINT", "\"${nativeSupabaseUrl}/functions/v1/chat-reply\""
         // Distribution label only; installed signing authority is checked independently.
         buildConfigField "String", "UPDATE_CHANNEL", '"beta"'
         // Google Sign-In (W0-A S1): Web/server OAuth client ID used as the

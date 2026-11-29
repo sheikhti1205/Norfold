@@ -121,6 +121,10 @@
         <receiver
             android:name=".push.ReplyReceiver"
             android:exported="false" />
+        <!-- The same contract for a chat conversation's inline reply. -->
+        <receiver
+            android:name=".push.ChatReplyReceiver"
+            android:exported="false" />
 
 
     </application>
