@@ -172,12 +172,9 @@ jobs:
         # Permissions are the minimum the suite actually uses: two guards read
         # repo sources/migrations off disk, and the handlers read these
         # deployment variables (every test substitutes its own synthetic
-        # values; CI holds none of them). NODE_ENV is not product input: the
-        # `std-env` package behind `npm:@supabase/supabase-js` reads it while
-        # the module evaluates, and Deno denies that read without a grant. No
-        # --allow-net: all outbound calls are stubbed, so a test that reached
-        # the network would be a hermeticity bug and should fail rather than
-        # pass silently.
+        # values; CI holds none of them). No --allow-net: all outbound calls
+        # are stubbed, so a test that reached the network would be a
+        # hermeticity bug and should fail rather than pass silently.
         #
         # --node-modules-dir=none: the root package.json names
         # `@supabase/server`, so Deno otherwise insists on a synced
@@ -191,7 +188,7 @@ jobs:
         run: |
           deno test --no-check --lock=deno.lock --node-modules-dir=none \
             --allow-read=supabase/functions,supabase/migrations \
-            --allow-env=SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY,FCM_PROJECT_ID,FIREBASE_SERVICE_ACCOUNT_JSON,PUSH_DISPATCH_SECRET,PUBLIC_SHARE_ORIGIN,TELEGRAM_WEBHOOK_SECRET,TELEGRAM_BOT_TOKEN,WEB_PUSH_PUBLIC_KEY,WEB_PUSH_PRIVATE_KEY,WEB_PUSH_SUBJECT,NODE_ENV \
+            --allow-env=SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY,FCM_PROJECT_ID,FIREBASE_SERVICE_ACCOUNT_JSON,PUSH_DISPATCH_SECRET,PUBLIC_SHARE_ORIGIN,TELEGRAM_WEBHOOK_SECRET,TELEGRAM_BOT_TOKEN,WEB_PUSH_PUBLIC_KEY,WEB_PUSH_PRIVATE_KEY,WEB_PUSH_SUBJECT \
             supabase/functions
       - name: Deno type check under supabase/functions
         # The npm `typecheck` lane never sees these modules, so this is the
