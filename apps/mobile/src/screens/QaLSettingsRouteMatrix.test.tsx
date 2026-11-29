@@ -64,6 +64,7 @@ vi.mock("../services/pushRuntime", () => ({
   listenForChatPushTap: async () => () => {},
   acknowledgeChatPushTap: async () => {},
   reportVisibleChats: async () => {},
+  chatConversationFromPath: () => null,
 }));
 
 import { App, createAppRouter } from "../App";

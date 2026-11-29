@@ -42,7 +42,7 @@ const { bridge, listeners, nativePromise, nativeCallback } = vi.hoisted(() => {
       // `pushNotifications.ts:190`, not through the PushNotifications plugin.
       { name: "FindbackNotifications", methods: [
         { name: "openSettings", rtype: "promise" },
-        { name: "setActiveRoute", rtype: "promise" },
+        { name: "setVisibleChats", rtype: "promise" },
         { name: "presentedChatNotifications", rtype: "promise" },
         { name: "dismissChatNotifications", rtype: "promise" },
       ] },
@@ -142,14 +142,16 @@ describe("createCapacitorPushAdapter with the installed Capacitor runtime", () =
     expect(nativePromise).toHaveBeenCalledExactlyOnceWith("FindbackNotifications", "openSettings", undefined);
   });
 
-  it("reports the active route on native and does nothing on web", async () => {
+  it("reports the visible conversations on native and does nothing on web", async () => {
     const { adapter, nativePromise } = nativeAdapter();
-    await expect(adapter.setActiveRoute!("/chats/abc")).resolves.toBeUndefined();
-    expect(nativePromise).toHaveBeenCalledExactlyOnceWith("FindbackNotifications", "setActiveRoute", { route: "/chats/abc" });
+    const conversations = ["22222222-2222-4222-8222-222222222222",
+      "44444444-4444-4444-8444-444444444444"];
+    await expect(adapter.setVisibleChats!(conversations)).resolves.toBeUndefined();
+    expect(nativePromise).toHaveBeenCalledExactlyOnceWith("FindbackNotifications", "setVisibleChats", { conversationIds: conversations });
     nativePromise.mockClear();
     delete (globalThis as Record<string, unknown>).androidBridge;
     try {
-      await expect(adapter.setActiveRoute!("/posts/p1")).resolves.toBeUndefined();
+      await expect(adapter.setVisibleChats!([])).resolves.toBeUndefined();
       expect(nativePromise).not.toHaveBeenCalled();
     } finally {
       (globalThis as Record<string, unknown>).androidBridge = { postMessage: () => {} };
