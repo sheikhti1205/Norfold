@@ -38,6 +38,8 @@ beforeEach(() => {
     register: vi.fn(async () => {}), deleteToken: vi.fn(async () => {}),
     onRegistration: async (cb) => { registration = cb; return () => {}; },
     onRegistrationError: async () => () => {}, onReceived: async () => () => {}, onAction: async () => () => {},
+    listChatNotifications: vi.fn(async () => []),
+    dismissChatNotifications: vi.fn(async () => {}),
   };
 });
 
@@ -180,5 +182,63 @@ describe("sign-in push lifecycle", () => {
     oldCallback("A-late-token");
     await Promise.resolve();
     expect(fake.registerToken).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Dismissal follows a completed read, not presence: a read covers the messages
+ * the reader actually reached and leaves anything newer where it is.
+ */
+describe("dismissing read notifications", () => {
+  const CONVERSATION = "22222222-2222-4222-8222-222222222222";
+  const READ = "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10";
+  const LATER = "5b3d7e91-2c4f-4a8b-9d1e-6f0a2c4b8d31";
+
+  async function bound() {
+    const runtime = await import("./pushRuntime");
+    await runtime.startPushNotifications({
+      accountId: "A", sessionId: "session-1", prepare: async () => {}, isCurrent: () => true,
+    });
+    return runtime;
+  }
+
+  it("dismisses only the notifications posted at or before the boundary", async () => {
+    const { reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => [
+      { notificationId: READ, conversationId: CONVERSATION, at: 2_000 },
+      // Arrived after the reader reached their position: not a message they saw.
+      { notificationId: LATER, conversationId: CONVERSATION, at: 2_001 },
+    ]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    await reportConversationRead("A", CONVERSATION, 2_000);
+    expect(fake.adapter.listChatNotifications).toHaveBeenCalledExactlyOnceWith("A", CONVERSATION);
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [READ]);
+  });
+
+  it("never reaches native when the read covers nothing", async () => {
+    const { reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => [
+      { notificationId: LATER, conversationId: CONVERSATION, at: 9_000 },
+    ]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    await reportConversationRead("A", CONVERSATION, 1_000);
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+  });
+
+  it("does nothing once the account is no longer bound", async () => {
+    const { reportConversationRead, stopPushNotifications } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => []);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    await stopPushNotifications();
+    await reportConversationRead("A", CONVERSATION, 2_000);
+    expect(fake.adapter.listChatNotifications).not.toHaveBeenCalled();
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+  });
+
+  it("ignores a read reported for a different account", async () => {
+    const { reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => []);
+    await reportConversationRead("B", CONVERSATION, 2_000);
+    expect(fake.adapter.listChatNotifications).not.toHaveBeenCalled();
   });
 });

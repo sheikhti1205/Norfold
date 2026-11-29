@@ -67,16 +67,4 @@ class PushPresenceTest {
         assertEquals("/chats/$conversation", PushPresence.activeRoute)
         assertTrue(PushPresence.isChatOpen(PushPresence.activeRoute, conversation, true))
     }
-
-    @Test fun `the conversation id is read only from its own route`() {
-        assertEquals(conversation, PushPresence.conversationIdIn("/chats/$conversation"))
-        assertEquals(conversation, PushPresence.conversationIdIn("  /chats/$conversation?x=1#top  "))
-        assertNull(PushPresence.conversationIdIn("/chats"))
-        assertNull(PushPresence.conversationIdIn("/chats/"))
-        assertNull(PushPresence.conversationIdIn("/chats/$conversation/extra"))
-        assertNull(PushPresence.conversationIdIn("/posts/$conversation"))
-        assertNull(PushPresence.conversationIdIn("chats/$conversation"))
-        assertNull(PushPresence.conversationIdIn(null))
-        assertNull(PushPresence.conversationIdIn(""))
-    }
 }

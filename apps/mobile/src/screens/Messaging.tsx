@@ -89,6 +89,7 @@ import {
 import { storedVoiceMime, VOICE_MAX_MS } from "../services/messaging/voice";
 import { PhotoUnavailableError } from "../services/messaging/mediaTransport";
 import { chooseNativeImage, chooseNativeImages, importNativeImageUri, importedImageToFile } from "../services/media/nativeMedia";
+import { reportConversationRead } from "../services/pushRuntime";
 import { FOLLOW_PX, JUMP_PX, useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import "./Messaging.css";
 
@@ -287,17 +288,43 @@ function ignorePhotoReadiness() {}
  */
 const ATTACHMENT_ARRIVAL_GRACE_MS = 2 * 60_000;
 
-function missingAttachmentStale(message: StoredHumanMessage): boolean {
-  if (message.messageType !== "MEDIA" && message.messageType !== "VOICE") return false;
-  // With no creation time there is no honest way to call it late; keep waiting.
-  return message.createdAt !== undefined && Date.now() - message.createdAt > ATTACHMENT_ARRIVAL_GRACE_MS;
+/** When the loading window closes, or null when there is nothing to wait for:
+ *  not an attachment row, or no creation time to measure from. */
+function attachmentGraceDue(message: StoredHumanMessage): number | null {
+  if (message.messageType !== "MEDIA" && message.messageType !== "VOICE") return null;
+  if (message.createdAt === undefined) return null;
+  return message.createdAt + ATTACHMENT_ARRIVAL_GRACE_MS;
 }
 
-function missingAttachmentCopy(message: StoredHumanMessage): string {
+function missingAttachmentCopy(message: StoredHumanMessage, stale: boolean): string {
   if (message.messageType !== "MEDIA" && message.messageType !== "VOICE") return "Message unavailable";
-  const stale = missingAttachmentStale(message), voice = message.messageType === "VOICE";
+  const voice = message.messageType === "VOICE";
   if (voice) return stale ? "Voice message unavailable" : "Voice message loading…";
   return stale ? "Photo unavailable" : "Photo loading…";
+}
+
+/**
+ * The end of the loading window is a fact about time, not about props.
+ *
+ * Deciding it during render meant a row whose message never changed kept saying
+ * "loading…" until some unrelated publish happened to re-render it, and never
+ * offered the retry. A row that is actually waiting on a missing attachment
+ * schedules its own expiry; nothing else holds a timer.
+ */
+function useAttachmentStale(message: StoredHumanMessage, missing: boolean): boolean {
+  const due = missing ? attachmentGraceDue(message) : null;
+  const [stale, setStale] = useState(() => due !== null && Date.now() > due);
+  useEffect(() => {
+    if (due === null) return;
+    // A later due date (a server timestamp replacing a local guess) reopens the
+    // window instead of inheriting an old verdict.
+    const remaining = due - Date.now();
+    setStale(remaining <= 0);
+    if (remaining <= 0) return;
+    const timer = window.setTimeout(() => setStale(true), remaining);
+    return () => window.clearTimeout(timer);
+  }, [due]);
+  return due !== null && stale;
 }
 
 /**
@@ -989,7 +1016,12 @@ interface ChatRowActions {
   /** Jump to the message this row quotes. */
   showQuoted: (messageId: string) => void;
   /** The one action list the canonical menu renders. */
-  messageActions: (message: StoredHumanMessage, own: boolean) => Array<MenuAction | MenuGroup>;
+  messageActions: (
+    message: StoredHumanMessage,
+    own: boolean,
+    pinned: boolean,
+    pinSlotsFull: boolean,
+  ) => Array<MenuAction | MenuGroup>;
   /** The live report card a message body links to. */
   reportPreview: (reportId: string) => ReactNode;
   openPhoto: (messageId: string, bytes: ArrayBuffer, mime: string) => void;
@@ -1042,6 +1074,12 @@ interface ChatTranscriptRowProps {
   voiceSnapshot: VoicePlaybackSnapshot | null;
   voiceName: string | null | undefined;
   voiceAvatarUrl: string | null | undefined;
+  /** This message is on the conversation's pin list right now. The open menu
+   *  reads it from here, so a remote pin update reaches a menu that is already
+   *  showing instead of leaving a stale Pin/Unpin. */
+  pinned: boolean;
+  /** The conversation already holds every pin it may hold. */
+  pinSlotsFull: boolean;
   actions: ChatRowActions;
 }
 
@@ -1071,6 +1109,7 @@ function sameRowProps(a: ChatTranscriptRowProps, b: ChatTranscriptRowProps): boo
     && a.localFailed === b.localFailed && a.reviewMember === b.reviewMember
     && a.failedMember === b.failedMember && sameIds(a.removableMembers, b.removableMembers)
     && a.voiceName === b.voiceName && a.voiceAvatarUrl === b.voiceAvatarUrl
+    && a.pinned === b.pinned && a.pinSlotsFull === b.pinSlotsFull
     && sameMessage(a.message, b.message) && sameMedia(a.attachment, b.attachment)
     && sameQuoted(a.quoted, b.quoted) && sameMedia(a.quotedAttachment, b.quotedAttachment)
     // Only a voice note follows the transcript's one player.
@@ -1089,8 +1128,11 @@ function ChatTranscriptRowView({
   accountId, conversationId, name, message, own, grouped, wideFirst, overflowCount, rowOverflow,
   attachment, statusText, statusTicksRead, localFailed, reviewMember, failedMember, removableMembers,
   quoted, quotedAttachment, photoAllowed, busy, reportSafetyKey, flashClass, showTime, timeAt,
-  playback, voiceSnapshot, voiceName, voiceAvatarUrl, actions,
+  playback, voiceSnapshot, voiceName, voiceAvatarUrl, pinned, pinSlotsFull, actions,
 }: ChatTranscriptRowProps) {
+  // An attachment that never arrives stops saying "loading…" on its own clock,
+  // not on whoever publishes next.
+  const attachmentStale = useAttachmentStale(message, attachment === undefined);
   // A bare emoji is the message: no bubble fill, no quote, no media.
   const emojiOnly = message.unsentAt === undefined && message.messageType === "TEXT"
     && !attachment && !message.replyToId && !message.contextReportId && !message.location
@@ -1147,8 +1189,8 @@ function ChatTranscriptRowView({
     {message.unsentAt !== undefined ? <p>Message unsent</p> : <>
     {message.messageType === "MEDIA" && !attachment && <div className="fb-chat-photo"
       style={{ aspectRatio: String(4 / 3), "--fb-chat-photo-ratio": 4 / 3 } as CSSProperties}>
-      <div role="status">{missingAttachmentCopy(message)}
-        {missingAttachmentStale(message) && <button type="button" onClick={() => actions.checkAgain()}>Check again</button>}
+      <div role="status">{missingAttachmentCopy(message, attachmentStale)}
+        {attachmentStale && <button type="button" onClick={() => actions.checkAgain()}>Check again</button>}
       </div>
     </div>}
     {message.messageType === "MEDIA" && attachment && photoAllowed && <ChatPhoto key={attachment.id} accountId={accountId} conversationId={conversationId} attachment={attachment} onOpen={actions.openPhoto} onReady={actions.rememberPhoto} overflowCount={rowOverflow ? overflowCount : undefined} />}
@@ -1173,8 +1215,8 @@ function ChatTranscriptRowView({
               className={emojiOnly ? "fb-chat-emoji-only" : undefined}
               contextReportId={message.contextReportId} renderReportPreview={actions.reportPreview} />)
       : message.messageType === "LOCATION" ? (!message.location && <p>Location unavailable</p>)
-      : !attachment && message.messageType !== "MEDIA" && <p>{missingAttachmentCopy(message)}</p>}
-    {!attachment && !message.body && message.messageType !== "MEDIA" && missingAttachmentStale(message) && <button type="button" onClick={() => {
+      : !attachment && message.messageType !== "MEDIA" && <p>{missingAttachmentCopy(message, attachmentStale)}</p>}
+    {!attachment && !message.body && message.messageType !== "MEDIA" && attachmentStale && <button type="button" onClick={() => {
       // A message whose attachment never arrived is not stuck loading:
       // ask for one full pass before telling the reader it is gone.
       actions.checkAgain();
@@ -1212,7 +1254,7 @@ function ChatTranscriptRowView({
           // the target for whatever the chosen action destroys.
           if (next) actions.openMenu(message.id);
         }}
-        items={actions.messageActions(message, own)} />
+        items={actions.messageActions(message, own, pinned, pinSlotsFull)} />
     </>}
     </>}
     </LongPressArea>
@@ -2180,7 +2222,16 @@ export function ThreadSession({
       if (!receiptsActive || !transcript.following.current
         || distance >= FOLLOW_PX || highest <= lastMarked.current) return;
       lastMarked.current = highest;
-      void markMessagingConversationRead(accountId, conversationId, highest).catch(() => { lastMarked.current = 0; });
+      // The reader is at the newest message right now. That instant is the read
+      // boundary, taken before the persisted read settles, so a notification
+      // that arrives during the write is still newer than what they have seen.
+      const boundary = Date.now();
+      void markMessagingConversationRead(accountId, conversationId, highest).then(() => {
+        // Only a successful read dismisses, and only what it covers. The chat
+        // route and the dock both read through this one session, so a read
+        // reached from the dock clears the same notification a route read does.
+        void reportConversationRead(accountId, conversationId, boundary);
+      }).catch(() => { lastMarked.current = 0; });
     };
     checkRead();
     area.addEventListener("scroll", checkRead, { passive: true });
@@ -2336,6 +2387,14 @@ export function ThreadSession({
         ? "This message could not be pinned. Sync and try again."
         : "This message could not be unpinned. Sync and try again.");
     } finally { if (alive.current) setBusy(false); }
+  }
+  /**
+   * The menu's toggle reads the live pin list when it is pressed, so a remote
+   * update between the render that drew the label and the press cannot invert
+   * the action.
+   */
+  function togglePinned(message: StoredHumanMessage) {
+    void setPinned(message, !(view?.pinnedMessageIds ?? []).includes(message.id));
   }
   async function relationship(action: "accept" | "end" | "hide" | "unhide" | "decline") {
     if (busy) return;
@@ -2859,7 +2918,12 @@ export function ThreadSession({
    * feed and the report card use, so keyboard, collision placement, dismissal
    * and styling are the app's existing ones rather than a second implementation.
    */
-  function messageActions(message: StoredHumanMessage, own: boolean): Array<MenuAction | MenuGroup> {
+  function messageActions(
+    message: StoredHumanMessage,
+    own: boolean,
+    pinned: boolean,
+    pinSlotsFull: boolean,
+  ): Array<MenuAction | MenuGroup> {
     const items: Array<MenuAction | MenuGroup> = [];
     // The pointer gesture is a swipe; the menu is the keyboard and desktop path
     // to the same reply, so the capability is never gesture-only.
@@ -2885,12 +2949,13 @@ export function ThreadSession({
       }
     }
     // Connected conversations share one pin list (max three). An unsent message
-    // is never pinnable; the server also drops its pin when it is unsent.
+    // is never pinnable; the server also drops its pin when it is unsent. The
+    // pin facts arrive from the row's own props, so a menu that is already open
+    // follows a remote pin update instead of repeating an outdated action.
     if (message.unsentAt === undefined && message.server && view?.mode === "CONNECTED") {
-      const pinned = (view.pinnedMessageIds ?? []).includes(message.id);
       items.push({ id: "pin", label: pinned ? "Unpin" : "Pin",
-        disabled: busy || (!pinned && (view.pinnedMessageIds?.length ?? 0) >= 3),
-        onAction: () => { void setPinned(message, !pinned); } });
+        disabled: busy || (!pinned && pinSlotsFull),
+        onAction: () => togglePinned(message) });
     }
     if (own && message.unsentAt === undefined) {
       items.push({ id: "unsend", label: "Unsend", destructive: true, disabled: busy || !view,
@@ -2968,7 +3033,8 @@ export function ThreadSession({
     rowActions.current = {
       openMenu: (messageId) => latest().openMenu(messageId),
       showQuoted: (messageId) => latest().showQuoted(messageId),
-      messageActions: (message, own) => latest().messageActions(message, own),
+      messageActions: (message, own, pinned, pinSlotsFull) =>
+        latest().messageActions(message, own, pinned, pinSlotsFull),
       reportPreview: (reportId) => latest().reportPreview(reportId),
       openPhoto: (messageId, bytes, mime) => latest().openPhoto(messageId, bytes, mime),
       rememberPhoto: (attachmentId, content) => latest().rememberPhoto(attachmentId, content),
@@ -3255,6 +3321,8 @@ export function ThreadSession({
             voiceSnapshot={message.messageType === "VOICE" && attachment ? playbackSnapshot : null}
             voiceName={own ? user?.displayName || user?.username : name}
             voiceAvatarUrl={own ? user?.avatarUrl : person?.avatarUrl}
+            pinned={pinnedIds.includes(message.id)}
+            pinSlotsFull={pinnedIds.length >= 3}
             actions={rowActionHandlers} />;
             })}
             </motion.li>

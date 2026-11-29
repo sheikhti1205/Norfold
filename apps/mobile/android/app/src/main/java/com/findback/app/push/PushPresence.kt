@@ -50,18 +50,4 @@ object PushPresence {
         val path = route?.trim().orEmpty().substringBefore('?').substringBefore('#')
         return path == "/chats/$conversation"
     }
-
-    /**
-     * The conversation id when the reported route is exactly `/chats/<id>`,
-     * else null. Used to clear a conversation's notification when the user
-     * reaches or returns to that thread. Ids are not validated here: the
-     * caller's lookup ignores anything that is not a stored UUID.
-     */
-    @JvmStatic fun conversationIdIn(route: String?): String? {
-        val path = route?.trim().orEmpty().substringBefore('?').substringBefore('#')
-        if (!path.startsWith("/chats/")) return null
-        val id = path.removePrefix("/chats/")
-        if (id.isEmpty() || id.contains('/')) return null
-        return id
-    }
 }

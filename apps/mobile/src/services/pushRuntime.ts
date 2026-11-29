@@ -1,6 +1,7 @@
 import { createCapacitorPushAdapter, createPushController, type PushController } from "./pushNotifications";
 import { fetchNotificationPreferences } from "./notificationPreferences";
 import { createChatAccountBinding, parseChatPush } from "./chatPush";
+import { coveredByRead } from "./chatNotifications";
 
 let controller: PushController | null = null;
 let accountId: string | null = null;
@@ -29,6 +30,34 @@ function chatWake(account: string): void {
  */
 export async function reportActiveRoute(route: string): Promise<void> {
   try { await adapter.setActiveRoute?.(route); } catch { /* presence is an enhancement */ }
+}
+
+/**
+ * A completed in-app read: dismiss the notifications the reader has now
+ * actually reached, and nothing else.
+ *
+ * `boundary` is the instant the reader reached their position, captured before
+ * the read is persisted. A notification posted after it belongs to a message
+ * they have not seen, so it stays in the shade. This is driven by the read
+ * itself - never by route entry and never by app resume, either of which would
+ * clear a message nobody has read - and the chat route and the dock both reach
+ * it through the same thread read, so neither surface can behave differently.
+ */
+export async function reportConversationRead(
+  account: string,
+  conversationId: string,
+  boundary: number,
+): Promise<void> {
+  if (account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
+  const epoch = generation;
+  try {
+    const arrivals = await adapter.listChatNotifications?.(account, conversationId) ?? [];
+    if (epoch !== generation || account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
+    const wakes = coveredByRead(arrivals, { conversationId, boundary });
+    if (wakes.length) await adapter.dismissChatNotifications?.(account, wakes);
+  } catch {
+    /* dismissal is an enhancement: the in-app inbox stays the source of truth */
+  }
 }
 
 /** Taps use this bridge, never FCM action extras. Auth and bind generation are

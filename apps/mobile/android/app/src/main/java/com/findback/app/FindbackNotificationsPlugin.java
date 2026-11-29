@@ -6,12 +6,16 @@ import android.provider.Settings;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.findback.app.push.ChatPushData;
 import com.findback.app.push.ChatPushState;
 import com.findback.app.push.PushPresence;
 import com.google.firebase.FirebaseOptions;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Opens the OS-level Norfold notification settings so a user who denied the
@@ -68,19 +72,66 @@ public class FindbackNotificationsPlugin extends Plugin {
      * the only route signal it trusts when deciding whether an incoming chat is
      * already on screen. An absent or empty route means "no specific screen".
      *
-     * Reading a conversation also clears its notification if one is still in
-     * the shade. The JS router reports a path only when it changes, so the
-     * clear is not gated on a change: it is idempotent and cheap.
+     * Presence only: reaching a conversation says what is visible, never what
+     * was read. Dismissal follows the read path below, so entering a screen
+     * cannot clear a notification for a message nobody has seen yet.
      */
     @PluginMethod
     public void setActiveRoute(PluginCall call) {
-        String route = PushPresence.setRoute(call.getString("route", ""));
-        String conversation = PushPresence.conversationIdIn(route);
-        if (conversation != null) {
-            try { ChatPushState.clearConversation(getContext(), conversation); }
-            catch (Exception ignored) { /* A stale notification is not a route failure. */ }
+        call.resolve(new JSObject().put("route", PushPresence.setRoute(call.getString("route", ""))));
+    }
+
+    /**
+     * The chat notifications the device still holds for one conversation: wake
+     * id, conversation and the instant each was posted. Identity only - no
+     * sender, body or reply token crosses this bridge.
+     *
+     * The screen decides which of them a completed read covers, because only it
+     * knows how far the reader actually got.
+     */
+    @PluginMethod
+    public void presentedChatNotifications(PluginCall call) {
+        String account = call.getString("accountId");
+        String conversation = call.getString("conversationId");
+        if (account == null || conversation == null) {
+            call.reject("Notification account and conversation required");
+            return;
         }
-        call.resolve(new JSObject().put("route", route));
+        JSArray notifications = new JSArray();
+        try {
+            for (ChatPushState.PresentedChatNotification entry
+                : ChatPushState.presented(getContext(), account, conversation)) {
+                notifications.put(new JSObject()
+                    .put("notificationId", entry.getNotificationId())
+                    .put("conversationId", entry.getConversationId())
+                    .put("at", entry.getAt()));
+            }
+            call.resolve(new JSObject().put("notifications", notifications));
+        } catch (Exception error) { call.reject("Notifications could not be read"); }
+    }
+
+    /**
+     * Cancels exactly the notifications a completed in-app read named.
+     *
+     * Anything posted after the read was never in that list, so it survives.
+     * Wakes this account does not own are ignored rather than cancelled.
+     */
+    @PluginMethod
+    public void dismissChatNotifications(PluginCall call) {
+        String account = call.getString("accountId");
+        JSArray ids = call.getArray("notificationIds");
+        if (account == null || ids == null) {
+            call.reject("Notification account and ids required");
+            return;
+        }
+        List<String> wakes = new ArrayList<>();
+        for (int index = 0; index < ids.length(); index++) {
+            // A malformed slot clears nothing; it must not fail the whole read.
+            try { wakes.add(ids.getString(index)); } catch (Exception ignored) { }
+        }
+        try {
+            call.resolve(new JSObject().put("cleared", ChatPushState.dismiss(getContext(), account, wakes)));
+        } catch (Exception error) { call.reject("Notifications could not be cleared"); }
     }
 
     @PluginMethod

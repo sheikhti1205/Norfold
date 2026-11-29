@@ -75,32 +75,64 @@ object ChatPushState {
         storageReady = true
     }
 
+    /** One chat notification the shade may still be holding: its wake id, the
+     * conversation it belongs to and the instant it was posted. Never content. */
+    data class PresentedChatNotification(
+        val notificationId: String,
+        val conversationId: String,
+        val at: Long,
+    )
+
     /**
-     * Clears the shade entries for one conversation the user has just read.
+     * The chat notifications this account still holds for one conversation.
      *
-     * Reading is not consuming: the dedupe entry stays, so a later duplicate
-     * wake is still suppressed and the tap capability keeps its own lifecycle.
-     * Only the OS surface is cancelled. Malformed ids clear nothing. Returns how
-     * many notifications were actually presented and removed.
+     * Native only reports what is on the device; the screen decides which of
+     * them a completed read covers, because only it knows how far the reader
+     * actually got. Malformed or foreign ids list nothing.
      */
-    @JvmStatic @Synchronized fun clearConversation(context: Context, conversationId: String): Int {
-        if (!ChatPushData.isUuid(conversationId)) return 0
+    @JvmStatic @Synchronized fun presented(
+        context: Context,
+        accountId: String,
+        conversationId: String,
+    ): List<PresentedChatNotification> {
+        if (!ChatPushData.isUuid(accountId) || !ChatPushData.isUuid(conversationId)) return emptyList()
         val state = load(context)
+        if (state.optString("account") != accountId) return emptyList()
         val seen = entries(state)
-        val presented = NotificationManagerCompat.from(context)
-        val activeTags = context.getSystemService(NotificationManager::class.java)
-            ?.activeNotifications?.mapNotNull { it.tag }?.toSet()
-        val cleared = HashSet<String>()
+        val result = ArrayList<PresentedChatNotification>()
         for (i in 0 until seen.length()) {
             val item = seen.getJSONObject(i)
             if (item.optString("conversation") != conversationId) continue
-            cleared += "chat:" + item.getString("wake")
+            result += PresentedChatNotification(item.getString("wake"), conversationId, item.getLong("at"))
         }
+        return result
+    }
+
+    /**
+     * Cancels exactly the notifications a completed read named.
+     *
+     * Reading is not consuming: the dedupe entry stays, so a later duplicate
+     * wake is still suppressed and the tap capability keeps its own lifecycle.
+     * Only the OS surface is cancelled, and only for the named wakes that this
+     * account owns - a notification posted after the read is never named, so it
+     * survives. Malformed ids clear nothing. Returns how many were on screen.
+     */
+    @JvmStatic @Synchronized fun dismiss(context: Context, accountId: String, notificationIds: List<String>): Int {
+        if (!ChatPushData.isUuid(accountId) || notificationIds.isEmpty()) return 0
+        val state = load(context)
+        if (state.optString("account") != accountId) return 0
+        val seen = entries(state)
+        val known = HashSet<String>()
+        for (i in 0 until seen.length()) known += seen.getJSONObject(i).getString("wake")
+        val cleared = notificationIds.filter { ChatPushData.isUuid(it) && it in known }.map { "chat:$it" }
         if (cleared.isEmpty()) return 0
-        for (tag in cleared) presented.cancel(tag, 0)
+        val manager = NotificationManagerCompat.from(context)
+        val activeTags = context.getSystemService(NotificationManager::class.java)
+            ?.activeNotifications?.mapNotNull { it.tag }?.toSet()
+        for (tag in cleared) manager.cancel(tag, 0)
         // A summary with no children claims messages that are no longer there.
         if (activeTags == null || activeTags.none { it.startsWith("chat:") && it !in cleared }) {
-            presented.cancel(NotificationPresenter.CHAT_SUMMARY_TAG, NotificationPresenter.CHAT_SUMMARY_ID)
+            manager.cancel(NotificationPresenter.CHAT_SUMMARY_TAG, NotificationPresenter.CHAT_SUMMARY_ID)
         }
         return if (activeTags == null) cleared.size else cleared.count { it in activeTags }
     }

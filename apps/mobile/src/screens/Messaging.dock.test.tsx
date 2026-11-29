@@ -48,6 +48,7 @@ const m = vi.hoisted(() => {
     holdIds: vi.fn(), hold: vi.fn(), purgeHold: vi.fn(),
     choose: vi.fn(), import: vi.fn(), file: vi.fn(), prepare: vi.fn(),
     search: vi.fn(), report: vi.fn(),
+    readNotify: vi.fn(),
   };
 });
 
@@ -105,6 +106,10 @@ vi.mock("../services/media/nativeMedia", () => ({
   chooseNativeImage: m.choose, chooseNativeImages: m.choose,
   importNativeImageUri: m.import, importedImageToFile: m.file,
 }));
+vi.mock("../services/pushRuntime", () => ({
+  reportActiveRoute: async () => {},
+  reportConversationRead: (...args: unknown[]) => m.readNotify(...args),
+}));
 
 const REPORT_ID = "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10";
 
@@ -154,6 +159,7 @@ beforeEach(() => {
   m.stop.mockReset();
   m.watch.mockReset().mockReturnValue(m.stop);
   m.markRead.mockReset().mockResolvedValue(undefined);
+  m.readNotify.mockReset();
   m.threadRead.mockReset().mockImplementation(async () => ({
     messages: m.messages, outbox: m.outbox, media: m.media,
   }));
@@ -434,6 +440,22 @@ it("marks a loaded conversation read only while the window is actually showing",
 
   view.rerender(dockApp({ active: true }));
   await waitFor(() => expect(m.markRead).toHaveBeenCalledWith("account", "chat", 1));
+});
+
+it("dismisses the conversation's notification from a dock read, without a route change", async () => {
+  m.messages = [storedMessage()];
+  const view = await openDock({ active: true });
+  await waitFor(() => expect(m.markRead).toHaveBeenCalledWith("account", "chat", 1));
+  // The same read that advanced the unread cursor drives the dismissal, so a
+  // conversation read in the dock clears what the chat route would have.
+  await waitFor(() => expect(m.readNotify).toHaveBeenCalledOnce());
+  const [account, conversationId, boundary] = m.readNotify.mock.calls[0] ?? [];
+  expect(account).toBe("account");
+  expect(conversationId).toBe("chat");
+  expect(typeof boundary).toBe("number");
+  // Reaching a notification's conversation is not a dismissal: only the read is.
+  expect(location()).toBe("/posts/1");
+  view.unmount();
 });
 
 it("holds reads while any modal layer owns the reader", async () => {

@@ -40,7 +40,12 @@ const { bridge, listeners, nativePromise, nativeCallback } = vi.hoisted(() => {
       },
       // Open-settings goes through the separate synchronous accessor at
       // `pushNotifications.ts:190`, not through the PushNotifications plugin.
-      { name: "FindbackNotifications", methods: [{ name: "openSettings", rtype: "promise" }, { name: "setActiveRoute", rtype: "promise" }] },
+      { name: "FindbackNotifications", methods: [
+        { name: "openSettings", rtype: "promise" },
+        { name: "setActiveRoute", rtype: "promise" },
+        { name: "presentedChatNotifications", rtype: "promise" },
+        { name: "dismissChatNotifications", rtype: "promise" },
+      ] },
     ],
     nativePromise,
     nativeCallback,
@@ -149,6 +154,47 @@ describe("createCapacitorPushAdapter with the installed Capacitor runtime", () =
     } finally {
       (globalThis as Record<string, unknown>).androidBridge = { postMessage: () => {} };
     }
+  });
+
+  it("lists the chat notifications the device holds, and only their identity", async () => {
+    const { adapter, nativePromise } = nativeAdapter();
+    const conversationId = "22222222-2222-4222-8222-222222222222";
+    nativePromise.mockImplementation(async (_plugin: string, method: string) =>
+      method === "presentedChatNotifications"
+        ? { notifications: [
+            { notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10", conversationId, at: 1_000,
+              sender: "someone", preview: "hello" },
+            { notificationId: "malformed", conversationId, at: 2_000 },
+          ] }
+        : undefined);
+    await expect(adapter.listChatNotifications!("account", conversationId)).resolves.toEqual([
+      { notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10", conversationId, at: 1_000 },
+    ]);
+    expect(nativePromise).toHaveBeenCalledExactlyOnceWith(
+      "FindbackNotifications", "presentedChatNotifications", { accountId: "account", conversationId },
+    );
+    nativePromise.mockClear();
+    delete (globalThis as Record<string, unknown>).androidBridge;
+    try {
+      await expect(adapter.listChatNotifications!("account", conversationId)).resolves.toEqual([]);
+      expect(nativePromise).not.toHaveBeenCalled();
+    } finally {
+      (globalThis as Record<string, unknown>).androidBridge = { postMessage: () => {} };
+    }
+  });
+
+  it("dismisses exactly the wakes a completed read named", async () => {
+    const { adapter, nativePromise } = nativeAdapter();
+    await expect(adapter.dismissChatNotifications!("account", ["8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10"]))
+      .resolves.toBeUndefined();
+    expect(nativePromise).toHaveBeenCalledExactlyOnceWith(
+      "FindbackNotifications", "dismissChatNotifications",
+      { accountId: "account", notificationIds: ["8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10"] },
+    );
+    nativePromise.mockClear();
+    // A read that covers nothing never reaches native, and web has no shade.
+    await expect(adapter.dismissChatNotifications!("account", [])).resolves.toBeUndefined();
+    expect(nativePromise).not.toHaveBeenCalled();
   });
 
   it("delivers registration tokens and removes the same native listener", async () => {

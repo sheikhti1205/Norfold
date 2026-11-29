@@ -2,6 +2,7 @@ import { registerPlugin } from "@capacitor/core";
 import { reportLink } from "../utils/reportLinks";
 import { registerDeviceToken, unregisterDeviceToken, type PushPlatform } from "./deviceTokens";
 import { parseChatPush } from "./chatPush";
+import { parseChatNotificationArrivals, type ChatNotificationArrival } from "./chatNotifications";
 
 export type PushPermissionState = "granted" | "denied" | "prompt" | "unsupported";
 
@@ -60,6 +61,14 @@ export interface PushAdapter {
   takeChatTap?(accountId: string): Promise<unknown>;
   acknowledgeChatTap?(accountId: string, notificationId: string): Promise<void>;
   onChatTap?(cb: () => void): Promise<() => void>;
+  /**
+   * Android: the chat notifications the device still holds for one
+   * conversation, identity only. The read path decides which of them a
+   * completed read covers; native only says what is on the device.
+   */
+  listChatNotifications?(accountId: string, conversationId: string): Promise<ChatNotificationArrival[]>;
+  /** Android: cancels exactly those wakes. Anything newer is never named. */
+  dismissChatNotifications?(accountId: string, notificationIds: readonly string[]): Promise<void>;
 }
 
 export interface PushControllerOptions {
@@ -323,6 +332,8 @@ export function createCapacitorPushAdapter(): PushAdapter {
       setActiveRoute(options: { route: string }): Promise<{ route?: string }>;
       takeChatTap(options: { accountId: string }): Promise<{ data?: unknown }>;
       acknowledgeChatTap(options: { accountId: string; notificationId: string }): Promise<void>;
+      presentedChatNotifications(options: { accountId: string; conversationId: string }): Promise<unknown>;
+      dismissChatNotifications(options: { accountId: string; notificationIds: string[] }): Promise<{ cleared?: number }>;
       addListener(event: "chatTapAvailable", cb: () => void): Promise<{ remove(): Promise<void> }>;
     }>("FindbackNotifications");
 
@@ -353,6 +364,17 @@ export function createCapacitorPushAdapter(): PushAdapter {
     },
     async acknowledgeChatTap(accountId, notificationId) {
       if (native() && platform() === "android") await settingsPlugin().acknowledgeChatTap({ accountId, notificationId });
+    },
+    async listChatNotifications(accountId, conversationId) {
+      if (!native() || platform() !== "android") return [];
+      // The bridge is untrusted input like any other: parse before trusting.
+      return parseChatNotificationArrivals(
+        await settingsPlugin().presentedChatNotifications({ accountId, conversationId }),
+      );
+    },
+    async dismissChatNotifications(accountId, notificationIds) {
+      if (!native() || platform() !== "android" || notificationIds.length === 0) return;
+      await settingsPlugin().dismissChatNotifications({ accountId, notificationIds: [...notificationIds] });
     },
     async onChatTap(cb) {
       if (!native() || platform() !== "android") return () => {};

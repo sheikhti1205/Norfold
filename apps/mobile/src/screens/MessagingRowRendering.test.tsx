@@ -45,6 +45,7 @@ const m = vi.hoisted(() => {
     read: vi.fn(), download: vi.fn(), remove: vi.fn(), recover: vi.fn(), retry: vi.fn(),
     receipt: vi.fn(), observe: vi.fn(), refresh: vi.fn(), choose: vi.fn(), import: vi.fn(),
     file: vi.fn(), holdIds: vi.fn(), hold: vi.fn(), purgeHold: vi.fn(),
+    readNotify: vi.fn(),
   };
 });
 
@@ -98,6 +99,10 @@ vi.mock("../services/moderation", async (importOriginal) => ({
   submitReport: async () => ({ reportId: "receipt" }),
 }));
 vi.mock("../services/media/nativeMedia", () => ({ chooseNativeImages: m.choose, importNativeImageUri: m.import, importedImageToFile: m.file }));
+vi.mock("../services/pushRuntime", () => ({
+  reportActiveRoute: async () => {},
+  reportConversationRead: (...args: unknown[]) => m.readNotify(...args),
+}));
 
 function storedText(index: number, body = `Message ${index}`): Record<string, unknown> {
   return {
@@ -153,14 +158,15 @@ beforeEach(() => {
   m.purgeHold.mockReset().mockImplementation(async () => undefined);
   m.prepare.mockReset();
   m.choose.mockReset(); m.import.mockReset(); m.file.mockReset();
+  m.readNotify.mockReset();
 });
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-async function open() {
+async function open(lines = TOTAL) {
   const rendered = render(thread());
   await waitFor(() => expect(screen.queryByText("Opening messages…")).toBeNull());
-  expect(document.querySelectorAll(".fb-chat-line").length).toBe(TOTAL);
+  expect(document.querySelectorAll(".fb-chat-line").length).toBe(lines);
   return rendered;
 }
 
@@ -205,5 +211,41 @@ it("repaints only the row a publish added", async () => {
   m.messages = [...m.messages, storedText(TOTAL, "A new arrival")];
   await publish(rendered);
   expect(new Set(paints.bodies.slice(before))).toEqual(new Set(["A new arrival"]));
+  expect(document.querySelectorAll(".fb-chat-line").length).toBe(TOTAL + 1);
+});
+
+it("dismisses the conversation's notification from the route read", async () => {
+  const rendered = await open();
+  // The reader is at the newest message, so the thread marks the conversation
+  // read; that same read is what dismisses its notification. The dock reaches
+  // this through the very same session, which is why both surfaces agree.
+  await waitFor(() => expect(m.readNotify).toHaveBeenCalled());
+  const [account, conversationId, boundary] = m.readNotify.mock.calls[0] ?? [];
+  expect(account).toBe("account");
+  expect(conversationId).toBe("chat");
+  expect(typeof boundary).toBe("number");
+  rendered.unmount();
+});
+
+it("ends a missing attachment's wait on its own clock, with no new message object", async () => {
+  // Two minutes of grace measured from the message's own creation time: this
+  // row is due in under a second, so the window closes while the test watches.
+  const GRACE_MS = 2 * 60_000;
+  const missing = {
+    id: "m-media", conversationId: "chat", authorId: "peer", recipientId: "account",
+    body: "", messageType: "MEDIA", createdAt: Date.now() - GRACE_MS + 1_500,
+    server: { eventId: "event-media", sequence: TOTAL + 1 },
+  };
+  m.messages = [...m.messages, missing];
+  await open(TOTAL + 1);
+  expect(screen.getByText(/Photo loading/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  const before = paints.bodies.length;
+  // No publish, no revision bump and the same message object: only the row's
+  // own timer can move it from "loading…" to an explicit retry.
+  await waitFor(() => expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy(), { timeout: 3_000 });
+  expect(screen.getByText(/Photo unavailable/)).toBeTruthy();
+  expect(m.messages.at(-1)).toBe(missing);
+  expect(paints.bodies.slice(before)).toEqual([]);
   expect(document.querySelectorAll(".fb-chat-line").length).toBe(TOTAL + 1);
 });
