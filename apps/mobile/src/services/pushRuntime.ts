@@ -86,27 +86,38 @@ export async function reportConversationRead(
   try {
     const arrivals = await adapter.listChatNotifications?.(account, conversationId) ?? [];
     if (!current()) return;
-    // The floor has to come from the state *before* the commit. Taken after it,
-    // every wake listed here would be measured against the position it is about
-    // to be cleared at, and the strict advance could never hold.
-    const before = await localMessages(account, conversationId);
-    if (!before || !current()) return;
-    const floor = provenReadThrough(before, account);
     const listed = arrivals.filter((entry) => entry.conversationId === conversationId);
-    for (const entry of listed) {
-      if (!wakeFloors.has(entry.notificationId)) wakeFloors.set(entry.notificationId, { conversationId, floor });
-    }
     // Forget the positions of wakes this conversation no longer lists; another
     // conversation's entries are somebody else's snapshot and stay untouched.
     const live = new Set(listed.map((entry) => entry.notificationId));
     for (const [id, seen] of wakeFloors) {
       if (seen.conversationId === conversationId && !live.has(id)) wakeFloors.delete(id);
     }
+    // The floor has to come from the state *before* the commit. Taken after it,
+    // every wake listed here would be measured against the position it is about
+    // to be cleared at, and the strict advance could never hold. With nothing
+    // listed there is no floor to record and nothing this read can name, so the
+    // already-clear case reads nothing but the commit's own result.
+    let floor: number | null = null;
+    if (listed.length) {
+      const before = await localMessages(account, conversationId);
+      if (!current()) return;
+      // A store that cannot answer costs the proof, never the read: the commit
+      // still runs and the wakes stay, which the caller can re-judge next time.
+      if (before) {
+        floor = provenReadThrough(before, account);
+        for (const entry of listed) {
+          if (!wakeFloors.has(entry.notificationId)) wakeFloors.set(entry.notificationId, { conversationId, floor });
+        }
+      }
+    }
     // The commit must finish before its result can be evidence; a commit that
     // throws proves nothing and keeps every wake. Its return value is not the
     // decision - one boolean cannot say which wake is covered.
     try { await commitCompleted(); } catch { return; }
-    if (!current()) return;
+    // No recorded floor means either nothing was listed or the store could not
+    // say where the wakes stood. Both keep every wake.
+    if (!current() || floor === null) return;
     const after = await localMessages(account, conversationId);
     if (!after || !current()) return;
     const floors = new Map<string, number>();

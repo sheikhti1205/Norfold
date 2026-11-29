@@ -323,14 +323,26 @@ describe("dismissing read notifications", () => {
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
 
-  it("keeps the wake when the state before the commit cannot be read", async () => {
+  it("still commits the read, and keeps the wake, when the state before the commit cannot be read", async () => {
     const { reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
     fake.thread.mockRejectedValueOnce(new Error("store closed"));
     const commit = vi.fn(async () => false);
     await reportConversationRead("A", CONVERSATION, commit);
-    expect(commit).not.toHaveBeenCalled();
+    // The reader's own read is not the dismissal's to lose.
+    expect(commit).toHaveBeenCalledOnce();
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+  });
+
+  it("commits without reading the local state when nothing is listed", async () => {
+    const { reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => []);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    const commit = vi.fn(async () => false);
+    await reportConversationRead("A", CONVERSATION, commit);
+    expect(commit).toHaveBeenCalledOnce();
+    expect(fake.thread).not.toHaveBeenCalled();
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
   });
 
@@ -358,8 +370,12 @@ describe("dismissing read notifications", () => {
       wake(OTHER_WAKE, "44444444-4444-4444-8444-444444444444"),
     ]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    reading(state(row(5)), state(row(5), row(9)));
-    await reportConversationRead("A", CONVERSATION, read());
+    // Another conversation's wake is not this read's to name, so there is no
+    // floor to record and no state to read.
+    const commit = vi.fn(async () => false);
+    await reportConversationRead("A", CONVERSATION, commit);
+    expect(commit).toHaveBeenCalledOnce();
+    expect(fake.thread).not.toHaveBeenCalled();
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
   });
 
