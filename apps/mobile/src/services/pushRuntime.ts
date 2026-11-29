@@ -1,7 +1,7 @@
 import { createCapacitorPushAdapter, createPushController, type PushController } from "./pushNotifications";
 import { fetchNotificationPreferences } from "./notificationPreferences";
 import { createChatAccountBinding, parseChatPush } from "./chatPush";
-import { dismissibleAfterRead } from "./chatNotifications";
+import { dismissibleWakes, newestPeerPosition, type ChatUnreadMessage } from "./chatNotifications";
 
 let controller: PushController | null = null;
 let accountId: string | null = null;
@@ -11,6 +11,11 @@ let generation = 0;
 let ownerCurrent: (() => boolean) | null = null;
 const adapter = createCapacitorPushAdapter();
 const binding = createChatAccountBinding(async (account) => { await adapter.setChatAccount?.(account); });
+
+/** The conversation position each listed wake was first seen at. A wake is only
+ *  cleared by a read that reaches past it, so this is the starting point of the
+ *  proof, not a cache of what the shade holds. */
+const wakeFloors = new Map<string, { conversationId: string; floor: number }>();
 
 export const CHAT_PUSH_BOUND_EVENT = "findback:chat-push-bound";
 
@@ -33,29 +38,26 @@ export async function reportActiveRoute(route: string): Promise<void> {
 }
 
 /**
- * A completed in-app read: clear this conversation's notification only while
- * the conversation has nothing left unread.
+ * A completed in-app read: clear this conversation's notifications only for the
+ * wakes this read proves covered.
  *
- * `unreadAfterCommit` reports the local conversation state after the read
- * commit, not a clock and not a message sequence. A conversation with a message
- * still unread keeps its notification no matter when that wake arrived, so a
- * push for N+1 cannot be cleared by a read that only reached N, and a legacy
- * wake needs no metadata to be dismissed. This is driven by the read itself -
- * never by route entry and never by app resume - and the chat route and the
- * dock both reach it through the same thread read, so neither surface can
- * behave differently.
+ * A wake carries no message identity, so the decision cannot be one verdict on
+ * the conversation. For each wake the device lists, coverage is proven by the
+ * local state alone: nothing the server positioned is unread, no peer row is
+ * unpositioned, and a peer message beyond the position the conversation had
+ * when that wake was first listed has been read. Anything less keeps the wake -
+ * including a wake whose message the device has not received yet, which is the
+ * ordering this exists to survive.
  *
- * The list of what is on the device is taken *before* the unread state is
- * judged, so the snapshot is strictly older than the evidence. A notification
- * posted after the snapshot is not in it and cannot be cancelled by this read,
- * even when its message is not yet visible to the state read; the next
- * completed read clears it. Account and generation are checked either side of
- * every await.
+ * The list of what is on the device is taken *before* the commit and the state
+ * is read *after* it, so a notification posted in between can never be named,
+ * and a state read that fails keeps every wake. Account and generation are
+ * checked either side of every await.
  */
 export async function reportConversationRead(
   account: string,
   conversationId: string,
-  unreadAfterCommit: () => Promise<boolean>,
+  commitCompleted: () => Promise<unknown>,
 ): Promise<void> {
   if (account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
   const epoch = generation;
@@ -63,13 +65,33 @@ export async function reportConversationRead(
   try {
     const arrivals = await adapter.listChatNotifications?.(account, conversationId) ?? [];
     if (!current()) return;
-    // A state read that fails cannot prove the conversation is caught up, so
-    // the wake stays. This is the same fail-closed rule the decision uses for
-    // an unknown message position.
-    let unreadRemaining = true;
-    try { unreadRemaining = await unreadAfterCommit(); } catch { /* keep the wake */ }
+    // The commit must finish before the local state can be evidence; a commit
+    // that throws proves nothing and keeps every wake. Its return value is not
+    // the decision - one boolean cannot say which wake is covered.
+    try { await commitCompleted(); } catch { return; }
     if (!current()) return;
-    const wakes = dismissibleAfterRead(arrivals, conversationId, unreadRemaining);
+    let messages: readonly ChatUnreadMessage[] = [];
+    try {
+      ({ messages } = await (await import("./messaging/runtime")).readMessagingThreadState(account, conversationId));
+    } catch { return; }
+    if (!current()) return;
+    const newest = newestPeerPosition(messages, account);
+    const listed = arrivals.filter((entry) => entry.conversationId === conversationId);
+    for (const entry of listed) {
+      if (!wakeFloors.has(entry.notificationId)) wakeFloors.set(entry.notificationId, { conversationId, floor: newest });
+    }
+    // Forget the positions of wakes this conversation no longer lists; another
+    // conversation's entries are somebody else's snapshot and stay untouched.
+    const live = new Set(listed.map((entry) => entry.notificationId));
+    for (const [id, seen] of wakeFloors) {
+      if (seen.conversationId === conversationId && !live.has(id)) wakeFloors.delete(id);
+    }
+    const floors = new Map<string, number>();
+    for (const entry of listed) {
+      const seen = wakeFloors.get(entry.notificationId);
+      if (seen) floors.set(entry.notificationId, seen.floor);
+    }
+    const wakes = dismissibleWakes(arrivals, conversationId, messages, account, floors);
     if (wakes.length) await adapter.dismissChatNotifications?.(account, wakes);
   } catch {
     /* dismissal is an enhancement: the in-app inbox stays the source of truth */
@@ -111,7 +133,7 @@ export async function startPushNotifications(owner: {
 }): Promise<void> {
   const previous = accountId;
   const changed = previous !== owner.accountId || sessionId !== owner.sessionId;
-  if (changed) { ++generation; prepared = false; }
+  if (changed) { ++generation; prepared = false; wakeFloors.clear(); }
   const epoch = generation;
   accountId = owner.accountId;
   sessionId = owner.sessionId;
@@ -152,6 +174,7 @@ export async function stopPushNotifications(): Promise<void> {
   sessionId = null;
   prepared = false;
   ownerCurrent = () => false;
+  wakeFloors.clear();
   const cleared = binding.set(null, () => true);
   const stopped = pushController().stop();
   try {

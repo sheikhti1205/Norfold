@@ -1,3 +1,4 @@
+import { positionedUnread } from "../chatNotifications";
 import type { HumanMessage, MessagingScope, OutboxEntry, StoredHumanMessage } from "./history";
 import { uuid } from "./validation";
 
@@ -154,8 +155,10 @@ export function summarizeConversations(
     }
     row.lastSequence = Math.max(row.lastSequence, message.server?.sequence ?? 0);
     if (pending.has(message.id)) row.pendingCount++;
-    if (message.authorId !== scope.accountId && !message.readLocally && message.unsentAt === undefined
-      && (message.server?.sequence ?? 0) > (read.get(row.conversationId) ?? 0)) row.unreadCount++;
+    // The same rule the shade clears with, against the same stored cursor: a
+    // positioned peer row past `readThrough` is unread in both places, so the
+    // badge and the notification cannot tell different stories about it.
+    if (positionedUnread(message, scope.accountId, read.get(row.conversationId) ?? 0)) row.unreadCount++;
   }
   return [...rows.values()].sort((a, b) => b.updatedAt - a.updatedAt
     || b.lastSequence - a.lastSequence || a.conversationId.localeCompare(b.conversationId));
