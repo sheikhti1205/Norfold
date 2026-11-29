@@ -185,13 +185,15 @@ Deno.test("shouldPruneToken only prunes permanently invalid tokens", () => {
   assert(!shouldPruneToken(400, "some other invalid request"));
 });
 
-Deno.test("buildChatFcmMessage wakes a device at high priority with the same four data keys", () => {
+Deno.test("buildChatFcmMessage wakes a device at high priority with sender and preview", () => {
   const message = buildChatFcmMessage({
     wakeId: "w1",
     recipientId: "u1",
     conversationId: "c1",
     kind: "CHAT_CONNECTED",
     token: "test-device",
+    sender: "Amina",
+    preview: "I found a blue umbrella by the gate",
   }) as {
     token: string;
     data: Record<string, string>;
@@ -203,12 +205,106 @@ Deno.test("buildChatFcmMessage wakes a device at high priority with the same fou
     recipientId: "u1",
     conversationId: "c1",
     notificationId: "w1",
+    sender: "Amina",
+    preview: "I found a blue umbrella by the gate",
   });
+  // No reply action unless a token was actually minted for this wake.
+  assert(!("replyToken" in message.data));
   // "normal" lets Doze defer a chat wake to a maintenance window: the one
   // known payload defect behind a queued wake that never arrives.
   assertEquals(message.android.priority, "high");
   assertEquals(message.android.ttl, "86400s");
   assertEquals(message.android.collapse_key, "w1");
+});
+
+Deno.test("buildChatFcmMessage keeps a first approach content-free", () => {
+  const message = buildChatFcmMessage({
+    wakeId: "w2",
+    recipientId: "u1",
+    conversationId: "c1",
+    kind: "CHAT_REQUEST",
+    token: "test-device",
+    sender: "Amina",
+    preview: "Hi, is this yours?",
+  }, "A".repeat(43)) as { data: Record<string, string> };
+  // Content before acceptance is not shipped, and a request can never carry a
+  // reply action either.
+  assertEquals(message.data, {
+    type: "CHAT_REQUEST",
+    recipientId: "u1",
+    conversationId: "c1",
+    notificationId: "w2",
+  });
+});
+
+Deno.test("buildChatFcmMessage carries the reply token on an accepted wake", () => {
+  const token = "A".repeat(43);
+  const message = buildChatFcmMessage({
+    wakeId: "w1",
+    recipientId: "u1",
+    conversationId: "c1",
+    kind: "CHAT_CONNECTED",
+    token: "test-device",
+    sender: "Amina",
+    preview: "On my way",
+  }, token) as { data: Record<string, string> };
+  assertEquals(message.data.replyToken, token);
+  assertEquals(message.data.sender, "Amina");
+  assertEquals(message.data.preview, "On my way");
+});
+
+Deno.test("a delivery missing sender or preview is not usable", async () => {
+  const base = {
+    wakeId: "w1",
+    recipientId: "u1",
+    conversationId: "c1",
+    kind: "CHAT_CONNECTED",
+    token: "test-device",
+  };
+  for (const broken of [
+    base,
+    { ...base, sender: "", preview: "hi" },
+    { ...base, sender: "Amina" },
+    { ...base, sender: "Amina", preview: "" },
+    { ...base, sender: "A".repeat(65), preview: "hi" },
+    { ...base, sender: "Amina", preview: "x".repeat(201) },
+  ]) {
+    const calls: string[] = [];
+    const admin: ChatWakeAdmin = {
+      rpc(name) {
+        calls.push(name);
+        if (name === "findback_chat_external_wake_delivery") {
+          return Promise.resolve({ data: broken, error: null });
+        }
+        if (name === "findback_finish_chat_external_wake") {
+          return Promise.resolve({ data: true, error: null });
+        }
+        return Promise.resolve({ data: null, error: null });
+      },
+      from() {
+        throw new Error("unexpected table access");
+      },
+    };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = () => {
+      throw new Error("a malformed delivery must not reach FCM");
+    };
+    let disposition: string;
+    try {
+      disposition = await deliverClaimedChatWake(
+        admin,
+        "test-project",
+        "{}",
+        { wake_id: "w1", device_id: "d1", claim_token: "claim" },
+        { token: "test-only-access" },
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    // Malformed stays retryable, and no reply token was ever minted for it.
+    assertEquals(disposition, "RETRY");
+    assert(!calls.includes("findback_chat_issue_reply_token"));
+  }
 });
 
 Deno.test("a failed chat wake stores FCM's status and answer instead of a silent RETRY", async () => {
@@ -218,6 +314,8 @@ Deno.test("a failed chat wake stores FCM's status and answer instead of a silent
     conversationId: "c1",
     kind: "CHAT_CONNECTED",
     token: "test-device",
+    sender: "Amina",
+    preview: "On my way",
   };
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const admin: ChatWakeAdmin = {
@@ -268,6 +366,126 @@ Deno.test("a failed chat wake stores FCM's status and answer instead of a silent
     finish.args.p_error,
     '{"error":{"code":500,"message":"Internal error encountered."}}',
   );
+});
+
+Deno.test("an accepted chat wake mints one hashed reply token and ships it", async () => {
+  const deliveryRow = {
+    wakeId: "w1",
+    recipientId: "u1",
+    conversationId: "c1",
+    kind: "CHAT_CONNECTED",
+    token: "test-device",
+    sender: "Amina",
+    preview: "On my way",
+  };
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const admin: ChatWakeAdmin = {
+    rpc(name, args) {
+      calls.push({ name, args: args ?? {} });
+      if (name === "findback_chat_external_wake_delivery") {
+        return Promise.resolve({ data: deliveryRow, error: null });
+      }
+      if (name === "findback_chat_issue_reply_token") {
+        return Promise.resolve({ data: true, error: null });
+      }
+      if (name === "findback_finish_chat_external_wake") {
+        return Promise.resolve({ data: true, error: null });
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
+    from() {
+      throw new Error("unexpected table access");
+    },
+  };
+  const payloads: Array<{ data: Record<string, string> }> = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    assertEquals(new URL(new Request(input, init).url).hostname, "fcm.googleapis.com");
+    payloads.push((JSON.parse(String(init?.body)).message as { data: Record<string, string> }));
+    return Response.json({ name: "test-message" });
+  };
+  let disposition: string;
+  try {
+    disposition = await deliverClaimedChatWake(
+      admin,
+      "test-project",
+      "{}",
+      { wake_id: "w1", device_id: "d1", claim_token: "claim" },
+      { token: "test-only-access" },
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assertEquals(disposition, "SENT");
+  const mint = calls.find((call) => call.name === "findback_chat_issue_reply_token");
+  assert(mint, "an accepted wake asks for a reply token");
+  assertEquals(mint.args.p_wake_id, "w1");
+  assertEquals(mint.args.p_device_id, "d1");
+  assertEquals(mint.args.p_claim_token, "claim");
+  const hash = String(mint.args.p_token_hash);
+  assert(/^[0-9a-f]{64}$/.test(hash), "only a SHA-256 hex hash is sent to the database");
+  assertEquals(payloads.length, 1, "the wake was sent once");
+  const data = payloads[0]!.data;
+  const token = data.replyToken;
+  assert(typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token), "43-char base64url token");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const expected = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  assertEquals(hash, expected, "the payload token is the hash that was minted");
+  assertEquals(data.sender, "Amina");
+  assertEquals(data.preview, "On my way");
+});
+
+Deno.test("a chat request wakes the recipient with no content and no reply token", async () => {
+  const deliveryRow = {
+    wakeId: "w2",
+    recipientId: "u1",
+    conversationId: "c1",
+    kind: "CHAT_REQUEST",
+    token: "test-device",
+    sender: "Amina",
+    preview: "Hi, is this yours?",
+  };
+  const calls: string[] = [];
+  const admin: ChatWakeAdmin = {
+    rpc(name) {
+      calls.push(name);
+      if (name === "findback_chat_external_wake_delivery") {
+        return Promise.resolve({ data: deliveryRow, error: null });
+      }
+      if (name === "findback_finish_chat_external_wake") {
+        return Promise.resolve({ data: true, error: null });
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
+    from() {
+      throw new Error("unexpected table access");
+    },
+  };
+  const payloads: Array<{ data: Record<string, string> }> = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_input, init) => {
+    payloads.push((JSON.parse(String(init?.body)).message as { data: Record<string, string> }));
+    return Response.json({ name: "test-message" });
+  };
+  try {
+    await deliverClaimedChatWake(
+      admin,
+      "test-project",
+      "{}",
+      { wake_id: "w2", device_id: "d1", claim_token: "claim" },
+      { token: "test-only-access" },
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert(!calls.includes("findback_chat_issue_reply_token"), "a request never mints a reply token");
+  assertEquals(payloads.length, 1, "the request wake was sent");
+  assertEquals(Object.keys(payloads[0]!.data).sort(), [
+    "conversationId",
+    "notificationId",
+    "recipientId",
+    "type",
+  ]);
 });
 
 Deno.test("planDispatchOutcomes retires delivered, device-less and terminal-failure rows", () => {

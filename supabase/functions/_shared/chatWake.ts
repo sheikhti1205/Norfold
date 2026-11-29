@@ -9,9 +9,15 @@
  *
  * The queue, lease and eligibility rules stay in SQL
  * (`20261027030000_chat_external_wake.sql`); this module only performs the FCM
- * step and writes the disposition back. Payloads are data-only and
- * content-free: a wake carries ids and a kind, never a message body.
+ * step and writes the disposition back. Payloads are data-only. An accepted
+ * CHAT_CONNECTED wake carries the sender and a one-line preview so the shade can
+ * show who wrote and what they said, plus a single-use reply token so the
+ * recipient can answer without opening the app. A CHAT_REQUEST (first approach
+ * from a stranger) stays content-free: nothing of it is shipped before
+ * acceptance.
  */
+
+import { generateReplyToken, hashToken } from "./replyTokens.ts";
 
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -35,7 +41,15 @@ export interface ChatWakeDelivery {
   conversationId: string;
   kind: "CHAT_REQUEST" | "CHAT_CONNECTED";
   token: string;
+  /** Sender name for the recipient's view: 1-64 characters. */
+  sender: string;
+  /** One-line message text, 1-200 characters; a kind for a non-TEXT message. */
+  preview: string;
 }
+
+/** Bounds the notification shade can render; the SQL emits within them. */
+const SENDER_MAX = 64;
+const PREVIEW_MAX = 200;
 
 export type ChatDisposition = "SENT" | "SUPPRESSED" | "INVALID" | "RETRY";
 
@@ -170,20 +184,72 @@ export function describeFcmFailure(result: FcmSendResult, token?: string): strin
   return detail ? `${head} ${detail}`.slice(0, DIAGNOSTIC_LIMIT) : head;
 }
 
-/** Data-only, content-free; a stable wake ID supports collapse/native dedupe. */
-export function buildChatFcmMessage(delivery: ChatWakeDelivery): Record<string, unknown> {
+/** True when one delivery row carries every field the FCM payload needs. */
+export function isUsableChatDelivery(value: Record<string, unknown>, wakeId: string): boolean {
+  const kindOk = value.kind === "CHAT_REQUEST" || value.kind === "CHAT_CONNECTED";
+  return (
+    value.wakeId === wakeId &&
+    typeof value.recipientId === "string" &&
+    typeof value.conversationId === "string" &&
+    typeof value.token === "string" &&
+    kindOk &&
+    typeof value.sender === "string" &&
+    value.sender.length >= 1 &&
+    value.sender.length <= SENDER_MAX &&
+    typeof value.preview === "string" &&
+    value.preview.length >= 1 &&
+    value.preview.length <= PREVIEW_MAX
+  );
+}
+
+/** Data-only; a stable wake ID supports collapse/native dedupe. */
+export function buildChatFcmMessage(
+  delivery: ChatWakeDelivery,
+  replyToken?: string,
+): Record<string, unknown> {
+  const data: Record<string, string> = {
+    type: delivery.kind,
+    recipientId: delivery.recipientId,
+    conversationId: delivery.conversationId,
+    notificationId: delivery.wakeId,
+  };
+  // Content before acceptance is not shipped: a first approach from a stranger
+  // stays ids-only whatever the delivery reader returned.
+  if (delivery.kind === "CHAT_CONNECTED") {
+    data.sender = delivery.sender;
+    data.preview = delivery.preview;
+    if (replyToken) data.replyToken = replyToken;
+  }
   return {
     token: delivery.token,
-    data: {
-      type: delivery.kind,
-      recipientId: delivery.recipientId,
-      conversationId: delivery.conversationId,
-      notificationId: delivery.wakeId,
-    },
+    data,
     // High priority: a chat wake must not wait for a Doze maintenance window,
     // which is exactly what "normal" permits.
     android: { priority: "high", ttl: "86400s", collapse_key: delivery.wakeId },
   };
+}
+
+/**
+ * Mint and hash one single-use reply token for a claimed wake. Returns the raw
+ * value for the FCM payload, or undefined when the database refused or could
+ * not answer. Never throws: a wake without a reply action still carries its
+ * content, and failing the whole delivery over a missing token would cost the
+ * recipient the message itself.
+ */
+async function issueReplyToken(admin: ChatWakeAdmin, claim: ChatClaim): Promise<string | undefined> {
+  try {
+    const raw = generateReplyToken();
+    const issued = await admin.rpc("findback_chat_issue_reply_token", {
+      p_wake_id: claim.wake_id,
+      p_device_id: claim.device_id,
+      p_claim_token: claim.claim_token,
+      p_token_hash: await hashToken(raw),
+    });
+    if (issued.error || issued.data !== true) return undefined;
+    return raw;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -220,15 +286,7 @@ export async function deliverClaimedChatWake(
       disposition = "SUPPRESSED";
     } else {
       const value = result.data as Record<string, unknown>;
-      if (
-        value.wakeId !== claim.wake_id ||
-        typeof value.recipientId !== "string" ||
-        typeof value.conversationId !== "string" ||
-        typeof value.token !== "string" ||
-        (value.kind !== "CHAT_REQUEST" && value.kind !== "CHAT_CONNECTED")
-      ) {
-        fail("malformed");
-      }
+      if (!isUsableChatDelivery(value, claim.wake_id)) fail("malformed");
       delivery = value as unknown as ChatWakeDelivery;
       const deviceToken = delivery.token;
       if (!tokenCache?.token) {
@@ -254,10 +312,20 @@ export async function deliverClaimedChatWake(
       } else if (JSON.stringify(recheck.data) !== JSON.stringify(value)) {
         fail("eligibility");
       } else {
+        // The notification the recipient can answer from. Minted only for an
+        // accepted wake and only after the recheck, so no token exists for a
+        // wake that was just suppressed. Only the hash reaches the database and
+        // only the raw value reaches the device; neither is ever logged.
+        // A mint refusal (or a retried wake, whose row already holds another
+        // hash) simply means this notification has no reply action: the content
+        // still goes out rather than the whole wake being failed over it.
+        const replyToken = delivery.kind === "CHAT_CONNECTED"
+          ? await issueReplyToken(admin, claim)
+          : undefined;
         const sent = await sendFcm(
           projectId,
           accessToken,
-          buildChatFcmMessage(delivery),
+          buildChatFcmMessage(delivery, replyToken),
           AbortSignal.timeout(30_000),
         );
         fcmStatus = sent.status;

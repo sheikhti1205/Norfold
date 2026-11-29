@@ -59,6 +59,10 @@ on:
         description: "Deploy the chat-wake Edge Function (P11 migrations required)"
         type: boolean
         default: false
+      deploy_chat_reply:
+        description: "Deploy the chat-reply Edge Function (after 20261128210000 chat reply tokens)"
+        type: boolean
+        default: false
       deploy_chat_media:
         description: "Deploy the chat-media gateway Edge Function"
         type: boolean
@@ -274,6 +278,16 @@ jobs:
           # check would only duplicate that. Deploy only after
           # 20261102120000_p11_authority_closure (message-scoped claim) is live.
           supabase functions deploy chat-wake --no-verify-jwt --yes
+      - name: Deploy chat-reply
+        if: inputs.deploy_chat_reply
+        run: |
+          supabase link --project-ref "$PROJECT_REF"
+          # Device-facing, server-to-server: the notification-shade reply
+          # presents a single-use token minted for one claimed chat wake, never a
+          # Supabase session, so the gateway JWT check would reject the only
+          # caller. Deploy only after 20261128210000 (token table + consume RPC)
+          # is live; before that every reply fails closed.
+          supabase functions deploy chat-reply --no-verify-jwt --yes
       # NOTE: delete-account is intentionally NOT deployed by this workflow.
       # No delete-account pattern exists here or elsewhere in CI; it deploys
       # separately, by hand, after explicit auth review.

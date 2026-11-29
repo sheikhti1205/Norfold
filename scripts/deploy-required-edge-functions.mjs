@@ -7,6 +7,9 @@
  *   - Deploys ONLY the required production set, in order:
  *       reply-comment        → --no-verify-jwt
  *       push-dispatch        → --no-verify-jwt   (after push-config PASS)
+ *       chat-wake            → --no-verify-jwt   (after P11 closure)
+ *       chat-reply           → --no-verify-jwt   (after the chat reply-token
+ *                                                 migration 20261128210000)
  *       cleanup-comment-media→ --no-verify-jwt   (ONLY after migration
  *                                                20261102220000 is live)
  *       delete-account       → JWT verify ON (no flag; gateway-enforced AND
@@ -68,6 +71,13 @@ export const REQUIRED_FUNCTIONS = [
   {
     name: "chat-wake", verifyJwt: false,
     requiresMigrationsLive: "20261102120000",
+  },
+  {
+    // The notification-shade reply consumes the token mint table from
+    // 20261128210000; before that the RPC does not exist and every reply would
+    // fail closed.
+    name: "chat-reply", verifyJwt: false,
+    requiresMigrationsLive: "20261128210000",
   },
   {
     name: "cleanup-comment-media",

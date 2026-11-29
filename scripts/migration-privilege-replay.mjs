@@ -59,8 +59,16 @@ function script(statements, names) {
 -- it is not a superuser and cannot bypass row security.
 create role ${ROLE} login nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
 grant usage, create on schema public to ${ROLE};
--- Ownership, not privilege, is what CREATE OR REPLACE and REVOKE require, so
--- the role takes the objects this migration replaces (rolled back below).
+-- Ownership, not privilege, is what CREATE OR REPLACE, ALTER TABLE ... ENABLE
+-- ROW LEVEL SECURITY, REVOKE and COMMENT require, so the role takes the objects
+-- this migration replaces (rolled back below).
+--
+-- Tables are handed over too. Hosted postgres owns every table in `public`, so a
+-- migration that creates a table and then enables RLS, revokes the default
+-- anon/authenticated grants or comments on it is accepted in production. Without
+-- this hand-off the replay role did not own the table an earlier apply had
+-- already created, and the same bytes were refused with 42501 — a harness gap,
+-- not a production risk. Sequences and views are deliberately not covered.
 do $replay$ declare r record; begin
  for r in select p.proname as name, pg_catalog.pg_get_function_identity_arguments(p.oid) as args
   from pg_catalog.pg_proc p
@@ -68,6 +76,12 @@ do $replay$ declare r record; begin
    and p.proname=any(array[${owned}]::text[])
  loop
   execute pg_catalog.format('alter function public.%I(%s) owner to %I', r.name, r.args, '${ROLE}');
+ end loop;
+ for r in select c.relname as name
+  from pg_catalog.pg_class c
+  where c.relnamespace='public'::pg_catalog.regnamespace and c.relkind in ('r','p')
+ loop
+  execute pg_catalog.format('alter table public.%I owner to %I', r.name, '${ROLE}');
  end loop;
 end $replay$;
 set local role ${ROLE};

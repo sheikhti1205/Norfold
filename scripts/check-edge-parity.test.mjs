@@ -34,6 +34,7 @@ import {
 
 const FIXTURE_SOURCE = {
   "chat-media": "chat-media source v1",
+  "chat-reply": "chat-reply source v1",
   "chat-wake": "chat-wake source v1",
   "cleanup-chat-files": "cleanup-chat-files source v1",
   "cleanup-chat-media": "cleanup-chat-media source v1",
@@ -89,6 +90,7 @@ describe("check-edge-parity fixtures", () => {
   it("covers every deployed edge function", () => {
     assert.deepEqual([...EDGE_FUNCTIONS].sort(), [
       "chat-media",
+      "chat-reply",
       "chat-wake",
       "cleanup-chat-files",
       "cleanup-chat-media",

@@ -17,9 +17,10 @@
  *     so a block, an unsent message, a declined request or a disabled push
  *     preference suppresses the wake even after it was queued.
  *
- * The payload is data-only and content-free: ids and a kind, never a message
- * body. A failure here never fails the send that triggered it — the scheduled
- * lane still drains the queue.
+ * The payload is data-only. An accepted CHAT_CONNECTED wake names the sender,
+ * previews the message and carries a single-use reply token; a CHAT_REQUEST (a
+ * first approach from a stranger) stays ids-and-kind. A failure here never fails
+ * the send that triggered it — the scheduled lane still drains the queue.
  *
  * Required function environment (set with `supabase secrets set`):
  * - `FIREBASE_SERVICE_ACCOUNT_JSON`, `FCM_PROJECT_ID` — the same dedicated

@@ -39,7 +39,7 @@ describe("deploy-required-edge-functions plan", () => {
   it("orders the current production set without the retired server assistant", () => {
     assert.deepEqual(
       REQUIRED_FUNCTIONS.map((f) => f.name),
-      ["reply-comment", "push-dispatch", "cleanup-report-media", "chat-wake", "cleanup-comment-media", "delete-account"],
+      ["reply-comment", "push-dispatch", "cleanup-report-media", "chat-wake", "chat-reply", "cleanup-comment-media", "delete-account"],
     );
   });
 

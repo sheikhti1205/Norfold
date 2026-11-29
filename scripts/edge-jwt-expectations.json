@@ -30,6 +30,27 @@
         }
       ]
     },
+    "chat-reply": {
+      "verifyJwt": false,
+      "status": "DERIVED",
+      "evidence": [
+        {
+          "class": "source-auth",
+          "source": "supabase/functions/chat-reply/index.ts",
+          "detail": "\"Deploy with `--no-verify-jwt`; the token is the sole credential. No Supabase session, no user id parameter.\" The sole authorization is a single-use, hashed reply token minted for one claimed chat wake."
+        },
+        {
+          "class": "caller",
+          "source": "supabase/functions/_shared/chatWake.ts",
+          "detail": "deliverClaimedChatWake mints the raw token for an accepted CHAT_CONNECTED wake and puts it in the FCM data field `replyToken`; the database holds only its SHA-256 hash, and the device that received the notification posts it back with no session."
+        },
+        {
+          "class": "deploy",
+          "source": ".github/workflows/backend-deploy.yml",
+          "detail": "supabase functions deploy chat-reply --no-verify-jwt --yes"
+        }
+      ]
+    },
     "chat-wake": {
       "verifyJwt": false,
       "status": "DERIVED",

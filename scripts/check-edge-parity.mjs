@@ -99,6 +99,7 @@ const REPO_ROOT = resolve(HERE, "..");
 
 export const EDGE_FUNCTIONS = [
   "chat-media",
+  "chat-reply",
   "chat-wake",
   "cleanup-chat-files",
   "cleanup-chat-media",
