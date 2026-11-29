@@ -10,7 +10,7 @@ import { openPlatformMessagingHistory, purgePlatformMessagingAccount, type Platf
 import { beginMessagingAccountDeletion } from "./scopedMediaBytes";
 import { createSupabaseMessagingSession } from "./supabaseSession";
 import { isUuid, uuid } from "./validation";
-import { markConversationPainted, markHintReceived } from "./latency";
+import { markConversationPainted, markHintReceived, markHintRoute } from "./latency";
 import { mergeRefresh, ticketFor, type RefreshMode, type RefreshTicket } from "./refreshTicket";
 import { MESSAGING_SEND_DEADLINE_MS, type MessagingPreferences } from "./session";
 import { onRealtime } from "../realtime";
@@ -898,6 +898,11 @@ function attachResume(owner: Owner): () => void {
     const hinted = typeof payload.conversationId === "string" ? payload.conversationId : undefined;
     markHintReceived(hinted);
     const target = conversationTarget(owner, hinted);
+    // One stamp from the routing decision: a known conversation is acted on
+    // directly, anything else falls through to the account-wide pass. A
+    // dispatch with no arrival of its own (the synthetic catch-up) leaves a
+    // mismatched earlier entry alone; push never reaches this handler.
+    markHintRoute(target !== undefined ? "direct" : "wide", hinted);
     // A hint does not wait for the running pass to finish its outbox, mailbox,
     // media and reload work: that pass may be parked anywhere. The hint-started
     // receive paints the named thread now, whether or not a pass is running,

@@ -455,6 +455,29 @@ describe("Auth session lifetime within the same account",()=>{
     expect(boundary.handles).toHaveLength(1);
     expect(requestLog[0]).toBe("REGISTER");
   });
+  /**
+   * The inbox handler writes the arrival before its identity guard; the runtime
+   * is the routing decision that says what happened to it next. Both the record
+   * and the stamp run inside the hint's own call, so this test never waits on a
+   * pass or a timer to read the route.
+   */
+  it("stamps a routed hint's arrival with the lane it was given", async () => {
+    const latency = await import("./latency");
+    runtime.setMessagingAccount(A, id(11));
+    await waitForState((state) => state.status === "ready");
+    expect(runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV]).toBeDefined();
+
+    // Exactly what the private inbox handler writes before dispatching.
+    latency.recordHintArrival(CONV, "joined");
+    await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7801) });
+    expect(latency.recentHintArrivals().at(-1)?.route).toBe("direct");
+
+    // A hint naming no conversation this account knows falls through to the
+    // account-wide lane.
+    latency.recordHintArrival(null, "joined");
+    await emitChatHint({ accountId: A, invalidate: true, messageId: id(7802) });
+    expect(latency.recentHintArrivals().at(-1)?.route).toBe("wide");
+  });
   it("cancels late enrollment on same-account replacement without sending old REGISTER", async () => {
     enrollmentGate = deferred();
     runtime.setMessagingAccount(A, id(11));

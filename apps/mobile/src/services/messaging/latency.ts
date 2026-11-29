@@ -36,7 +36,7 @@ export interface ChatHintArrival {
   conversationId: string | null;
   /** Inbox channel status when the hint reached the handler, or null. */
   channelStatus: string | null;
-  /** Acted-on route; unknown at arrival, so recorded as null. */
+  /** Route the router actually took; null until routing, unknown at arrival. */
   route: ChatHintRoute | null;
 }
 
@@ -127,7 +127,44 @@ export function resetHintArrivals(): void {
   arrivals.length = 0;
 }
 
+/**
+ * Stamp the route onto the newest arrival, once, from the routing decision.
+ * `conversationId` must be the id this dispatch named (null for none): it keeps
+ * a later account-wide dispatch from mis-stamping an earlier arrival that was
+ * fenced before it could be routed. An arrival nothing routed keeps null.
+ */
+export function markHintRoute(route: ChatHintRoute, conversationId: string | null | undefined): void {
+  const arrival = arrivals[arrivals.length - 1];
+  if (!arrival || arrival.route !== null) return;
+  const hinted = typeof conversationId === "string" && conversationId.length > 0 ? conversationId : null;
+  if (arrival.conversationId !== hinted) return;
+  arrival.route = route;
+}
+
 /** Most recent arrivals, oldest first. A copy: callers cannot mutate the buffer. */
 export function recentHintArrivals(): readonly ChatHintArrival[] {
   return arrivals.slice();
 }
+
+/**
+ * Debug surface for an attached devtools session. The installed app is a
+ * bundled WebView, so a console cannot import this module; the rings are
+ * reachable through one read-only, non-enumerable global instead. It holds no
+ * data of its own and exposes only the same copies the exports return.
+ */
+function installLatencyDebugGlobal(): void {
+  if (typeof globalThis === "undefined") return;
+  Object.defineProperty(globalThis, "__norfoldLatency", {
+    value: Object.freeze({
+      samples: recentLatencySamples,
+      arrivals: recentHintArrivals,
+    }),
+    enumerable: false,
+    // Redefinable so a fresh module evaluation (tests, fast refresh) replaces
+    // the bag instead of throwing on the already-installed one.
+    configurable: true,
+    writable: false,
+  });
+}
+
+installLatencyDebugGlobal();
