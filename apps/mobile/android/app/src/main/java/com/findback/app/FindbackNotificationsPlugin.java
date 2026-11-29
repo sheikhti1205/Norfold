@@ -66,19 +66,31 @@ public class FindbackNotificationsPlugin extends Plugin {
     }
 
     /**
-     * The router path JS is showing right now.
+     * The conversations JS can actually see right now: the router's thread and
+     * any open dock window, with a modal layer over them removing both.
      *
      * The FCM service cannot read the WebView from its own thread, so this is
-     * the only route signal it trusts when deciding whether an incoming chat is
-     * already on screen. An absent or empty route means "no specific screen".
+     * the only presence signal it trusts when deciding whether an incoming chat
+     * is already on screen. An absent, empty or malformed report means "no
+     * specific screen", which presents the notification instead of hiding it.
      *
      * Presence only: reaching a conversation says what is visible, never what
      * was read. Dismissal follows the read path below, so entering a screen
      * cannot clear a notification for a message nobody has seen yet.
      */
     @PluginMethod
-    public void setActiveRoute(PluginCall call) {
-        call.resolve(new JSObject().put("route", PushPresence.setRoute(call.getString("route", ""))));
+    public void setVisibleChats(PluginCall call) {
+        JSArray ids = call.getArray("conversationIds");
+        List<String> reported = new ArrayList<>();
+        if (ids != null) {
+            for (int index = 0; index < ids.length(); index++) {
+                // A malformed slot reports nothing of its own; the rest stand.
+                try { reported.add(ids.getString(index)); } catch (Exception ignored) { }
+            }
+        }
+        JSArray stored = new JSArray();
+        for (String id : PushPresence.setVisible(reported)) stored.put(id);
+        call.resolve(new JSObject().put("conversationIds", stored));
     }
 
     /**

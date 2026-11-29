@@ -1,53 +1,62 @@
 package com.findback.app.push
 
 /**
- * Which screen the SPA is actually showing.
+ * Which conversations the SPA is actually showing.
  *
  * The FCM thread must never read `WebView.url` (the WebView is not thread
- * safe), so JS reports the router's visible path here through the
+ * safe), so JS reports the visible conversations here through the
  * `FindbackNotifications` plugin. "Foreground" alone means "some Norfold screen
  * is open", which is too coarse: only the pushed conversation itself being on
  * screen may suppress its notification.
  *
- * The matching is a pure function of (route, conversation, foreground) so it is
- * exercised on the JVM without an Android runtime.
+ * A report is a visibility fact, never a read. JS decides what is visible from
+ * the router, the dock and the modal layer on top of them, and anything unknown
+ * - malformed, foreign, stale or simply absent - fails open to "nothing
+ * visible", so a report can only ever present a notification, never hide one
+ * the reader cannot see. Dismissal stays in the read path.
+ *
+ * The matching is a pure function of (visible ids, conversation, foreground) so
+ * it is exercised on the JVM without an Android runtime.
  */
 object PushPresence {
-    /** Longer than any real route; a value this long is not a route we trust. */
-    private const val MAX_ROUTE = 512
+    /** An id list longer than this is not a report we trust. */
+    private const val MAX_VISIBLE = 16
 
     /**
-     * Latest reported path (`/chats/<id>`, `/posts/<id>`, `/`, …). Empty means
-     * "no specific screen is known", which never suppresses a notification.
+     * Conversations the visible screen is showing: the router's thread and, at
+     * most, one open dock window. Empty means "no specific conversation is
+     * visible", which never suppresses a notification.
      */
     @Volatile
-    var activeRoute: String = ""
+    var visibleConversations: List<String> = emptyList()
         private set
 
     /**
-     * Stores the path JS reported and returns what was stored. Anything that is
-     * not a rooted path fails open to "unknown": a malformed report must not be
-     * able to hide a push.
+     * Stores the ids JS reported and returns what was stored. Entries are
+     * trimmed and lowercased, anything that is not a conversation id is dropped,
+     * duplicates are folded, and an absurdly long list is cut. Every rejected
+     * value simply stops suppressing.
      */
-    @JvmStatic fun setRoute(value: String?): String {
-        val trimmed = value?.trim().orEmpty()
-        activeRoute = if (trimmed.startsWith("/") && trimmed.length <= MAX_ROUTE) trimmed else ""
-        return activeRoute
+    @JvmStatic fun setVisible(values: List<String>?): List<String> {
+        val cleaned = values.orEmpty()
+            .map { it.trim().lowercase() }
+            .filter { ChatPushData.isUuid(it) }
+            .distinct()
+            .take(MAX_VISIBLE)
+        visibleConversations = cleaned
+        return cleaned
     }
 
     /**
      * True only when the foreground app is showing exactly this conversation.
      *
-     * Exact path equality, never a prefix: `/chats/ab` says nothing about the
-     * conversation `/chats/abc`, and a query or fragment after the exact path
-     * does not change which screen is visible. A background app, an unknown
-     * route or an empty conversation id never suppresses.
+     * Exact id equality, never a prefix. A background app, an empty report or an
+     * empty conversation id never suppresses.
      */
-    @JvmStatic fun isChatOpen(route: String?, conversationId: String?, foreground: Boolean): Boolean {
+    @JvmStatic fun isChatOpen(visible: List<String>?, conversationId: String?, foreground: Boolean): Boolean {
         if (!foreground) return false
-        val conversation = conversationId?.trim().orEmpty()
-        if (conversation.isEmpty()) return false
-        val path = route?.trim().orEmpty().substringBefore('?').substringBefore('#')
-        return path == "/chats/$conversation"
+        val conversation = conversationId?.trim()?.lowercase().orEmpty()
+        if (!ChatPushData.isUuid(conversation)) return false
+        return visible.orEmpty().any { it == conversation }
     }
 }

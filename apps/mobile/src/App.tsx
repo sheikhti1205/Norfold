@@ -31,7 +31,9 @@ import { About } from "./screens/About";
 import { UpdatePrompt } from "./components/UpdatePrompt";
 import { DesktopNotifications } from "./components/DesktopNotifications";
 import { NativeUpdateLifecycle } from "./services/updates/nativeRuntime";
-import { reportActiveRoute } from "./services/pushRuntime";
+import { chatConversationFromPath, reportVisibleChats } from "./services/pushRuntime";
+import { modalLayerCount, subscribeModalLayers } from "./hooks/modalLayers";
+import { subscribeChatDock, visibleDockConversation } from "./components/chatDock";
 import { MyPosts } from "./screens/MyPosts";
 import { EditReport } from "./screens/EditReport";
 import { SavedReports } from "./screens/SavedReports";
@@ -161,11 +163,32 @@ function AppRouteTree() {
     if (user && peekAuthReturnTo() === `${location.pathname}${location.search}${location.hash}`) clearAuthReturnTo();
   }, [user, location.pathname, location.search, location.hash]);
   // Native chat pushes may suppress their notification only when the pushed
-  // conversation is the visible screen. The FCM service cannot read the
-  // WebView, so this one effect is the app's route signal; it reports on mount
-  // and on every path change, and the adapter makes it a no-op off-native.
+  // conversation is the one screen the reader can actually see. The FCM service
+  // cannot read the WebView, so this effect is the app's only visibility signal.
+  // It reports the router's thread and any open dock window, reports nothing
+  // while a modal layer covers them (a sheet, dialog, lightbox or menu is what
+  // the reader is looking at, so the message must be presented rather than
+  // silently suppressed), and re-reports whenever the app, a layer or the dock
+  // changes. Native forgets the set when the activity stops, so a backgrounded
+  // WebView can never leave a stale screen suppressing. The adapter makes the
+  // whole report a no-op off-native.
   useEffect(() => {
-    void reportActiveRoute(location.pathname);
+    const report = () => {
+      void reportVisibleChats({
+        route: chatConversationFromPath(location.pathname),
+        docked: visibleDockConversation(),
+        covered: modalLayerCount() > 0,
+      });
+    };
+    report();
+    document.addEventListener("visibilitychange", report);
+    const offLayers = subscribeModalLayers(report);
+    const offDock = subscribeChatDock(report);
+    return () => {
+      document.removeEventListener("visibilitychange", report);
+      offLayers();
+      offDock();
+    };
   }, [location.pathname]);
   const reportPath = REPORT_PATH.test(location.pathname);
   const lastPage = useRef<{ location: Location; viewerId: string } | null>(null);

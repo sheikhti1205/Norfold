@@ -68,6 +68,25 @@ function subscribe(listener: Listener) {
   return () => { listeners.delete(listener); };
 }
 
+/**
+ * The conversation a docked window is showing right now, or null.
+ *
+ * A window is a thread the reader can see only while it is open, the rail is not
+ * tucked to its resting circle, the dock is not closed for this visit, and the
+ * document is visible. A minimized head, the picker or a hidden WebView shows no
+ * thread, so nothing may be suppressed on its behalf.
+ */
+export function visibleDockConversation(): string | null {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return null;
+  if (!state || state.closed || state.tucked) return null;
+  return state.entries.find((entry) => entry.phase === "open" && entry.conversationId)?.conversationId ?? null;
+}
+
+/** Observe the dock store for the presence report; it never changes a window. */
+export function subscribeChatDock(listener: () => void): () => void {
+  return subscribe(listener);
+}
+
 /** No window is ever painted during a server render. */
 function serverCurrent() {
   return null;

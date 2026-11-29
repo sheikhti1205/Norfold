@@ -52,12 +52,15 @@ export interface PushAdapter {
   /** Android cached admission only; called by the canonical auth/push owner. */
   setChatAccount?(accountId: string | null): Promise<void>;
   /**
-   * Android: the route the SPA is showing. The FCM service cannot read the
+   * Android: the conversations the reader can see right now — the router's
+   * thread and any open dock window, already filtered for document visibility
+   * and for a modal layer covering the thread. The FCM service cannot read the
    * WebView off the UI thread, so this is the only signal that lets it tell the
-   * conversation on screen from the rest of a foregrounded app. Inert
-   * off-native, where nothing is presented natively anyway.
+   * conversation on screen from the rest of a foregrounded app. An empty list
+   * suppresses nothing, and presence never says what was read. Inert off-native,
+   * where nothing is presented natively anyway.
    */
-  setActiveRoute?(route: string): Promise<void>;
+  setVisibleChats?(conversationIds: readonly string[]): Promise<void>;
   takeChatTap?(accountId: string): Promise<unknown>;
   acknowledgeChatTap?(accountId: string, notificationId: string): Promise<void>;
   onChatTap?(cb: () => void): Promise<() => void>;
@@ -330,7 +333,7 @@ export function createCapacitorPushAdapter(): PushAdapter {
       openSettings(): Promise<void>;
       isPushConfigured(): Promise<{ configured?: boolean }>;
       setChatAccount(options: { accountId: string | null }): Promise<void>;
-      setActiveRoute(options: { route: string }): Promise<{ route?: string }>;
+      setVisibleChats(options: { conversationIds: string[] }): Promise<{ conversationIds?: string[] }>;
       takeChatTap(options: { accountId: string }): Promise<{ data?: unknown }>;
       acknowledgeChatTap(options: { accountId: string; notificationId: string }): Promise<void>;
       presentedChatNotifications(options: { accountId: string; conversationId: string }): Promise<unknown>;
@@ -356,8 +359,10 @@ export function createCapacitorPushAdapter(): PushAdapter {
     async setChatAccount(accountId) {
       if (native() && platform() === "android") await settingsPlugin().setChatAccount({ accountId });
     },
-    async setActiveRoute(route) {
-      if (native() && platform() === "android") await settingsPlugin().setActiveRoute({ route });
+    async setVisibleChats(conversationIds) {
+      if (native() && platform() === "android") {
+        await settingsPlugin().setVisibleChats({ conversationIds: [...conversationIds] });
+      }
     },
     async takeChatTap(accountId) {
       if (!native() || platform() !== "android") return null;

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import com.findback.app.push.PushChannels
+import com.findback.app.push.PushPresence
 import org.maplibre.android.MapLibre
 
 /**
@@ -39,7 +40,12 @@ class FindbackApp : Application() {
 
                 override fun onActivityStopped(activity: Activity) {
                     startedActivities = (startedActivities - 1).coerceAtLeast(0)
-                    if (startedActivities == 0) foreground = false
+                    if (startedActivities != 0) return
+                    foreground = false
+                    // What the WebView last reported is not on screen any more.
+                    // A backgrounded app must never suppress its own wake, and
+                    // the report the WebView owes on resume is what restores it.
+                    PushPresence.setVisible(emptyList())
                 }
 
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}

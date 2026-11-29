@@ -10,10 +10,10 @@ import com.google.firebase.messaging.RemoteMessage
  * manifest) so data-only messages can be presented natively with a RemoteInput
  * reply action while still forwarding to the plugin when a bridge is alive.
  *
- * Chat: only the conversation that is actually on screen (foreground AND the
- * reported route is that conversation) skips presentation; JS is still told so
- * the open thread refreshes. Any other screen, or a backgrounded app, posts the
- * notification.
+ * Chat: only a conversation that is actually on screen - the app foreground and
+ * the WebView reporting that conversation as visible - skips presentation; JS is
+ * still told so the open thread refreshes. Any other screen, and a backgrounded
+ * app, posts the notification.
  *
  * Comment, like, dislike and the rest: always presented, wherever the app is,
  * and also forwarded when a bridge exists so the in-app Activity list and bell
@@ -28,7 +28,7 @@ class FindbackMessagingService : FirebaseMessagingService() {
             // "Already on screen", not merely "foreground": being elsewhere in
             // the app still needs a notification.
             val onScreen = PushPresence.isChatOpen(
-                PushPresence.activeRoute, chat.conversationId, FindbackApp.foreground)
+                PushPresence.visibleConversations, chat.conversationId, FindbackApp.foreground)
             try {
                 ChatPushState.deliver(this, chat, onScreen) { PushNotificationsPlugin.sendRemoteMessage(message) }
             } catch (_: Exception) { /* Cached admission/persistence failed: never forward or present. */ }
