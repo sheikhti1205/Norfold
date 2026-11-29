@@ -20,9 +20,15 @@ jobs:
     steps:
       # Full history so the PR/push range resolves; no secrets, no deps —
       # both scripts run on Node builtins + git only.
+      #
+      # Check out the pull request's head commit, never refs/pull/N/merge: that
+      # ref is a synthetic merge whose "Merge <sha> into <sha>" subject nobody
+      # wrote, and the commit-message range below would fail every pull request
+      # on it.
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v5
         with:
           node-version: 22
