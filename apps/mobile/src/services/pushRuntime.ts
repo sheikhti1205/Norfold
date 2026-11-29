@@ -36,28 +36,39 @@ export async function reportActiveRoute(route: string): Promise<void> {
  * A completed in-app read: clear this conversation's notification only while
  * the conversation has nothing left unread.
  *
- * `unreadRemaining` is the local conversation state after the read commit, not
- * a clock and not a message sequence. A conversation with a message still
- * unread keeps its notification no matter when that wake arrived, so a push for
- * N+1 cannot be cleared by a read that only reached N, and a legacy wake needs
- * no metadata to be dismissed. This is driven by the read itself - never by
- * route entry and never by app resume - and the chat route and the dock both
- * reach it through the same thread read, so neither surface can behave
- * differently.
+ * `unreadAfterCommit` reports the local conversation state after the read
+ * commit, not a clock and not a message sequence. A conversation with a message
+ * still unread keeps its notification no matter when that wake arrived, so a
+ * push for N+1 cannot be cleared by a read that only reached N, and a legacy
+ * wake needs no metadata to be dismissed. This is driven by the read itself -
+ * never by route entry and never by app resume - and the chat route and the
+ * dock both reach it through the same thread read, so neither surface can
+ * behave differently.
+ *
+ * The list of what is on the device is taken *before* the unread state is
+ * judged, so the snapshot is strictly older than the evidence. A notification
+ * posted after the snapshot is not in it and cannot be cancelled by this read,
+ * even when its message is not yet visible to the state read; the next
+ * completed read clears it. Account and generation are checked either side of
+ * every await.
  */
 export async function reportConversationRead(
   account: string,
   conversationId: string,
-  unreadRemaining: boolean,
+  unreadAfterCommit: () => Promise<boolean>,
 ): Promise<void> {
-  if (unreadRemaining) return;
   if (account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
   const epoch = generation;
+  const current = () => epoch === generation && account === accountId && ownerCurrent?.() && binding.isReady(account);
   try {
-    // One selection, taken once after the commit. A notification posted while
-    // this was being decided is not in it and is therefore never cancelled.
     const arrivals = await adapter.listChatNotifications?.(account, conversationId) ?? [];
-    if (epoch !== generation || account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
+    if (!current()) return;
+    // A state read that fails cannot prove the conversation is caught up, so
+    // the wake stays. This is the same fail-closed rule the decision uses for
+    // an unknown message position.
+    let unreadRemaining = true;
+    try { unreadRemaining = await unreadAfterCommit(); } catch { /* keep the wake */ }
+    if (!current()) return;
     const wakes = dismissibleAfterRead(arrivals, conversationId, unreadRemaining);
     if (wakes.length) await adapter.dismissChatNotifications?.(account, wakes);
   } catch {

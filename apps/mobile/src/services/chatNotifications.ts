@@ -6,10 +6,10 @@ export interface ChatNotificationArrival {
   conversationId: string;
 }
 
-/** The one local fact a dismissal decision reads: whether this conversation
- *  still has anything unread once the read has been committed. Mirrors the
- *  conversation index's unread rule, which is the same state the chat rail and
- *  the badge count from. */
+/** One local message, reduced to the facts the conversation index counts as
+ *  unread: a peer message, not read here, not unsent, positioned after the
+ *  read-through. Dismissal reads this same state so the shade and the unread
+ *  badge cannot disagree. */
 export interface ChatUnreadMessage {
   authorId: string;
   readLocally?: boolean;
@@ -43,8 +43,10 @@ export function parseChatNotificationArrivals(value: unknown): ChatNotificationA
  * commit did not reach. This is the conversation index's rule, applied to the
  * state as it stands *after* the commit.
  *
- * An unusable boundary fails closed: a conversation that cannot be shown to be
- * caught up keeps its notification.
+ * A message whose own position is unknown cannot be shown to be read, so it
+ * counts as unread: the notification stays rather than being cleared on a
+ * comparison that never happened. An unusable boundary fails closed the same
+ * way.
  */
 export function unreadAfterRead(
   messages: readonly ChatUnreadMessage[],
@@ -52,10 +54,14 @@ export function unreadAfterRead(
   throughSequence: number,
 ): boolean {
   if (!Number.isSafeInteger(throughSequence) || throughSequence < 0) return true;
-  return messages.some((message) => message.authorId !== accountId
-    && message.readLocally !== true
-    && message.unsentAt === undefined
-    && (message.server?.sequence ?? 0) > throughSequence);
+  return messages.some((message) => {
+    if (message.authorId === accountId || message.readLocally === true || message.unsentAt !== undefined) return false;
+    const sequence = message.server?.sequence;
+    // No usable position: keep the wake. A real message sequence is positive,
+    // so zero, a fraction and a missing field all mean "cannot prove read".
+    if (typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence <= 0) return true;
+    return sequence > throughSequence;
+  });
 }
 
 /**
@@ -64,9 +70,9 @@ export function unreadAfterRead(
  *
  * There is no time and no message sequence to compare. A conversation with
  * unread state keeps its notification no matter when it arrived, which is also
- * why a legacy wake with no metadata needs no special case. The caller takes
- * the list once, after the read commit, so a notification posted while this was
- * being decided is not in it and survives.
+ * why a legacy wake with no metadata needs no special case. The caller
+ * snapshots the list before it reads the unread state, so a wake posted while
+ * the decision is being made is not in the snapshot and survives.
  */
 export function dismissibleAfterRead(
   arrivals: readonly ChatNotificationArrival[],

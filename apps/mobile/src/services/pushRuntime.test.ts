@@ -194,6 +194,7 @@ describe("dismissing read notifications", () => {
   const CONVERSATION = "22222222-2222-4222-8222-222222222222";
   const WAKE = "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10";
   const OTHER_WAKE = "5b3d7e91-2c4f-4a8b-9d1e-6f0a2c4b8d31";
+  const NEW_WAKE = "c6e1a4d2-7f3b-4c8e-a5d9-1b2c3d4e5f60";
 
   async function bound() {
     const runtime = await import("./pushRuntime");
@@ -203,6 +204,24 @@ describe("dismissing read notifications", () => {
     return runtime;
   }
 
+  /** The unread state after the commit, as the screen would report it. */
+  const read = (unread: boolean) => async () => unread;
+
+  it("snapshots the device before judging unread, then cancels the intersection", async () => {
+    const { reportConversationRead } = await bound();
+    const order: string[] = [];
+    fake.adapter.listChatNotifications = vi.fn(async () => {
+      order.push("snapshot");
+      return [{ notificationId: WAKE, conversationId: CONVERSATION }];
+    });
+    fake.adapter.dismissChatNotifications = vi.fn(async () => { order.push("dismiss"); });
+    await reportConversationRead("A", CONVERSATION, async () => { order.push("unread"); return false; });
+    // The snapshot is strictly older than the evidence, so a wake posted while
+    // the decision is being made can never be part of it.
+    expect(order).toEqual(["snapshot", "unread", "dismiss"]);
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
+  });
+
   it("clears every wake for a conversation that has nothing left unread", async () => {
     const { reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [
@@ -210,7 +229,7 @@ describe("dismissing read notifications", () => {
       { notificationId: OTHER_WAKE, conversationId: CONVERSATION },
     ]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    await reportConversationRead("A", CONVERSATION, false);
+    await reportConversationRead("A", CONVERSATION, read(false));
     expect(fake.adapter.listChatNotifications).toHaveBeenCalledExactlyOnceWith("A", CONVERSATION);
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith(
       "A", [WAKE, OTHER_WAKE],
@@ -224,8 +243,41 @@ describe("dismissing read notifications", () => {
     ]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
     // A message arrived after the read commit: not a conversation that is read.
-    await reportConversationRead("A", CONVERSATION, true);
-    expect(fake.adapter.listChatNotifications).not.toHaveBeenCalled();
+    await reportConversationRead("A", CONVERSATION, read(true));
+    // The list makes the snapshot the decision is judged against, but nothing
+    // is cancelled for a conversation that still has unread.
+    expect(fake.adapter.listChatNotifications).toHaveBeenCalledOnce();
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+  });
+
+  it("never names a wake posted after the snapshot", async () => {
+    const { reportConversationRead } = await bound();
+    const snapshot = fake.adapter.listChatNotifications = vi.fn(async () => [
+      { notificationId: WAKE, conversationId: CONVERSATION },
+    ]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    await reportConversationRead("A", CONVERSATION, async () => {
+      // A push lands while the read is being judged: it is on the device now,
+      // but the snapshot predates it, so it is never named and never cancelled.
+      fake.adapter.listChatNotifications = vi.fn(async () => [
+        { notificationId: WAKE, conversationId: CONVERSATION },
+        { notificationId: NEW_WAKE, conversationId: CONVERSATION },
+      ]);
+      return false;
+    });
+    // The snapshot was taken once and not re-read after the decision.
+    expect(snapshot).toHaveBeenCalledOnce();
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
+  });
+
+  it("keeps the wake when the unread state cannot be read", async () => {
+    const { reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => [
+      { notificationId: WAKE, conversationId: CONVERSATION },
+    ]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    await reportConversationRead("A", CONVERSATION, async () => { throw new Error("store closed"); });
+    // A state read that fails cannot prove the conversation is caught up.
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
   });
 
@@ -237,7 +289,7 @@ describe("dismissing read notifications", () => {
       { notificationId: OTHER_WAKE, conversationId: "44444444-4444-4444-8444-444444444444" },
     ]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    await reportConversationRead("A", CONVERSATION, false);
+    await reportConversationRead("A", CONVERSATION, read(false));
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
   });
 
@@ -246,15 +298,27 @@ describe("dismissing read notifications", () => {
     fake.adapter.listChatNotifications = vi.fn(async () => []);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
     await stopPushNotifications();
-    await reportConversationRead("A", CONVERSATION, false);
+    await reportConversationRead("A", CONVERSATION, read(false));
     expect(fake.adapter.listChatNotifications).not.toHaveBeenCalled();
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+  });
+
+  it("does not dismiss when the account unbinds while unread is being judged", async () => {
+    const runtime = await bound();
+    const unread = deferred<boolean>();
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    const report = runtime.reportConversationRead("A", CONVERSATION, () => unread.promise);
+    await vi.waitFor(() => expect(fake.adapter.listChatNotifications).toHaveBeenCalled());
+    await runtime.stopPushNotifications();
+    unread.resolve(false);
+    await report;
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
   });
 
   it("ignores a read reported for a different account", async () => {
     const { reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => []);
-    await reportConversationRead("B", CONVERSATION, false);
+    await reportConversationRead("B", CONVERSATION, read(false));
     expect(fake.adapter.listChatNotifications).not.toHaveBeenCalled();
   });
 });

@@ -2228,17 +2228,17 @@ export function ThreadSession({
       // unread after the commit - never compared against a notification or a
       // clock.
       const throughSequence = highest;
-      void markMessagingConversationRead(accountId, conversationId, throughSequence).then(async () => {
-        // Dismissal reads the conversation's unread state *after* the commit: a
-        // message already stored here keeps both the unread badge and the
-        // notification, and only a conversation that is caught up clears its
-        // notification. The route and the dock read through this one session,
-        // so both surfaces reach the same decision from the same state.
-        const state = await readMessagingThreadState(accountId, conversationId).catch(() => null);
-        // A local state that cannot be read cannot prove the conversation is
-        // caught up, so its notification stays.
-        const unreadRemaining = state === null ? true : unreadAfterRead(state.messages, accountId, throughSequence);
-        void reportConversationRead(accountId, conversationId, unreadRemaining);
+      void markMessagingConversationRead(accountId, conversationId, throughSequence).then(() => {
+        // The device list is snapshotted inside this report *before* the unread
+        // state is read, so the snapshot is older than the evidence: a wake
+        // posted while the read is being judged is not in it and cannot be
+        // cancelled by this read. Only a conversation with nothing left unread
+        // after the commit clears. The route and the dock read through this one
+        // session, so both surfaces reach the same decision from the same state.
+        void reportConversationRead(accountId, conversationId, async () => {
+          const state = await readMessagingThreadState(accountId, conversationId);
+          return unreadAfterRead(state.messages, accountId, throughSequence);
+        });
       }).catch(() => { lastMarked.current = 0; });
     };
     checkRead();

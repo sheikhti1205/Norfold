@@ -79,8 +79,23 @@ describe("unread is the local conversation state after the commit", () => {
     expect(unreadAfterRead([peer(11, { unsentAt: 5 })], ACCOUNT, 10)).toBe(false);
   });
 
-  it("never counts a message with no server position", () => {
-    expect(unreadAfterRead([{ authorId: "peer-id" }], ACCOUNT, 10)).toBe(false);
+  it("counts a peer message whose position it cannot prove", () => {
+    // No usable sequence means the message cannot be shown to be read, so the
+    // conversation still counts as unread and its wake stays. A real sequence
+    // is positive, so zero, a negative value and a fraction are equally
+    // unusable.
+    const unusable = [undefined, null, { sequence: 0 }, { sequence: -1 },
+      { sequence: 1.5 }, { sequence: Number.NaN }] as const;
+    for (const server of unusable) {
+      expect(unreadAfterRead([{ authorId: "peer-id", server }], ACCOUNT, 10)).toBe(true);
+    }
+  });
+
+  it("keeps the wake when the only peer message has no usable sequence", () => {
+    // The one-expression consequence of the rule above, at the dismissal edge:
+    // a conversation that cannot be proved caught up is not cleared.
+    const unread = unreadAfterRead([{ authorId: "peer-id" }], ACCOUNT, 10);
+    expect(dismissibleAfterRead([arrival(WAKE)], CONVERSATION, unread)).toEqual([]);
   });
 
   it("keeps the notification when the boundary itself is unusable", () => {

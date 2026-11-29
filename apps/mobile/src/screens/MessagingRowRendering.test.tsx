@@ -217,8 +217,7 @@ it("repaints only the row a publish added", async () => {
 
 it("dismisses the conversation's notification from the route read when nothing is unread", async () => {
   // The dock test commits this same state - one peer message, read to the end -
-  // so both surfaces hand the shared decision the same input, and the set
-  // itself is `dismissibleAfterRead`.
+  // so both surfaces hand the shared decision the same evidence.
   m.messages = [{
     id: "m1", conversationId: "chat", authorId: "peer", recipientId: "account",
     body: "Hello from the route", messageType: "TEXT",
@@ -227,7 +226,12 @@ it("dismisses the conversation's notification from the route read when nothing i
   const rendered = await open(1);
   await waitFor(() => expect(m.readNotify).toHaveBeenCalled());
   expect(m.markRead).toHaveBeenCalledWith("account", "chat", 1);
-  expect(m.readNotify.mock.calls[0]).toEqual(["account", "chat", false]);
+  const [account, conversationId, unreadAfterCommit] = m.readNotify.mock.calls[0] ?? [];
+  expect(account).toBe("account");
+  expect(conversationId).toBe("chat");
+  // The device list was taken before this ran; the evidence is the local state
+  // after the commit, and nothing in it is left unread.
+  await expect((unreadAfterCommit as () => Promise<boolean>)()).resolves.toBe(false);
   rendered.unmount();
 });
 
@@ -245,7 +249,8 @@ it("keeps the notification when a peer message arrived after the read commit", a
   }];
   await act(async () => { finishRead(undefined); });
   await waitFor(() => expect(m.readNotify).toHaveBeenCalled());
-  expect(m.readNotify.mock.calls[0]?.[2]).toBe(true);
+  const [, , unreadAfterCommit] = m.readNotify.mock.calls[0] ?? [];
+  await expect((unreadAfterCommit as () => Promise<boolean>)()).resolves.toBe(true);
   rendered.unmount();
 });
 
