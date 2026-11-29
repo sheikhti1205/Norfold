@@ -510,7 +510,9 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
       const value = { id: args.messageId, conversationId: CONV, authorId: A,
         recipientId: B, body: args.body,
         ...(args.messageType ? { messageType: args.messageType as "MEDIA" } : {}) } as HumanMessage;
-      mailbox = [envelope(value, sends.length)]; return value.id;
+      // A real server keeps every unsettled echo, so the single mailbox read this
+      // pass makes returns all three rows instead of only the newest one.
+      mailbox = [...mailbox, envelope(value, sends.length)]; return value.id;
     };
     const client = createMessagingSession(scope, history, scoped,
       (identity, signal) => createMediaTransport(identity, signal, network(history)));

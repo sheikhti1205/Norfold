@@ -1307,10 +1307,11 @@ describe("human messaging session delivery",()=>{
   expect(f.batches[0]!.conversationId).toBe(CONV);
   expect(f.batches[0]!.recipientId).toBe(B);
   // Both batches were on the wire before the pass read one echo page, and the
-  // whole burst is one cursor: 9 exchanges for 101 messages, then 3 more for the
-  // remainder — 12 in total, 2 of them settlements, not 101 ACKs.
-  expect(f.actions).toEqual(["STATE_SYNC","HEAD","SEND_BATCH","HEAD","SEND_BATCH",
-   "HEAD","SEND","SYNC","ACK_CONVERSATION"]);
+  // whole burst is one cursor: 10 exchanges for 101 messages — the first turn
+  // opens the conversation prefix once, which every later turn reuses — then 3
+  // more for the remainder: 13 in total, 2 of them settlements, not 101 ACKs.
+  expect(f.actions).toEqual(["STATE_SYNC","HEAD","CONVERSATION_SYNC","SEND_BATCH",
+   "HEAD","SEND_BATCH","HEAD","SEND","SYNC","ACK_CONVERSATION"]);
   // A regression to per-row settlement would add one ACK per delivered row here
   // (101 across the two passes) and no ACK_CONVERSATION at all, so these exact
   // arrays and the empty ACK filter both fail.
@@ -1325,7 +1326,7 @@ describe("human messaging session delivery",()=>{
   // The next pass reads the remainder and raises the same cursor once more; no
   // second settlement shape appears.
   await f.session.flush();
-  expect(f.actions.slice(9)).toEqual(["STATE_SYNC","SYNC","ACK_CONVERSATION"]);
+  expect(f.actions.slice(10)).toEqual(["STATE_SYNC","SYNC","ACK_CONVERSATION"]);
   expect(f.actions.filter(action=>action==="ACK")).toEqual([]);
   expect(f.actions.filter(action=>action==="ACK_CONVERSATION")).toHaveLength(2);
   expect(f.pending()).toBe(0);
