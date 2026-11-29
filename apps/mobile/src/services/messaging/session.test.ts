@@ -787,6 +787,107 @@ describe("human messaging session delivery",()=>{
   expect(sentHeads).toEqual([observed]);
   expect((await history.listOutbox())[0]).toMatchObject({messageId:ID,status:"SENDING",accepted:true});
  });
+ /**
+  * A targeted wake can ask for the head and the page together when this device
+  * already applied a prefix: the checkpoint is the cursor, and the server names
+  * the target itself. Nothing here supplies a target, and no exchange with a
+  * caller-chosen head is involved.
+  */
+ it("follows a conversation with one exchange and commits the head it returned",async()=>{
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const actions:string[]=[]; const follows:unknown[]=[];
+  const start=emptyConversationHead(A,CONV);
+  const head={...start,revision:2,position:1,messageHead:1};
+  const envelope:MailboxEnvelope={...scope,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
+  const rpc:MessagingRpc=async(input)=>{
+   actions.push(input.action);
+   if(input.action==="HEAD") return start;
+   if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
+   if(input.action==="CONVERSATION_FOLLOW"){
+    follows.push(input.args);
+    return {head,afterPosition:0,throughPosition:1,hasMore:false,entries:[
+     {kind:"MESSAGE",position:1,sourceId:ID,messageId:ID,publishedAt:900,envelope}]};
+   }
+   if(input.action==="STATE_SYNC") return [];
+   return null;
+  };
+  const session=createMessagingSession(scope,history,rpc);
+  // The ordinary reconcile applies and commits the empty prefix this device then
+  // holds; that position is what a follow is allowed to start from.
+  await session.reconcileConversation(CONV);
+  expect(await history.getConversationCheckpoint(CONV)).toMatchObject({position:0});
+  actions.length=0;
+  await session.reconcileConversation(CONV,undefined,false,undefined,true,true);
+  // One exchange carried the head and the page. A HEAD or a STATE_SYNC before it
+  // would be the serial reads this path removes.
+  expect(actions).toEqual(["CONVERSATION_FOLLOW"]);
+  expect(follows).toEqual([{conversationId:CONV,afterPosition:0}]);
+  expect((await history.getMessage(ID))?.server).toEqual({eventId:ID,sequence:1});
+  expect(await history.getConversationCheckpoint(CONV)).toMatchObject({position:1,revision:2});
+ });
+ it("keeps following while the page reports more remains",async()=>{
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const SECOND=mailbox(2);
+  const actions:string[]=[];
+  const start=emptyConversationHead(A,CONV);
+  const head={...start,revision:2,position:2,messageHead:2};
+  const first:MailboxEnvelope={...scope,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
+  const second:MailboxEnvelope={...scope,mailboxId:mailbox(3),position:2,event:{kind:"TEXT",eventId:SECOND,sequence:2,
+   message:{...message,id:SECOND,body:"Second"}}};
+  const rpc:MessagingRpc=async(input)=>{
+   actions.push(input.action);
+   if(input.action==="HEAD") return start;
+   if(input.action==="CONVERSATION_SYNC") return {head,afterPosition:input.args.afterPosition as number,throughPosition:2,
+    entries:[{kind:"MESSAGE",position:2,sourceId:SECOND,messageId:SECOND,publishedAt:900,envelope:second}]};
+   if(input.action==="CONVERSATION_FOLLOW") return {head,afterPosition:0,throughPosition:1,hasMore:true,
+    entries:[{kind:"MESSAGE",position:1,sourceId:ID,messageId:ID,publishedAt:900,envelope:first}]};
+   if(input.action==="STATE_SYNC") return [];
+   return null;
+  };
+  const session=createMessagingSession(scope,history,rpc);
+  await session.reconcileConversation(CONV);
+  actions.length=0;
+  await session.reconcileConversation(CONV,undefined,false,undefined,true,true);
+  // A partial page is not the end: the same server-named head continues with the
+  // ordinary action until the applied position reaches it.
+  expect(actions).toEqual(["CONVERSATION_FOLLOW","CONVERSATION_SYNC"]);
+  expect((await history.getMessage(ID))?.server).toEqual({eventId:ID,sequence:1});
+  expect((await history.getMessage(SECOND))?.server).toEqual({eventId:SECOND,sequence:2});
+  expect(await history.getConversationCheckpoint(CONV)).toMatchObject({position:2,revision:2});
+ });
+ it.each([
+  {label:"a page that skips a position",page:(head:unknown)=>({head,afterPosition:0,throughPosition:2,hasMore:false,
+   entries:[{kind:"MESSAGE",position:2,sourceId:ID,messageId:ID,publishedAt:900,disposition:"UNAVAILABLE"}]})},
+  {label:"a page that claims no more while it is behind the head",page:(head:unknown)=>({head,afterPosition:0,throughPosition:1,hasMore:false,
+   entries:[{kind:"MESSAGE",position:1,sourceId:ID,messageId:ID,publishedAt:900,disposition:"UNAVAILABLE"}]})},
+ ])("falls back rather than apply $label",async({page})=>{
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const actions:string[]=[];
+  const start=emptyConversationHead(A,CONV);
+  const head={...start,revision:2,position:2,messageHead:2};
+  const rpc:MessagingRpc=async(input)=>{
+   actions.push(input.action);
+   if(input.action==="HEAD") return start;
+   if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
+   if(input.action==="CONVERSATION_FOLLOW") return page(head);
+   if(input.action==="STATE_SYNC") return [];
+   return null;
+  };
+  const session=createMessagingSession(scope,history,rpc);
+  await session.reconcileConversation(CONV);
+  actions.length=0;
+  await session.reconcileConversation(CONV,undefined,false,undefined,true,true);
+  // The follow was attempted first and refused, then the ordinary reads ran
+  // unchanged; the head they read is the one this device already applied, so
+  // there is no prefix to fetch.
+  expect(actions[0]).toBe("CONVERSATION_FOLLOW");
+  expect([...actions.slice(1)].sort()).toEqual(["HEAD","STATE_SYNC"]);
+  expect(await history.listMessages(CONV)).toEqual([]);
+  expect(await history.getConversationCheckpoint(CONV)).toMatchObject({position:0});
+ });
  it("does not let a thread read queued behind the lane's turn delay or reorder SEND",async()=>{
   const factory=new IDBFactory();
   const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);

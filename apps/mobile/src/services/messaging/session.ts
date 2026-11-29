@@ -14,6 +14,7 @@ type MediaTransportFactory = (scope: MessagingScope, signal: AbortSignal) => Ret
 
 type ChatAction = "REGISTER" | "CREATE" | "ACCEPT" | "END" | "BLOCK" | "SEND" | "SEND_BATCH" | "SYNC" | "ACK" | "RECEIPT_VIEW" | "RECEIPT_OBSERVE" | "RECEIPTS" | "VIEWS" | "PRIVATE" | "PREFERENCES" | "CONTACT_MODE" | "MUTE" | "PIN"
   | "STATE_SYNC" | "STATE_ACK" | "UNSEND" | "DELETE_FOR_ME" | "CLEAR_FOR_ME" | "HEAD" | "CONVERSATION_SYNC"
+  | "CONVERSATION_FOLLOW"
   | "ACK_CONVERSATION";
 export interface MessagingPreferences { openMessages: boolean; readReceipts: boolean }
 export type MessagingRpc = (input: MessagingScope & {
@@ -491,9 +492,90 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     return head;
   };
   const reconcileConversation = async (conversationId: string, onGate?: (gate: ConversationGate) => void,
-    reusePassState = false, signal?: AbortSignal, deferAcks = false):
+    reusePassState = false, signal?: AbortSignal, deferAcks = false, follow = false):
     Promise<{ head: ConversationHead; settleAcks: () => Promise<void> }> => {
     const id = uuid(conversationId);
+    /**
+     * The page a targeted wake can ask for without reading HEAD first.
+     *
+     * The durable checkpoint is the position this installation applied, so the
+     * server can name both the current head and the next bounded page in one
+     * exchange. Nothing here accepts a caller-supplied target: the head is the
+     * one the server computed under the same membership and device admission
+     * checks as HEAD. Null means the fast path is not usable and the ordinary
+     * reconcile below must run unchanged: no finished prefix, a response that
+     * is not a well-formed follow page, or a refusal the ordinary path is
+     * defined to repair. A transport failure is not turned into a second
+     * attempt.
+     */
+    const followPage = async (conversation: string):
+      Promise<{ checkpoint: ConversationHead; head: ConversationHead; page: unknown } | null> => {
+      const checkpoint = await history.getConversationCheckpoint(conversation); assertOpen();
+      if (!checkpoint) return null;
+      let response: unknown;
+      try {
+        response = await call("CONVERSATION_FOLLOW",
+          { conversationId: conversation, afterPosition: checkpoint.position }, signal, MESSAGING_REQUEST_DEADLINE_MS);
+      } catch (error) {
+        const code = errorCode(error);
+        if (code === "40001" || code === "22023") return null;
+        throw error;
+      }
+      let head: ConversationHead, row: Record<string, unknown>;
+      try {
+        row = object(response);
+        head = copyConversationHead(row.head);
+      } catch { return null; }
+      // `hasMore` is the server's computation from the position the page
+      // actually reached, so a page that stopped short of the head must say so
+      // and one that reached the head must not claim more. A response that
+      // disagrees did not honour the cap this client validates against, and the
+      // ordinary path re-reads it.
+      if (typeof row.throughPosition !== "number" || typeof row.hasMore !== "boolean"
+        || row.hasMore !== (row.throughPosition !== head.position)) return null;
+      return { checkpoint, head, page: response };
+    };
+    if (follow) {
+      const fast = await followPage(id);
+      if (fast) {
+        // The ordinary path reports the gate it assessed and then applies every
+        // gate except `ready`; the only thing the fast path may change is how
+        // many exchanges the page took. So the gate is assessed exactly as it
+        // is below, and anything it would block — a changed conversation or
+        // stream, an epoch this checkpoint does not belong to, a regressed or
+        // inconsistent head — falls through to that path untouched. The one
+        // exception is a participant-view revision move: the ordinary path
+        // reports it and then applies the prefix anyway, so it is judged here on
+        // the same terms and reported the same way.
+        const gate = assessConversationHead(fast.checkpoint, fast.head);
+        const applicable = gate.mode === "blocking" && gate.reason === "authority"
+          ? assessConversationHead({ ...fast.checkpoint, revision: fast.head.revision }, fast.head) : gate;
+        if (applicable.mode !== "blocking") {
+          onGate?.(gate);
+          if (gate.mode === "ready") return { head: fast.head, settleAcks: () => Promise.resolve() };
+          // The page is validated against the server-named head exactly like an
+          // ordinary CONVERSATION_SYNC page, so a non-contiguous page applies
+          // no row and falls through below. One that did not reach the head
+          // continues with the ordinary action from that same head.
+          let served = false, settled: ConversationHead | null = null;
+          try {
+            settled = await applyConversationPrefix(scope, history, fast.head,
+              (target, after) => {
+                if (!served && after === fast.checkpoint.position) { served = true; return Promise.resolve(fast.page); }
+                return call("CONVERSATION_SYNC", { head: target, afterPosition: after }, signal);
+              },
+              assertOpen, () => { mediaDiscoveryRevision++; });
+          } catch { settled = null; }
+          if (settled) {
+            assertOpen(); onGate?.({ mode: "ready", missing: 0 });
+            queueCursor(id, settled.position);
+            const settle = () => settleAcks(signal);
+            if (!deferAcks) await settle();
+            return { head: settled, settleAcks: deferAcks ? settle : () => Promise.resolve() };
+          }
+        }
+      }
+    }
     // The state page and the head are independent reads: the page advances the
     // durable cursor the prefix needs, and the head only names the range to
     // fetch. Issuing them together removes one serial round trip from every

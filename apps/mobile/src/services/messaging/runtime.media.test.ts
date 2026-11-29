@@ -186,25 +186,39 @@ beforeEach(async () => {
       }
       const action = args.p_action as string, fields = args.p_args as Record<string, unknown>;
       requestLog.push(action);
-      if (action === "HEAD") return Response.json({ accountId: account, conversationId: fields.conversationId,
+      // The live head, in the shape the server publishes. A follow read captures
+      // it when the call starts and pages from it, exactly as
+      // findback_chat_follow_internal reads the head before it builds a page.
+      const fixtureHead = (conversationId: unknown) => ({ accountId: account, conversationId,
         streamId: "fixture-stream", epoch: "fixture-epoch", revision: headRevision, position: headPosition,
         messageHead: headState === headPosition && headState > 0 ? headPosition - 1 : headPosition, stateHead: headState, serverTime: 1_000 });
+      const entriesFrom = (after: number, through: number) => Array.from({ length: through - after }, (_, i) => {
+        const position = after + i + 1, envelope = rangeMail.get(position);
+        // A mapped body is an available publication; every other position
+        // keeps the honest UNAVAILABLE disposition the other tests rely on.
+        return envelope
+          ? { position, kind: "MESSAGE", sourceId: envelope.event.eventId, messageId: envelope.event.message.id,
+            publishedAt: 900, envelope }
+          : { position, kind: "MESSAGE", sourceId: id(1000 + position), messageId: id(1000 + position),
+            publishedAt: 900, disposition: "UNAVAILABLE" };
+      });
+      if (action === "HEAD") return Response.json(fixtureHead(fields.conversationId));
       if (action === "CONVERSATION_SYNC") {
         rangeEntered?.resolve();
         if (rangeGate) await rangeGate.promise;
         if (rangeMalformedOnce) { rangeMalformedOnce = false; return Response.json({}); }
         const after = fields.afterPosition as number, target = fields.head as { position: number };
         return Response.json({ head: fields.head, afterPosition: after, throughPosition: target.position,
-          entries: Array.from({ length: target.position - after }, (_, i) => {
-            const position = after + i + 1, envelope = rangeMail.get(position);
-            // A mapped body is an available publication; every other position
-            // keeps the honest UNAVAILABLE disposition the other tests rely on.
-            return envelope
-              ? { position, kind: "MESSAGE", sourceId: envelope.event.eventId, messageId: envelope.event.message.id,
-                publishedAt: 900, envelope }
-              : { position, kind: "MESSAGE", sourceId: id(1000 + position), messageId: id(1000 + position),
-                publishedAt: 900, disposition: "UNAVAILABLE" };
-          }) });
+          entries: entriesFrom(after, target.position) });
+      }
+      if (action === "CONVERSATION_FOLLOW") {
+        const head = fixtureHead(fields.conversationId);
+        rangeEntered?.resolve();
+        if (rangeGate) await rangeGate.promise;
+        if (rangeMalformedOnce) { rangeMalformedOnce = false; return Response.json({}); }
+        const after = fields.afterPosition as number, through = Math.min(head.position, after + 100);
+        return Response.json({ head, afterPosition: after, throughPosition: through,
+          hasMore: through < head.position, entries: entriesFrom(after, through) });
       }
       if (action === "REGISTER" || action === "STATE_ACK") return Response.json(null);
       if (action === "DELETE_FOR_ME" || action === "UNSEND") return Response.json(fields.messageId);
@@ -1555,10 +1569,11 @@ describe("foreground fast path", () => {
       await vi.waitFor(() => expect(frame).not.toBeNull(), { timeout: 3000 });
       // From the hint to the frame the pass did nothing but settle and publish
       // the conversation it was told about: no views, receipts, peer history or
-      // media work went first, and the receipt read is still parked.
-      // State and head are independent reads issued together; the durable rows
-      // are painted before their acknowledgement, which now runs after the frame.
-      expect([...frame!.log].sort()).toEqual(["CONVERSATION_SYNC", "HEAD", "STATE_SYNC"]);
+      // media work went first, and the receipt read is still parked. One
+      // exchange names the current head and the page together, so the wake no
+      // longer pays a HEAD and a state read before it can ask for the range.
+      // The durable rows are painted before their acknowledgement.
+      expect([...frame!.log].sort()).toEqual(["CONVERSATION_FOLLOW"]);
       expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({
         conversationId: CONV, appliedRevision: frame!.revision });
       // The acknowledgement the paint no longer waits for still goes out, on
@@ -1570,6 +1585,71 @@ describe("foreground fast path", () => {
     } finally {
       stop(); receiptGate?.resolve(); receiptGate = null; await receipts; detach();
     }
+  });
+  /**
+   * The wake names the conversation and the checkpoint names the position this
+   * installation applied, so one exchange can carry both the current head and
+   * the page. The paint must not wait behind a separate head read, and a
+   * conversation with no finished prefix must still take the ordinary reads.
+   */
+  it("settles a targeted wake in one exchange", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    // The watched pass is still doing its own mailbox and media work; wait for
+    // its last call so the hint meets a settled owner.
+    await vi.waitFor(() => expect(requestLog).toContain("delivery"), { timeout: 3000 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const history = boundary.handles.at(-1)!.history;
+    expect(await history.getConversationCheckpoint(CONV)).not.toBeNull();
+    requestLog.length = 0;
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "One exchange"));
+    let frame: string[] | null = null;
+    const stop = runtime.subscribeMessagingRuntime(() => {
+      const state = runtime.getMessagingRuntimeSnapshot();
+      if (frame || state.conversations.find((row) => row.conversationId === CONV)?.unreadCount !== 1) return;
+      frame = [...requestLog];
+    });
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7790) });
+      await vi.waitFor(() => expect(frame).not.toBeNull(), { timeout: 3000 });
+      // One exchange: the server named the head and served the page together.
+      // A HEAD, a state read or a CONVERSATION_SYNC here would be the second
+      // round trip this path exists to remove.
+      expect(frame).toEqual(["CONVERSATION_FOLLOW"]);
+      expect((await runtime.readMessagingThreadState(A, CONV)).messages.map((message) => message.body))
+        .toContain("One exchange");
+      expect(runtime.getMessagingRuntimeSnapshot().threadSync?.mode).toBe("ready");
+    } finally { stop(); detach(); }
+  });
+  it("keeps the ordinary reads for a wake with no applied position", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // No thread was opened and no prefix was applied for this conversation, so
+    // a follow has no cursor to start from.
+    expect(await boundary.handles.at(-1)!.history.getConversationCheckpoint(CONV)).toBeNull();
+    requestLog.length = 0;
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "First reply"));
+    let frame: string[] | null = null;
+    const stop = runtime.subscribeMessagingRuntime(() => {
+      const state = runtime.getMessagingRuntimeSnapshot();
+      if (frame || state.conversations.find((row) => row.conversationId === CONV)?.unreadCount !== 1) return;
+      frame = [...requestLog];
+    });
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7791) });
+      await vi.waitFor(() => expect(frame).not.toBeNull(), { timeout: 3000 });
+      // The fallback is the existing sequence, unchanged: state and head are
+      // issued together, then the prefix is read against the head they named.
+      expect([...frame!].sort()).toEqual(["CONVERSATION_SYNC", "HEAD", "STATE_SYNC"]);
+      expect(frame).not.toContain("CONVERSATION_FOLLOW");
+      expect((await runtime.readMessagingThreadState(A, CONV)).messages.map((message) => message.body))
+        .toContain("First reply");
+    } finally { stop(); }
   });
   /**
    * The peer look is real work with real latency, and this conversation is the
@@ -1619,10 +1699,10 @@ describe("foreground fast path", () => {
       // and the reader already has the row and the gate while the look's own
       // read is unresolved: no part of the look may stand in front of the paint.
       expect(frame).not.toBeNull();
-      // Only the named conversation was settled: state and head are independent
-      // reads issued together, the prefix is applied, and no account-wide
-      // projection scan or peer request ran before the reader had the frame.
-      expect([...frame!.log].sort()).toEqual(["CONVERSATION_SYNC", "HEAD", "STATE_SYNC"]);
+      // Only the named conversation was settled: one exchange carried the head
+      // and the page, the prefix was applied, and no account-wide projection
+      // scan or peer request ran before the reader had the frame.
+      expect([...frame!.log].sort()).toEqual(["CONVERSATION_FOLLOW"]);
       expect((await unavailable(CONV)).length).toBeGreaterThan(0);
       expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({
         conversationId: CONV, mode: "ready", appliedRevision: frame!.revision });
@@ -1690,9 +1770,9 @@ describe("foreground fast path", () => {
       await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7703) });
       await vi.waitFor(() => expect(frame).not.toBeNull(), { timeout: 3000 });
       // The named conversation is settled and handed to the reader first; the
-      // account-wide projection scan is not what painted it.
-      // State and head are issued together; nothing else ran before the paint.
-      expect([...frame!].sort()).toEqual(["CONVERSATION_SYNC", "HEAD", "STATE_SYNC"]);
+      // account-wide projection scan is not what painted it. One exchange names
+      // the head and the page; nothing else ran before the paint.
+      expect([...frame!].sort()).toEqual(["CONVERSATION_FOLLOW"]);
       expect(frame).not.toContain("VIEWS");
       // Everything else still happens afterwards.
       await vi.waitFor(() => expect(requestLog.slice(frame!.length)).toContain("SYNC"), { timeout: 3000 });
@@ -1729,13 +1809,13 @@ describe("foreground fast path", () => {
       await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7730) });
       await rangeEntered.promise;
       expect(deliveryGate).not.toBeNull();
-      const settled = requestLog.filter((entry) => entry === "HEAD" || entry === "CONVERSATION_SYNC");
+      const settled = requestLog.filter((entry) => entry === "CONVERSATION_FOLLOW");
       expect(settled.length).toBeGreaterThan(0);
-      // A second wake for the same thread joins the in-flight receive: one HEAD
-      // and one prefix read for the pair, not one each.
+      // A second wake for the same thread joins the in-flight receive: one
+      // follow read for the pair, not one each, and no separate head exchange.
       await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7731) });
-      expect(requestLog.filter((entry) => entry === "HEAD")).toHaveLength(1);
-      expect(requestLog.filter((entry) => entry === "CONVERSATION_SYNC")).toHaveLength(1);
+      expect(requestLog.filter((entry) => entry === "CONVERSATION_FOLLOW")).toHaveLength(1);
+      expect(requestLog.filter((entry) => entry === "HEAD" || entry === "CONVERSATION_SYNC")).toEqual([]);
       rangeGate.resolve(); rangeGate = null;
       // The row is painted while the pass is still parked in media: the hint
       // never waited for that pass's media, mailbox or reload work.

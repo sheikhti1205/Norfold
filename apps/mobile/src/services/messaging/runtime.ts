@@ -75,6 +75,12 @@ interface ReceiveRequest {
   generation: number;
   /** Monotonic per-owner request sequence; a newer hint supersedes an older read. */
   seq: number;
+  /**
+   * A hint started this read, so the conversation it names is the only one the
+   * wake is about. Only that read may ask the server for the head and the page
+   * together; a send or a lease pass keeps the ordinary two-exchange reconcile.
+   */
+  direct: boolean;
 }
 /** What one single-flight thread read managed to publish. */
 interface ReceiveResult {
@@ -495,6 +501,11 @@ async function repairMissingPeerContent(owner: Owner): Promise<void> {
  * function, so it joins a read a hint already started instead of reconciling the
  * same conversation twice. A hint for another thread replaces one pending
  * ticket; it never starts a concurrent read and never appends to a list.
+ *
+ * A read a hint started is the only one that asks the server for the head and
+ * the next page in the same exchange: the wake named this conversation, and the
+ * checkpoint names the position this installation applied. A read the ordinary
+ * pass starts, and every send, keeps the two-exchange reconcile.
  */
 async function receiveOnce(owner: Owner, request: ReceiveRequest): Promise<ReceiveResult> {
   const { conversationId, lease: thread } = request;
@@ -520,7 +531,7 @@ async function receiveOnce(owner: Owner, request: ReceiveRequest): Promise<Recei
         conversationId, mode: gate.mode, missing: gate.missing,
         ...(gate.mode === "blocking" ? { reason: gate.reason } : {}),
       });
-    }, true, undefined, true);
+    }, true, undefined, true, request.direct);
     acks = reconciled.settleAcks;
     if (!live()) return receiveResult(request);
     // A publish, not just a durable apply, is the gate's precondition: reload
@@ -570,6 +581,7 @@ function captureReceive(owner: Owner, conversationId: string, fresh: boolean): R
     // hint that lands after that read must not be mistaken for coverage of its
     // own newer head.
     seq: fresh ? ++owner.receiveSeq : 0,
+    direct: fresh,
   };
 }
 
@@ -648,7 +660,11 @@ function drainReceive(owner: Owner): void {
   const next = owner.pendingReceive;
   owner.pendingReceive = null;
   if (next && conversationTarget(owner, next.conversationId)) {
-    void receiveThread(owner, next.conversationId);
+    // A retained hint is still a hint: the conversation it named is the one the
+    // wake was about, so its own read may ask for the head and the page
+    // together. The lease re-cover above is not a hint and keeps the ordinary
+    // reconcile.
+    void receiveThread(owner, next.conversationId, next.direct);
     return;
   }
   // A pass that is still running settles what this read committed; otherwise the
@@ -721,11 +737,12 @@ function attachResume(owner: Owner): () => void {
     markHintReceived(hinted);
     const target = conversationTarget(owner, hinted);
     // A hint does not wait for the running pass to finish its outbox, mailbox,
-    // media and reload work: that pass may be parked anywhere. The targeted
-    // receive paints the named thread now, and the pass that follows joins it
-    // rather than repeating it. With no pass running, that pass's own targeted
-    // branch starts this same operation.
-    if (target !== undefined && owner.refreshing) void receiveThread(owner, target, true);
+    // media and reload work: that pass may be parked anywhere. The hint-started
+    // receive paints the named thread now, whether or not a pass is running,
+    // and the pass that follows joins it rather than repeating it. Only this
+    // read asks the server for the head and the page together; the pass's own
+    // targeted branch, and every send, keeps the ordinary reconcile.
+    if (target !== undefined) void receiveThread(owner, target, true);
     void requestRefresh(owner, "fast", target);
   });
   window.addEventListener("online", resume);
