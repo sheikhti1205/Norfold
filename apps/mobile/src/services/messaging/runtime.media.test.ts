@@ -1442,7 +1442,7 @@ describe("foreground fast path", () => {
       // The named conversation is settled and handed to the reader first; the
       // account-wide projection scan is not what painted it.
       // State and head are issued together; nothing else ran before the paint.
-      expect([...frame].sort()).toEqual(["CONVERSATION_SYNC", "HEAD", "STATE_SYNC"]);
+      expect([...frame!].sort()).toEqual(["CONVERSATION_SYNC", "HEAD", "STATE_SYNC"]);
       expect(frame).not.toContain("VIEWS");
       // Everything else still happens afterwards.
       await vi.waitFor(() => expect(requestLog.slice(frame!.length)).toContain("SYNC"), { timeout: 3000 });
