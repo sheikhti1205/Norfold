@@ -50,6 +50,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12,
 const A = id(1), B = id(2), DEVICE = id(3), CONV = id(4);
 let runtime: typeof import("./runtime"), account: string, online: boolean, uploadFails: boolean;
 let requestLog: string[], mail: MailboxEnvelope[], remote: Map<string, { metadata: MediaMetadata; bytes: ArrayBuffer }>;
+let fixtureNetwork: typeof fetch;
 /** Publication position of the next synthetic mailbox row; only ever rises. */
 let mailPosition: number;
 let acked: Set<string>, deliveryGate: ReturnType<typeof deferred> | null, entered: ReturnType<typeof deferred>;
@@ -270,6 +271,7 @@ beforeEach(async () => {
     return Response.json({ attachmentId: key, sha256: row.sha256, mime: row.mime,
       bytes: row.byteSize, width: row.width, height: row.height, durationMs: row.durationMs });
   };
+  fixtureNetwork = network;
   const config = { url: boundary.url, key: "sb_publishable_synthetic_runtime" };
   boundary.sdk = createClient(config.url, config.key, { accessToken: async () => `synthetic-${account}`, global: { fetch: network } });
   boundary.raw = createSupabaseFunctionFetch(config, { getSession: async () => ({ data: {
@@ -1178,6 +1180,79 @@ describe("foreground fast path", () => {
       expect((await runtime.readMessagingThreadState(A, CONV)).outbox).toEqual([]), { timeout: 3000 });
     expect(requestLog).toContain("SYNC");
     detach();
+  });
+  it("sends first from a cached session while auth, profile and peer reads are pending", async () => {
+    const token = "synthetic-cached-chat-token";
+    const storageKey = "runtime-cached-auth";
+    const storage = new Map([[storageKey, JSON.stringify({
+      access_token: token, refresh_token: "synthetic-refresh-token", token_type: "bearer",
+      expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: A },
+    })]]);
+    const releaseReads = deferred();
+    const pending = new Set<string>();
+    const wire: Array<{ path: string; authorization: string | null }> = [];
+    let holdPeer = false;
+    const sdk = createClient(boundary.url, "sb_publishable_synthetic_runtime", {
+      auth: { storageKey, persistSession: true, autoRefreshToken: false, detectSessionInUrl: false,
+        storage: { getItem: key => storage.get(key) ?? null,
+          setItem: (key, value) => { storage.set(key, value); },
+          removeItem: key => { storage.delete(key); } } },
+      global: { fetch: async (input, init) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        wire.push({ path, authorization: request.headers.get("Authorization") });
+        if (path === "/auth/v1/user" || path === "/rest/v1/users") {
+          pending.add(path);
+          await releaseReads.promise;
+          pending.delete(path);
+          return Response.json({ id: A });
+        }
+        if (holdPeer && path === "/rest/v1/rpc/findback_history_peer") {
+          pending.add(path);
+          await releaseReads.promise;
+          pending.delete(path);
+        }
+        return fixtureNetwork(request);
+      } },
+    });
+    boundary.sdk = sdk;
+    expect((await sdk.auth.getSession()).data.session?.access_token).toBe(token);
+    const authRead = sdk.auth.getUser();
+    const profileRead = Promise.resolve(sdk.from("users").select("id,username").eq("id", A).single());
+    try {
+      runtime.setMessagingAccount(A);
+      await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+      const detach = runtime.watchMessagingThread(A, CONV);
+      await waitForState((state) => state.threadSync?.mode === "ready" && !!state.currentProjections);
+      const checkpoint = await boundary.handles[0]!.history.getConversationCheckpoint(CONV);
+      expect(checkpoint).not.toBeNull();
+      detach();
+      holdPeer = true;
+      await runtime.refreshMessaging(A);
+      await vi.waitFor(() => expect([...pending].sort()).toEqual([
+        "/auth/v1/user", "/rest/v1/rpc/findback_history_peer", "/rest/v1/users",
+      ]));
+      wire.length = 0;
+      requestLog.length = 0;
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      const before = Date.now(), messageId = id(701);
+      const sending = runtime.sendMessagingText(A, CONV, B, "cached session", undefined, undefined, messageId);
+      try {
+        for (let i = 0; i < 5_000 && !requestLog.length; i++) await new Promise<void>(resolve => setImmediate(resolve));
+        expect(wire[0]).toEqual({ path: "/rest/v1/rpc/findback_chat_exchange", authorization: `Bearer ${token}` });
+        expect(requestLog[0]).toBe("SEND");
+        expect(sent[0]).toMatchObject({ messageId, expectedHead: checkpoint });
+        expect(pending.size).toBe(3);
+        expect(Date.now()).toBe(before);
+      } finally {
+        vi.useRealTimers();
+        releaseReads.resolve();
+        await sending;
+      }
+    } finally {
+      releaseReads.resolve();
+      await Promise.all([authRead, profileRead]);
+    }
   });
   it("puts the submit's SEND on the wire while the local publish read is still held", async () => {
     runtime.setMessagingAccount(A);
