@@ -23,8 +23,8 @@ async function history() { const h = await openWebMessagingHistory({ accountId, 
 
 it("commits a complete prefix only after its canonical message has durably persisted and ACKed", async () => {
   const h = await history(); let acked = false;
-  await reconcileConversation({ accountId, deviceId }, h, head, async () => page(), async receipt => {
-    expect(receipt.eventId).toBe(messageId);
+  await reconcileConversation({ accountId, deviceId }, h, head, async () => page(), async receipts => {
+    expect(receipts.map(receipt => receipt.eventId)).toEqual([messageId]);
     expect((await h.getMessage(messageId))?.body).toBe("Real persisted fixture");
     expect(await h.getConversationCheckpoint(conversationId)).toBeNull(); acked = true;
   }, () => {});

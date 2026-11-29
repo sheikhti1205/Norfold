@@ -542,6 +542,83 @@ describe("human messaging session delivery",()=>{
   await expect(session.sendNow(CONV,second)).resolves.toBe("queued");
   expect(server.sends).toEqual([ID]);
  });
+ /** A stalled *read* inside the turn, not the SEND: one HEAD the network never
+  * answers used to hold the exclusive send turn (and every later send with it)
+  * until a reload, because only the SEND carried a deadline. */
+ it("bounds an outgoing turn whose head read never answers and keeps the queue",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date"]});
+  vi.setSystemTime(1_000_000);
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const second=mailbox(8), actions:string[]=[], sends:string[]=[]; let stalled=false;
+  const rpc:MessagingRpc=async(input)=>{
+   actions.push(input.action);
+   if(input.action==="STATE_SYNC"||input.action==="SYNC") return [];
+   if(input.action==="HEAD"){
+    if(!stalled){ stalled=true; return new Promise<never>(()=>undefined); }
+    return emptyConversationHead(A,input.args.conversationId as string);
+   }
+   if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
+   if(input.action==="SEND"){ sends.push(input.args.messageId as string); return input.args.messageId; }
+   // Both rows are ready plain text at the same boundary, so the pass sends
+   // them together; each item is acknowledged in the order it was sent.
+   if(input.action==="SEND_BATCH"){
+    const items=input.args.messages as Array<{messageId:string}>;
+    for(const item of items) sends.push(item.messageId);
+    return {outcomes:items.map(item=>({messageId:item.messageId,status:"ACCEPTED"}))};
+   }
+   return null;
+  };
+  const session=createMessagingSession(scope,history,rpc);
+  await session.send(message);
+  await session.send({...message,id:second,body:"Second"});
+  const flushing=session.flush();
+  await settle(()=>actions.includes("HEAD"));
+  await vi.advanceTimersByTimeAsync(MESSAGING_SEND_DEADLINE_MS+100);
+  await expect(flushing).rejects.toThrow(/timed out/);
+  // The stalled turn failed exactly like a refused send: the row is durable,
+  // failed with a bounded retry, and the second row was never touched.
+  const [failed,waiting]=await history.listOutbox();
+  expect(failed).toMatchObject({messageId:ID,status:"FAILED",attempts:1});
+  expect(failed!.nextAttemptAt).toBeGreaterThan(Date.now());
+  expect(waiting).toMatchObject({messageId:second,status:"QUEUED"});
+  expect(sends).toEqual([]);
+  // The turn is free: once the cooldown passes, the queue drains with no reload.
+  vi.setSystemTime(failed!.nextAttemptAt!);
+  await session.flush();
+  expect(sends).toEqual([ID,second]);
+  expect((await history.listOutbox()).every(row=>row.accepted)).toBe(true);
+ });
+ /** A caught-up page must not cost one round trip per row. */
+ it("acknowledges a caught-up mailbox page concurrently, after every row is durable",async()=>{
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const rows=Array.from({length:20},(_,index)=>{
+   const id=mailbox(100+index);
+   return {...scope,mailboxId:mailbox(index+1),event:{kind:"TEXT" as const,eventId:id,sequence:index+1,
+    message:{...message,id,body:`row ${index}`}}};
+  });
+  let inFlight=0,peak=0,durableAtFirstAck=0,acks=0;
+  const rpc:MessagingRpc=async(input)=>{
+   if(input.action==="STATE_SYNC") return [];
+   if(input.action==="SYNC") return rows;
+   if(input.action==="ACK"){
+    inFlight++;peak=Math.max(peak,inFlight);acks++;
+    if(!durableAtFirstAck) durableAtFirstAck=(await history.listMessages(CONV)).length;
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    inFlight--;return null;
+   }
+   return null;
+  };
+  const session=createMessagingSession(scope,history,rpc);
+  await session.sync();
+  // Every row was durable before the first acknowledgement went out, and the
+  // page's acknowledgements overlapped instead of queuing one per round trip.
+  expect(durableAtFirstAck).toBe(20);
+  expect(acks).toBe(20);
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(8);
+ });
  /** Every history call and every RPC action land on one timeline, so a test can
   * prove the order of durable turns against the wire instead of timing it. */
  function recorded(inner: MessagingHistory, timeline: string[]): MessagingHistory {

@@ -57,7 +57,7 @@ function page(input: unknown, target: ConversationHead, after: number, scope: Me
  * dispositions, NOT fake messages or proof of complete body recovery. */
 export async function reconcileConversation(scope: MessagingScope, history: MessagingHistory, input: ConversationHead,
   fetchPage: (head: ConversationHead, after: number) => Promise<unknown>,
-  ack: (receipt: PersistenceReceipt) => Promise<void>, live: () => void, onMedia: () => void = () => {}): Promise<ConversationHead> {
+  ack: (receipts: PersistenceReceipt[]) => Promise<void>, live: () => void, onMedia: () => void = () => {}): Promise<ConversationHead> {
   const target = copyConversationHead(input);
   if (target.accountId !== scope.accountId) throw new Error("Conversation account changed");
   live();
@@ -75,6 +75,7 @@ export async function reconcileConversation(scope: MessagingScope, history: Mess
     live();
     const response = await fetchPage(target, after); live();
     const validated = page(response, target, after, scope);
+    const receipts: PersistenceReceipt[] = [];
     // Erasure wins even over another entry in this same page. The canonical
     // adapters also enforce existing tombstones/clear cutoffs against replay.
     for (const entry of validated.entries) if (entry.kind === "STATE") {
@@ -83,7 +84,10 @@ export async function reconcileConversation(scope: MessagingScope, history: Mess
     for (const entry of validated.entries) if (entry.kind !== "STATE") {
       live();
       if ("envelope" in entry) {
-        await history.persistInboundAndAck(entry.envelope, async receipt => { live(); await ack(receipt); live(); });
+        // Durable first; the receipt is acknowledged after the whole page is
+        // applied, so one caught-up page costs bounded round trips instead of one
+        // per row while the order and the checkpoint below stay unchanged.
+        await history.persistInboundAndAck(entry.envelope, async receipt => { receipts.push(receipt); });
       } else {
         const unavailable: ConversationUnavailable = { accountId: target.accountId, conversationId: target.conversationId,
           streamId: target.streamId, position: entry.position, sourceId: entry.sourceId,
@@ -94,6 +98,8 @@ export async function reconcileConversation(scope: MessagingScope, history: Mess
       if (entry.kind === "MEDIA" || ("envelope" in entry
         && ["MEDIA", "VOICE"].includes(entry.envelope.event.message.messageType ?? ""))) onMedia();
     }
+    // Every row above is durable; acknowledge the page before its checkpoint.
+    if (receipts.length) { live(); await ack(receipts); live(); }
     after = validated.through;
     if (after === target.position) {
       live(); await history.commitConversationCheckpoint(validated.head, expected); live(); return validated.head;

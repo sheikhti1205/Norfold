@@ -1,4 +1,4 @@
-import type { HumanMessage, MessageType, MessagingHistory, MessagingScope, OutboxEntry, OutgoingAttempt, StoredHumanMessage } from "./history";
+import type { HumanMessage, MessageType, MessagingHistory, MessagingScope, OutboxEntry, OutgoingAttempt, PersistenceReceipt, StoredHumanMessage } from "./history";
 import { copyContextMessage, copyLocationMessage, copyMediaMessage, copyOutgoingMessage, copyMessage, positiveSequence, uuid } from "./validation";
 import { copyMailboxEnvelope as mailbox } from "./mailbox";
 import { assessConversationHead, copyConversationHead, type ConversationGate, type ConversationHead, type ConversationUnavailable } from "./conversationHead";
@@ -28,6 +28,19 @@ export type MessagingRpc = (input: MessagingScope & {
  * already abandoned. The wake kick keeps its own, shorter bound.
  */
 export const MESSAGING_SEND_DEADLINE_MS = 20_000;
+
+/**
+ * Upper bound on one exchange of any kind, and on one outgoing turn.
+ *
+ * The row's crash lease lasts a minute, so a request the network never answers
+ * used to hold whatever waited on it — the exclusive send turn, the state tail,
+ * or the whole flush pass — until a reload. Only the SEND carried a bound, so a
+ * stalled state, head or mailbox read parked the outbox in memory with nothing
+ * left on the wire. Every exchange now ends at this bound and fails exactly like
+ * a refused send: the lane is released, the pass reports, and the durable row
+ * keeps its bounded retry.
+ */
+const MESSAGING_REQUEST_DEADLINE_MS = MESSAGING_SEND_DEADLINE_MS;
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid messaging response");
@@ -144,9 +157,35 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
    */
   let statePass: { synced: boolean } | null = null;
   const assertOpen = () => { if (controller.signal.aborted) throw new Error("Messaging session closed"); };
-  const withOutgoingTurn = <T>(work: () => Promise<T>): Promise<T> => {
+  const withOutgoingTurn = <T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     const key = `findback-messaging-send:${scope.accountId}:${scope.deviceId}`;
-    const run = () => { assertOpen(); return work(); };
+    // The bound starts before the lane is taken, because waiting for the lane is
+    // part of the wait a person sees. Bounding only the work inside the turn let
+    // an attempt the network never answered keep the exclusive turn — and every
+    // later send queued behind it — until a reload. A turn that cannot even
+    // reach its work now ends here, exactly like a refused send, and its durable
+    // row keeps the bounded retry.
+    const turn = new AbortController();
+    const deadline = setTimeout(() => turn.abort(), MESSAGING_REQUEST_DEADLINE_MS);
+    // The lane wait answers to this turn and to the session's own lifetime.
+    const lane = new AbortController();
+    const leave = () => { lane.abort(); };
+    controller.signal.addEventListener("abort", leave, { once: true });
+    turn.signal.addEventListener("abort", leave, { once: true });
+    const run = () => {
+      assertOpen();
+      if (turn.signal.aborted) throw new Error("Messaging send timed out");
+      // The turn's signal reaches every request the work issues, so a read the
+      // network never answers ends with the turn instead of holding it.
+      return work(turn.signal);
+    };
+    const settle = <V>(pending: Promise<V>): Promise<V> => pending.catch((error: unknown) => {
+      throw turn.signal.aborted ? new Error("Messaging send timed out") : error;
+    }).finally(() => {
+      clearTimeout(deadline);
+      controller.signal.removeEventListener("abort", leave);
+      turn.signal.removeEventListener("abort", leave);
+    });
     // Hold the turn from claim through acceptance/failure, even if the durable
     // crash-recovery lease expires while this request is still in flight.
     const locks = globalThis.navigator?.locks;
@@ -154,20 +193,29 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       // `LockManager.request` holds the lock until the callback's own promise
       // settles, but its DOM typing nests that promise inside the result. The
       // await below unwraps one level to the value the caller actually gets, at
-      // the same moment the lock is released.
+      // the same moment the lock is released. A queued request is withdrawn when
+      // this turn ends, so an abandoned turn never sends behind the next one.
       const hold = async (manager: NonNullable<typeof locks>): Promise<T> => {
-        const value = await manager.request(key, { mode: "exclusive", signal: controller.signal }, run);
+        const value = await manager.request(key, { mode: "exclusive", signal: lane.signal }, run);
         return value;
       };
-      return hold(locks);
+      return settle(hold(locks));
     }
     const next = (sendTails.get(key) ?? Promise.resolve()).then(run);
     const tail = next.catch(() => undefined);
     sendTails.set(key, tail);
     void tail.then(() => { if (sendTails.get(key) === tail) sendTails.delete(key); });
-    return next;
+    return settle(next);
   };
-  const prepare = async () => { assertOpen(); await admission?.(controller.signal); assertOpen(); };
+  const prepare = async (signal?: AbortSignal) => {
+    assertOpen();
+    const ready = admission?.(controller.signal);
+    // Enrollment is one shared, idempotent gate; only this caller's wait is
+    // bounded. A connection that never completes then cannot hold the send turn
+    // or a pass open, and the next attempt simply asks the same gate again.
+    if (ready) await (signal ? untilAborted(ready, signal, () => new Error("Messaging request timed out")) : ready);
+    assertOpen();
+  };
   const mediaUnavailable = () => new Error("Photo could not sync. Try again.");
   /**
    * One attachment that cannot be fetched used to be retried on every wake, so a
@@ -196,18 +244,21 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     deadlineMs = 0) => {
     assertOpen();
     const request = new AbortController();
-    // A send the network never answers ends here, not at the browser's
+    // A request the network never answers ends here, not at the browser's
     // discretion: the deadline cancels the transport request and the wait below
-    // stops with it, even if that transport ignores the abort.
+    // stops with it, even if that transport ignores the abort. Every exchange
+    // carries this bound, not only the SEND; nothing may hold a turn, the state
+    // tail or a pass open forever.
     let timedOut = false;
-    const timer = deadlineMs > 0 ? setTimeout(() => { timedOut = true; request.abort(); }, deadlineMs) : undefined;
+    const bound = deadlineMs > 0 ? deadlineMs : MESSAGING_REQUEST_DEADLINE_MS;
+    const timer = setTimeout(() => { timedOut = true; request.abort(); }, bound);
     const closed = () => new Error(timedOut ? "Messaging request timed out" : "Messaging request closed");
     const abort = () => request.abort();
     controller.signal.addEventListener("abort", abort);
     signal?.addEventListener("abort", abort);
     try {
       if (controller.signal.aborted || signal?.aborted) throw new Error("Messaging request closed");
-      await prepare();
+      await prepare(request.signal);
       if (request.signal.aborted) throw closed();
       const value = await untilAborted(rpc({ ...scope, action, args, signal: request.signal }),
         request.signal, closed);
@@ -215,10 +266,31 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       if (request.signal.aborted) throw closed();
       return value;
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimeout(timer);
       controller.signal.removeEventListener("abort", abort);
       signal?.removeEventListener("abort", abort);
     }
+  };
+  /**
+   * Acknowledges durable rows with bounded concurrency.
+   *
+   * Every receipt handed here belongs to a row that was already persisted, and
+   * the caller awaits the whole set before advancing a checkpoint, so the durable
+   * order is unchanged: no row is acknowledged before it is durable, and none is
+   * skipped. Only the round trips overlap, which keeps a 100-row backlog from
+   * costing 100 serial RPCs.
+   */
+  const ACK_CONCURRENCY = 8;
+  const ackBatch = async (receipts: readonly PersistenceReceipt[], signal?: AbortSignal) => {
+    let next = 0;
+    const worker = async () => {
+      while (next < receipts.length) {
+        const receipt = receipts[next++]!;
+        assertOpen();
+        await call("ACK", { mailboxId: receipt.mailboxId }, signal);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(ACK_CONCURRENCY, receipts.length) }, worker));
   };
   // Abort in-flight media work without pausing it: the next attempt builds a
   // fresh transport, but any response already in flight can no longer commit.
@@ -244,7 +316,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
   // other conversation, message and outbox row on the commit's critical path.
   const observedEpoch = (conversationId: string): Promise<string | undefined> =>
     history.getConversationEpoch(conversationId);
-  const syncState = (reusePassState = false): Promise<void> => {
+  const syncState = (reusePassState = false, signal?: AbortSignal): Promise<void> => {
     const pass = statePass;
     // A closed session is refused before anything is dispatched, settled or not.
     if (reusePassState && pass?.synced) return Promise.resolve().then(assertOpen);
@@ -255,9 +327,9 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       let cursor = await history.getStateCursor();
       // Retry an ACK lost after a prior local commit. Server ACK state is never
       // used to skip local application after reinstall/lost history.
-      if (cursor) await call("STATE_ACK", { ...cursor });
+      if (cursor) await call("STATE_ACK", { ...cursor }, signal);
       for (let page = 0; page < 100; page++) {
-        const response = await call("STATE_SYNC", { afterSequence: cursor?.sequence ?? 0 });
+        const response = await call("STATE_SYNC", { afterSequence: cursor?.sequence ?? 0 }, signal);
         if (!Array.isArray(response) || response.length > 100) throw new Error("Invalid messaging state batch");
         const envelopes = response.map((entry) => copyStateEnvelope(object(entry) as unknown as StateChangeEnvelope, scope));
         let previous = cursor?.sequence ?? 0;
@@ -269,8 +341,11 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
           assertOpen();
           cursor = await history.applyStateChange(envelope);
           assertOpen();
-          await call("STATE_ACK", { ...cursor });
         }
+        // One acknowledgement for the page: the server keeps only the greatest
+        // sequence, every row above was applied durably first, and a lost ACK is
+        // replayed idempotently. Per-envelope ACKs made one page N round trips.
+        if (envelopes.length && cursor) await call("STATE_ACK", { ...cursor }, signal);
         if (envelopes.length < 100) {
           if (pass) pass.synced = true;
           return;
@@ -282,9 +357,10 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     stateTail = next.catch(() => undefined);
     return next;
   };
-  const sync = async (onRestore?: (missing: number) => void, reusePassState = false) => {
-    await syncState(reusePassState);
-    const response = await call("SYNC");
+  const sync = async (onRestore?: (missing: number) => void, reusePassState = false,
+    signal?: AbortSignal) => {
+    await syncState(reusePassState, signal);
+    const response = await call("SYNC", {}, signal);
     if (!Array.isArray(response) || response.length > 100) throw new Error("Invalid messaging batch");
     // Reject a malformed batch before applying any of its entries.
     const envelopes = response.map((entry) => mailbox(entry, scope));
@@ -293,37 +369,40 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       assertOpen();
       onRestore(new Set(envelopes.filter(envelope => !existing.has(envelope.event.message.id)).map(envelope => envelope.event.message.id)).size);
     }
+    const receipts: PersistenceReceipt[] = [];
     for (const envelope of envelopes) {
       assertOpen();
-      await history.persistInboundAndAck(envelope, async (receipt) => {
-        assertOpen();
-        await call("ACK", { mailboxId: receipt.mailboxId });
-      });
+      // Persist in sequence order; the callback only collects the receipt. The
+      // acknowledgement is issued below, after the row is durable, so a batch of
+      // caught-up messages costs one round trip per ACK_CONCURRENCY rows instead
+      // of one per row.
+      await history.persistInboundAndAck(envelope, async (receipt) => { receipts.push(receipt); });
       if ((envelope.event.message.messageType === "MEDIA" || envelope.event.message.messageType === "VOICE")
         && envelope.event.message.authorId !== scope.accountId) mediaDiscoveryRevision++;
     }
+    await ackBatch(receipts, signal);
     return envelopes.length;
   };
-  const readHead = async (id: string, deadlineMs = 0) => {
-    const head = copyConversationHead(await call("HEAD", { conversationId: id }, undefined, deadlineMs));
+  const readHead = async (id: string, deadlineMs = MESSAGING_REQUEST_DEADLINE_MS, signal?: AbortSignal) => {
+    const head = copyConversationHead(await call("HEAD", { conversationId: id }, signal, deadlineMs));
     if (head.accountId !== scope.accountId || head.conversationId !== id) throw new Error("Invalid conversation scope");
     return head;
   };
   const reconcileConversation = async (conversationId: string, onGate?: (gate: ConversationGate) => void,
-    reusePassState = false) => {
+    reusePassState = false, signal?: AbortSignal) => {
     const id = uuid(conversationId);
     // Surviving-account suppression precedes thread repair, even if the peer or
     // conversation no longer exists and therefore cannot supply a readable HEAD.
-    await syncState(reusePassState); assertOpen();
-    const head = await readHead(id);
+    await syncState(reusePassState, signal); assertOpen();
+    const head = await readHead(id, MESSAGING_REQUEST_DEADLINE_MS, signal);
     const checkpoint = await history.getConversationCheckpoint(id); assertOpen();
     const gate = assessConversationHead(checkpoint, head);
     onGate?.(gate);
     if (gate.mode === "ready") return head;
     if (gate.mode === "blocking" && gate.reason === "integrity") throw new Error("Conversation progress could not be verified");
     const settled = await applyConversationPrefix(scope, history, head,
-      (target, afterPosition) => call("CONVERSATION_SYNC", { head: target, afterPosition }),
-      receipt => call("ACK", { mailboxId: receipt.mailboxId }).then(() => undefined), assertOpen,
+      (target, afterPosition) => call("CONVERSATION_SYNC", { head: target, afterPosition }, signal),
+      receipts => ackBatch(receipts, signal), assertOpen,
       () => { mediaDiscoveryRevision++; });
     assertOpen(); onGate?.({ mode: "ready", missing: 0 }); return settled;
   };
@@ -427,11 +506,11 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
   });
   const dispatch = async (kind: MessageType, message: HumanMessage, hasMedia: boolean,
     attempt: OutgoingAttempt, expectedHead: ConversationHead,
-    claimed: StoredHumanMessage | null | undefined = undefined) => {
+    claimed: StoredHumanMessage | null | undefined = undefined, signal?: AbortSignal) => {
     const send = async (head: ConversationHead, live: StoredHumanMessage | null) => {
       assertStillPending(message, live);
       if (hasMedia) mediaContext().live();
-      const accepted = await call("SEND", sendWire(kind, message, attempt, head), undefined,
+      const accepted = await call("SEND", sendWire(kind, message, attempt, head), signal,
         MESSAGING_SEND_DEADLINE_MS);
       if (accepted !== message.id) throw new Error("Invalid messaging acknowledgement");
     };
@@ -442,7 +521,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       await send(expectedHead, live);
     } catch (error) {
       if (errorCode(error) !== "40001") throw error;
-      const fresh = await readHead(message.conversationId, MESSAGING_SEND_DEADLINE_MS);
+      const fresh = await readHead(message.conversationId, MESSAGING_SEND_DEADLINE_MS, signal);
       const pending = await history.getMessage(message.id);
       assertOpen();
       if (pending?.server) return;
@@ -556,7 +635,8 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
    * then park — and anything else is the caller's to back off with the existing
    * classification. A row the server already holds is not sent again.
    */
-  const sendBatch = async (run: OutgoingAttempt[], expectedHead: ConversationHead) => {
+  const sendBatch = async (run: OutgoingAttempt[], expectedHead: ConversationHead,
+    signal?: AbortSignal) => {
     const conversationId = run[0]!.message.conversationId, recipientId = run[0]!.message.recipientId;
     const epoch = run[0]!.expectedEpoch;
     // Recovery first checks authoritative history: a lost HTTP reply must not
@@ -586,7 +666,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
         conversationId, recipientId, messages: pending.map((item) => batchWire(item.message)),
         expectedHead: head,
         ...(pending[0]!.attempt.expectedEpoch ? { expectedEpoch: pending[0]!.attempt.expectedEpoch } : {}),
-      }, undefined, MESSAGING_SEND_DEADLINE_MS));
+      }, signal, MESSAGING_SEND_DEADLINE_MS));
       const outcomes = batchOutcomes(value, pending), stale: BatchItem[] = [];
       for (let index = 0; index < pending.length; index++) {
         const attempt = pending[index]!.attempt, outcome = outcomes[index]!;
@@ -644,17 +724,17 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       let settled: number | null = null;
       await syncState();
       while (true) {
-        const processed = await withOutgoingTurn(async () => {
+        const processed = await withOutgoingTurn(async (signal) => {
           const first = await history.claimNextOutgoing(undefined, true);
           if (!first) return false;
           // Every row this turn holds. A failed batch classifies the whole run;
           // a single row keeps exactly the per-message path below.
           let batch: OutgoingAttempt[] = [first];
           try {
-            const expectedHead = await reconcileConversation(first.message.conversationId, undefined, true);
+            const expectedHead = await reconcileConversation(first.message.conversationId, undefined, true, signal);
             batch = await claimBatch(first, expectedHead);
             if (batch.length > 1) {
-              await sendBatch(batch, expectedHead);
+              await sendBatch(batch, expectedHead, signal);
               return true;
             }
             // Recovery first checks authoritative history: a lost HTTP reply
@@ -667,7 +747,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
             const live = await history.getMessage(first.message.id);
             if (!live?.server && !unavailable) {
               const { kind, message, hasMedia } = await outbound(first);
-              await dispatch(kind, message, hasMedia, first, expectedHead, hasMedia ? undefined : live);
+              await dispatch(kind, message, hasMedia, first, expectedHead, hasMedia ? undefined : live, signal);
             }
           } catch (error) {
             // Budget: one failed send per pass — for a batch, the rows it held.
