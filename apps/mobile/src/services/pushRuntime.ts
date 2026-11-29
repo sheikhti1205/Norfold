@@ -24,24 +24,9 @@ let activeConversation: string | null = null;
 
 /** Every conversation the reader can see right now: the router's thread and the
  *  one open dock window, and nothing at all while the app is hidden or a modal
- *  layer covers the screen. This is exactly what native may suppress for. */
+ *  layer covers the screen. This is exactly what native may suppress for, and
+ *  exactly what a completed read may clear its notifications for. */
 let visibleChats: ReadonlySet<string> = new Set();
-
-/** The conversations this process moved into while the reader was looking at the
- *  app: a navigation into a thread, a docked window opened on one, or a first
- *  report that lands directly on one. Only these may clear their own wakes.
- *  Being visible is not the same as being opened - a resume re-shows the thread
- *  the app was hidden on, and that is not an opening. */
-const openedChats = new Set<string>();
-
-/** What the reader could see at the last report, or null when they could see no
- *  thread (hidden, or covered). An opening is judged as a change from this. */
-let lastSurface: { route: string | null; docked: string | null } | null = null;
-
-/** Set when the reader stopped seeing a surface without navigating - the app was
- *  hidden or a layer covered it. The next report then shows what was already
- *  there, so it reveals rather than opens. */
-let revealPending = false;
 
 let capturingFloors = false;
 
@@ -60,37 +45,16 @@ function asUuid(value: string | null | undefined): string | null {
   return typeof value === "string" && UUID.test(value) ? value : null;
 }
 
-/**
- * The conversations a report moves the reader into.
- *
- * A change of what is on screen while the reader is looking is an opening: a new
- * route thread, a dock window that just appeared, or a first report that lands
- * straight on a thread. Everything else is the same screen being reported again.
- * Kept pure so the rule can be read without the module's state.
- */
-export function openedBy(
-  previous: { route: string | null; docked: string | null } | null,
-  next: { route: string | null; docked: string | null },
-): string[] {
-  if (!previous) return [next.route, next.docked].filter((id): id is string => id !== null);
-  const opened: string[] = [];
-  if (next.route && next.route !== previous.route) opened.push(next.route);
-  if (next.docked && next.docked !== previous.docked) opened.push(next.docked);
-  return opened;
-}
-
 let watchingVisibility = false;
 
 /**
- * Coming back to the app is not opening the chat it was left on.
+ * A backgrounded WebView must not leave a screen on the presence list.
  *
- * A resume shows the very thread the app was hidden on, so the router reports no
- * change and the read that follows is indistinguishable from the read after an
- * opening. The transition itself is therefore observed here: whatever was opened
- * is closed the moment the app stops being the visible screen, nothing is
- * reported as on screen, and only a new navigation - or the wake's own tap -
- * re-authorizes a dismissal. The screen's own resume hook cannot carry this
- * alone, because it may still be loading when the app comes forward.
+ * Native already forgets the set when the activity stops, but the report also
+ * has to stop claiming a thread the reader cannot see: nothing is on screen while
+ * the document is hidden, so nothing is suppressed and no read can be judged
+ * against it. The transition is observed here as well as through the app's own
+ * report, because a route effect does not re-run when only visibility changes.
  */
 function watchVisibility(): void {
   if (watchingVisibility || typeof document === "undefined"
@@ -98,9 +62,6 @@ function watchVisibility(): void {
   watchingVisibility = true;
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "hidden") return;
-    openedChats.clear();
-    revealPending = true;
-    lastSurface = null;
     activeConversation = null;
     if (!visibleChats.size) return;
     visibleChats = new Set();
@@ -114,9 +75,6 @@ export function resetChatWakeFloorsForTests(): void {
   wakeFloors.clear();
   activeConversation = null;
   visibleChats = new Set();
-  openedChats.clear();
-  lastSurface = null;
-  revealPending = false;
 }
 
 function chatWake(account: string): void {
@@ -154,11 +112,13 @@ export function chatConversationFromPath(pathname: string): string | null {
  * is presented instead of vanishing. Anything unknown, malformed, hidden or
  * covered reports nothing, which fails open to a notification.
  *
- * A change while the reader is looking - a navigation, a dock window opening, or
- * a first report landing on a thread - is an opening and authorizes dismissal.
- * A re-report of the same screen, and every report after a hide or a covering
- * layer, authorizes nothing. Entering also captures the read position of any
- * wake the device already holds, because the read that follows moves past it.
+ * Whoever puts a conversation on this list has shown it to the reader, so a
+ * committed read of it clears its own notifications: navigating in, a dock
+ * window, the wake's own tap, uncovering a sheet and resuming onto the thread
+ * all count the same way. A conversation that was on the list and now is not -
+ * the reader left it, a layer covers it, the app went away - is not read
+ * through. Becoming visible also captures the read position of any wake the
+ * device already holds, because the read that follows moves past it.
  */
 export async function reportVisibleChats(surface: {
   route?: string | null;
@@ -168,30 +128,14 @@ export async function reportVisibleChats(surface: {
   watchVisibility();
   const route = asUuid(surface.route);
   const docked = asUuid(surface.docked);
-  const next = chatForeground() && !surface.covered ? { route, docked } : null;
   const before = visibleChats;
   activeConversation = route;
-  if (!next) {
-    // A covering layer or a hidden app shows no thread: nothing is suppressed
-    // and nothing can be read through it. What reappears when it goes is what was
-    // already there, so it is revealed, never opened; hiding the app additionally
-    // revokes every opening, because the reader left the app rather than
-    // returning to a thread they had opened.
-    visibleChats = new Set();
-    revealPending = true;
-    lastSurface = null;
-  } else {
-    if (!revealPending) for (const id of openedBy(lastSurface, next)) openedChats.add(id);
-    revealPending = false;
-    const shown = new Set<string>();
-    if (next.route) shown.add(next.route);
-    if (next.docked) shown.add(next.docked);
-    visibleChats = shown;
-    // A conversation that left the screen keeps its wake until it is opened
-    // again; one that is still visible keeps the authorization it already had.
-    for (const conversationId of [...openedChats]) if (!shown.has(conversationId)) openedChats.delete(conversationId);
+  const shown = new Set<string>();
+  if (chatForeground() && !surface.covered) {
+    if (route) shown.add(route);
+    if (docked) shown.add(docked);
   }
-  lastSurface = next;
+  visibleChats = shown;
   try { await adapter.setVisibleChats?.([...visibleChats]); } catch { /* presence is an enhancement */ }
   if (!accountId) return;
   const entered = [...visibleChats].filter((conversationId) => !before.has(conversationId));
@@ -218,10 +162,10 @@ async function localMessages(account: string, conversationId: string): Promise<r
  * report sees is the one the read just reached and a strict advance could never
  * hold. The anchor therefore has to be taken while the conversation still stands
  * before the read. There are five such moments, and each knows the conversation
- * without asking the screen for it: entering its route, opening it from its
- * notification, a push that reaches an already-open thread, the account binding
- * while a route reported before sign-in is still current, and app resume while
- * that route is still on screen. Each records a
+ * without asking the screen for it: becoming visible through the router or a dock
+ * window, a tap on its notification, a push that reaches an already-on-screen
+ * thread, the account binding while a route reported before sign-in is still
+ * current, and app resume while that route is still on screen. Each records a
  * position only for wakes this process has not recorded one for, and the first
  * observation wins.
  *
@@ -255,18 +199,18 @@ async function captureChatWakeFloors(account: string, conversationId: string): P
 }
 
 /**
- * App resume with a conversation still on screen: a wake the device listed
- * while the WebView was suspended has no captured position, and the state the
- * read this resume triggers would leave behind is already past it. Capture the
- * positions now, from the state the thread stands at before that read, and let
- * the caller hold its read until this resolves. A resume that finds nothing
- * pending records nothing and leaves an earlier capture in place.
+ * App resume with a conversation on screen: a wake the device listed while the
+ * WebView was suspended has no captured position, and the state the read this
+ * resume triggers would leave behind is already past it. Capture the positions
+ * now, from the state the thread stands at before that read, and let the caller
+ * hold its read until this resolves. A resume that finds nothing pending records
+ * nothing and leaves an earlier capture in place.
+ *
+ * The resume read is a dismissal like any other: the thread is the visible chat
+ * and the reader is looking at it, so the position captured here is what that
+ * read is proven against.
  */
 export async function captureChatWakeFloorsOnResume(account: string, conversationId: string): Promise<void> {
-  // A resume is not an opening. Bringing the app forward must never clear a
-  // notification for a chat that was already on screen before it was hidden;
-  // only the navigation that follows a real opening re-authorizes it.
-  openedChats.clear();
   if (account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
   await captureChatWakeFloors(account, conversationId);
 }
@@ -280,20 +224,18 @@ export async function captureChatWakeFloorsOnResume(account: string, conversatio
  * read (`dismissibleWakes`). A wake that names nothing - an older server, or an
  * id that was not usable - is proven by movement instead. Each such wake is
  * measured from the read position the conversation stood at while this process
- * could still see it before the read - captured on route
- * entry, on a notification tap, on a push that reaches an already-open thread, at
- * bind when a route was reported before the account existed, or on app resume
- * while the thread is still on screen (`captureChatWakeFloors`). The read covers
- * the wake when the state after it has moved the read position past that floor
- * and nothing the server positioned is still unread.
+ * could still see it before the read - captured on becoming visible through the
+ * router or a dock window, on a notification tap, on a push that reaches an
+ * already-on-screen thread, at bind when a route was reported before the account
+ * existed, or on app resume while the thread is still on screen
+ * (`captureChatWakeFloors`). The read covers the wake when the state after it has
+ * moved the read position past that floor and nothing the server positioned is
+ * still unread.
  *
  * The account layer marks the messages read before this runs, so a wake this
  * report is the first to see cannot be proven by it: it gets a position from the
  * state found here and is swept by the next read that moves past it. That is the
- * slow direction, and it is the only one this rule is allowed to be wrong in. It
- * is also what the dock gets, because opening a docked thread changes no route
- * to capture: a wake listed only there lingers one read instead of clearing on
- * the read that read its message.
+ * slow direction, and it is the only one this rule is allowed to be wrong in.
  *
  * That is what makes the destructive orderings safe in both directions. A wake
  * whose message the reader has just read is cleared by that same read. A wake
@@ -314,12 +256,12 @@ export async function reportConversationRead(
   if (account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
   const epoch = generation;
   const current = () => epoch === generation && account === accountId && ownerCurrent?.() && binding.isReady(account);
-  // Only a chat the reader can see AND has opened may clear its own
-  // notifications: foreground, on the visible surface, and an actual opening.
-  // A background read pass, a read of another conversation, or a bring-forward
-  // still commits, but names no wake.
-  const onScreen = () => visibleChats.has(conversationId)
-    && openedChats.has(conversationId) && chatForeground();
+  // Only a chat that is on screen may clear its own notifications: foreground,
+  // and the conversation the reader can see. However it got there - a
+  // navigation, a dock window, the wake's own tap, uncovering a sheet or
+  // resuming onto it - that screen is what the read is read from. A background
+  // read pass and a read of another conversation still commit, but name no wake.
+  const onScreen = () => visibleChats.has(conversationId) && chatForeground();
   try {
     if (!onScreen()) {
       try { await commitCompleted(); } catch { /* the caller's read is its own */ }
@@ -383,9 +325,7 @@ export async function takeChatPushTap(account: string) {
   if (epoch !== generation || accountId !== account || !ownerCurrent?.() || !binding.isReady(account)) return null;
   if (!result || result.recipientId !== account) return null;
   // The tap is consumed before the handler navigates, so this is the last state
-  // the conversation stands at before the screen it opens marks the read. A tap
-  // is an explicit opening of that conversation.
-  openedChats.add(result.conversationId);
+  // the conversation stands at before the screen it opens marks the read.
   await captureChatWakeFloors(account, result.conversationId);
   chatWake(account);
   return result;
@@ -419,15 +359,11 @@ export async function startPushNotifications(owner: {
     ++generation;
     prepared = false;
     wakeFloors.clear();
-    // A real switch forgets what was open under the previous session, so the
-    // next account's reader has to open the thread for themselves. The first
-    // bind is not a switch: the route may have been reported before the app had
-    // any account, and that report is this reader's opening of the screen they
-    // are still looking at when the account arrives.
-    if (previous !== null) {
-      openedChats.clear();
-      activeConversation = null;
-    }
+    // A real switch forgets the route reported under the previous session, so
+    // the capture below is for the screen the new reader is actually on. The
+    // first bind is not a switch: the route may have been reported before the
+    // app had any account, and that is still the screen in front of the reader.
+    if (previous !== null) activeConversation = null;
   }
   const epoch = generation;
   accountId = owner.accountId;
@@ -476,9 +412,6 @@ export async function stopPushNotifications(): Promise<void> {
   wakeFloors.clear();
   activeConversation = null;
   visibleChats = new Set();
-  openedChats.clear();
-  lastSurface = null;
-  revealPending = false;
   const cleared = binding.set(null, () => true);
   const stopped = pushController().stop();
   const released = adapter.setVisibleChats?.([]) ?? Promise.resolve();

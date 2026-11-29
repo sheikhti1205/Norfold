@@ -209,13 +209,16 @@ describe("sign-in push lifecycle", () => {
 
 /**
  * Dismissal follows a completed read and the local conversation state on both
- * sides of it, never presence and never a clock, and only for the conversation
- * the reader actually opened. A wake that names its own message is proven by that
- * message being read; a wake that names nothing is proven by movement instead:
- * the read position after the read stands past the position captured while the
- * conversation was still before it. A wake whose message is still on its way
- * moves nothing, so the read that races it leaves the wake and the read that
- * covers it sweeps it.
+ * sides of it, never presence and never a clock. The read clears only for the
+ * conversation the reader can see on screen, however it got there: a navigation,
+ * a dock window, the wake's own tap, uncovering a sheet and resuming the app onto
+ * the thread all count the same. A read taken while the app is hidden, a read of
+ * another conversation and a resume onto the feed name no wake. A wake that names
+ * its own message is proven by that message being read; a wake that names nothing
+ * is proven by movement instead: the read position after the read stands past the
+ * position captured while the conversation was still before it. A wake whose
+ * message is still on its way moves nothing, so the read that races it leaves the
+ * wake and the read that covers it sweeps it.
  */
 describe("dismissing read notifications", () => {
   const CONVERSATION = "22222222-2222-4222-8222-222222222222";
@@ -295,6 +298,22 @@ describe("dismissing read notifications", () => {
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
     // The message arrives and this read marks it: the wake names it exactly.
     reading(state(row(5), row(9)), state(row(5), row(9, true, MESSAGE)));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
+  });
+
+  it("keeps a wake whose own message sits above the read position", async () => {
+    const { reportConversationRead } = await bound();
+    const MESSAGE = "9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f";
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE, CONVERSATION, MESSAGE)]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    // The wake names a message the read did not reach: it is in local state at 9
+    // and still unread, so the notification stays.
+    reading(state(row(5)), state(row(5), row(9, false, MESSAGE)));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+    // The read that reaches it proves exactly that message.
+    reading(state(row(5), row(9, false, MESSAGE)), state(row(5), row(9, true, MESSAGE)));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
@@ -526,47 +545,43 @@ describe("dismissing read notifications", () => {
     expect(fake.adapter.listChatNotifications).not.toHaveBeenCalled();
   });
 
-  it("does not dismiss on a resume into a chat that was already open", async () => {
+  it("dismisses on the read after the app resumes onto the chat", async () => {
     const { captureChatWakeFloorsOnResume, reportVisibleChats, reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
     // The thread stood at 5 while the app was suspended, and the wake the device
-    // listed is still there when it resumes.
+    // listed is still there when it resumes. The screen captures the position
+    // before the read it triggers, and that read is a read of a chat the reader
+    // is looking at, so it is proof like any other.
     fake.thread.mockResolvedValue(state(row(5)));
     await captureChatWakeFloorsOnResume("A", CONVERSATION);
-    // Bringing the app forward is not opening the chat: even a read that reaches
-    // past the captured position must leave the notification alone.
-    await reportConversationRead("A", CONVERSATION, read());
-    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
-    // Leaving and opening the thread again is what authorizes its dismissal.
-    await reportVisibleChats({ route: null });
+    // The app and router re-report the same thread as the document becomes
+    // visible; that is what puts it back on the presence list.
     await reportVisibleChats({ route: CONVERSATION });
-    reading(state(row(5), row(7)), state(row(5), row(9)));
+    reading(state(row(5)), state(row(5), row(9)));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
 
-  it("does not dismiss after a resume until the thread is reopened and caught up", async () => {
+  it("dismisses a resume read only once it moves past the wake's position", async () => {
     const { captureChatWakeFloorsOnResume, reportVisibleChats, reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
     fake.thread.mockResolvedValue(state(row(5)));
     await captureChatWakeFloorsOnResume("A", CONVERSATION);
-    // The wake arrived, but its message has not reached local state yet.
-    await reportConversationRead("A", CONVERSATION, read());
-    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
-    // The message arrives, but a resume read still cannot clear it.
-    await reportConversationRead("A", CONVERSATION, read());
-    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
-    // Reopening the thread captures the position and the read past it clears.
-    await reportVisibleChats({ route: null });
     await reportVisibleChats({ route: CONVERSATION });
-    reading(state(row(5), row(7)), state(row(5), row(9)));
+    // The resume read ends at the position the wake was anchored to, and no
+    // further: the message it announces has not arrived, so nothing proves the
+    // reader saw it.
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+    // The message arrives and the next read carries the position past it.
+    reading(state(row(5)), state(row(5), row(9)));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
 
-  it("does not dismiss a wake anchored at route entry after a resume", async () => {
+  it("dismisses a wake anchored at route entry on the resume read", async () => {
     const { captureChatWakeFloorsOnResume, reportVisibleChats, reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
@@ -575,33 +590,34 @@ describe("dismissing read notifications", () => {
     await reportVisibleChats({ route: null });
     await reportVisibleChats({ route: CONVERSATION });
     expect(fake.thread).toHaveBeenCalledTimes(1);
-    // The wake already has a position, so the resume records nothing; a resume
-    // still names no wake even with a captured floor behind it.
+    // The wake already has a position, so the resume records nothing new; the
+    // read that follows is judged against the same proof.
     await captureChatWakeFloorsOnResume("A", CONVERSATION);
     expect(fake.thread).toHaveBeenCalledTimes(1);
-    await reportConversationRead("A", CONVERSATION, read());
-    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
-  });
-
-  it("leaves the wake in place when the resume capture fails, and still needs a reopen", async () => {
-    const { captureChatWakeFloorsOnResume, reportVisibleChats, reportConversationRead } = await bound();
-    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
-    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    // The capture cannot read the state that would give the wake a position.
-    fake.thread.mockRejectedValueOnce(new Error("store closed"));
-    await captureChatWakeFloorsOnResume("A", CONVERSATION);
-    await reportConversationRead("A", CONVERSATION, read());
-    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
-    // Reopening captures a position and the read that reaches past it covers it.
-    fake.thread.mockResolvedValue(state(row(5)));
-    await reportVisibleChats({ route: null });
-    await reportVisibleChats({ route: CONVERSATION });
     reading(state(row(5)), state(row(5), row(7)));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
 
-  it("does not dismiss a read for a conversation that is not the visible route", async () => {
+  it("leaves the wake when the resume capture fails and the read has not moved past the anchor", async () => {
+    const { captureChatWakeFloorsOnResume, reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    // The capture cannot read the state that would give the wake a position.
+    fake.thread.mockRejectedValueOnce(new Error("store closed"));
+    fake.thread.mockResolvedValue(state(row(5)));
+    await captureChatWakeFloorsOnResume("A", CONVERSATION);
+    // The read that follows finds the position the wake was never measured from,
+    // so the report anchors the wake there and this read ends where it started.
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+    // The next read moves the position past that anchor.
+    reading(state(row(5)), state(row(5), row(7)));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
+  });
+
+  it("does not dismiss a read for a conversation that is not on screen", async () => {
     const { reportVisibleChats, reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
@@ -609,6 +625,39 @@ describe("dismissing read notifications", () => {
     const commit = vi.fn(async () => false);
     await reportConversationRead("A", CONVERSATION, commit);
     // The read still commits; only the notification is out of scope.
+    expect(commit).toHaveBeenCalledOnce();
+    expect(fake.adapter.listChatNotifications).not.toHaveBeenCalled();
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+  });
+
+  it("does not dismiss a foreground read of another conversation", async () => {
+    const { reportConversationRead } = await bound();
+    const OTHER_CONVERSATION = "44444444-4444-4444-8444-444444444444";
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    // This conversation is on screen; that one is not. Its read is not this
+    // screen's read, so the wake for the thread the reader is looking at stays.
+    const commit = vi.fn(async () => false);
+    await reportConversationRead("A", OTHER_CONVERSATION, commit);
+    expect(commit).toHaveBeenCalledOnce();
+    expect(fake.adapter.listChatNotifications).not.toHaveBeenCalled();
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+  });
+
+  it("clears nothing when the app resumes onto the feed", async () => {
+    const runtime = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    // The reader leaves the thread for the feed before the app goes away, so on
+    // the way back there is no chat on screen for a read to be read from.
+    await runtime.reportVisibleChats({ route: null });
+    setVisibility("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    setVisibility("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await runtime.reportVisibleChats({ route: null });
+    const commit = vi.fn(async () => false);
+    await runtime.reportConversationRead("A", CONVERSATION, commit);
     expect(commit).toHaveBeenCalledOnce();
     expect(fake.adapter.listChatNotifications).not.toHaveBeenCalled();
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
@@ -625,27 +674,20 @@ describe("dismissing read notifications", () => {
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
   });
 
-  it("does not dismiss after the app is brought forward onto the same chat", async () => {
+  it("dismisses on the read after the app is brought forward onto the chat", async () => {
     const runtime = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    // Hiding the app and showing it again is a resume, not an opening: the
-    // router reports the same thread, so nothing about the screen changed.
+    // Hiding the app takes the thread off the presence list. Bringing it forward
+    // puts back the very thread the reader is looking at, and the read that
+    // follows is a read of what is on screen.
     setVisibility("hidden");
     document.dispatchEvent(new Event("visibilitychange"));
     setVisibility("visible");
     document.dispatchEvent(new Event("visibilitychange"));
-    reading(state(row(5)), state(row(5), row(9)));
-    await runtime.reportConversationRead("A", CONVERSATION, read());
-    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
-    // Leaving the thread and opening it again is what authorizes its dismissal.
-    // The first read is the capture taken on the way in, then the report's own
-    // before/after pair around the commit.
-    fake.thread.mockReset();
-    fake.thread.mockResolvedValueOnce(state(row(5))).mockResolvedValueOnce(state(row(5)))
-      .mockResolvedValue(state(row(5), row(9)));
-    await runtime.reportVisibleChats({ route: null });
+    fake.thread.mockResolvedValue(state(row(5)));
     await runtime.reportVisibleChats({ route: CONVERSATION });
+    reading(state(row(5)), state(row(5), row(9)));
     await runtime.reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
@@ -661,9 +703,9 @@ describe("dismissing read notifications", () => {
     await reportConversationRead("A", CONVERSATION, commit);
     expect(commit).toHaveBeenCalledOnce();
     expect(fake.adapter.listChatNotifications).not.toHaveBeenCalled();
-    // Closing it puts the reader back on the thread they had opened, so the read
-    // that follows the messages on screen clears them. Coming back is a reveal,
-    // which captures the wake's position but authorizes nothing on its own.
+    // Closing it puts the reader back on the thread, so the read that follows
+    // the messages now on screen clears them. Uncovering counts like any other
+    // way of standing on the chat.
     fake.thread.mockReset();
     fake.thread.mockResolvedValueOnce(state(row(5)))
       .mockResolvedValueOnce(state(row(5))).mockResolvedValue(state(row(5), row(9)));
@@ -672,7 +714,7 @@ describe("dismissing read notifications", () => {
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
 
-  it("reveals a thread that was only ever reported under a layer, without authorizing it", async () => {
+  it("clears on the read after a thread is revealed from under a layer", async () => {
     const runtime = await import("./pushRuntime");
     runtime.resetChatWakeFloorsForTests();
     await runtime.startPushNotifications({
@@ -681,13 +723,15 @@ describe("dismissing read notifications", () => {
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
     // The layer is already up when the thread is first reported, so the reader
-    // never watched it arrive: uncovering shows what was there all along.
+    // never watched it arrive and nothing is suppressed while it covers.
     await runtime.reportVisibleChats({ route: CONVERSATION, covered: true });
+    fake.thread.mockResolvedValue(state(row(5)));
+    // Uncovering shows the thread, and the read that follows reads the messages
+    // now on screen: a reveal counts exactly like a navigation.
     await runtime.reportVisibleChats({ route: CONVERSATION });
-    const commit = vi.fn(async () => false);
-    await runtime.reportConversationRead("A", CONVERSATION, commit);
-    expect(commit).toHaveBeenCalledOnce();
-    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+    reading(state(row(5)), state(row(5), row(9)));
+    await runtime.reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
 
   it("dismisses a thread opened in the dock, and only that thread", async () => {
