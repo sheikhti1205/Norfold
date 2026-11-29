@@ -403,6 +403,26 @@ function retryRefresh(owner: Owner) {
   }, delay);
 }
 
+/**
+ * One submit's place in that schedule.
+ *
+ * A send the submit lane could not claim, could not attempt, or could not put on
+ * the wire is still durably queued. The pass that follows the submit is the
+ * first retry, but a pass can be superseded, can already have drained its
+ * outbox, or can be waiting on a stalled request, so the durable row is re-read
+ * here and the existing bounded retry is asked for while it is still waiting.
+ * Nothing here invents a second timer, and a row that settled, parked or
+ * quarantined needs no wake at all.
+ */
+function retryQueuedSubmit(owner: Owner, messageId: string): void {
+  if (current !== owner || owner.generation !== generation) return;
+  void owner.handle.history.listOutbox().then((rows) => {
+    if (current !== owner || owner.generation !== generation) return;
+    if (rows.some((row) => row.messageId === messageId && !row.accepted && !row.parked
+      && row.status !== "NEEDS_REVIEW")) retryRefresh(owner);
+  }, () => undefined);
+}
+
 function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string): Promise<void> {
   if (owner.retryTimer !== null) clearTimeout(owner.retryTimer);
   owner.retryTimer = null;
@@ -892,10 +912,12 @@ export async function sendMessagingText(accountId: string, conversationId: strin
   // The row is durable and the person is waiting, so its SEND leaves now on the
   // submit lane, ahead of the view read and the pass below. A lane failure is not
   // an admission failure: the row keeps its place in the outbox and the pass
-  // reports the same way it always has.
+  // reports the same way it always has. Either outcome that leaves the row
+  // queued is handed to the retry schedule below, never dropped.
   const dispatched = canSubmitNow() ? owner.session.sendNow(conversation, id).catch((error: unknown) => {
     logError("[messaging] chat submit lane failed", error);
-  }) : Promise.resolve();
+    return "queued" as const;
+  }) : Promise.resolve("queued" as const);
   // The row and its exact identity are durable now. Report that boundary under
   // the same fence as assertOwner, without throwing: an account switch must not
   // call back into the previous thread, and presentation work must not turn a
@@ -907,18 +929,30 @@ export async function sendMessagingText(accountId: string, conversationId: strin
     assertOwner(owner);
     await reload(owner); // Queued send appears without waiting for connectivity.
   } catch {
-    void dispatched;
+    // The row is durable either way; a lane that could not send it still owes
+    // the retry this submit would have armed below.
+    void dispatched.then(() => retryQueuedSubmit(owner, id), () => undefined);
     if (current === owner && owner.generation === generation) void requestRefresh(owner, "fast", conversation);
     return { id, viewStale: true };
   }
   // The submit's SEND settles before the pass starts: it must be the first
   // request this send makes, and the pass's flush must see its lease instead of
   // racing a second attempt at the same row.
-  await dispatched;
+  const outcome = await dispatched;
   // Settle this send and the peer's echo in the conversation that already named
   // itself: a targeted fast pass reconciles that thread instead of rescanning
   // every projection. Projections/media stay on full passes.
-  void requestRefresh(owner, "fast", conversation);
+  const pass = requestRefresh(owner, "fast", conversation);
+  if (outcome === "queued") {
+    // The lane left the row durably queued: it could not claim it, it could not
+    // run at all, or its attempt failed. The pass above is the first retry, but
+    // a pass can be superseded, can already have drained its outbox, or can be
+    // waiting on a stalled request. The existing bounded retry is asked for now,
+    // so even a stalled pass cannot leave the row waiting for an unrelated wake,
+    // and again once this pass settles.
+    retryRefresh(owner);
+    void pass.then(() => retryQueuedSubmit(owner, id), () => undefined);
+  }
   return id;
 }
 

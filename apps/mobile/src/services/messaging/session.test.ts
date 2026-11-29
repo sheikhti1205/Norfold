@@ -409,6 +409,57 @@ describe("human messaging session delivery",()=>{
   expect((await history.getMessage(ID))?.server).toMatchObject({eventId:ID});
   expect((await history.getMessage(SECOND))?.server).toEqual({eventId:SECOND,sequence:2});
  });
+ it("reports a submit the lane cannot claim and sends it on the retry, with no inbound wake",async()=>{
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const second=mailbox(9);
+  const sends:string[]=[]; const envelopes=new Map<string,MailboxEnvelope>(); let sequence=0;
+  const rpc:MessagingRpc=async(input)=>{
+   if(input.action==="HEAD") return emptyConversationHead(A,input.args.conversationId as string);
+   if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
+   if(input.action==="STATE_SYNC") return [];
+   if(input.action==="SEND"){
+    const args=input.args as {messageId:string;body:string};
+    sends.push(args.messageId);
+    sequence+=1;
+    envelopes.set(args.messageId,{...scope,mailboxId:mailbox(sequence),event:{kind:"TEXT",eventId:args.messageId,
+     sequence,message:{id:args.messageId,conversationId:CONV,authorId:A,recipientId:B,body:args.body}}});
+    return args.messageId;
+   }
+   // Only this device's own echoes are ever offered. No peer message arrives in
+   // this fixture, so nothing here can be the unrelated wake that used to
+   // unstick a queued row.
+   if(input.action==="SYNC") return [...envelopes.values()];
+   if(input.action==="ACK"){
+    for(const [id,envelope] of envelopes) if(envelope.mailboxId===input.args.mailboxId){ envelopes.delete(id); break; }
+    return null;
+   }
+   return null;
+  };
+  const session=createMessagingSession(scope,history,rpc);
+  await session.send(message);
+  await session.send({...message,id:second,body:"Second"});
+  // The first row is leased by a send already in flight, so the second submit is
+  // not first in its conversation and the lane refuses it. A refused claim takes
+  // no lease: the row is exactly as it was queued, not failed and not leased.
+  const held=(await history.claimNextOutgoing())!;
+  expect(held.message.id).toBe(ID);
+  await expect(session.sendNow(CONV,second)).resolves.toBe("queued");
+  const queued=(await history.listOutbox()).find(row=>row.messageId===second)!;
+  expect(queued).toMatchObject({messageId:second,status:"QUEUED",attempts:0});
+  expect(queued.token).toBeUndefined();
+  expect(queued.leaseUntil).toBeUndefined();
+  expect(queued.accepted).toBeUndefined();
+  // Nothing was sent for it: the row is the retry's to move, in enqueue order.
+  expect(sends).toEqual([]);
+  // The retry the runtime's scheduler asks for: once the earlier send is
+  // accepted, one pass claims the queued row and delivers it exactly once.
+  await history.markOutgoingAccepted(held);
+  await session.flush();
+  expect(sends).toEqual([second]);
+  expect(await history.listOutbox()).toEqual([expect.objectContaining({messageId:ID,accepted:true})]);
+  expect((await history.getMessage(second))?.server).toEqual({eventId:second,sequence:1});
+ });
  /** Every history call and every RPC action land on one timeline, so a test can
   * prove the order of durable turns against the wire instead of timing it. */
  function recorded(inner: MessagingHistory, timeline: string[]): MessagingHistory {

@@ -1051,6 +1051,34 @@ describe("foreground fast path", () => {
       .find((message) => message.id === messageId)?.server).toBeDefined();
     detach();
   });
+  it("retries a queued send on its own when the submit lane and its pass both leave it", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const history = boundary.handles[0]!.history, messageId = id(700);
+    const claim = history.claimNextOutgoing.bind(history);
+    // The submit lane finds the row behind an earlier send in its conversation,
+    // so it takes no lease and reports the row still waiting.
+    vi.spyOn(history, "claimSubmitted").mockResolvedValue(null);
+    // The pass that follows cannot claim it either. Nothing else in this fixture
+    // wakes the runtime afterwards: no peer message, no hint, no focus or online
+    // event, so only the retry schedule can move this durable row.
+    let refused = false;
+    vi.spyOn(history, "claimNextOutgoing").mockImplementation(async (...args) => {
+      if (!refused && (await history.listOutbox()).some((row) => row.messageId === messageId
+        && row.status === "QUEUED" && !row.accepted)) { refused = true; return null; }
+      return claim(...args);
+    });
+    const result = await runtime.sendMessagingText(A, CONV, B, "self-driving", undefined, undefined, messageId);
+    expect(typeof result === "string" ? result : result.id).toBe(messageId);
+    // Durable and unattempted: the reader keeps the queued row and no SEND left.
+    expect((await runtime.readMessagingThreadState(A, CONV)).outbox)
+      .toEqual([expect.objectContaining({ messageId, status: "QUEUED" })]);
+    expect(sent).toEqual([]);
+    await vi.waitFor(async () => expect((await runtime.readMessagingThreadState(A, CONV)).outbox)
+      .toEqual([]), { timeout: 10_000, interval: 100 });
+    // Exactly one attempt on the wire for that identity, after the retry.
+    expect(sent.map((fields) => fields.body)).toEqual(["self-driving"]);
+  }, 15_000);
   it("falls back to the account-wide fast pass for a conversation this device does not know", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);

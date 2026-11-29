@@ -664,16 +664,31 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
    * queued thread read cannot sit between them and the SEND. After the server
    * accepts, the row is marked accepted (still awaiting its authoritative echo),
    * so the bubble can stop saying "Sending…" without inventing a server identity.
+   *
+   * `"queued"` says the lane has nothing to send but the row is still waiting:
+   * the owner must ask its retry schedule for another attempt instead of letting
+   * a durable send wait for an unrelated wake. `"done"` covers every row the
+   * lane has no further part in — dispatched, already settled, parked or
+   * quarantined for a deliberate retry.
    */
-  const sendNow = async (conversationId: string, messageId: string): Promise<void> => {
+  const sendNow = async (conversationId: string, messageId: string): Promise<"done" | "queued"> => {
     assertOpen();
     const conversation = uuid(conversationId), id = uuid(messageId);
-    await withOutgoingTurn(async () => {
+    return withOutgoingTurn(async (): Promise<"done" | "queued"> => {
       // Retried/crash-recovered rows must reconcile before sending. The submit
       // lane only moves a new row that is first in its conversation.
       const claim = await history.claimSubmitted(id, true);
       assertOpen();
-      if (!claim) return;
+      if (!claim) {
+        // A refused claim takes no lease, so the row is exactly as it was
+        // queued. Report that instead of returning silently: an earlier send in
+        // this conversation can hold the row behind it for far longer than the
+        // pass that follows this submit.
+        const queued = (await history.listOutbox()).some((row) => row.messageId === id
+          && !row.accepted && !row.parked && row.status !== "NEEDS_REVIEW");
+        assertOpen();
+        return queued ? "queued" : "done";
+      }
       const { attempt } = claim;
       try {
         const { kind, message, hasMedia } = await outbound(attempt);
@@ -684,6 +699,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
         return failAttempt(attempt, error);
       }
       await history.markOutgoingAccepted(attempt);
+      return "done";
     });
   };
 
