@@ -175,7 +175,8 @@ do $$ declare rows jsonb; begin
 end $$;
 -- A caller cannot store a position the account has not published.
 do $$ declare stored bigint; head bigint; begin
- head:=(pg_temp.ack_exchange('00000000-0000-4000-9944-000000000002','00000000-0000-4000-9944-000000000021','HEAD','{}')->>'position')::bigint;
+ head:=(pg_temp.ack_exchange('00000000-0000-4000-9944-000000000002','00000000-0000-4000-9944-000000000021','HEAD',
+   '{"conversationId":"00000000-0000-4000-9944-000000000099"}')->>'position')::bigint;
  stored:=pg_temp.ack_cursor('00000000-0000-4000-9944-000000000002','00000000-0000-4000-9944-000000000021',
   '00000000-0000-4000-9944-000000000099',9007199254740990);
  if head<>3 then raise exception 'fixture head is % not 3',head; end if;
