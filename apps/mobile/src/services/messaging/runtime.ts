@@ -62,6 +62,25 @@ export const EMPTY_MESSAGING_SNAPSHOT: MessagingRuntimeSnapshot = Object.freeze(
 });
 
 type Session = ReturnType<typeof createSupabaseMessagingSession>;
+/** What one single-flight thread read managed to publish. */
+interface ReceiveResult {
+  /** This call published the conversation's durable rows. */
+  painted: boolean;
+  /** The watched thread it captured was still open and received its ready gate. */
+  gated: boolean;
+  /** This call's own read failed; the ordinary pass owns the error and retry. */
+  failed: boolean;
+  /** The request was deferred behind a read for another thread. */
+  deferred: boolean;
+}
+/** The one receive in flight for an owner, shared by hints and the ordinary pass. */
+interface ReceiveOperation {
+  conversationId: string;
+  promise: Promise<ReceiveResult>;
+}
+const RECEIVE_DEFERRED: ReceiveResult = { painted: false, gated: false, failed: false, deferred: true };
+const RECEIVE_FAILED: ReceiveResult = { painted: false, gated: false, failed: true, deferred: false };
+const RECEIVE_SKIPPED: ReceiveResult = { painted: false, gated: false, failed: false, deferred: false };
 export interface MessagingThreadState {
   messages: StoredHumanMessage[]; outbox: OutboxEntry[]; media: MediaAttachment[];
 }
@@ -88,12 +107,32 @@ interface Owner {
   authorityVersion: number;
   activeThread: { conversationId: string } | null;
   /**
-   * The evidence that last bought an automatic peer look for one conversation.
-   * A body this device's mailbox cannot carry can stay missing forever, so
-   * "still missing" is not new information and must not restart the peer
-   * exchange on every pass.
+   * The evidence that last bought an automatic peer look, per conversation. A
+   * body this device's mailbox cannot carry can stay missing forever, so "still
+   * missing" is not new information and must not restart the peer exchange on
+   * every pass. One record per conversation, because a single slot would be
+   * evicted by whichever threaded looked last and re-buy the other's look.
    */
-  repairEvidence: { conversationId: string; evidence: string } | null;
+  repairEvidence: Map<string, string>;
+  /**
+   * The single-flight receive: the one thread read currently painting, or null.
+   * The ordinary pass and a hint share this operation, so a hint that arrives
+   * while a read runs joins it instead of starting a second one.
+   */
+  receiving: ReceiveOperation | null;
+  /**
+   * One coalesced follow-up, newest wins. A hint naming another thread replaces
+   * whatever waited: a receive is idempotent toward the current head, so the
+   * newest request supersedes a stale one instead of appending behind it.
+   */
+  pendingReceive: string | null;
+  /**
+   * Receipts a receive committed but did not wait on. The lane paints first; the
+   * ordinary pass settles them inside its own budget, or the lane makes one
+   * attempt on exit when no pass is running. Never a second retry schedule — a
+   * lost receipt is redelivered by the next state sync.
+   */
+  deferredAcks: (() => Promise<void>)[];
   detach: () => void;
 }
 
@@ -308,19 +347,11 @@ async function reconcileActiveThread(owner: Owner) {
   const authorityVersion = owner.authorityVersion;
   const live = () => current === owner && owner.generation === generation && owner.activeThread === thread
     && owner.authorityVersion === authorityVersion;
-  try {
-    await owner.session.reconcileConversation(thread.conversationId, gate => {
-      if (live() && gate.mode !== "ready") publish({ ...snapshot, threadSync: {
-        conversationId: thread.conversationId, mode: gate.mode, missing: gate.missing,
-        ...(gate.mode === "blocking" ? { reason: gate.reason } : {}),
-      } });
-    });
-    if (!live()) return;
-    await reload(owner);
-    if (live()) publish({ ...snapshot, threadSync: { ...thread, mode: "ready", missing: 0, appliedRevision: snapshot.revision } });
-  } catch {
-    if (live()) publish({ ...snapshot, threadSync: { ...thread, mode: "error", missing: null } });
-  }
+  // The same single-flight read a hint uses. A pass that reaches this thread
+  // while a hint's receive is painting it joins that read instead of repeating
+  // it, and the receive publishes the gate under its own captured lease.
+  const result = await receiveThread(owner, thread.conversationId);
+  if (result.failed && live()) publish({ ...snapshot, threadSync: { ...thread, mode: "error", missing: null } });
 }
 
 /**
@@ -353,18 +384,126 @@ async function repairMissingPeerContent(owner: Owner): Promise<void> {
   if (!missing.length) {
     // Absent is its own evidence: a later record is a change even when it lands
     // on the same positions as one this device already saw.
-    if (owner.repairEvidence?.conversationId === conversationId) owner.repairEvidence = null;
+    owner.repairEvidence.delete(conversationId);
     return;
   }
   let newest = 0;
   for (const record of missing) if (record.position > newest) newest = record.position;
   const evidence = `${missing.length}:${newest}:${head ? `${head.streamId}:${head.revision}` : "-"}`;
-  const seen = owner.repairEvidence;
-  if (seen?.conversationId === conversationId && seen.evidence === evidence) return;
+  if (owner.repairEvidence.get(conversationId) === evidence) return;
   // Only a look the peer layer actually admitted is remembered: a request the
   // floor refuses leaves this evidence unclaimed, so the next pass can still
-  // buy the look once the window opens.
-  if (peers.repair(conversationId)) owner.repairEvidence = { conversationId, evidence };
+  // buy the look once the window opens. Keyed by conversation so two threads
+  // with missing bodies cannot evict each other's gate and re-buy their looks.
+  if (peers.repair(conversationId)) owner.repairEvidence.set(conversationId, evidence);
+}
+
+/**
+ * The one receive operation for a conversation, shared by the hint lane and the
+ * ordinary pass.
+ *
+ * A hint is the first evidence of the row it names, but the pass that is already
+ * running may be parked in acknowledgement settlement, outbox flush, mailbox
+ * sync, media work or its reload — none of which concerns this thread. This
+ * operation does exactly what the pass's targeted branch does for one
+ * conversation: reconcile it durably, publish the rows, and publish the ready
+ * gate that covers them under the thread and authority it captured. It does
+ * nothing else: no send, no flush, no media, no projection scan, no timer.
+ *
+ * The operation is single-flight per owner. The ordinary pass calls the same
+ * function, so it joins a read a hint already started instead of reconciling the
+ * same conversation twice. A hint for another thread replaces one pending
+ * ticket; it never starts a concurrent read and never appends to a list.
+ */
+async function receiveOnce(owner: Owner, conversationId: string): Promise<ReceiveResult> {
+  const generationAtStart = generation, authorityVersion = owner.authorityVersion;
+  // Captured before the first await. A receive that started on one watched
+  // thread must never publish a gate after the reader moved on, and a replaced
+  // owner or a revoked authority must not publish at all.
+  const thread = owner.activeThread?.conversationId === conversationId ? owner.activeThread : null;
+  // Deliberately not conditioned on the projections: a pass that starts while the
+  // last frame said "offline" still reconciles this conversation, and its rows are
+  // as durable as any other. The account scope is enforced by the read itself.
+  const live = () => current === owner && owner.generation === generationAtStart
+    && owner.authorityVersion === authorityVersion
+    && (thread === null || owner.activeThread === thread);
+  let acks: (() => Promise<void>) | undefined;
+  try {
+    // Account state is reused when this pass already established it (the whole
+    // submit/flush turn holds one), and the account replay inside
+    // `reconcileConversation` remains the recovery path when it has not. The
+    // conversation's own erasure/block/end state entries travel in its prefix,
+    // so no authoritative change is skipped either way.
+    const reconciled = await owner.session.reconcileConversation(conversationId, (gate) => {
+      if (live() && thread && gate.mode !== "ready") publish({ ...snapshot, threadSync: {
+        conversationId, mode: gate.mode, missing: gate.missing,
+        ...(gate.mode === "blocking" ? { reason: gate.reason } : {}),
+      } });
+    }, true, undefined, true);
+    acks = reconciled.settleAcks;
+    if (!live()) return RECEIVE_SKIPPED;
+    // A publish, not just a durable apply, is the gate's precondition: reload
+    // refuses when a newer revision or a changed authority superseded it.
+    const published = await reload(owner, live);
+    if (!published || !live()) return RECEIVE_SKIPPED;
+    if (thread) publish({ ...snapshot, threadSync: {
+      conversationId, mode: "ready", missing: 0, appliedRevision: snapshot.revision,
+    } });
+    markConversationPainted(conversationId);
+    return { painted: true, gated: thread !== null, failed: false, deferred: false };
+  } catch {
+    // A read this operation could not complete is not its claim to report: the
+    // ordinary pass still owns the gate, the error and the retry schedule.
+    return RECEIVE_FAILED;
+  } finally {
+    // The rows are durable; their receipt is not this lane's to wait on.
+    if (acks) owner.deferredAcks.push(acks);
+  }
+}
+
+/**
+ * Settle receipts a receive committed but did not wait for. One attempt each,
+ * no timer, no retry: a lost receipt is redelivered by the next state sync.
+ */
+async function drainDeferredAcks(owner: Owner): Promise<void> {
+  if (!owner.deferredAcks.length) return;
+  const pending = owner.deferredAcks.splice(0);
+  for (const settle of pending) {
+    try { await settle(); } catch { /* redelivered by the next state sync */ }
+  }
+}
+
+/**
+ * Start or join the receive for one conversation, or hold one pending ticket.
+ *
+ * The newest hint wins the single pending slot. A receive is idempotent toward
+ * the conversation's current head, so superseding a stale queued request costs
+ * nothing, and appending to a list would only describe a deeper queue. A call
+ * for the thread already in flight joins that same promise.
+ */
+function receiveThread(owner: Owner, conversationId: string): Promise<ReceiveResult> {
+  const running = owner.receiving;
+  if (running) {
+    if (running.conversationId === conversationId) return running.promise;
+    owner.pendingReceive = conversationId;
+    return Promise.resolve(RECEIVE_DEFERRED);
+  }
+  const op: ReceiveOperation = { conversationId, promise: Promise.resolve(RECEIVE_DEFERRED) };
+  owner.receiving = op;
+  const run = receiveOnce(owner, conversationId);
+  op.promise = run;
+  void run.then(() => {
+    if (owner.receiving !== op) return;
+    owner.receiving = null;
+    const next = owner.pendingReceive;
+    owner.pendingReceive = null;
+    // A pass that is still running settles what this read committed; otherwise
+    // the lane does it once on its way out. Neither is a retry schedule.
+    if (!owner.refreshing) void drainDeferredAcks(owner);
+    if (next !== null && current === owner && owner.generation === generation
+      && conversationTarget(owner, next)) void receiveThread(owner, next);
+  }, () => undefined);
+  return run;
 }
 
 /** One active transcript lease; closing/switching cannot publish a late old gate.
@@ -430,7 +569,14 @@ function attachResume(owner: Owner): () => void {
     // a conversation this account already knows, settle only that one.
     const hinted = typeof payload.conversationId === "string" ? payload.conversationId : undefined;
     markHintReceived(hinted);
-    void requestRefresh(owner, "fast", conversationTarget(owner, hinted));
+    const target = conversationTarget(owner, hinted);
+    // A hint does not wait for the running pass to finish its outbox, mailbox,
+    // media and reload work: that pass may be parked anywhere. The targeted
+    // receive paints the named thread now, and the pass that follows joins it
+    // rather than repeating it. With no pass running, that pass's own targeted
+    // branch starts this same operation.
+    if (target !== undefined && owner.refreshing) void receiveThread(owner, target);
+    void requestRefresh(owner, "fast", target);
   });
   window.addEventListener("online", resume);
   window.addEventListener("focus", resume);
@@ -558,73 +704,44 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
         // the account stays with the next full pass. The open thread is settled
         // here as well, not later: a hint is the first evidence of the new row,
         // so its settle-and-paint must not wait behind this pass's outbox, media
-        // or peer work. When the target is the open thread, the frame below
-        // publishes the rows and then, in the same synchronous burst before this
-        // pass awaits anything else, the ready gate that now covers them: a
-        // subscriber never settles a frame under the previous gate. The submit
-        // lane keeps its own refusal/one-retry path: this read only moves the
-        // checkpoint that lane compares against forward.
+        // or peer work. The receive publishes the rows and then the ready gate
+        // that covers them, so a subscriber never settles a frame under the
+        // previous gate. The submit lane keeps its own refusal/one-retry path:
+        // this read only moves the checkpoint that lane compares against forward.
         const early = target;
-        const live = () => current === owner && owner.generation === generation
-          && owner.authorityVersion === authorityVersion && conversationTarget(owner, early) === early;
-        // Identity, not just the id: a thread switched during the read must not
-        // receive a late gate.
-        const thread = owner.activeThread?.conversationId === early ? owner.activeThread : null;
-        // The durable rows are painted first and acknowledged after, under this
-        // pass's own bound: the checkpoint already covers them and a lost ACK is
-        // redelivered, so the reader never waits on a round trip it does not
-        // need. Assigned as soon as the reconcile returns so a later failure in
-        // this branch still settles the receipts that were committed.
-        let settleAcks: (() => Promise<void>) | undefined;
         try {
-          const reconciled = await owner.session.reconcileConversation(early, undefined, false, undefined, true);
-          settleAcks = reconciled.settleAcks;
-          assertOwner(owner);
-          // The server has now named any position whose body this mailbox did
-          // not carry, so the peer layer can be asked for something real instead
-          // of on every wake. Only the open thread: a wake naming another
-          // conversation must not fetch or paint this one.
-          const peerRepairOwed = early === owner.activeThread?.conversationId;
-          // The reconciled rows are durable now. Hand them to the reader before
-          // this pass does unrelated outbox/media work, but only under the
-          // authority the reconcile ran beneath: reload checks `live` at the
-          // publication point, so a newer full pass or account replacement
-          // cannot emit or paint this early frame.
-          if (live()) {
-            try {
-              const published = await reload(owner, live); // Publishes the rows this reconcile stored.
-              if (published && live()) {
-                if (thread && owner.activeThread === thread) {
-                  publish({ ...snapshot, threadSync: {
-                    conversationId: early, mode: "ready", missing: 0, appliedRevision: snapshot.revision,
-                  } });
-                  // Only this pass's own settle earns the skip below; a thread
-                  // switched or replaced meanwhile still owes its read.
-                  settledEarly = true;
-                }
-                markConversationPainted(early);
-              }
-            } catch (error) {
-              // A local read failure here is not this pass's outcome: the final
-              // reload below still reports it, and a replaced account still
-              // aborts the pass instead of publishing under the old owner.
-              if (current !== owner || owner.generation !== generation) throw error;
-            }
+          // A hint may already have started this exact read; this pass then
+          // joins that one promise instead of reconciling the same conversation
+          // again and racing its compare-and-set commit.
+          const received = await receiveThread(owner, early);
+          // Only a receive that published the rows under this watched thread
+          // earns the skip below; a thread switched or superseded meanwhile
+          // still owes its own read.
+          settledEarly = received.gated;
+          if (received.failed) {
+            // One conversation failing to reconcile is not an account outage:
+            // let this pass finish, then ask for the authoritative full pass.
+            owner.pendingRefresh = ticketFor("full");
+          } else if (received.deferred) {
+            // Another thread held the single receive; this conversation is
+            // still owed a pass of its own rather than a silent skip.
+            owner.pendingRefresh = mergeRefresh(owner.pendingRefresh, ticketFor("fast", early));
           }
           // Only now, with the rows and the ready gate that covers them already
-          // published, is the peer layer asked. The hint is the first evidence of
-          // the new row, so its settle-and-paint must never wait on a peer look;
-          // a look an earlier pass left in flight cannot hold this frame either.
-          // A body this look imports still reaches the reader through `onImport`
-          // and through this pass's own reload below.
-          if (peerRepairOwed) await repairMissingPeerContent(owner);
+          // published, is the peer layer asked. The hint is the first evidence
+          // of the new row, so its settle-and-paint must never wait on a peer
+          // look; a look an earlier pass left in flight cannot hold this frame
+          // either. A body this look imports still reaches the reader through
+          // `onImport` and through this pass's own reload below.
+          if (early === owner.activeThread?.conversationId) await repairMissingPeerContent(owner);
+          // The receipts the paint no longer waits for still go out now, before
+          // this pass's unrelated flush, sync and media work.
+          await drainDeferredAcks(owner);
         } catch (error) {
           // One conversation failing to reconcile is not an account outage: let
           // this pass finish, then ask for the authoritative full pass.
           if (current !== owner || owner.generation !== generation) throw error;
           owner.pendingRefresh = ticketFor("full");
-        } finally {
-          await settleAcks?.().catch(() => undefined);
         }
       }
       // Open/reconnect compare the active thread before pending SEND admission.
@@ -703,6 +820,10 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
         // an ordinary pass carries the last accepted view unchanged.
         displayProjections: projectionsNow ?? snapshot.displayProjections ?? null });
       if (conversationId) markConversationPainted(conversationId);
+      // Receipts a receive lane painted but did not wait to acknowledge: the
+      // paint is already visible, so they settle inside this pass's budget
+      // rather than delaying its final frame.
+      void drainDeferredAcks(owner);
       if (mediaFailed || sendFailed || snapshot.threadSync?.mode === "error") retryRefresh(owner);
       // A send another lane is still attempting is not this pass's failure: its
       // own outcome settles it, and the retry is armed silently so a crashed
@@ -725,6 +846,9 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
   const releaseActivity = beginAppActivity();
   owner.refreshing = work().finally(() => {
     owner.refreshing = null;
+    // A receive that committed receipts while this pass was finishing still
+    // needs one owner for them; this is that one attempt, not a new schedule.
+    void drainDeferredAcks(owner);
     const pending = owner.pendingRefresh;
     owner.pendingRefresh = null;
     if (pending && current === owner && owner.generation === generation) void requestRefresh(owner, pending.mode, pending.conversationId);
@@ -768,7 +892,8 @@ export function setMessagingAccount(accountId: string | null, sessionId?: string
       const owner: Owner = { handle, session: createSupabaseMessagingSession(handle.scope, handle.history,
         { sessionId: nextSession, platform: handle.platform }),
         generation: ticket, refreshing: null, pendingRefresh: null, started: false,
-        authorityVersion: 0, activeThread: null, repairEvidence: null, restorations: new Map(), historyRevision: 0, threadCache: new Map(), retryTimer: null, retryAttempts: 0, detach: () => undefined };
+        authorityVersion: 0, activeThread: null, repairEvidence: new Map(), receiving: null, pendingReceive: null,
+        deferredAcks: [], restorations: new Map(), historyRevision: 0, threadCache: new Map(), retryTimer: null, retryAttempts: 0, detach: () => undefined };
       current = owner;
       // Scope belongs to this canonical owner. Native/browser signers remain in
       // its Supabase session; account switch closes peer jobs before storage.

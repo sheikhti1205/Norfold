@@ -169,22 +169,31 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
    * PENDING+DISCOVER pair per call multiplies Data API traffic exactly when the
    * server is under load. A request that arrives while a look (or its follow-up
    * window) is running is remembered, not started; when the look ends the
-   * remembered conversation is checked once more, without a second follow-up
-   * window. The `[400, 1200]` windows are therefore never multiplied. A request
-   * that arrives inside the floor window is refused outright instead of
-   * remembered: the next *new* need asks again, and the four-second tick keeps
-   * looking in the meantime.
+   * remembered conversations are checked one at a time, without a second
+   * follow-up window. The `[400, 1200]` windows are therefore never multiplied.
+   *
+   * An insertion-ordered set, not one slot: three threads admitted behind the
+   * same look must all be looked at, and a single slot let the last one evict
+   * the others. A conversation already looked at now is refused by its own
+   * entry instead of being queued again.
    */
-  let repairing=false,queuedRepair:string|null=null;
+  let repairing=false;
+  const queued=new Set<string>();
   function runRepair(id:string,follow:boolean):Promise<void>{
-    // Set before the first exchange is dispatched, so a request arriving inside
-    // the same turn queues instead of starting a second look.
     repairing=true;
+    // Consume the floor here, when the look actually starts. An admitted request
+    // that waits for the running look must not lose its window before its own
+    // read begins.
+    repairAt.set(id,Date.now());
     const work=(async()=>{await repairNow(id,true);if(follow)await followUp(id);})();
     return work.catch(()=>undefined).finally(()=>{
       repairing=false;
-      const next=queuedRepair;queuedRepair=null;
-      if(next && !closed)void runRepair(next,false);
+      if(closed){queued.clear();return;}
+      // Drain one admitted conversation per look, in admission order.
+      const next=queued.values().next();
+      if(next.done)return;
+      queued.delete(next.value);
+      void runRepair(next.value,false);
     });
   }
   function repair(conversationId:string){
@@ -195,8 +204,7 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
     // still inside their own window.
     for(const [key,at] of repairAt)if(now-at>=REPAIR_FLOOR_MS)repairAt.delete(key);
     if(repairAt.has(id))return false;
-    repairAt.set(id,now);
-    if(repairing){queuedRepair=id;return true;}
+    if(repairing){queued.add(id);return true;}
     void runRepair(id,true);
     return true;
   }

@@ -297,22 +297,113 @@ describe("Auth session lifetime within the same account",()=>{
     await vi.waitFor(() => expect(peerCalls.some((call) => call.action === "DISCOVER")).toBe(true), { timeout: 10_000 });
     peerCalls.length = 0;
     // Five more wakes name the same thread while the missing set, its newest
-    // position and the head all stay the same. None of them is new evidence.
-    for (let pass = 0; pass < 5; pass++) {
-      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7810 + pass) });
-      // Pace the wakes far enough apart that a pass a broken gate admitted would
-      // be past its discovery, and not merely coalesced into the next ticket.
+    // position and the head all stay the same. The owner's 20 s floor is no
+    // longer what refuses them: the clock moves past it between every wake, so
+    // only the unchanged evidence stands between a wake and a look.
+    const quietTick = vi.spyOn(history, "listConversations").mockResolvedValue([]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (let pass = 0; pass < 5; pass++) {
+        vi.setSystemTime(Date.now() + 21_000);
+        await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7810 + pass) });
+        // Real timers still pace the wakes; only the wall clock jumps.
+        await new Promise<void>((resolve) => setTimeout(resolve, 250));
+      }
+      // Let a ticket coalesced behind the last pass finish before counting.
       await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    } finally {
+      vi.useRealTimers();
+      quietTick.mockRestore();
     }
-    // Let a ticket coalesced behind the last pass finish before counting.
-    await new Promise<void>((resolve) => setTimeout(resolve, 250));
-    // No discovery was bought by the unchanged records, and no look (three
-    // PENDINGs: the request plus its two follow-up listens) started behind one.
-    // The 4 s background tick is outside both mechanisms, so it can contribute a
-    // PENDING per tick but never a discovery: its own fan is throttled to one per
-    // 15 s and the previous one has not aged out yet.
+    // No discovery was bought by the unchanged records. Removing the evidence
+    // gate while leaving this clock would admit a look here, which is exactly
+    // what the floor alone cannot catch.
     expect(peerCalls.filter((call) => call.action === "DISCOVER")).toEqual([]);
-    expect(peerCalls.filter((call) => call.action === "PENDING").length).toBeLessThan(3);
+    detach();
+  });
+  it("buys exactly one look when the evidence changes after the floor", async () => {
+    runtime.setMessagingAccount(A); await waitForState((state) => state.status === "ready");
+    headPosition = 3;
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    const history = boundary.handles.at(-1)!.history;
+    peerCalls.length = 0;
+    await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7820) });
+    await vi.waitFor(() => expect(peerCalls.some((call) => call.action === "DISCOVER")).toBe(true), { timeout: 10_000 });
+    // Let that look's own follow-up window close, so this request is not merely
+    // queued behind it and the floor is measured from the look it names.
+    await new Promise<void>((resolve) => setTimeout(resolve, 2_000));
+    peerCalls.length = 0;
+    const quietTick = vi.spyOn(history, "listConversations").mockResolvedValue([]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 21_000);
+      // The head advanced, so even the same missing positions are new evidence.
+      headRevision = 2;
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7821) });
+      // Past the floor, that changed evidence buys the one look it describes.
+      // Only the wall clock is faked, so this poll is still paced in real time.
+      for (let attempt = 0; attempt < 60 && !peerCalls.some((call) => call.action === "DISCOVER"); attempt++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      }
+      expect(peerCalls.filter((call) => call.action === "DISCOVER")).toHaveLength(1);
+      peerCalls.length = 0;
+      // The same evidence again buys nothing, even another floor later.
+      vi.setSystemTime(Date.now() + 21_000);
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7822) });
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+      expect(peerCalls.filter((call) => call.action === "DISCOVER")).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      quietTick.mockRestore();
+    }
+    detach();
+  });
+  /**
+   * The floor and the evidence gate are two separate memories. A look the floor
+   * refused must not also claim the evidence, or the conversation would have to
+   * change again before the window it is genuinely waiting on ever opens.
+   */
+  it("leaves the evidence unclaimed when the floor refuses a look", async () => {
+    runtime.setMessagingAccount(A); await waitForState((state) => state.status === "ready");
+    headPosition = 3;
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    const history = boundary.handles.at(-1)!.history;
+    peerCalls.length = 0;
+    await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7830) });
+    await vi.waitFor(() => expect(peerCalls.some((call) => call.action === "DISCOVER")).toBe(true), { timeout: 10_000 });
+    // Let that look's own follow-up window close; only its floor still applies.
+    await new Promise<void>((resolve) => setTimeout(resolve, 2_000));
+    peerCalls.length = 0;
+    const quietTick = vi.spyOn(history, "listConversations").mockResolvedValue([]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // New evidence arrives while the floor is still closed. The window, not the
+      // evidence, is what refuses this request.
+      vi.setSystemTime(Date.now() + 4_000);
+      headRevision = 2;
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7831) });
+      await new Promise<void>((resolve) => setTimeout(resolve, 300));
+      expect(peerCalls.filter((call) => call.action === "DISCOVER")).toEqual([]);
+      // The refusal bought nothing, so it must also have remembered nothing: the
+      // same evidence buys its look once the window opens.
+      vi.setSystemTime(Date.now() + 18_000);
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7832) });
+      for (let attempt = 0; attempt < 60 && !peerCalls.some((call) => call.action === "DISCOVER"); attempt++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      }
+      expect(peerCalls.filter((call) => call.action === "DISCOVER")).toHaveLength(1);
+      // Admitted, that evidence is now the gate's: it buys nothing again.
+      peerCalls.length = 0;
+      vi.setSystemTime(Date.now() + 21_000);
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7833) });
+      await new Promise<void>((resolve) => setTimeout(resolve, 300));
+      expect(peerCalls.filter((call) => call.action === "DISCOVER")).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      quietTick.mockRestore();
+    }
     detach();
   });
   it("lets push join the latest same-session lifetime across StrictMode cleanup/setup", async () => {
@@ -1593,6 +1684,114 @@ describe("foreground fast path", () => {
       // Everything else still happens afterwards.
       await vi.waitFor(() => expect(requestLog.slice(frame!.length)).toContain("SYNC"), { timeout: 3000 });
     } finally { stop(); }
+  });
+  /**
+   * The receive is shared, not serialized behind the pass. This pass is parked
+   * in its media download sweep — work that has nothing to do with the hinted
+   * thread — and the hint still paints it, while a second hint for the same
+   * thread joins the read already running instead of starting another.
+   */
+  it("paints a hinted thread while the running pass is parked in media work", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // An inbound photo parks the next full pass in its download sweep. That pass
+    // has already finished its own state and thread reads, so the parked state
+    // is exactly "waiting on unrelated work".
+    const inbound = await mediaFixture(id(214), id(114), { direction: "IN", expiresAt: Date.now() + 60_000 });
+    remote.set(id(214), inbound);
+    await boundary.handles[0]!.history.persistInbound({ accountId: A, deviceId: DEVICE, mailboxId: id(414),
+      event: { kind: "TEXT", eventId: id(314), sequence: 3,
+        message: { id: id(114), conversationId: CONV, authorId: B, recipientId: A, body: "", messageType: "MEDIA" } } });
+    deliveryGate = deferred();
+    const running = runtime.refreshMessaging(A);
+    await entered.promise;
+    // The wake carries the next position. Its own prefix read is parked so a
+    // second hint arrives while the receive is still running.
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "Peer reply while parked"));
+    rangeGate = deferred(); rangeEntered = deferred();
+    requestLog.length = 0;
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7730) });
+      await rangeEntered.promise;
+      expect(deliveryGate).not.toBeNull();
+      const settled = requestLog.filter((entry) => entry === "HEAD" || entry === "CONVERSATION_SYNC");
+      expect(settled.length).toBeGreaterThan(0);
+      // A second wake for the same thread joins the in-flight receive: one HEAD
+      // and one prefix read for the pair, not one each.
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7731) });
+      expect(requestLog.filter((entry) => entry === "HEAD")).toHaveLength(1);
+      expect(requestLog.filter((entry) => entry === "CONVERSATION_SYNC")).toHaveLength(1);
+      rangeGate.resolve(); rangeGate = null;
+      // The row is painted while the pass is still parked in media: the hint
+      // never waited for that pass's media, mailbox or reload work.
+      const revision = runtime.getMessagingRuntimeSnapshot().revision;
+      await vi.waitFor(() => expect(runtime.getMessagingRuntimeSnapshot().conversations
+        .find((row) => row.conversationId === CONV)?.unreadCount ?? 0).toBeGreaterThan(0), { timeout: 3000 });
+      // A later revision carrying the unread row is the receive's publish, not
+      // anything the parked pass had already emitted.
+      expect(runtime.getMessagingRuntimeSnapshot().revision).toBeGreaterThan(revision);
+      expect(deliveryGate).not.toBeNull();
+      expect(requestLog).not.toContain("SYNC");
+    } finally {
+      rangeGate?.resolve(); rangeGate = null;
+      deliveryGate?.resolve(); deliveryGate = null;
+      await running;
+    }
+  });
+  /**
+   * A receive captures the thread it started under. If the reader closes or
+   * switches that thread while the read is still in flight, the durable rows may
+   * apply but nothing may be published under the thread that is gone.
+   */
+  it("does not publish a receive whose watched thread was replaced", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    // Wait for the watched pass's own final frame, so the hint meets an idle
+    // owner and the pass started below is the one that parks.
+    const watched = runtime.getMessagingRuntimeSnapshot().revision;
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections
+      && state.revision > watched);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const history = boundary.handles.at(-1)!.history;
+    // A parked pass keeps the hint from starting a pass of its own, so only the
+    // receive can publish between the detach and the release.
+    const inbound = await mediaFixture(id(216), id(116), { direction: "IN", expiresAt: Date.now() + 60_000 });
+    remote.set(id(216), inbound);
+    await boundary.handles[0]!.history.persistInbound({ accountId: A, deviceId: DEVICE, mailboxId: id(416),
+      event: { kind: "TEXT", eventId: id(316), sequence: 3,
+        message: { id: id(116), conversationId: CONV, authorId: B, recipientId: A, body: "", messageType: "MEDIA" } } });
+    deliveryGate = deferred();
+    const running = runtime.refreshMessaging(A);
+    await entered.promise;
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "Peer reply to a closed thread"));
+    rangeGate = deferred(); rangeEntered = deferred();
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7740) });
+      await rangeEntered.promise;
+      // The reader closes the thread while its receive is still reading.
+      detach();
+      const revision = runtime.getMessagingRuntimeSnapshot().revision;
+      expect(runtime.getMessagingRuntimeSnapshot().threadSync).toBeNull();
+      rangeGate.resolve(); rangeGate = null;
+      // The read is durable even though it cannot publish: the committed
+      // checkpoint is the proof that the receive ran to its gate decision.
+      await vi.waitFor(async () => expect((await history.getConversationCheckpoint(CONV))?.revision).toBe(2),
+        { timeout: 3000 });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      // Nothing was published under the replaced thread: the revision and the
+      // closed gate are exactly what the detach left behind.
+      expect(runtime.getMessagingRuntimeSnapshot().revision).toBe(revision);
+      expect(runtime.getMessagingRuntimeSnapshot().threadSync).toBeNull();
+    } finally {
+      rangeGate?.resolve(); rangeGate = null;
+      deliveryGate?.resolve(); deliveryGate = null;
+      await running;
+    }
   });
   it("never turns a hint's message id into content", async () => {
     runtime.setMessagingAccount(A);

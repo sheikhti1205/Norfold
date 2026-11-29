@@ -111,4 +111,76 @@ describe("one foreground peer discovery owner",()=>{
     owner.close();
    }finally{vi.useRealTimers();}
   });
+  it("looks for every conversation admitted behind one running look",async()=>{
+   const history=await openWebMessagingHistory({accountId:id(1),deviceId:id(2)},{indexedDB:new IDBFactory()});
+   const controller=new AbortController();
+   const calls:Array<{action:string;conversationId?:string}>=[];let releaseFirst!:()=>void;
+   const gate=new Promise<void>(resolve=>{releaseFirst=resolve;});let parked=false;
+   const owner=createPeerHistoryOwner({accountId:id(1),deviceId:id(2)},history,{signal:controller.signal,backendUrl:"https://peer.example.test",
+    active:()=>true,rpc:async(action,args)=>{
+      calls.push({action,conversationId:args.conversationId as string|undefined});
+      // The first look is parked in its PENDING read, so the other two
+      // conversations are admitted while it is still running.
+      if(action==="PENDING" && !parked){parked=true;await gate;}
+      return [];
+    },
+    authority:async()=>[],signPeer:async()=>{throw new Error("must not sign");},beforeImport:async()=>{},onImport:()=>{}});
+   try{
+    owner.repair(id(2));
+    await settle(()=>calls.length===1);
+    owner.repair(id(3));owner.repair(id(4));
+    releaseFirst();
+    // Every admitted conversation gets its own look, one at a time and with its
+    // own follow-up window. One slot would have let the last request evict the
+    // other.
+    await vi.waitFor(()=>expect(calls.filter(call=>call.action==="DISCOVER").map(call=>call.conversationId))
+      .toEqual([id(2),id(3),id(4)]),{timeout:12_000});
+   }finally{owner.close();await history.close();}
+  });
+  it("starts the floor when a queued look starts, not when it was admitted",async()=>{
+   vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date"]});
+   try{
+    vi.setSystemTime(2_000_000);
+    const controller=new AbortController();
+    const calls:Array<{action:string;conversationId?:string}>=[];let releaseFirst!:()=>void;
+    const gate=new Promise<void>(resolve=>{releaseFirst=resolve;});let parked=false;let secondStart=0;
+    // `repair` only touches the transport; the poll that reads conversations is
+    // never started here, so a stub keeps this test off storage timers.
+    const owner=createPeerHistoryOwner({accountId:id(1),deviceId:id(2)},
+     {listConversations:async()=>[]} as unknown as MessagingHistory,
+     {signal:controller.signal,backendUrl:"https://peer.example.test",active:()=>true,
+      rpc:async(action,args)=>{
+        calls.push({action,conversationId:args.conversationId as string|undefined});
+        if(action==="PENDING" && !parked){parked=true;await gate;}
+        if(action==="DISCOVER" && args.conversationId===id(3) && !secondStart)secondStart=Date.now();
+        return [];
+      },
+      authority:async()=>[],signPeer:async()=>{throw new Error("must not sign");},beforeImport:async()=>{},onImport:()=>{}});
+    try{
+     // The first look is parked for five seconds. The second conversation is
+     // admitted immediately, but its own look cannot start until the first ends.
+     owner.repair(id(2));
+     await settle(()=>calls.length===1);
+     owner.repair(id(3));
+     await vi.advanceTimersByTimeAsync(5_000);
+     releaseFirst();
+     // The first look finishes its own read before its follow-up window runs.
+     await settle(()=>calls.some(call=>call.action==="DISCOVER"&&call.conversationId===id(2)));
+     // Drain the first look's follow-up window, then the queued look starts.
+     await vi.advanceTimersByTimeAsync(2_000);
+     await settle(()=>secondStart>0);
+     expect(calls.filter(call=>call.action==="DISCOVER"&&call.conversationId===id(3))).toHaveLength(1);
+     // Its floor began when it started, not when it was admitted. Measured from
+     // admission this request would already be a new look.
+     vi.setSystemTime(secondStart+19_000);
+     expect(owner.repair(id(3))).toBe(false);
+     expect(calls.filter(call=>call.action==="DISCOVER"&&call.conversationId===id(3))).toHaveLength(1);
+     // The refusal did not restart the window either: it still opens at +20 s.
+     vi.setSystemTime(secondStart+20_000);
+     expect(owner.repair(id(3))).toBe(true);
+     await settle(()=>calls.filter(call=>call.action==="DISCOVER"&&call.conversationId===id(3)).length===2);
+     expect(calls.filter(call=>call.action==="DISCOVER"&&call.conversationId===id(3))).toHaveLength(2);
+    }finally{owner.close();}
+   }finally{vi.useRealTimers();}
+  });
 });
