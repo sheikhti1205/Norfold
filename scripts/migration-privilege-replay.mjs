@@ -63,12 +63,13 @@ grant usage, create on schema public to ${ROLE};
 -- ROW LEVEL SECURITY, REVOKE and COMMENT require, so the role takes the objects
 -- this migration replaces (rolled back below).
 --
--- Tables are handed over too. Hosted postgres owns every table in `public`, so a
--- migration that creates a table and then enables RLS, revokes the default
--- anon/authenticated grants or comments on it is accepted in production. Without
--- this hand-off the replay role did not own the table an earlier apply had
--- already created, and the same bytes were refused with 42501 — a harness gap,
--- not a production risk. Sequences and views are deliberately not covered.
+-- Tables are handed over too. Hosted postgres owns every table in the public
+-- schema, so a migration that creates a table and then enables RLS, revokes the
+-- default anon/authenticated grants or comments on it is accepted in
+-- production. Without this hand-off the replay role did not own the table an
+-- earlier apply had already created, and the same bytes were refused with 42501
+-- — a harness gap, not a production risk. Sequences and views are deliberately
+-- not covered.
 do $replay$ declare r record; begin
  for r in select p.proname as name, pg_catalog.pg_get_function_identity_arguments(p.oid) as args
   from pg_catalog.pg_proc p
