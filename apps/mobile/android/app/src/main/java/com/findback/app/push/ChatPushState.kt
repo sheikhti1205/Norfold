@@ -107,7 +107,27 @@ object ChatPushState {
     }
 
     /**
-     * Binds a signed-in account, cancelling whatever the previous one left.
+     * Whether binding [accountId] must clear what the store held before.
+     *
+     * Only a real switch does: a store bound to a different account would show
+     * that reader's notifications to this one, and signing out must not leave
+     * them behind either. An empty store is not a switch but the first account
+     * adopting what the server already presented to this device's token, so its
+     * notifications and their taps stay until the reader opens the chat.
+     *
+     * Kept pure so all three transitions are exercised on the JVM.
+     */
+    internal fun bindClears(previousAccount: String, nextAccount: String?): Boolean =
+        previousAccount.isNotEmpty() && previousAccount != (nextAccount ?: "")
+
+    /**
+     * Binds a signed-in account, clearing the previous one's notifications only
+     * when the account actually changed.
+     *
+     * Adoption of the first account is not a switch: waking a fresh install
+     * presents the wake the server addressed to its token, and cancelling it here
+     * would lose a message the reader was told about without their ever opening
+     * the chat - the same loss this store exists to prevent, by another route.
      *
      * The store is closed to delivery for the duration, so a wake cannot slip
      * between the read and the write. It is reopened in `finally`: the latch used
@@ -119,7 +139,8 @@ object ChatPushState {
         try {
             val state = load(context)
             val seen = entries(state)
-            if (state.optString("account") != (accountId ?: "")) {
+            val previous = state.optString("account")
+            if (bindClears(previous, accountId)) {
                 // Include notifications older than our bounded dedupe cache.
                 context.getSystemService(NotificationManager::class.java)?.activeNotifications?.forEach {
                     if (it.tag?.startsWith("chat:") == true) NotificationManagerCompat.from(context).cancel(it.tag, it.id)
