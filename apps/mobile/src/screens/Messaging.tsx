@@ -940,6 +940,8 @@ interface StagedChatPhoto {
  *  message. */
 interface PendingSend {
   owner: { accountId: string; conversationId: string };
+  /** The recipient this press belongs to, resolved when it was pressed. */
+  recipientId: string;
   /** The words already converted, exactly as this press would have sent them. */
   body: string;
   report: string | null;
@@ -2604,6 +2606,7 @@ export function ThreadSession({
     // typing that arrived in between would be folded into an earlier message.
     const entry: PendingSend = {
       owner: { ...conversationOwner.current },
+      recipientId: row.peerId,
       body: convertEmoticons(draft),
       report: reportContext,
       replyTargetId: replyTo?.id,
@@ -2694,7 +2697,7 @@ export function ThreadSession({
         // The durable outbox commit, not the view read, ends this send's
         // ownership of the submitted text. Clearing on that boundary means a
         // slow or failed refresh cannot leave a sent draft looking unsent.
-        const result = await admitText({ id: messageId, conversationId, authorId: accountId, recipientId: row.peerId,
+        const result = await admitText({ id: messageId, conversationId, authorId: accountId, recipientId: entry.recipientId,
           body, messageType: "TEXT", createdAt: Date.now(),
           ...(submittedReport ? { contextReportId: submittedReport } : {}), ...(replyTargetId ? { replyToId: replyTargetId } : {}) }, () => {
           if (!stillOwner()) return;
@@ -2748,7 +2751,7 @@ export function ThreadSession({
                 id: crypto.randomUUID(), messageId: crypto.randomUUID(), direction: "OUT" as const, expiresAt: null } };
             photoAdmissions.current.set(admissionKey, attempt);
             sentCaption = attempt.caption;
-            await sendMessagingMedia(accountId, conversationId, row.peerId, sentCaption, attempt.metadata, bytes, replyTargetId, attempt.createdAt);
+            await sendMessagingMedia(accountId, conversationId, entry.recipientId, sentCaption, attempt.metadata, bytes, replyTargetId, attempt.createdAt);
             photoAdmissions.current.delete(admissionKey);
           } else if (item.file) {
             const problem = validateChatFile(item.file);
@@ -2764,7 +2767,7 @@ export function ThreadSession({
             sentCaption = fileAdmission.caption;
             const meta = await uploadChatFile(item.file, { userId: accountId, conversationId });
             try {
-              await sendMessagingText(accountId, conversationId, row.peerId,
+              await sendMessagingText(accountId, conversationId, entry.recipientId,
                 chatFileBody(meta, sentCaption), undefined, replyTargetId, fileAdmission.messageId, undefined, fileAdmission.createdAt);
             } catch (error) {
               // A refusal removes the object it uploaded, so retry never leaves
@@ -2807,7 +2810,7 @@ export function ThreadSession({
           textAttempts.current.set(linkRevision, messageId);
           const linkCreatedAt = Math.max(Date.now(), batchCreatedAt + 1);
           try {
-            await admitText({ id: messageId, conversationId, authorId: accountId, recipientId: row.peerId,
+            await admitText({ id: messageId, conversationId, authorId: accountId, recipientId: entry.recipientId,
               body, messageType: "TEXT", createdAt: linkCreatedAt }, () => {
               // Clear on the durable boundary, but keep the latch: the next send
               // may begin only once this split admission has fully settled.
