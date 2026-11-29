@@ -345,7 +345,10 @@ export async function deliverClaimedChatWake(
   // token, and never the access token.
   let fcmStatus: number | null = null;
   let lastError: string | null = null;
-  const fail = (reason: string): never => {
+  // Explicitly typed: TypeScript only narrows after a call to a `never`-returning
+  // function when the call target carries an annotation, which is what makes
+  // `accessToken` a string at the send below.
+  const fail: (reason: string) => never = (reason) => {
     lastError = reason;
     throw new Error(reason);
   };
@@ -424,6 +427,11 @@ export async function deliverClaimedChatWake(
     disposition = "RETRY";
     if (!lastError) lastError = "network";
   }
+  // A suppressed wake, or one that failed before the send, never reads the
+  // prefetch. Settle it before returning: a live token exchange must not outlive
+  // the invocation and be counted against the next one. Awaiting a settled
+  // promise is free, and the exchange is bounded by its own 30s timeout.
+  if (pendingToken) await pendingToken;
   const finish = await admin.rpc("findback_finish_chat_external_wake", {
     p_wake_id: claim.wake_id,
     p_device_id: claim.device_id,
