@@ -164,12 +164,10 @@ jobs:
           # `npm:@supabase/*`, fetched on a cold cache.
           cache: true
       - name: Deno tests under supabase/functions
-        # Type checking stays ON (Deno's default for `deno test`); these
-        # modules are outside the npm `typecheck` lane, so this job is the
-        # only place their types are verified. `deno test` discovers both
-        # `*_test.ts` and `*.test.ts`; `delete-account/admission-sql.test.ts`
-        # self-skips unless `--allow-run=psql` is granted, because it needs a
-        # live Postgres that this job deliberately does not provide.
+        # `deno test` discovers both `*_test.ts` and `*.test.ts`;
+        # `delete-account/admission-sql.test.ts` self-skips unless
+        # `--allow-run=psql` is granted, because it needs a live Postgres that
+        # this job deliberately does not provide.
         #
         # Permissions are the minimum the suite actually uses: two guards read
         # repo sources/migrations off disk, and the handlers read these
@@ -183,11 +181,22 @@ jobs:
         # `node_modules/` that this job never installs. Resolving the `npm:`
         # specifiers from the registry cache is also what the Edge bundler
         # does, so the tests see the same modules the deployed functions get.
+        #
+        # --no-check only here: type checking is its own step below, so a type
+        # error cannot stop the suite from executing. Running them together
+        # means one bad annotation hides every behavioural regression.
         run: |
-          deno test --lock=deno.lock --node-modules-dir=none \
+          deno test --no-check --lock=deno.lock --node-modules-dir=none \
             --allow-read=supabase/functions,supabase/migrations \
             --allow-env=SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY,FCM_PROJECT_ID,FIREBASE_SERVICE_ACCOUNT_JSON,PUSH_DISPATCH_SECRET,PUBLIC_SHARE_ORIGIN,TELEGRAM_WEBHOOK_SECRET,TELEGRAM_BOT_TOKEN,WEB_PUSH_PUBLIC_KEY,WEB_PUSH_PRIVATE_KEY,WEB_PUSH_SUBJECT \
             supabase/functions
+      - name: Deno type check under supabase/functions
+        # The npm `typecheck` lane never sees these modules, so this is the
+        # only place their types are verified. Same entry points as the test
+        # step, so a handler is checked exactly when a test exercises it.
+        run: |
+          deno check --lock=deno.lock --node-modules-dir=none \
+            $(find supabase/functions -name '*test.ts')
 
   phone-verification-sql:
     name: Phone verification SQL behavior
