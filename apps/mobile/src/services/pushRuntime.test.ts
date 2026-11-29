@@ -32,6 +32,7 @@ let registration: ((token: string) => void) | null;
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
+  fake.thread.mockReset();
   registration = null;
   fake.preferences.mockResolvedValue({ pushEnabled: true });
   fake.registerToken.mockResolvedValue(undefined);
@@ -192,48 +193,67 @@ describe("sign-in push lifecycle", () => {
 });
 
 /**
- * Dismissal follows a completed read and the local conversation state after it,
- * never presence and never a clock. A wake names no message, so only a wake the
- * state accounts for is named - one listed while its message was still on its
- * way survives the read that raced it and is swept by the read that covers it.
+ * Dismissal follows a completed read and the local conversation state on both
+ * sides of it, never presence and never a clock. A wake names no message, so its
+ * proof is movement: the read position after the commit stands past the position
+ * recorded when the wake was first listed. A wake whose message is still on its
+ * way is listed at the position before it, so the read that races it leaves the
+ * wake and the read that covers it sweeps it.
  */
 describe("dismissing read notifications", () => {
   const CONVERSATION = "22222222-2222-4222-8222-222222222222";
   const WAKE = "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10";
   const OTHER_WAKE = "5b3d7e91-2c4f-4a8b-9d1e-6f0a2c4b8d31";
-  const NEW_WAKE = "c6e1a4d2-7f3b-4c8e-a5d9-1b2c3d4e5f60";
   const PEER = "33333333-3333-4333-8333-333333333333";
 
   async function bound() {
     const runtime = await import("./pushRuntime");
+    runtime.resetChatWakeFloorsForTests();
     await runtime.startPushNotifications({
       accountId: "A", sessionId: "session-1", prepare: async () => {}, isCurrent: () => true,
     });
     return runtime;
   }
 
+  type Row = { authorId: string; readLocally?: boolean; server?: { eventId: string; sequence: number } };
   const wake = (notificationId: string, conversationId = CONVERSATION) => ({ notificationId, conversationId });
-  const row = (sequence: number, read = true) => ({
+  const row = (sequence: number, read = true): Row => ({
     authorId: PEER, readLocally: read, server: { eventId: `event-${sequence}`, sequence },
   });
-  const state = (...messages: ReturnType<typeof row>[]) => ({ messages, outbox: [], media: [] });
+  const state = (...messages: Row[]) => ({ messages, outbox: [], media: [] });
+  /** One report reads the local state twice: before the commit and after it. */
+  const reading = (before: ReturnType<typeof state>, after: ReturnType<typeof state>) => {
+    fake.thread.mockResolvedValueOnce(before).mockResolvedValueOnce(after);
+  };
   /** The commit hook. Its verdict is deliberately not the decision any more. */
   const read = () => async () => false;
 
-  it("snapshots the device, then commits, then judges - and names nothing yet", async () => {
+  it("reads the state before the commit, commits, then judges", async () => {
     const { reportConversationRead } = await bound();
     const order: string[] = [];
     fake.adapter.listChatNotifications = vi.fn(async () => {
       order.push("snapshot");
       return [wake(WAKE)];
     });
-    fake.thread.mockImplementation(async () => { order.push("state"); return state(row(5)); });
+    let reads = 0;
+    fake.thread.mockImplementation(async () => {
+      order.push(reads++ === 0 ? "before" : "after");
+      return reads === 1 ? state(row(5)) : state(row(5), row(7));
+    });
     fake.adapter.dismissChatNotifications = vi.fn(async () => { order.push("dismiss"); });
     await reportConversationRead("A", CONVERSATION, async () => { order.push("commit"); return false; });
-    // The wake was first listed at the position it already sits at, so this
-    // read cannot prove it covered.
-    expect(order).toEqual(["snapshot", "commit", "state"]);
-    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+    expect(order).toEqual(["snapshot", "before", "commit", "after", "dismiss"]);
+  });
+
+  it("clears the wake on the read that first reads its message", async () => {
+    const { reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    // The wake was listed with the conversation read through 5. This read reads
+    // the message it announces, so the same read has to clear it.
+    reading(state(row(5)), state(row(5), row(7)));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
 
   it("keeps a wake whose message is not local yet, then clears it on the read that covers it", async () => {
@@ -242,72 +262,83 @@ describe("dismissing read notifications", () => {
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
     // The wake is already on the device; the read commits; the message it
     // announces is still absent from local state at evidence time.
-    fake.thread.mockResolvedValue(state(row(5)));
+    reading(state(row(5)), state(row(5)));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
     // The message arrives and the reader's next read reaches past it.
-    fake.thread.mockResolvedValue(state(row(5), row(7)));
+    reading(state(row(5)), state(row(5), row(7)));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
 
-  it("clears every wake this state accounts for", async () => {
+  it("clears every wake one read covers", async () => {
     const { reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE), wake(OTHER_WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    fake.thread.mockResolvedValue(state(row(5)));
-    await reportConversationRead("A", CONVERSATION, read());
-    fake.thread.mockResolvedValue(state(row(5), row(9)));
+    reading(state(row(5)), state(row(5), row(9)));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE, OTHER_WAKE]);
   });
 
-  it("keeps the wake while the conversation still has a peer message unread", async () => {
+  it("keeps the wake while the conversation still has a positioned message unread", async () => {
     const { reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    fake.thread.mockResolvedValue(state(row(5)));
-    await reportConversationRead("A", CONVERSATION, read());
-    // A message arrived after the read commit and is still unread.
-    fake.thread.mockResolvedValue(state(row(5), row(6, false)));
+    // The read advanced to 7, but a message at 9 arrived and is still unread:
+    // the wake may be the one that announces it.
+    reading(state(row(5)), state(row(5), row(7), row(9, false)));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
   });
 
-  it("keeps the wake for a peer row it cannot place", async () => {
+  it("keeps the wake for a peer row it cannot place until the position advances", async () => {
     const { reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    fake.thread.mockResolvedValue(state(row(5)));
-    await reportConversationRead("A", CONVERSATION, read());
-    fake.thread.mockResolvedValue({ messages: [{ authorId: PEER }], outbox: [], media: [] });
+    const unpositioned: Row = { authorId: PEER };
+    reading(state(row(5)), state(row(5), unpositioned));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
-  });
-
-  it("never names a wake posted after the snapshot", async () => {
-    const { reportConversationRead } = await bound();
-    const snapshot = fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
-    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    fake.thread.mockResolvedValue(state(row(5)));
+    // Nothing can mark an unpositioned row read, so the wake is released by the
+    // read position advancing past the floor instead of being held forever.
+    reading(state(row(5), unpositioned), state(row(5), row(7), unpositioned));
     await reportConversationRead("A", CONVERSATION, read());
-    // A push lands while the read is being judged: it is on the device now, but
-    // the snapshot predates it.
-    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE), wake(NEW_WAKE)]);
-    fake.thread.mockResolvedValue(state(row(5), row(9)));
-    await reportConversationRead("A", CONVERSATION, read());
-    expect(snapshot).toHaveBeenCalledOnce();
-    // The new wake is first listed at 9, so it is not covered by this read.
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
 
-  it("keeps the wake when the state cannot be read", async () => {
+  it("records the floor once, so a later read still knows where the wake started", async () => {
     const { reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    fake.thread.mockResolvedValue(state(row(5)));
+    // First read: the state is already caught up but nothing moved, so the floor
+    // anchors at 5 and the wake stays.
+    reading(state(row(5)), state(row(5)));
     await reportConversationRead("A", CONVERSATION, read());
-    fake.thread.mockRejectedValue(new Error("store closed"));
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+    // The next read starts at 5 and ends at 9. Re-recording the floor from the
+    // state before *this* read would still be 5, but re-recording it after the
+    // commit would be 9 and the advance could never hold.
+    reading(state(row(5)), state(row(5), row(9)));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
+  });
+
+  it("keeps the wake when the state before the commit cannot be read", async () => {
+    const { reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    fake.thread.mockRejectedValueOnce(new Error("store closed"));
+    const commit = vi.fn(async () => false);
+    await reportConversationRead("A", CONVERSATION, commit);
+    expect(commit).not.toHaveBeenCalled();
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+  });
+
+  it("keeps the wake when the state after the commit cannot be read", async () => {
+    const { reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    fake.thread.mockResolvedValueOnce(state(row(5))).mockRejectedValueOnce(new Error("store closed"));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
   });
@@ -316,9 +347,8 @@ describe("dismissing read notifications", () => {
     const { reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    fake.thread.mockResolvedValue(state(row(9)));
+    reading(state(row(5)), state(row(5), row(9)));
     await reportConversationRead("A", CONVERSATION, async () => { throw new Error("commit refused"); });
-    expect(fake.thread).not.toHaveBeenCalled();
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
   });
 
@@ -328,9 +358,7 @@ describe("dismissing read notifications", () => {
       wake(OTHER_WAKE, "44444444-4444-4444-8444-444444444444"),
     ]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    fake.thread.mockResolvedValue(state(row(5)));
-    await reportConversationRead("A", CONVERSATION, read());
-    fake.thread.mockResolvedValue(state(row(5), row(9)));
+    reading(state(row(5)), state(row(5), row(9)));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
   });
@@ -345,16 +373,16 @@ describe("dismissing read notifications", () => {
     expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
   });
 
-  it("does not dismiss when the account unbinds while the state is being read", async () => {
+  it("does not dismiss when the account unbinds while the state after the commit is being read", async () => {
     const runtime = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
-    fake.thread.mockResolvedValue(state(row(5)));
+    reading(state(row(5)), state(row(5)));
     await runtime.reportConversationRead("A", CONVERSATION, read());
-    const pending = deferred<{ messages: ReturnType<typeof row>[]; outbox: unknown[]; media: unknown[] }>();
-    fake.thread.mockImplementation(() => pending.promise);
+    const pending = deferred<{ messages: Row[]; outbox: unknown[]; media: unknown[] }>();
+    fake.thread.mockResolvedValueOnce(state(row(5))).mockImplementationOnce(() => pending.promise);
     const report = runtime.reportConversationRead("A", CONVERSATION, read());
-    await vi.waitFor(() => expect(fake.thread).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(fake.thread).toHaveBeenCalledTimes(4));
     await runtime.stopPushNotifications();
     pending.resolve(state(row(5), row(9)));
     await report;

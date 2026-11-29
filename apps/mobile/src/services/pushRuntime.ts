@@ -1,7 +1,7 @@
 import { createCapacitorPushAdapter, createPushController, type PushController } from "./pushNotifications";
 import { fetchNotificationPreferences } from "./notificationPreferences";
 import { createChatAccountBinding, parseChatPush } from "./chatPush";
-import { dismissibleWakes, newestPeerPosition, type ChatUnreadMessage } from "./chatNotifications";
+import { dismissibleWakes, provenReadThrough, type ChatUnreadMessage } from "./chatNotifications";
 
 let controller: PushController | null = null;
 let accountId: string | null = null;
@@ -12,12 +12,17 @@ let ownerCurrent: (() => boolean) | null = null;
 const adapter = createCapacitorPushAdapter();
 const binding = createChatAccountBinding(async (account) => { await adapter.setChatAccount?.(account); });
 
-/** The conversation position each listed wake was first seen at. A wake is only
- *  cleared by a read that reaches past it, so this is the starting point of the
- *  proof, not a cache of what the shade holds. */
+/** The read position each listed wake was measured from. It is recorded once,
+ *  from the state *before* the commit, and never overwritten: the proof a wake
+ *  needs is that a later read carried the position past this, so re-anchoring it
+ *  on every call would make the proof unreachable. */
 const wakeFloors = new Map<string, { conversationId: string; floor: number }>();
 
 export const CHAT_PUSH_BOUND_EVENT = "findback:chat-push-bound";
+
+export function resetChatWakeFloorsForTests(): void {
+  wakeFloors.clear();
+}
 
 function chatWake(account: string): void {
   if (account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
@@ -37,22 +42,38 @@ export async function reportActiveRoute(route: string): Promise<void> {
   try { await adapter.setActiveRoute?.(route); } catch { /* presence is an enhancement */ }
 }
 
+/** The conversation's local rows, or null when the store cannot answer. A
+ *  caller that gets null keeps every wake rather than judging on nothing. */
+async function localMessages(account: string, conversationId: string): Promise<readonly ChatUnreadMessage[] | null> {
+  try {
+    const { messages } = await (await import("./messaging/runtime")).readMessagingThreadState(account, conversationId);
+    return messages;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A completed in-app read: clear this conversation's notifications only for the
  * wakes this read proves covered.
  *
- * A wake carries no message identity, so the decision cannot be one verdict on
- * the conversation. For each wake the device lists, coverage is proven by the
- * local state alone: nothing the server positioned is unread, no peer row is
- * unpositioned, and a peer message beyond the position the conversation had
- * when that wake was first listed has been read. Anything less keeps the wake -
- * including a wake whose message the device has not received yet, which is the
- * ordering this exists to survive.
+ * A wake carries no message identity, so its proof is movement rather than a
+ * match. Each wake is measured from the read position the conversation stood at
+ * when this process first listed it, recorded here from the state *before* the
+ * commit; the read covers the wake when the state after the commit has moved the
+ * read position past that floor and nothing the server positioned is still
+ * unread.
  *
- * The list of what is on the device is taken *before* the commit and the state
- * is read *after* it, so a notification posted in between can never be named,
- * and a state read that fails keeps every wake. Account and generation are
- * checked either side of every await.
+ * That is what makes the destructive orderings safe in both directions. A wake
+ * whose message the reader has just read is cleared by that same read. A wake
+ * whose message has not reached local state clears nothing, so the read that
+ * races it leaves the wake in place, and the read that later covers it sweeps
+ * it.
+ *
+ * The list of what is on the device is taken *before* the commit, so a
+ * notification posted in between can never be named. A state read that fails or
+ * a commit that throws keeps every wake. Account and generation are checked
+ * either side of every await.
  */
 export async function reportConversationRead(
   account: string,
@@ -65,20 +86,15 @@ export async function reportConversationRead(
   try {
     const arrivals = await adapter.listChatNotifications?.(account, conversationId) ?? [];
     if (!current()) return;
-    // The commit must finish before the local state can be evidence; a commit
-    // that throws proves nothing and keeps every wake. Its return value is not
-    // the decision - one boolean cannot say which wake is covered.
-    try { await commitCompleted(); } catch { return; }
-    if (!current()) return;
-    let messages: readonly ChatUnreadMessage[] = [];
-    try {
-      ({ messages } = await (await import("./messaging/runtime")).readMessagingThreadState(account, conversationId));
-    } catch { return; }
-    if (!current()) return;
-    const newest = newestPeerPosition(messages, account);
+    // The floor has to come from the state *before* the commit. Taken after it,
+    // every wake listed here would be measured against the position it is about
+    // to be cleared at, and the strict advance could never hold.
+    const before = await localMessages(account, conversationId);
+    if (!before || !current()) return;
+    const floor = provenReadThrough(before, account);
     const listed = arrivals.filter((entry) => entry.conversationId === conversationId);
     for (const entry of listed) {
-      if (!wakeFloors.has(entry.notificationId)) wakeFloors.set(entry.notificationId, { conversationId, floor: newest });
+      if (!wakeFloors.has(entry.notificationId)) wakeFloors.set(entry.notificationId, { conversationId, floor });
     }
     // Forget the positions of wakes this conversation no longer lists; another
     // conversation's entries are somebody else's snapshot and stay untouched.
@@ -86,12 +102,19 @@ export async function reportConversationRead(
     for (const [id, seen] of wakeFloors) {
       if (seen.conversationId === conversationId && !live.has(id)) wakeFloors.delete(id);
     }
+    // The commit must finish before its result can be evidence; a commit that
+    // throws proves nothing and keeps every wake. Its return value is not the
+    // decision - one boolean cannot say which wake is covered.
+    try { await commitCompleted(); } catch { return; }
+    if (!current()) return;
+    const after = await localMessages(account, conversationId);
+    if (!after || !current()) return;
     const floors = new Map<string, number>();
     for (const entry of listed) {
       const seen = wakeFloors.get(entry.notificationId);
       if (seen) floors.set(entry.notificationId, seen.floor);
     }
-    const wakes = dismissibleWakes(arrivals, conversationId, messages, account, floors);
+    const wakes = dismissibleWakes(arrivals, conversationId, after, account, floors);
     if (wakes.length) await adapter.dismissChatNotifications?.(account, wakes);
   } catch {
     /* dismissal is an enhancement: the in-app inbox stays the source of truth */

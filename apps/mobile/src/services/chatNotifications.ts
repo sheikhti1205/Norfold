@@ -54,7 +54,7 @@ function position(message: ChatUnreadMessage): number | null {
  * coverage clears with this, so a positioned message cannot be unread in the
  * shade and read in the badge. A row with no position is a different question:
  * the badge must not invent a position for it, and `unpositionedPeer` names the
- * fail-closed answer a wake needs.
+ * answer a single-read judgement needs.
  */
 export function positionedUnread(
   message: ChatUnreadMessage,
@@ -67,9 +67,17 @@ export function positionedUnread(
 }
 
 /**
- * The named fail-closed rule for a peer row with no usable position. Nothing
- * proves such a message read, so it keeps a wake. It is deliberately not
- * counted by the badge: a count that can never fall would never clear.
+ * The named fail-closed rule for a peer row with no usable position: nothing
+ * proves such a message read, so a judgement of the whole conversation counts
+ * it unread. It is deliberately not counted by the badge, because a count that
+ * can never fall would never clear.
+ *
+ * Wake coverage does not consult it, and that is a stated limit rather than an
+ * oversight: a read commit only marks positioned rows read, so an unpositioned
+ * row can never be cleared by reading, and holding every wake on it would hold
+ * them forever while the badge showed zero. Wakes are held on it until the
+ * conversation's read position advances past the position they were listed at
+ * (`wakeCovered`), which is the escape hatch that keeps that bounded.
  */
 export function unpositionedPeer(message: ChatUnreadMessage, accountId: string): boolean {
   return message.authorId !== accountId && message.readLocally !== true
@@ -107,9 +115,9 @@ export function unreadAfterRead(
 
 /**
  * The read boundary a conversation's own rows prove: the highest position among
- * the messages this device read. A commit marks exactly the rows it reached, so
- * this can only be at or below the stored cursor. A mistake lowers it and keeps
- * a wake, never the reverse.
+ * the peer messages this device read. A commit marks exactly the rows it
+ * reached, so this can only be at or below the stored cursor. A mistake lowers
+ * it and keeps a wake, never the reverse.
  */
 export function provenReadThrough(messages: readonly ChatUnreadMessage[], accountId: string): number {
   let through = 0;
@@ -121,30 +129,28 @@ export function provenReadThrough(messages: readonly ChatUnreadMessage[], accoun
   return through;
 }
 
-/** The highest position this conversation holds for a peer message, zero when
- *  it holds none. This is what a wake is measured against: the conversation
- *  state at the moment the wake was first listed. */
-export function newestPeerPosition(messages: readonly ChatUnreadMessage[], accountId: string): number {
-  let newest = 0;
-  for (const message of messages) {
-    if (message.authorId === accountId) continue;
-    const sequence = position(message);
-    if (sequence !== null && sequence > newest) newest = sequence;
-  }
-  return newest;
-}
-
 /**
- * Whether one listed wake is proven covered by the conversation's state.
+ * Whether one listed wake is proven covered by the state after a read.
  *
- * A wake names no message, so it is never covered by an absence: it is covered
- * only when this state accounts for everything that could have produced it -
- * nothing the server positioned is unread, no peer row is unpositioned, and the
- * reader has since read a peer message beyond the position the conversation had
- * when the wake was first listed.
+ * A wake names no message, so its only proof is movement: this read has to
+ * carry the conversation's read position past the position it stood at when the
+ * wake was first listed. A read that ends exactly where it started proves
+ * nothing, which is what keeps a wake whose message has not reached local state
+ * yet - the destructive ordering this rule exists to survive.
  *
- * Anything less keeps the wake. A wake swept a little late is recoverable; a
- * wake cleared over a message the reader has not seen is not.
+ * `floor` is recorded once, from the state *before* the commit, so the read that
+ * reads the wake's own message clears it in that same call.
+ *
+ * The honest limit of the proof: a wake names no message, so a message still in
+ * flight while a *different* message moves the position past the floor looks
+ * exactly like the wake's own message being read, and that wake is cleared. The
+ * in-app inbox is the durable record for that case; closing it needs a message
+ * identity on the wake itself.
+ *
+ * A peer row with no usable position is not consulted: no commit can mark one
+ * read, so requiring it would hold every wake in that conversation forever
+ * while the badge reads zero. The advance past the floor is what releases
+ * those wakes.
  */
 export function wakeCovered(
   messages: readonly ChatUnreadMessage[],
@@ -152,18 +158,17 @@ export function wakeCovered(
   floor: number,
 ): boolean {
   const through = provenReadThrough(messages, accountId);
-  if (messages.some((message) => messageUnread(message, accountId, through))) return false;
-  return messages.some((message) => message.authorId !== accountId
-    && message.readLocally === true && (position(message) ?? 0) > floor);
+  if (through <= floor) return false;
+  return !messages.some((message) => positionedUnread(message, accountId, through));
 }
 
 /**
  * The wakes a completed read clears: this conversation's own wakes, and only the
  * ones whose coverage this state proves.
  *
- * `floors` holds the conversation position each wake was first listed at. A wake
- * with no recorded position is never named: without it there is nothing to show
- * the wake is older than the messages this read accounts for.
+ * `floors` holds the read position each wake was listed at. A wake with no
+ * recorded position is never named: without it there is nothing to show the
+ * read moved past the wake.
  */
 export function dismissibleWakes(
   arrivals: readonly ChatNotificationArrival[],

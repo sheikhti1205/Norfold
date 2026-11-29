@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   dismissibleWakes,
-  newestPeerPosition,
   parseChatNotificationArrivals,
   positionedUnread,
   provenReadThrough,
@@ -15,7 +14,8 @@ import {
 /**
  * A read clears a conversation's notification only for a wake the local state
  * proves covered. No clock takes part, and a wake carries no message identity,
- * so coverage is the conversation's own read state.
+ * so coverage is movement: the read position after the commit has to stand past
+ * the position recorded when the wake was first listed.
  */
 
 const CONVERSATION = "22222222-2222-4222-8222-222222222222";
@@ -31,6 +31,10 @@ function arrival(notificationId: string, conversationId = CONVERSATION): ChatNot
 
 function peer(sequence: number, over: Partial<ChatUnreadMessage> = {}): ChatUnreadMessage {
   return { authorId: PEER, server: { sequence }, ...over };
+}
+
+function read(sequence: number): ChatUnreadMessage {
+  return peer(sequence, { readLocally: true });
 }
 
 function floors(...entries: [string, number][]): ReadonlyMap<string, number> {
@@ -59,18 +63,17 @@ describe("one unread rule for positioned rows, one named fail-closed rule", () =
     }
   });
 
-  it("keeps a wake for a peer row it cannot place", () => {
-    // The named fail-closed side of the same row: unread for coverage, absent
-    // from the badge.
-    const messages = [{ authorId: PEER }];
-    expect(unreadAfterRead(messages, ACCOUNT, 10)).toBe(true);
-    expect(wakeCovered(messages, ACCOUNT, 10)).toBe(false);
-  });
-
   it("never counts the reader's own or an erased row as unpositioned", () => {
     expect(unpositionedPeer({ authorId: ACCOUNT }, ACCOUNT)).toBe(false);
     expect(unpositionedPeer({ authorId: PEER, unsentAt: 5 }, ACCOUNT)).toBe(false);
     expect(unpositionedPeer(peer(3), ACCOUNT)).toBe(false);
+  });
+
+  it("counts an unpositioned peer row as unread for a commit's own verdict", () => {
+    // The verdict asked of the commit itself still fails closed. It is not the
+    // dismissal decision, which cannot hold a wake on a row no read can clear.
+    expect(unreadAfterRead([{ authorId: PEER }], ACCOUNT, 10)).toBe(true);
+    expect(wakeCovered([read(5), { authorId: PEER }], ACCOUNT, 5)).toBe(false);
   });
 });
 
@@ -83,10 +86,6 @@ describe("unread is the local conversation state after the commit", () => {
     expect(unreadAfterRead([peer(10), peer(11)], ACCOUNT, 11)).toBe(false);
   });
 
-  it("keeps a conversation with an unread row unproven", () => {
-    expect(wakeCovered([peer(10, { readLocally: true }), peer(11)], ACCOUNT, 10)).toBe(false);
-  });
-
   it("keeps the notification when the boundary itself is unusable", () => {
     for (const boundary of [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5]) {
       expect(unreadAfterRead([peer(1)], ACCOUNT, boundary)).toBe(true);
@@ -94,69 +93,73 @@ describe("unread is the local conversation state after the commit", () => {
   });
 });
 
-describe("a wake is cleared only when the conversation proves it covered", () => {
-  const through = (messages: ChatUnreadMessage[]) => provenReadThrough(messages, ACCOUNT);
-
-  it("proves only what the rows themselves show read", () => {
-    expect(through([peer(5, { readLocally: true }), peer(9)])).toBe(5);
+describe("the read position the rows themselves prove", () => {
+  it("proves only what the rows show read", () => {
+    expect(provenReadThrough([read(5), peer(9)], ACCOUNT)).toBe(5);
     // An erased row is not evidence that anything was read.
-    expect(through([peer(9, { unsentAt: 5 })])).toBe(0);
-    expect(newestPeerPosition([peer(5, { readLocally: true }), peer(9)], ACCOUNT)).toBe(9);
+    expect(provenReadThrough([peer(9, { unsentAt: 5 })], ACCOUNT)).toBe(0);
+    // Nothing proves a position for the reader's own message either.
+    expect(provenReadThrough([peer(9, { authorId: ACCOUNT, readLocally: true })], ACCOUNT)).toBe(0);
+  });
+});
+
+describe("a wake is cleared by the read that moves the position past it", () => {
+  it("clears the wake on the read that first reads its message", () => {
+    // Read through 5 when the wake was listed; this read reads 7. A floor taken
+    // after the commit would sit at 7 and could never be passed, which is the
+    // notification that stayed in the shade until another message arrived.
+    const after = [read(5), read(7)];
+    expect(wakeCovered(after, ACCOUNT, 5)).toBe(true);
+    expect(dismissibleWakes([arrival(WAKE)], CONVERSATION, after, ACCOUNT, floors([WAKE, 5])))
+      .toEqual([WAKE]);
+  });
+
+  it("keeps the wake when the read ended where it started", () => {
+    expect(wakeCovered([read(5)], ACCOUNT, 5)).toBe(false);
+    expect(dismissibleWakes([arrival(WAKE)], CONVERSATION, [read(5)], ACCOUNT, floors([WAKE, 5])))
+      .toEqual([]);
+  });
+
+  it("keeps the wake while a positioned message is still unread", () => {
+    // The advance is real, but the unread message may be the one the wake
+    // announces, so nothing here proves the wake covered.
+    expect(wakeCovered([read(5), read(7), peer(9)], ACCOUNT, 5)).toBe(false);
+  });
+
+  it("does not hold the wake on a row with no position once the position advances", () => {
+    // No commit can mark an unpositioned row read, so holding wakes on it would
+    // hold them forever while the badge reads zero. The advance past the floor
+    // is the stated escape hatch; the badge still ignores the row.
+    const after = [read(5), read(7), { authorId: PEER }];
+    expect(unpositionedPeer({ authorId: PEER }, ACCOUNT)).toBe(true);
+    expect(wakeCovered(after, ACCOUNT, 5)).toBe(true);
+  });
+
+  it("clears only the wake its own floor and this state cover", () => {
+    const after = [read(5), read(7)];
+    const arrivals = [arrival(WAKE), arrival(SECOND_WAKE)];
+    expect(dismissibleWakes(arrivals, CONVERSATION, after, ACCOUNT, floors([WAKE, 5], [SECOND_WAKE, 7])))
+      .toEqual([WAKE]);
   });
 
   it("never names a wake with no recorded position", () => {
     // Nothing shows the wake is older than the messages this read accounts for.
-    expect(dismissibleWakes([arrival(WAKE)], CONVERSATION, [peer(9, { readLocally: true })], ACCOUNT, floors()))
-      .toEqual([]);
-  });
-
-  it("keeps a wake that no read has moved past yet", () => {
-    // The wake was listed while the conversation stood at 5. Nothing read since
-    // proves its message is below the boundary.
-    const messages = [peer(5, { readLocally: true })];
-    expect(wakeCovered(messages, ACCOUNT, 5)).toBe(false);
-    expect(dismissibleWakes([arrival(WAKE)], CONVERSATION, messages, ACCOUNT, floors([WAKE, 5]))).toEqual([]);
-  });
-
-  it("clears the wake once a read reaches past the position it was listed at", () => {
-    const messages = [peer(5, { readLocally: true }), peer(7, { readLocally: true })];
-    expect(wakeCovered(messages, ACCOUNT, 5)).toBe(true);
-    expect(dismissibleWakes([arrival(WAKE)], CONVERSATION, messages, ACCOUNT, floors([WAKE, 5]))).toEqual([WAKE]);
-  });
-
-  it("survives the read that races a message the device has not received yet", () => {
-    // The wake is already on the device. The read commits, and the message it
-    // announces is still absent from the local state at evidence time: the
-    // conversation looks caught up, but nothing accounts for the wake.
-    const beforeMessage = [peer(5, { readLocally: true })];
-    expect(dismissibleWakes([arrival(WAKE)], CONVERSATION, beforeMessage, ACCOUNT, floors([WAKE, 5])))
-      .toEqual([]);
-    // The message arrives and the reader's next read does cover it.
-    const afterMessage = [peer(5, { readLocally: true }), peer(7, { readLocally: true })];
-    expect(dismissibleWakes([arrival(WAKE)], CONVERSATION, afterMessage, ACCOUNT, floors([WAKE, 5])))
-      .toEqual([WAKE]);
-  });
-
-  it("clears a legacy wake by the same proof, with no payload metadata", () => {
-    // Nothing on the wake is read here: only the conversation state.
-    const messages = [peer(4, { readLocally: true }), peer(6, { readLocally: true })];
-    expect(dismissibleWakes([arrival(WAKE)], CONVERSATION, messages, ACCOUNT, floors([WAKE, 4]))).toEqual([WAKE]);
+    expect(dismissibleWakes([arrival(WAKE)], CONVERSATION, [read(9)], ACCOUNT, floors())).toEqual([]);
   });
 
   it("never names another conversation's wake", () => {
-    const messages = [peer(9, { readLocally: true })];
     const arrivals = [arrival(WAKE), arrival(SECOND_WAKE, OTHER)];
-    expect(dismissibleWakes(arrivals, CONVERSATION, messages, ACCOUNT, floors([WAKE, 5], [SECOND_WAKE, 5])))
+    expect(dismissibleWakes(arrivals, CONVERSATION, [read(9)], ACCOUNT, floors([WAKE, 5], [SECOND_WAKE, 5])))
       .toEqual([WAKE]);
   });
 
-  it("is the same set for the same committed state, whoever asks", () => {
-    const messages = [peer(5, { readLocally: true }), peer(7, { readLocally: true })];
+  it("is the same set for the same state, whoever asks", () => {
+    const after = [read(5), read(7)];
     const at = floors([WAKE, 5]);
-    const route = dismissibleWakes([arrival(WAKE)], CONVERSATION, messages, ACCOUNT, at);
-    const dock = dismissibleWakes([arrival(WAKE)], CONVERSATION, messages, ACCOUNT, at);
+    const route = dismissibleWakes([arrival(WAKE)], CONVERSATION, after, ACCOUNT, at);
+    const dock = dismissibleWakes([arrival(WAKE)], CONVERSATION, after, ACCOUNT, at);
     expect(route).toEqual(dock);
-    expect(dismissibleWakes([arrival(WAKE)], CONVERSATION, [peer(5, { readLocally: true })], ACCOUNT, at)).toEqual([]);
+    expect(dismissibleWakes([arrival(WAKE)], CONVERSATION, [read(5)], ACCOUNT, at)).toEqual([]);
   });
 });
 
