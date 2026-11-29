@@ -29,10 +29,14 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
   const lifetime=new AbortController();
   const jobs=new Map<string,AbortController>(),retryAfter=new Map<string,number>();
   let timer:ReturnType<typeof setTimeout>|null=null,closed=false,started=false,pending:Promise<void>|null=null;
-  let discoveryAt=0,conversationOffset=0;
+  let discoveryAt=0,conversationOffset=0,repairTimers:ReturnType<typeof setTimeout>[]=[];
   const key=(t:Target)=>`${t.peerAccountId}:${t.targetDeviceId}:${t.conversationId}`;
+  // Deterministic initiator avoids duplicate opposite OPENs. Both production
+  // devices still listen/adopt continuously while active.
+  const initiator=(t:Target)=>`${scope.accountId}:${scope.deviceId}`<`${t.peerAccountId}:${t.targetDeviceId}`;
   const close=()=>{
     if(closed)return;closed=true;lifetime.abort();if(timer)clearTimeout(timer);timer=null;
+    for(const repair of repairTimers)clearTimeout(repair);repairTimers=[];
     for(const job of jobs.values())job.abort();jobs.clear();ports.signal.removeEventListener("abort",close);
   };
   ports.signal.addEventListener("abort",close,{once:true});if(ports.signal.aborted)close();
@@ -94,17 +98,49 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
           for(const target of discovered){
             // Deterministic initiator avoids duplicate opposite OPENs. Both
             // production devices still listen/adopt continuously while active.
-            if(`${scope.accountId}:${scope.deviceId}`<`${target.peerAccountId}:${target.targetDeviceId}`)launch(target);
+            if(initiator(target))launch(target);
           }
         }
       }catch{/* Optional transport unavailable: no reset, no false ready claim. */}
     };
     pending=work().finally(()=>{pending=null;});return pending;
   }
+  /**
+   * Look for this one conversation's content now.
+   *
+   * The 4 s tick exists so background repair stays cheap. A wake for the open
+   * thread, or a send that just became a position this account's other device
+   * must fetch, is a *known* need: leaving it behind that tick puts a body
+   * behind a timer. Scoped to the named conversation, so a wake that concerns
+   * another thread still never starts an exchange for this one. A peer can offer
+   * its session a moment after this device looks, so one bounded follow-up
+   * window listens again before the ordinary tick resumes.
+   */
+  function repairNow(conversationId:string,discover:boolean):Promise<void>{
+    if(closed || !ports.active())return Promise.resolve();
+    const id=uuid(conversationId);
+    const work=async()=>{
+      const incoming=targets(await ports.rpc("PENDING",{},lifetime.signal),true);
+      lifetime.signal.throwIfAborted();
+      for(const target of incoming)if(target.conversationId===id)launch(target);
+      if(!discover || jobs.size>=2)return;
+      const discovered=targets(await ports.rpc("DISCOVER",{conversationId:id}),lifetime.signal);
+      lifetime.signal.throwIfAborted();
+      for(const target of discovered)if(target.conversationId===id && initiator(target))launch(target);
+    };
+    return work().catch(()=>undefined);
+  }
+  function repair(conversationId:string){
+    if(closed || !ports.active())return;
+    const id=uuid(conversationId);
+    for(const held of repairTimers)clearTimeout(held);repairTimers=[];
+    void repairNow(id,true);
+    for(const delay of [400,1_200])repairTimers.push(setTimeout(()=>{void repairNow(id,false);},delay));
+  }
   function schedule(){
     if(closed || !started || timer)return;
     timer=setTimeout(()=>{timer=null;void poll().finally(schedule);},4_000);
   }
-  return {poll,start(){if(closed)return;started=true;void poll().finally(schedule);},
+  return {poll,repair,start(){if(closed)return;started=true;void poll().finally(schedule);},
     resume(){discoveryAt=0;if(started)void poll();},close};
 }

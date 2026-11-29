@@ -316,6 +316,23 @@ async function reconcileActiveThread(owner: Owner) {
   }
 }
 
+/**
+ * Ask the optional peer layer for the open thread again once the server has
+ * named bodies this device's mailbox did not carry. A same-account sender's
+ * other installation never receives its own message in that mailbox, so only a
+ * peer holding the body can fill the position. Nothing is applied ahead of
+ * canonical order: the peer import itself waits for `session.syncState()`.
+ */
+async function repairMissingPeerContent(owner: Owner): Promise<void> {
+  const peers = owner.peers, thread = owner.activeThread;
+  if (!peers || !thread) return;
+  // A missing-body record is only a reason to ask the peer layer; a local read
+  // failure must not turn a working pass into an outage, so it simply skips.
+  const missing = await owner.handle.history.listConversationUnavailable(thread.conversationId).catch(() => []);
+  assertOwner(owner);
+  if (missing.length) peers.repair(thread.conversationId);
+}
+
 /** One active transcript lease; closing/switching cannot publish a late old gate.
  * Network work stays in the ordinary serialized refresh owner, never a UI lane. */
 export function watchMessagingThread(accountId: string, conversationId: string): () => void {
@@ -472,6 +489,17 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
     try {
       assertOwner(owner);
       if (run === "full") publish({ ...snapshot, currentProjections: null });
+      // A wake is the first evidence of a new row, so the optional peer repair
+      // for the open thread starts here, beside the server reads, instead of
+      // waiting for the peer scheduler's tick. A body this device's mailbox
+      // cannot carry (a same-account sender's other installation) then arrives
+      // while the state replay runs; the peer import applies behind that same
+      // replay (`beforeImport` → `syncState`), so this overlaps transport, never
+      // ordering. Scoped to the open thread: a wake that names another
+      // conversation leaves this one untouched.
+      const openThreadId = owner.activeThread?.conversationId;
+      if (run === "fast" && openThreadId !== undefined
+        && (target === undefined || target === openThreadId)) owner.peers?.repair(openThreadId);
       // Projections come from different owners per mode: a full pass refetches
       // the whole account, an untargeted fast pass refetches views (pins, mute
       // and request state only change through a view), and a targeted fast pass
@@ -516,6 +544,12 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
         try {
           await owner.session.reconcileConversation(early);
           assertOwner(owner);
+          // The server has now named any position whose body this mailbox did
+          // not carry. The repair started above may have looked before that peer
+          // offered, so ask again once the exact missing set is durable. Only
+          // for the open thread: a wake naming another conversation must not
+          // fetch or paint this one.
+          if (early === owner.activeThread?.conversationId) await repairMissingPeerContent(owner);
           // The reconciled rows are durable now. Hand them to the reader before
           // this pass does unrelated outbox/media work, but only under the
           // authority the reconcile ran beneath: reload checks `live` at the
@@ -556,6 +590,11 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
       // A hinted open thread was already settled and painted above.
       const flushMeetsThread = await flushMeetsActiveThread(owner);
       if (!settledEarly && !flushMeetsThread) await reconcileActiveThread(owner);
+      assertOwner(owner);
+      // Untargeted fast wake: the reconcile above may have named bodies this
+      // device's mailbox did not carry, so ask the peer layer for the open
+      // thread once more. A targeted pass repaired its own conversation already.
+      if (run === "fast" && target === undefined) await repairMissingPeerContent(owner);
       assertOwner(owner);
       let sendFailed = false, sendInFlight = false;
       let flushSync: number | null = null;
