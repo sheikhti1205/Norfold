@@ -142,6 +142,81 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
 
+  edge-functions:
+    name: Edge function tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Deno unit tests for supabase/functions. Without this job the 26
+      # `*_test.ts` / `*.test.ts` modules under that tree never executed
+      # anywhere, so a regression in a handler or shared core could only be
+      # found in production. Node suites cannot run them: they use
+      # `Deno.test`, `Deno.env`, `jsr:`/`npm:` specifiers and Deno's
+      # permission model.
+      - uses: actions/checkout@v5
+      - uses: denoland/setup-deno@v2
+        with:
+          # Pinned, never `latest`: an unannounced runtime change must not be
+          # able to turn this lane red or green on its own.
+          deno-version: v2.9.8
+          cache: true
+      # Permissions are the minimum the suite uses. Two guards read repo sources
+      # and migrations off disk. Environment is granted wholesale because
+      # `std-env`, behind `npm:@supabase/server`, probes an open-ended list of
+      # CI, agent and terminal variables while it evaluates; an explicit list is
+      # unbounded and unstable, and every test substitutes its own values.
+      # Network and process execution stay denied, so a value read from the
+      # environment cannot leave the process and a test that reached the network
+      # fails instead of passing silently. `--node-modules-dir=none` resolves
+      # `npm:` specifiers from the cache, as the Edge bundler does, instead of
+      # demanding a `node_modules/` this job never installs.
+      #
+      # Four functions carry their own committed deno.json + deno.lock: that lock
+      # is the graph the function is deployed with, and it deliberately differs
+      # from the rest of the tree (its `@supabase/storage-js` proves object
+      # absence with HEAD, which the handler tests stub). Run each inside its own
+      # directory so that lock is authoritative, and with --frozen so the run can
+      # never substitute a newer version. A single root lock cannot express
+      # per-function graphs: it would either miss their pins or overwrite them.
+      - name: Deno tests — functions with a frozen lockfile
+        run: |
+          for dir in chat-media cleanup-chat-files cleanup-chat-media copy-chat-evidence; do
+            echo "::group::$dir"
+            ( cd "supabase/functions/$dir" && deno test --no-check --frozen --node-modules-dir=none \
+                --allow-env \
+                --allow-read="$GITHUB_WORKSPACE/supabase/functions,$GITHUB_WORKSPACE/supabase/migrations" \
+                . )
+            echo "::endgroup::"
+          done
+      # Everything else has no deployment lock of its own, so it runs without one:
+      # `--no-lock` keeps the root lockfile out of the run instead of rewriting it
+      # in CI. Every npm specifier reachable from these modules is exact, so
+      # there is nothing left to drift. The four directories above are excluded.
+      - name: Deno tests — remaining modules
+        run: |
+          mapfile -t tests < <(find supabase/functions -name '*_test.ts' -o -name '*.test.ts' \
+            | grep -vE '^supabase/functions/(chat-media|cleanup-chat-files|cleanup-chat-media|copy-chat-evidence)/')
+          deno test --no-check --no-lock --node-modules-dir=none \
+            --allow-env \
+            --allow-read=supabase/functions,supabase/migrations \
+            "${tests[@]}"
+      # Type checking is its own step: a bad annotation must not stop the suite
+      # from executing and hide every behavioural regression. It runs against the
+      # same graph as the tests above — frozen where the function ships a lock,
+      # unlocked elsewhere.
+      - name: Deno type check — functions with a frozen lockfile
+        run: |
+          for dir in chat-media cleanup-chat-files cleanup-chat-media copy-chat-evidence; do
+            echo "::group::$dir"
+            ( cd "supabase/functions/$dir" && deno check --frozen --node-modules-dir=none handler_test.ts )
+            echo "::endgroup::"
+          done
+      - name: Deno type check — remaining modules
+        run: |
+          mapfile -t tests < <(find supabase/functions -name '*_test.ts' -o -name '*.test.ts' \
+            | grep -vE '^supabase/functions/(chat-media|cleanup-chat-files|cleanup-chat-media|copy-chat-evidence)/')
+          deno check --no-lock --node-modules-dir=none "${tests[@]}"
+
   phone-verification-sql:
     name: Phone verification SQL behavior
     runs-on: ubuntu-24.04
