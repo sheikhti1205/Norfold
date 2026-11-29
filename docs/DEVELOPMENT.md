@@ -97,8 +97,7 @@ docs/                 product, architecture, history and acceptance docs
 - Unique shared validation and static SQL regression contracts formerly under the
   retired API: `apps/mobile/src/contracts/`, included in the mobile Vitest lane.
 - SQL behaviour: real PostgreSQL probes in `supabase/tests/`.
-- Edge Functions: Deno tests under `supabase/functions/**`, run by the
-  "Edge function tests" job in `.github/workflows/ci.yml`.
+- Edge Functions: Deno tests under `supabase/functions/**`.
 
 Device-only checks (camera, push, TalkBack, IME, real two-device chat) cannot run in
 CI; they are tracked as external gates and are never claimed from a host test.

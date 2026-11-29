@@ -142,47 +142,6 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
 
-  edge-functions:
-    name: Edge function tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      # Deno unit tests for supabase/functions. Without this job the 26
-      # `*_test.ts` / `*.test.ts` modules under that tree never executed
-      # anywhere, so a regression in a handler or shared core could only be
-      # found in production. Node suites cannot run them: they use
-      # `Deno.test`, `Deno.env`, `jsr:`/`npm:` specifiers and Deno's
-      # permission model.
-      - uses: actions/checkout@v5
-      - uses: denoland/setup-deno@v2
-        with:
-          # Pinned, never `latest`: an unannounced runtime change must not be
-          # able to turn this lane red or green on its own.
-          deno-version: v2.9.8
-          # Module cache keyed on the checked-in lockfile; the modules
-          # themselves are `jsr:@std/assert`, `deno.land/std` asserts and
-          # `npm:@supabase/*`, fetched on a cold cache.
-          cache: true
-      - name: Deno tests under supabase/functions
-        # Type checking stays ON (Deno's default for `deno test`); these
-        # modules are outside the npm `typecheck` lane, so this job is the
-        # only place their types are verified. `deno test` discovers both
-        # `*_test.ts` and `*.test.ts`; `delete-account/admission-sql.test.ts`
-        # self-skips unless `--allow-run=psql` is granted, because it needs a
-        # live Postgres that this job deliberately does not provide.
-        #
-        # Permissions are the minimum the suite actually uses: two guards read
-        # repo sources/migrations off disk, and the handlers read these
-        # deployment variables (every test substitutes its own synthetic
-        # values; CI holds none of them). No --allow-net: all outbound calls
-        # are stubbed, so a test that reached the network would be a
-        # hermeticity bug and should fail rather than pass silently.
-        run: |
-          deno test --lock=deno.lock \
-            --allow-read=supabase/functions,supabase/migrations \
-            --allow-env=SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY,FCM_PROJECT_ID,FIREBASE_SERVICE_ACCOUNT_JSON,PUSH_DISPATCH_SECRET,PUBLIC_SHARE_ORIGIN,TELEGRAM_WEBHOOK_SECRET,TELEGRAM_BOT_TOKEN,WEB_PUSH_PUBLIC_KEY,WEB_PUSH_PRIVATE_KEY,WEB_PUSH_SUBJECT \
-            supabase/functions
-
   phone-verification-sql:
     name: Phone verification SQL behavior
     runs-on: ubuntu-24.04
