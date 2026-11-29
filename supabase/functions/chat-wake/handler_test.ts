@@ -79,3 +79,80 @@ Deno.test("revoked wake caller is denied through USER device admission before th
     assert.equal(response.status,503); assert.equal(admissions,1); assert.equal(claims,0); assertCors(response);
   } finally {globalThis.fetch=originalFetch;Deno.env.get=originalEnv;}
 });
+
+/**
+ * A synthetic session JWT and the JWKS the wrapper verifies it with. Generated
+ * per test: no deployed token, no shared key material.
+ */
+async function session(id: string) {
+  const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const publicKey = await crypto.subtle.exportKey("jwk", key.publicKey);
+  Object.assign(publicKey, { kid: "synthetic", alg: "ES256", use: "sig" });
+  const b64 = (bytes: Uint8Array) =>
+    btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  const text = (value: object) => b64(new TextEncoder().encode(JSON.stringify(value)));
+  const signing = `${text({ alg: "ES256", kid: "synthetic" })}.${
+    text({ sub: id, session_id: id, role: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 })
+  }`;
+  const signature = b64(
+    new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key.privateKey, new TextEncoder().encode(signing))),
+  );
+  return { token: `${signing}.${signature}`, publicKey };
+}
+
+/** Fires one authenticated POST at the endpoint with a stubbed transport. */
+async function wakeRequest(
+  id: string,
+  route: (path: string) => Promise<Response>,
+) {
+  const { token, publicKey } = await session(id);
+  const originalFetch = globalThis.fetch, originalEnv = Deno.env.get;
+  Deno.env.get = (name) =>
+    name === "FCM_PROJECT_ID" ? "synthetic-project" : name === "FIREBASE_SERVICE_ACCOUNT_JSON" ? "{}" : undefined;
+  globalThis.fetch = (input, init) => route(new URL(new Request(input, init).url).pathname);
+  try {
+    const response = await createChatWakeEndpoint({ ...env, jwks: { keys: [publicKey] } })(
+      new Request("https://example.invalid", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ message_id: id }),
+      }),
+    );
+    return response;
+  } finally {
+    globalThis.fetch = originalFetch;
+    Deno.env.get = originalEnv;
+  }
+}
+
+Deno.test("a message with nothing left to wake answers zero counts", async () => {
+  const id = "00000000-0000-4000-8000-000000000010";
+  let claims = 0;
+  const response = await wakeRequest(id, (path) => {
+    if (path.endsWith("findback_device_admission")) return Promise.resolve(Response.json({ accountId: id }));
+    if (path.endsWith("findback_claim_chat_external_wakes_for_message")) {
+      claims += 1;
+      return Promise.resolve(Response.json([]));
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { claimed: 0, sent: 0, failed: 0 });
+  assertCors(response);
+  // A duplicate wake is suppressed by the claim itself: one ask, no send.
+  assert.equal(claims, 1);
+});
+
+Deno.test("a claim failure answers 503 instead of a zero-count success", async () => {
+  const id = "00000000-0000-4000-8000-000000000011";
+  const response = await wakeRequest(id, (path) => {
+    if (path.endsWith("findback_device_admission")) return Promise.resolve(Response.json({ accountId: id }));
+    if (path.endsWith("findback_claim_chat_external_wakes_for_message")) {
+      return Promise.resolve(Response.json({ message: "claim unavailable" }, { status: 503 }));
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "Unavailable" });
+  assertCors(response);
+});

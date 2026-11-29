@@ -15,12 +15,21 @@
  * recipient can answer without opening the app. A CHAT_REQUEST (first approach
  * from a stranger) stays content-free: nothing of it is shipped before
  * acceptance.
+ *
+ * Timing: devices are delivered concurrently and the Google access token is
+ * cached per isolate for its stated lifetime, so a wake costs roughly one
+ * eligibility read, one recheck, one mint, one send and one finish — independent
+ * of how many devices the recipient has.
  */
 
 import { generateReplyToken, hashToken } from "./replyTokens.ts";
 
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+/** Google's access tokens last an hour; renew early so no send rides an expiring one. */
+const TOKEN_REFRESH_SKEW_MS = 60_000;
+/** Used only when Google did not state a lifetime. */
+const TOKEN_ASSUMED_LIFETIME_S = 3600;
 
 /** One device per claim, so a lease never expires while earlier sends run. */
 export const CHAT_CLAIM_CHUNK = 1;
@@ -108,10 +117,17 @@ async function signRs256(data: string, pem: string): Promise<string> {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export async function getChatAccessToken(
+interface ChatAccessToken {
+  token: string;
+  /** Google's own answer, so the cache never outlives the credential. */
+  lifetimeSeconds: number;
+}
+
+/** Sign one assertion and trade it for an access token at Google. */
+async function exchangeChatAccessToken(
   serviceAccount: { client_email: string; private_key: string; token_uri?: string },
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<ChatAccessToken> {
   const now = Math.floor(Date.now() / 1000);
   const header = base64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   const claims = base64Url(
@@ -135,9 +151,67 @@ export async function getChatAccessToken(
     }),
   });
   if (!response.ok) throw new Error("oauth token exchange failed");
-  const payload = (await response.json()) as { access_token?: string };
+  const payload = (await response.json()) as { access_token?: string; expires_in?: unknown };
   if (!payload.access_token) throw new Error("oauth token missing");
-  return payload.access_token;
+  const declaredLifetime = Number(payload.expires_in);
+  const lifetimeSeconds = Number.isFinite(declaredLifetime) && declaredLifetime > 0
+    ? declaredLifetime
+    : TOKEN_ASSUMED_LIFETIME_S;
+  return { token: payload.access_token, lifetimeSeconds };
+}
+
+/** One exchange, no reuse: a caller that needs a token of its own. */
+export async function getChatAccessToken(
+  serviceAccount: { client_email: string; private_key: string; token_uri?: string },
+  signal?: AbortSignal,
+): Promise<string> {
+  return (await exchangeChatAccessToken(serviceAccount, signal)).token;
+}
+
+/** The sender the cached token belongs to, so a rotated account never reuses it. */
+interface CachedChatAccessToken {
+  key: string;
+  token: string;
+  /** Wall clock after which this token must not be used again. */
+  expiresAt: number;
+}
+
+let cachedChatAccessToken: CachedChatAccessToken | null = null;
+let pendingChatAccessToken: { key: string; promise: Promise<string> } | null = null;
+
+function chatAccessTokenKey(account: { client_email?: string; token_uri?: string }): string {
+  return `${account.client_email ?? ""}\n${account.token_uri ?? GOOGLE_TOKEN_URL}`;
+}
+
+/**
+ * The wake path's token: one exchange per isolate, reused by every device and
+ * every later invocation until shortly before Google's own expiry. Concurrent
+ * callers share the exchange already in flight, so a recipient with several
+ * devices authenticates once. A failed exchange is never cached, so the next
+ * call tries again instead of inheriting the failure for an hour.
+ */
+export async function getCachedChatAccessToken(
+  serviceAccount: { client_email: string; private_key: string; token_uri?: string },
+  signal?: AbortSignal,
+): Promise<string> {
+  const key = chatAccessTokenKey(serviceAccount);
+  const cached = cachedChatAccessToken;
+  if (cached && cached.key === key && cached.expiresAt > Date.now()) return cached.token;
+  const pending = pendingChatAccessToken;
+  if (pending && pending.key === key) return await pending.promise;
+  const exchange = (async () => {
+    const issued = await exchangeChatAccessToken(serviceAccount, signal);
+    const usableMs = issued.lifetimeSeconds * 1000 - TOKEN_REFRESH_SKEW_MS;
+    // A token with less than the skew left is still used, but never cached.
+    if (usableMs > 0) cachedChatAccessToken = { key, token: issued.token, expiresAt: Date.now() + usableMs };
+    return issued.token;
+  })();
+  pendingChatAccessToken = { key, promise: exchange };
+  try {
+    return await exchange;
+  } finally {
+    if (pendingChatAccessToken?.promise === exchange) pendingChatAccessToken = null;
+  }
 }
 
 export function shouldPruneToken(status: number, body: string): boolean {
@@ -275,6 +349,22 @@ export async function deliverClaimedChatWake(
     lastError = reason;
     throw new Error(reason);
   };
+  // Started before the eligibility read, so the token exchange (a JWT sign and a
+  // round trip to Google) overlaps that read instead of queueing behind it, and
+  // a warm isolate serves it from the module cache without any request. It never
+  // rejects: a missing token becomes this device's "oauth" disposition below.
+  const pendingToken: Promise<string | null> | null = tokenCache?.token ? null : (async () => {
+    try {
+      const account = JSON.parse(senderJson) as {
+        client_email: string;
+        private_key: string;
+        token_uri?: string;
+      };
+      return await getCachedChatAccessToken(account, AbortSignal.timeout(30_000));
+    } catch {
+      return null;
+    }
+  })();
   try {
     const result = await admin.rpc("findback_chat_external_wake_delivery", {
       p_wake_id: claim.wake_id,
@@ -289,17 +379,11 @@ export async function deliverClaimedChatWake(
       if (!isUsableChatDelivery(value, claim.wake_id)) fail("malformed");
       delivery = value as unknown as ChatWakeDelivery;
       const deviceToken = delivery.token;
-      if (!tokenCache?.token) {
-        try {
-          const token = await getChatAccessToken(JSON.parse(senderJson), AbortSignal.timeout(30_000));
-          if (tokenCache) tokenCache.token = token;
-          else tokenCache = { token };
-        } catch {
-          fail("oauth");
-        }
-      }
-      const accessToken = tokenCache?.token;
+      // Awaited only now: the exchange the prefetch started is what the send
+      // needs, and every device of this message shares one cached token.
+      const accessToken = tokenCache?.token ?? (pendingToken ? await pendingToken : null);
       if (!accessToken) fail("oauth");
+      if (tokenCache) tokenCache.token = accessToken;
       // Recheck after OAuth, immediately before the device send.
       const recheck = await admin.rpc("findback_chat_external_wake_delivery", {
         p_wake_id: claim.wake_id,
@@ -363,9 +447,30 @@ export async function deliverClaimedChatWake(
 }
 
 /**
+ * One device's settled result. The drain maps each delivery through this so a
+ * hard failure is a counted outcome and never an unobserved rejection.
+ */
+type DeliveryOutcome =
+  | { ok: true; value: ChatDisposition }
+  | { ok: false; reason: unknown };
+
+/**
  * Claim and deliver until the claim function returns nothing or `limit` claims
  * have been handled. `claimNext` owns the scope: the scheduler claims any due
  * wake, `chat-wake` claims only the wakes of one message.
+ *
+ * Claims stay sequential — each lease is taken just as its device is about to be
+ * delivered, so no lease ages while it waits — but the NEXT claim is issued
+ * before this chunk is delivered. That round trip overlaps the sends, and the
+ * claim that finally answers "nothing left" is answered while the last device is
+ * still in flight, so it costs the caller nothing.
+ *
+ * Deliveries run concurrently, one promise per claimed device: a recipient with
+ * three devices costs one send's latency, not three. Each device keeps its own
+ * disposition and its own finish write, so one failure (an FCM rejection, an
+ * OAuth refusal, an unusable delivery) is isolated to that device and cannot
+ * cancel or fail its siblings. A hard failure still reaches the caller once every
+ * claimed device has been settled, so the response contract is unchanged.
  */
 export async function drainChatWakes(
   admin: ChatWakeAdmin,
@@ -374,19 +479,53 @@ export async function drainChatWakes(
   claimNext: (limit: number) => Promise<ChatClaim[]>,
   limit: number = CHAT_MAX_CLAIMS_PER_INVOCATION,
 ): Promise<{ claimed: number; sent: number; failed: number }> {
-  let claimed = 0;
-  let sent = 0;
-  let failed = 0;
   const tokenCache: { token: string | null } = { token: null };
-  for (let i = 0; i < limit; i += 1) {
-    const batch = await claimNext(CHAT_CLAIM_CHUNK);
+  const deliveries: Promise<DeliveryOutcome>[] = [];
+  let claimed = 0;
+  let claimError: unknown = null;
+  let claimFailed = false;
+  let pending: Promise<ChatClaim[]> | null = claimNext(CHAT_CLAIM_CHUNK);
+  while (pending) {
+    let batch: ChatClaim[];
+    try {
+      batch = await pending;
+    } catch (error) {
+      // Keep the sends already claimed: an abandoned claim costs that device a
+      // whole lease before the scheduler can reclaim it, and the caller is told
+      // the truth after work it cannot un-start has been settled.
+      claimError = error;
+      claimFailed = true;
+      break;
+    }
+    pending = null;
     if (batch.length === 0) break;
+    if (claimed + batch.length < limit) pending = claimNext(CHAT_CLAIM_CHUNK);
     for (const claim of batch) {
+      if (claimed >= limit) break;
       claimed += 1;
-      const disposition = await deliverClaimedChatWake(admin, projectId, senderJson, claim, tokenCache);
-      if (disposition === "SENT") sent += 1;
-      else if (disposition !== "SUPPRESSED") failed += 1;
+      deliveries.push(
+        deliverClaimedChatWake(admin, projectId, senderJson, claim, tokenCache).then(
+          (value) => ({ ok: true as const, value }),
+          (reason: unknown) => ({ ok: false as const, reason }),
+        ),
+      );
     }
   }
+  let sent = 0;
+  let failed = 0;
+  let firstFailure: unknown = null;
+  let deliveryFailed = false;
+  for (const outcome of await Promise.all(deliveries)) {
+    if (!outcome.ok) {
+      failed += 1;
+      if (!deliveryFailed) {
+        deliveryFailed = true;
+        firstFailure = outcome.reason;
+      }
+    } else if (outcome.value === "SENT") sent += 1;
+    else if (outcome.value !== "SUPPRESSED") failed += 1;
+  }
+  if (claimFailed) throw claimError;
+  if (deliveryFailed) throw firstFailure;
   return { claimed, sent, failed };
 }
