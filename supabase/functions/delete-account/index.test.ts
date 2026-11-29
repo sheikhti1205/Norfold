@@ -156,6 +156,8 @@ Deno.test("happy path sweeps every owned namespace, then profile row, then auth 
     "list:findback-comment-media:u1/:0",
     // Empty private report-media namespace: one list, no remove.
     "list:findback-report-media:u1/:0",
+    // Private chat files are keyed by `files/<uid>/`, not the bucket root.
+    "list:findback-chat-files:files/u1/:0",
     "users.delete:id=u1",
     "auth.deleteUser:u1",
   ]);
