@@ -101,9 +101,23 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
           }
         }
       }catch{/* Optional transport unavailable: no reset, no false ready claim. */}
+      finally{
+        // A look retained while this owner was inactive or every session slot
+        // was busy resumes here as soon as the ordinary tick is eligible again.
+        // In `finally`, so the discovery throttle or a full channel set cannot
+        // skip the only drain this tick has.
+        drainQueued();
+      }
     };
     pending=work().finally(()=>{pending=null;});return pending;
   }
+  /**
+   * What one look managed to do: `looked` issued its reads, `blocked` could not
+   * start (inactive or every peer-session slot taken), and `failed` reached the
+   * transport and did not complete. Only `blocked` is worth retaining; a failed
+   * attempt is an attempt, and requeueing it here would spin without a deadline.
+   */
+  type Look="looked"|"blocked"|"failed";
   /**
    * Look for this one conversation's content now.
    *
@@ -115,19 +129,24 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
    * its session a moment after this device looks, so one bounded follow-up
    * window listens again before the ordinary tick resumes.
    */
-  function repairNow(conversationId:string,discover:boolean):Promise<void>{
-    if(closed || !ports.active())return Promise.resolve();
+  function repairNow(conversationId:string,discover:boolean):Promise<Look>{
+    if(closed || !ports.active())return Promise.resolve("blocked");
     const id=uuid(conversationId);
-    const work=async()=>{
+    const work=async():Promise<Look>=>{
       const incoming=targets(await ports.rpc("PENDING",{},lifetime.signal),true);
       lifetime.signal.throwIfAborted();
       for(const target of incoming)if(target.conversationId===id)launch(target);
-      if(!discover || jobs.size>=2)return;
+      if(!discover)return "looked";
+      // Two sessions already occupying the channels cannot take another, so a
+      // DISCOVER now could only be dropped. That is not a completed look: the
+      // caller releases its floor and keeps the request for a later slot.
+      if(jobs.size>=2)return "blocked";
       const discovered=targets(await ports.rpc("DISCOVER",{conversationId:id},lifetime.signal));
       lifetime.signal.throwIfAborted();
       for(const target of discovered)if(target.conversationId===id && initiator(target))launch(target);
+      return "looked";
     };
-    return work().catch(()=>undefined);
+    return work().catch(()=>"failed");
   }
   /**
    * One bounded follow-up window: a peer can offer its session a moment after
@@ -179,21 +198,49 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
    */
   let repairing=false;
   const queued=new Set<string>();
+  /**
+   * A look may run only while the owner is eligible: active and with a free
+   * peer-session slot. A request that cannot look must be retained, not drained
+   * as if it had: consuming its floor and recording its evidence would drop the
+   * only chance this conversation had to fetch the body until its head changed.
+   */
+  const canLook=()=>!closed && ports.active() && jobs.size<2;
+  function drainQueued(){
+    if(repairing || !canLook())return;
+    // Drain one admitted conversation per look, in admission order, and only
+    // while a look can actually issue its reads.
+    const next=queued.values().next();
+    if(next.done)return;
+    queued.delete(next.value);
+    void runRepair(next.value,false);
+  }
   function runRepair(id:string,follow:boolean):Promise<void>{
+    if(!canLook()){queued.add(id);return Promise.resolve();}
     repairing=true;
     // Consume the floor here, when the look actually starts. An admitted request
     // that waits for the running look must not lose its window before its own
-    // read begins.
+    // read begins, and one that never starts must not consume it at all.
     repairAt.set(id,Date.now());
-    const work=(async()=>{await repairNow(id,true);if(follow)await followUp(id);})();
+    const work=(async()=>{
+      const looked=await repairNow(id,true);
+      if(looked==="blocked"){
+        // Inactive or every session slot was taken before discovery: this is
+        // not the look the evidence bought. Release the window and retain the
+        // request so the next eligible tick or slot runs it.
+        repairAt.delete(id);queued.add(id);return;
+      }
+      if(looked==="failed"){
+        // The read was attempted and did not complete. The window stays
+        // consumed: the ordinary tick is the retry, not a spin against a
+        // transport that is refusing every call.
+        return;
+      }
+      if(follow)await followUp(id);
+    })();
     return work.catch(()=>undefined).finally(()=>{
       repairing=false;
       if(closed){queued.clear();return;}
-      // Drain one admitted conversation per look, in admission order.
-      const next=queued.values().next();
-      if(next.done)return;
-      queued.delete(next.value);
-      void runRepair(next.value,false);
+      drainQueued();
     });
   }
   function repair(conversationId:string){
@@ -204,7 +251,9 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
     // still inside their own window.
     for(const [key,at] of repairAt)if(now-at>=REPAIR_FLOOR_MS)repairAt.delete(key);
     if(repairAt.has(id))return false;
-    if(repairing){queued.add(id);return true;}
+    // Admitted now or queued behind the running look / a full session cap; the
+    // owner retains it and the poll/resume path drains it when eligible.
+    if(repairing || !canLook()){queued.add(id);return true;}
     void runRepair(id,true);
     return true;
   }

@@ -137,6 +137,39 @@ describe("one foreground peer discovery owner",()=>{
       .toEqual([id(2),id(3),id(4)]),{timeout:12_000});
    }finally{owner.close();await history.close();}
   });
+  it("retains a look admitted behind one that finished while the owner was inactive",async()=>{
+   const history=await openWebMessagingHistory({accountId:id(1),deviceId:id(2)},{indexedDB:new IDBFactory()});
+   const controller=new AbortController();
+   const calls:Array<{action:string;conversationId?:string}>=[];let releaseFirst!:()=>void;
+   const gate=new Promise<void>(resolve=>{releaseFirst=resolve;});let parked=false,active=true;
+   const owner=createPeerHistoryOwner({accountId:id(1),deviceId:id(2)},history,{signal:controller.signal,backendUrl:"https://peer.example.test",
+    active:()=>active,rpc:async(action,args)=>{
+      calls.push({action,conversationId:args.conversationId as string|undefined});
+      if(action==="PENDING" && !parked){parked=true;await gate;}
+      return [];
+    },
+    authority:async()=>[],signPeer:async()=>{throw new Error("must not sign");},beforeImport:async()=>{},onImport:()=>{}});
+   try{
+    owner.repair(id(2));
+    await settle(()=>calls.length===1);
+    // Admitted while the first look runs, then the owner stops being eligible
+    // before the queued look could start.
+    owner.repair(id(3));
+    active=false;
+    releaseFirst();
+    await vi.waitFor(()=>expect(calls.filter(call=>call.action==="DISCOVER"&&call.conversationId===id(2)))
+      .toHaveLength(1),{timeout:10_000});
+    // Let the first look's own follow-up window close. Its neighbour is
+    // retained, not drained while inactive: no read, no floor, no evidence.
+    await wait(2_500);
+    expect(calls.filter(call=>call.action==="DISCOVER"&&call.conversationId===id(3))).toEqual([]);
+    // Eligible again: the retained request runs on the ordinary tick.
+    active=true;
+    await owner.poll();
+    await vi.waitFor(()=>expect(calls.filter(call=>call.action==="DISCOVER"&&call.conversationId===id(3)))
+      .toHaveLength(1),{timeout:10_000});
+   }finally{owner.close();await history.close();}
+  });
   it("starts the floor when a queued look starts, not when it was admitted",async()=>{
    vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date"]});
    try{

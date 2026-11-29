@@ -1506,11 +1506,12 @@ describe("foreground fast path", () => {
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
     // A running full pass publishes no views while it works, and the receipt
-    // context below needs them. Wait for the watched pass's own final frame,
-    // past the reconcile publish, so the hint meets a settled owner.
-    const watched = runtime.getMessagingRuntimeSnapshot().revision;
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections
-      && state.revision > watched);
+    // context below needs them. Wait for the watched pass's own terminal frame
+    // (it republishes the projections the reconcile frame left null), past the
+    // reconcile publish, so the hint meets a settled owner. The terminal reload
+    // deliberately does not bump the revision when the conversation set is
+    // unchanged, so the projection restore — not a revision move — is the signal.
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
     await new Promise((resolve) => setTimeout(resolve, 0));
     requestLog.length = 0;
     headPosition = 1; headRevision = 2;
@@ -1750,11 +1751,11 @@ describe("foreground fast path", () => {
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    // Wait for the watched pass's own final frame, so the hint meets an idle
-    // owner and the pass started below is the one that parks.
-    const watched = runtime.getMessagingRuntimeSnapshot().revision;
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections
-      && state.revision > watched);
+    // Wait for the watched pass's own terminal frame, so the hint meets an idle
+    // owner and the pass started below is the one that parks. The terminal
+    // reload need not move the revision when the conversation set is unchanged;
+    // the restored projections are the frame this pass publishes last.
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
     await new Promise((resolve) => setTimeout(resolve, 0));
     const history = boundary.handles.at(-1)!.history;
     // A parked pass keeps the hint from starting a pass of its own, so only the
@@ -1790,6 +1791,165 @@ describe("foreground fast path", () => {
     } finally {
       rangeGate?.resolve(); rangeGate = null;
       deliveryGate?.resolve(); deliveryGate = null;
+      await running;
+    }
+  });
+  /**
+   * The receive is single-flight by conversation, but its result is only
+   * authorized for the lease and authority it captured. A reader who closes and
+   * reopens the thread while the read is parked leaves that read fenced: the
+   * follow-up must gate the *current* lease, not just publish the durable rows.
+   */
+  it("gates a thread reopened while its receive was still reading", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const first = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    // The watched pass's terminal frame is the one that restores the
+    // projections its start cleared; the revision need not move for it.
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // A parked pass keeps the hint on the receive lane; nothing else can
+    // reconcile the reopened thread before the follow-up does.
+    const inbound = await mediaFixture(id(218), id(118), { direction: "IN", expiresAt: Date.now() + 60_000 });
+    remote.set(id(218), inbound);
+    await boundary.handles[0]!.history.persistInbound({ accountId: A, deviceId: DEVICE, mailboxId: id(418),
+      event: { kind: "TEXT", eventId: id(318), sequence: 3,
+        message: { id: id(118), conversationId: CONV, authorId: B, recipientId: A, body: "", messageType: "MEDIA" } } });
+    deliveryGate = deferred();
+    const running = runtime.refreshMessaging(A);
+    await entered.promise;
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "Reopened reply"));
+    rangeGate = deferred(); rangeEntered = deferred();
+    let second: (() => void) | null = null;
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7750) });
+      await rangeEntered.promise;
+      // Close and reopen the same conversation: the replaced lease and the new
+      // authority both revoke the read that is parked in its prefix fetch.
+      first();
+      second = runtime.watchMessagingThread(A, CONV);
+      expect(runtime.getMessagingRuntimeSnapshot().threadSync?.mode).toBe("checking");
+      rangeGate.resolve(); rangeGate = null;
+      // The parked pass never reaches its own reconcile, so the gate can only
+      // come from the follow-up receive the refenced read retained.
+      await vi.waitFor(() => expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({
+        conversationId: CONV, mode: "ready" }), { timeout: 3000 });
+      expect(runtime.getMessagingRuntimeSnapshot().status).toBe("ready");
+    } finally {
+      rangeGate?.resolve(); rangeGate = null;
+      deliveryGate?.resolve(); deliveryGate = null;
+      second?.();
+      await running;
+    }
+  });
+  /**
+   * A hint that arrives after the running read captured HEAD is not covered by
+   * that read. It joins the single operation but retains one follow-up for the
+   * newer head, so the row the second wake named is actually applied.
+   */
+  it("covers a head that advanced while its receive was still reading", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    // The watched pass's terminal frame is the one that restores the
+    // projections its start cleared; the revision need not move for it.
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const inbound = await mediaFixture(id(219), id(119), { direction: "IN", expiresAt: Date.now() + 60_000 });
+    remote.set(id(219), inbound);
+    await boundary.handles[0]!.history.persistInbound({ accountId: A, deviceId: DEVICE, mailboxId: id(419),
+      event: { kind: "TEXT", eventId: id(319), sequence: 3,
+        message: { id: id(119), conversationId: CONV, authorId: B, recipientId: A, body: "", messageType: "MEDIA" } } });
+    deliveryGate = deferred();
+    const running = runtime.refreshMessaging(A);
+    await entered.promise;
+    const history = boundary.handles.at(-1)!.history;
+    headPosition = 1; headRevision = 1;
+    rangeMail.set(1, prefixBody(1, "First reply"));
+    rangeGate = deferred(); rangeEntered = deferred();
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7760) });
+      await rangeEntered.promise;
+      expect((await history.getConversationCheckpoint(CONV))?.revision).toBe(1);
+      // The next message lands after the parked read fetched its HEAD.
+      headPosition = 2; headRevision = 2;
+      rangeMail.set(2, prefixBody(2, "Advanced reply"));
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7761) });
+      rangeGate.resolve(); rangeGate = null;
+      // The follow-up read must fetch the newer HEAD and commit it; joining the
+      // old read alone would leave the checkpoint at revision 1.
+      await vi.waitFor(async () => expect((await history.getConversationCheckpoint(CONV))?.revision).toBe(2),
+        { timeout: 3000 });
+      expect((await runtime.readMessagingThreadState(A, CONV)).messages.map((message) => message.body))
+        .toContain("Advanced reply");
+      expect(runtime.getMessagingRuntimeSnapshot().threadSync?.mode).toBe("ready");
+    } finally {
+      rangeGate?.resolve(); rangeGate = null;
+      deliveryGate?.resolve(); deliveryGate = null;
+      detach();
+      await running;
+    }
+  });
+  /**
+   * A pass that started under an older state must not turn a thread a newer
+   * receive just settled into an error. An unrelated transport failure is still
+   * reported, but the newer ready gate is not regressed.
+   */
+  it("keeps a ready gate a parked pass did not earn", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    // The watched pass's terminal frame is the one that restores the
+    // projections its start cleared; the revision need not move for it.
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const inbound = await mediaFixture(id(220), id(120), { direction: "IN", expiresAt: Date.now() + 60_000 });
+    remote.set(id(220), inbound);
+    await boundary.handles[0]!.history.persistInbound({ accountId: A, deviceId: DEVICE, mailboxId: id(420),
+      event: { kind: "TEXT", eventId: id(320), sequence: 3,
+        message: { id: id(120), conversationId: CONV, authorId: B, recipientId: A, body: "", messageType: "MEDIA" } } });
+    deliveryGate = deferred();
+    const running = runtime.refreshMessaging(A);
+    await entered.promise;
+    const history = boundary.handles.at(-1)!.history;
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "Settled while parked"));
+    rangeGate = deferred(); rangeEntered = deferred();
+    let listConversations: ReturnType<typeof vi.spyOn> | null = null;
+    // Capture the first offline frame the older pass publishes: it is the one
+    // that must carry the newer ready gate instead of overwriting it.
+    let failedFrame: { status: string; gate: string | null } | null = null;
+    const stop = runtime.subscribeMessagingRuntime(() => {
+      const state = runtime.getMessagingRuntimeSnapshot();
+      if (!failedFrame && state.status === "offline") {
+        failedFrame = { status: state.status, gate: state.threadSync?.mode ?? null };
+      }
+    });
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7770) });
+      await rangeEntered.promise;
+      rangeGate.resolve(); rangeGate = null;
+      // The hint's receive publishes the ready gate while the pass is still
+      // parked in unrelated media work.
+      await vi.waitFor(() => expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({
+        conversationId: CONV, mode: "ready" }), { timeout: 3000 });
+      // Now the older pass fails on its way to its own reload.
+      listConversations = vi.spyOn(history, "listConversations")
+        .mockRejectedValue(new Error("transport gone"));
+      deliveryGate.resolve(); deliveryGate = null;
+      await running;
+      // The failure is reported, but it may not overwrite the newer ready gate.
+      expect(failedFrame).toEqual({ status: "offline", gate: "ready" });
+    } finally {
+      stop();
+      listConversations?.mockRestore();
+      rangeGate?.resolve(); rangeGate = null;
+      deliveryGate?.resolve(); deliveryGate = null;
+      detach();
       await running;
     }
   });
