@@ -16,16 +16,25 @@ object ChatPushState {
     const val ACTION_TAP = "com.findback.app.CHAT_TAP"
     private const val PREFS = "findback.chat.push.v1"
     private const val TTL = 24 * 60 * 60 * 1000L
-    private const val LIMIT = 512
+
+    /** How many wakes the cache keeps. Admission evicts to fit instead of
+     * refusing, so this bounds memory, never delivery. */
+    internal const val CACHE_LIMIT = 512
+
     private var storageReady = true
 
     /** One-time population reset shares the delivery/bind monitor. No old tap or
      * background wake can recreate a bound account during/after this clear. */
     @JvmStatic @Synchronized fun resetForDataEpoch(context: Context) {
         storageReady = false
-        NotificationManagerCompat.from(context).cancelAll()
-        check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().commit())
-        storageReady = true
+        try {
+            NotificationManagerCompat.from(context).cancelAll()
+            check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().commit())
+        } finally {
+            // A failed wipe must not leave the store latched shut: losing a chat
+            // notification is worse than a stale dedupe row.
+            storageReady = true
+        }
     }
 
     private fun load(context: Context): JSONObject = JSONObject(
@@ -36,43 +45,95 @@ object ChatPushState {
             .putString("state", state.toString()).commit()) { "Chat notification state unavailable" }
     }
 
+    /**
+     * The cached wakes still inside their 24 h window.
+     *
+     * Deliberately unbounded: the cache's size is an admission policy enforced by
+     * [deliver], which evicts instead of refusing, and a throw here used to
+     * disable every later wake for the life of the process. A row that cannot be
+     * read is dropped rather than allowed to fail the whole cache.
+     */
     private fun entries(state: JSONObject): JSONArray {
         val now = System.currentTimeMillis()
         val result = JSONArray()
         val old = state.optJSONArray("seen") ?: JSONArray()
         for (i in 0 until old.length()) {
-            val item = old.getJSONObject(i)
-            val at = item.getLong("at")
+            val item = try { old.getJSONObject(i) } catch (_: Exception) { continue }
             // A backwards clock change fails closed (never immediately forget a
             // previously presented wake), without allowing an unbounded list.
+            val at = try { item.getLong("at") } catch (_: Exception) { continue }
             if (now - at < TTL) result.put(item)
         }
-        check(result.length() <= LIMIT)
         state.put("seen", result)
         return result
     }
 
+    private fun activeTags(context: Context): Set<String>? = context
+        .getSystemService(NotificationManager::class.java)
+        ?.activeNotifications?.mapNotNull { it.tag }?.toSet()
+
+    /**
+     * Makes room for one more wake by forgetting the oldest cached ones.
+     *
+     * Eviction is the cache's own policy, not the reader's: a full cache used to
+     * drop every later wake silently, which is exactly backwards - a burst of
+     * messages is when notifications matter most. Wakes the shade still holds go
+     * last, so a stale dedupe row is preferred over re-showing a notification,
+     * and the pending tap is never evicted because a cold start needs it.
+     */
+    private fun reserve(context: Context, seen: JSONArray, pinned: String?) {
+        if (seen.length() < CACHE_LIMIT) return
+        val active = activeTags(context)
+        val entries = ArrayList<Pair<String, Long>>()
+        for (i in 0 until seen.length()) {
+            val item = try { seen.getJSONObject(i) } catch (_: Exception) { continue }
+            val wake = try { item.getString("wake") } catch (_: Exception) { continue }
+            val at = try { item.getLong("at") } catch (_: Exception) { continue }
+            entries += wake to at
+        }
+        val held = entries.filter { active?.contains("chat:" + it.first) == true }.map { it.first }.toSet()
+        val victims = evictionVictims(entries, held, pinned, seen.length() - CACHE_LIMIT + 1)
+        // Nothing safe to forget (the pending tap, or the whole bound): grow by
+        // one rather than refuse the message the reader is being told about.
+        if (victims.isEmpty()) return
+        for (i in seen.length() - 1 downTo 0) {
+            val wake = try { seen.getJSONObject(i).getString("wake") } catch (_: Exception) { continue }
+            if (wake in victims) seen.remove(i)
+        }
+    }
+
+    /**
+     * Binds a signed-in account, cancelling whatever the previous one left.
+     *
+     * The store is closed to delivery for the duration, so a wake cannot slip
+     * between the read and the write. It is reopened in `finally`: the latch used
+     * to stay shut when any step threw, and every later chat wake was dropped
+     * with no log and no notification for the life of the process.
+     */
     @JvmStatic @Synchronized fun bind(context: Context, accountId: String?) {
         storageReady = false
-        val state = load(context)
-        val seen = entries(state)
-        if (state.optString("account") != (accountId ?: "")) {
-            // Include notifications older than our bounded dedupe cache.
-            context.getSystemService(NotificationManager::class.java)?.activeNotifications?.forEach {
-                if (it.tag?.startsWith("chat:") == true) NotificationManagerCompat.from(context).cancel(it.tag, it.id)
+        try {
+            val state = load(context)
+            val seen = entries(state)
+            if (state.optString("account") != (accountId ?: "")) {
+                // Include notifications older than our bounded dedupe cache.
+                context.getSystemService(NotificationManager::class.java)?.activeNotifications?.forEach {
+                    if (it.tag?.startsWith("chat:") == true) NotificationManagerCompat.from(context).cancel(it.tag, it.id)
+                }
+                NotificationManagerCompat.from(context)
+                    .cancel(NotificationPresenter.CHAT_SUMMARY_TAG, NotificationPresenter.CHAT_SUMMARY_ID)
+                state.remove("pending")
+                for (i in 0 until seen.length()) {
+                    val item = seen.getJSONObject(i)
+                    item.remove("tap")
+                    NotificationManagerCompat.from(context).cancel("chat:" + item.getString("wake"), 0)
+                }
             }
-            NotificationManagerCompat.from(context)
-                .cancel(NotificationPresenter.CHAT_SUMMARY_TAG, NotificationPresenter.CHAT_SUMMARY_ID)
-            state.remove("pending")
-            for (i in 0 until seen.length()) {
-                val item = seen.getJSONObject(i)
-                item.remove("tap")
-                NotificationManagerCompat.from(context).cancel("chat:" + item.getString("wake"), 0)
-            }
+            state.put("account", accountId ?: "")
+            save(context, state)
+        } finally {
+            storageReady = true
         }
-        state.put("account", accountId ?: "")
-        save(context, state)
-        storageReady = true
     }
 
     /** One chat notification the shade may still be holding: its wake id, the
@@ -90,7 +151,9 @@ object ChatPushState {
      *
      * Native only reports what is on the device; the screen decides whether the
      * conversation is caught up, because only it knows the read state after the
-     * commit. Malformed or foreign ids list nothing.
+     * commit. Malformed or foreign ids list nothing, and a wake this account has
+     * already read is not listed again: its dedupe entry survives the dismissal
+     * so a duplicate wake stays suppressed, but the notification does not.
      */
     @JvmStatic @Synchronized fun presented(
         context: Context,
@@ -105,6 +168,8 @@ object ChatPushState {
         for (i in 0 until seen.length()) {
             val item = seen.getJSONObject(i)
             if (item.optString("conversation") != conversationId) continue
+            // A wake the reader has already read is not presented again.
+            if (item.optBoolean("dismissed")) continue
             result += PresentedChatNotification(
                 item.getString("wake"),
                 conversationId,
@@ -127,13 +192,14 @@ object ChatPushState {
         for (i in 0 until seen.length()) {
             val item = seen.getJSONObject(i)
             if (item.getString("wake") == notificationId) {
+                // A dismissed wake is one the reader has already read; an inline
+                // reply completing afterwards must not post it again.
+                if (item.optBoolean("dismissed")) return false
                 wakeAccount = item.optString("account")
                 break
             }
         }
-        val activeTags = context.getSystemService(NotificationManager::class.java)
-            ?.activeNotifications?.mapNotNull { it.tag }?.toSet()
-        return repaintAllowed(bound, wakeAccount, notificationId, activeTags)
+        return repaintAllowed(bound, wakeAccount, notificationId, activeTags(context))
     }
 
     /**
@@ -143,7 +209,9 @@ object ChatPushState {
      * wake is still suppressed and the tap capability keeps its own lifecycle.
      * Only the OS surface is cancelled, and only for the named wakes that this
      * account owns - a notification posted after the read is never named, so it
-     * survives. Malformed ids clear nothing. Returns how many were on screen.
+     * survives. The entry is marked dismissed so the same read cannot name it
+     * twice and an inline reply cannot repaint it. Malformed ids clear nothing.
+     * Returns how many were on screen.
      */
     @JvmStatic @Synchronized fun dismiss(context: Context, accountId: String, notificationIds: List<String>): Int {
         if (!ChatPushData.isUuid(accountId) || notificationIds.isEmpty()) return 0
@@ -151,31 +219,40 @@ object ChatPushState {
         if (state.optString("account") != accountId) return 0
         val seen = entries(state)
         val known = HashSet<String>()
-        for (i in 0 until seen.length()) known += seen.getJSONObject(i).getString("wake")
+        for (i in 0 until seen.length()) known += seen.getJSONObject(i).optString("wake")
         val cleared = notificationIds.filter { ChatPushData.isUuid(it) && it in known }.map { "chat:$it" }
         if (cleared.isEmpty()) return 0
         val manager = NotificationManagerCompat.from(context)
-        val activeTags = context.getSystemService(NotificationManager::class.java)
-            ?.activeNotifications?.mapNotNull { it.tag }?.toSet()
+        val active = activeTags(context)
         for (tag in cleared) manager.cancel(tag, 0)
         // A summary with no children claims messages that are no longer there.
-        if (activeTags == null || activeTags.none { it.startsWith("chat:") && it !in cleared }) {
+        if (active == null || active.none { it.startsWith("chat:") && it !in cleared }) {
             manager.cancel(NotificationPresenter.CHAT_SUMMARY_TAG, NotificationPresenter.CHAT_SUMMARY_ID)
         }
-        return if (activeTags == null) cleared.size else cleared.count { it in activeTags }
+        var marked = false
+        for (i in 0 until seen.length()) {
+            val item = seen.getJSONObject(i)
+            if ("chat:" + item.getString("wake") !in cleared) continue
+            if (item.optBoolean("dismissed")) continue
+            item.put("dismissed", true)
+            marked = true
+        }
+        if (marked) save(context, state)
+        return if (active == null) cleared.size else cleared.count { it in active }
     }
 
     /** Called before Capacitor sees chat data. Reserve dedupe before notify:
      * a crash may lose one nudge, but cannot replay it after dismissal. At the
-     * bound, suppress new nudges rather than evict live dedupe entries. */
+     * bound, forget the oldest safe wake rather than suppress the new one. */
     @Synchronized fun deliver(context: Context, push: ChatPushData, onScreen: Boolean, forward: () -> Unit) {
         if (!storageReady) return
         val state = load(context)
         if (state.optString("account") != push.recipientId) return
         val seen = entries(state)
-        val duplicate = (0 until seen.length()).any { seen.getJSONObject(it).getString("wake") == push.notificationId }
+        val duplicate = (0 until seen.length())
+            .any { try { seen.getJSONObject(it).optString("wake") } catch (_: Exception) { "" } == push.notificationId }
         if (duplicate) { if (onScreen) forward(); return }
-        if (seen.length() >= LIMIT) { if (onScreen) forward(); return }
+        reserve(context, seen, state.optJSONObject("pending")?.optString("wake"))
         val tap = UUID.randomUUID().toString()
         val entry = JSONObject().put("wake", push.notificationId).put("account", push.recipientId)
             .put("conversation", push.conversationId).put("at", System.currentTimeMillis()).put("tap", tap)
@@ -191,10 +268,19 @@ object ChatPushState {
             forward()
             return
         }
-        if (push.type == "CHAT_CONNECTED") {
-            NotificationPresenter(context).showChatMessage(push, tap)
-        } else {
-            NotificationPresenter(context).showChatRequest(push, tap)
+        try {
+            if (push.type == "CHAT_CONNECTED") {
+                NotificationPresenter(context).showChatMessage(push, tap)
+            } else {
+                NotificationPresenter(context).showChatRequest(push, tap)
+            }
+        } catch (error: Exception) {
+            // Nothing reached the shade, so the reservation must not stand:
+            // otherwise the wake is remembered as delivered and a redelivery is
+            // dismissed as a duplicate of a notification nobody ever saw.
+            seen.remove(seen.length() - 1)
+            try { save(context, state) } catch (_: Exception) { }
+            throw error
         }
     }
 
@@ -265,4 +351,28 @@ internal fun repaintAllowed(
     if (boundAccount.isEmpty() || !ChatPushData.isUuid(notificationId)) return false
     if (wakeAccount != boundAccount) return false
     return activeTags?.contains("chat:$notificationId") == true
+}
+
+/**
+ * Which cached wakes to forget so a new one can be admitted.
+ *
+ * Victims are the oldest entries first, and a wake the shade no longer holds is
+ * preferred over one it still shows: re-presenting a notification is a smaller
+ * fault than losing the message the reader is being told about. The pending tap
+ * is pinned - a cold start would lose its conversation - so if it is the only
+ * thing left the caller grows the cache by one instead.
+ *
+ * Kept pure and outside the store so eviction is exercised on the JVM.
+ */
+internal fun evictionVictims(
+    entries: List<Pair<String, Long>>,
+    held: Set<String>,
+    pinned: String?,
+    needed: Int,
+): List<String> {
+    if (needed <= 0) return emptyList()
+    val candidates = entries.filter { it.first != pinned }
+    val stale = candidates.filter { it.first !in held }.sortedBy { it.second }
+    val shown = candidates.filter { it.first in held }.sortedBy { it.second }
+    return (stale + shown).take(needed).map { it.first }
 }
