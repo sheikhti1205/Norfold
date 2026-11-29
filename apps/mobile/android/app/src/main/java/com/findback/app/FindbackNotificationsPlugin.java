@@ -83,8 +83,8 @@ public class FindbackNotificationsPlugin extends Plugin {
 
     /**
      * The chat notifications the device still holds for one conversation: wake
-     * id and conversation only. No sender, body, reply token or message
-     * metadata crosses this bridge.
+     * id, conversation and, when the server named it, the wake's message. No
+     * sender, body, reply token or message metadata crosses this bridge.
      *
      * The screen decides whether that conversation is caught up, because only
      * it knows the unread state after the read commit.
@@ -101,9 +101,14 @@ public class FindbackNotificationsPlugin extends Plugin {
         try {
             for (ChatPushState.PresentedChatNotification entry
                 : ChatPushState.presented(getContext(), account, conversation)) {
-                notifications.put(new JSObject()
+                JSObject item = new JSObject()
                     .put("notificationId", entry.getNotificationId())
-                    .put("conversationId", entry.getConversationId()));
+                    .put("conversationId", entry.getConversationId());
+                // Omitted rather than null: a wake from an older server names no
+                // message, and JS must be able to tell "absent" from "empty".
+                String messageId = entry.getMessageId();
+                if (messageId != null) item.put("messageId", messageId);
+                notifications.put(item);
             }
             call.resolve(new JSObject().put("notifications", notifications));
         } catch (Exception error) { call.reject("Notifications could not be read"); }

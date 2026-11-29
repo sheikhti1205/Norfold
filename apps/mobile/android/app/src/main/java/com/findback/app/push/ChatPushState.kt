@@ -75,12 +75,14 @@ object ChatPushState {
         storageReady = true
     }
 
-    /** One chat notification the shade may still be holding: its wake id and
-     * the conversation it belongs to. Identity only, no content and no message
-     * metadata: whether the conversation is read is decided where the read is. */
+    /** One chat notification the shade may still be holding: its wake id, the
+     * conversation it belongs to, and the message the wake announced when the
+     * server named one. Identity only, no content and no message metadata:
+     * whether the conversation is read is decided where the read is. */
     data class PresentedChatNotification(
         val notificationId: String,
         val conversationId: String,
+        val messageId: String? = null,
     )
 
     /**
@@ -103,7 +105,13 @@ object ChatPushState {
         for (i in 0 until seen.length()) {
             val item = seen.getJSONObject(i)
             if (item.optString("conversation") != conversationId) continue
-            result += PresentedChatNotification(item.getString("wake"), conversationId)
+            result += PresentedChatNotification(
+                item.getString("wake"),
+                conversationId,
+                // Re-validated on the way out: a stored value that is not a uuid
+                // is reported as "not named" rather than trusted.
+                item.optString("messageId").takeIf { ChatPushData.isUuid(it) },
+            )
         }
         return result
     }
@@ -169,8 +177,13 @@ object ChatPushState {
         if (duplicate) { if (onScreen) forward(); return }
         if (seen.length() >= LIMIT) { if (onScreen) forward(); return }
         val tap = UUID.randomUUID().toString()
-        seen.put(JSONObject().put("wake", push.notificationId).put("account", push.recipientId)
-            .put("conversation", push.conversationId).put("at", System.currentTimeMillis()).put("tap", tap))
+        val entry = JSONObject().put("wake", push.notificationId).put("account", push.recipientId)
+            .put("conversation", push.conversationId).put("at", System.currentTimeMillis()).put("tap", tap)
+        // The message this wake announces, so a later read can require that exact
+        // message before clearing it. Absent for an older server, which changes
+        // nothing: the entry then carries exactly the fields it always did.
+        if (push.messageId != null) entry.put("messageId", push.messageId)
+        seen.put(entry)
         save(context, state)
         if (onScreen) {
             // This conversation is the visible screen: update in-app state;

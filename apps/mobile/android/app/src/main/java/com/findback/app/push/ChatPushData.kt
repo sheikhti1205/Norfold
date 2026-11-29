@@ -19,6 +19,13 @@ data class ChatPushData(
     val sender: String? = null,
     val preview: String? = null,
     val replyToken: String? = null,
+    /**
+     * The message this wake announces, when the server names it. Identity only:
+     * it lets a later read require that exact message before clearing the
+     * notification. `null` for an older server that omits it, which keeps every
+     * existing behaviour intact.
+     */
+    val messageId: String? = null,
 ) {
     /** Only a connected conversation with a minted token replies inline. */
     val canReply: Boolean
@@ -43,7 +50,7 @@ data class ChatPushData(
          * abandoned field cannot break the wake; nothing reads it. */
         private val keys = setOf(
             "type", "recipientId", "conversationId", "notificationId",
-            "sender", "preview", "replyToken", "sequence",
+            "sender", "preview", "replyToken", "messageId", "sequence",
         )
 
         fun isUuid(value: String?): Boolean = value != null && uuid.matches(value)
@@ -56,9 +63,15 @@ data class ChatPushData(
             val conversation = data["conversationId"] ?: return null
             val notification = data["notificationId"] ?: return null
             if (!listOf(recipient, conversation, notification).all { uuid.matches(it) }) return null
+            // The wake's message identity, dropped to absent when it is not a
+            // uuid. Identity is not content, so a request may keep it even
+            // though a request never exposes sender, preview or a reply token.
+            val message = data["messageId"]?.trim()?.takeIf { uuid.matches(it) }
             // A request is content-free by contract, not by convention: a server
             // that (wrongly) attaches sender/preview/token cannot widen it here.
-            if (type == TYPE_REQUEST) return ChatPushData(type, recipient, conversation, notification)
+            if (type == TYPE_REQUEST) {
+                return ChatPushData(type, recipient, conversation, notification, messageId = message)
+            }
             return ChatPushData(
                 type = type,
                 recipientId = recipient,
@@ -67,6 +80,7 @@ data class ChatPushData(
                 sender = boundedSingleLine(data["sender"], MAX_SENDER_LENGTH),
                 preview = boundedSingleLine(data["preview"], MAX_PREVIEW_LENGTH),
                 replyToken = data["replyToken"]?.trim()?.takeIf { token.matches(it) },
+                messageId = message,
             )
         }
     }

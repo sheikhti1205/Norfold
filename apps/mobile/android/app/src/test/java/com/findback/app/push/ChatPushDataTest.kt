@@ -101,4 +101,46 @@ class ChatPushDataTest {
         // Any other unknown key is still rejected.
         assertNull(ChatPushData.fromData(connected + ("event_sequence" to "42")))
     }
+
+    @Test fun `the wake message id parses and is optional`() {
+        val message = "44444444-4444-4444-8444-444444444444"
+        assertEquals(message, ChatPushData.fromData(connected + ("messageId" to message))!!.messageId)
+        // An older server omits it and must keep working exactly as before.
+        assertNull(ChatPushData.fromData(connected)!!.messageId)
+        assertNull(ChatPushData.fromData(data)!!.messageId)
+        // A request stays content-free but keeps the identity of its wake.
+        val request = ChatPushData.fromData(data + ("messageId" to message) +
+            ("sender" to "Amina") + ("preview" to "hello"))!!
+        assertEquals(message, request.messageId)
+        assertNull(request.sender)
+        assertNull(request.preview)
+    }
+
+    @Test fun `a malformed message id is dropped, never guessed`() {
+        // The same convention the reply token follows: an optional field that
+        // does not hold its shape falls back to absent, so nothing that reads it
+        // is handed a value it cannot verify.
+        val malformed = listOf(
+            "",
+            "   ",
+            "not-a-uuid",
+            "../signin",
+            "44444444-4444-4444-8444-44444444444",
+            "44444444-4444-4444-8444-4444444444444",
+            "44444444-4444-4444-8444-44444444ZZZZ",
+        )
+        for (value in malformed) {
+            assertNull(ChatPushData.fromData(connected + ("messageId" to value))!!.messageId)
+        }
+        val message = "44444444-4444-4444-8444-444444444444"
+        assertEquals(message, ChatPushData.fromData(connected + ("messageId" to " $message "))!!.messageId)
+    }
+
+    @Test fun `an unknown key still rejects a payload that names its message`() {
+        // Accepting the new field must not open the allowlist: a build that does
+        // not understand the rest of a payload still refuses the whole wake.
+        val message = "44444444-4444-4444-8444-444444444444"
+        assertNull(ChatPushData.fromData(connected + ("messageId" to message) + ("body" to "private")))
+        assertNull(ChatPushData.fromData(connected + ("messageId" to message) + ("event_sequence" to "42")))
+    }
 }
