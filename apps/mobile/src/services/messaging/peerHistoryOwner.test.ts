@@ -29,7 +29,7 @@ describe("one foreground peer discovery owner",()=>{
   const owner=createPeerHistoryOwner({accountId:id(1),deviceId:id(2)},history,{signal:controller.signal,backendUrl:"https://peer.example.test",
    active:()=>true,rpc:async(action,args)=>{calls.push({action,args});return [];},
    authority:async()=>[],signPeer:async()=>{throw new Error("must not sign");},beforeImport:async()=>{},onImport:()=>{},
-   connection:async()=>{opened.push("open");throw new Error("no connection in this test");}});
+   connection:()=>{opened.push("open");throw new Error("no connection in this test");}});
   try{
    // A wake for the open thread is a known need, so it is not left behind the
    // four-second tick: the request names that conversation immediately.
@@ -46,6 +46,22 @@ describe("one foreground peer discovery owner",()=>{
    owner.close();
    await wait(900);
    expect(calls).toHaveLength(3);
+  }finally{owner.close();await history.close();}
+ });
+ it("coalesces a burst of requests into one look instead of one pair per pass",async()=>{
+  const history=await openWebMessagingHistory({accountId:id(1),deviceId:id(2)},{indexedDB:new IDBFactory()});
+  const controller=new AbortController();
+  const calls:string[]=[];
+  const owner=createPeerHistoryOwner({accountId:id(1),deviceId:id(2)},history,{signal:controller.signal,backendUrl:"https://peer.example.test",
+   active:()=>true,rpc:async(action)=>{calls.push(action);return [];},
+   authority:async()=>[],signPeer:async()=>{throw new Error("must not sign");},beforeImport:async()=>{},onImport:()=>{}});
+  try{
+   // Three passes name the same open thread before the first look leaves.
+   owner.repair(id(9));owner.repair(id(9));owner.repair(id(9));
+   await settle(()=>calls.length===2);
+   await wait(50);
+   // One PENDING and one DISCOVER for the burst, not three of each.
+   expect(calls).toEqual(["PENDING","DISCOVER"]);
   }finally{owner.close();await history.close();}
  });
  it("does not look for peer content while the owner is inactive",async()=>{

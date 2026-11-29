@@ -29,14 +29,13 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
   const lifetime=new AbortController();
   const jobs=new Map<string,AbortController>(),retryAfter=new Map<string,number>();
   let timer:ReturnType<typeof setTimeout>|null=null,closed=false,started=false,pending:Promise<void>|null=null;
-  let discoveryAt=0,conversationOffset=0,repairTimers:ReturnType<typeof setTimeout>[]=[];
+  let discoveryAt=0,conversationOffset=0;
   const key=(t:Target)=>`${t.peerAccountId}:${t.targetDeviceId}:${t.conversationId}`;
   // Deterministic initiator avoids duplicate opposite OPENs. Both production
   // devices still listen/adopt continuously while active.
   const initiator=(t:Target)=>`${scope.accountId}:${scope.deviceId}`<`${t.peerAccountId}:${t.targetDeviceId}`;
   const close=()=>{
     if(closed)return;closed=true;lifetime.abort();if(timer)clearTimeout(timer);timer=null;
-    for(const repair of repairTimers)clearTimeout(repair);repairTimers=[];
     for(const job of jobs.values())job.abort();jobs.clear();ports.signal.removeEventListener("abort",close);
   };
   ports.signal.addEventListener("abort",close,{once:true});if(ports.signal.aborted)close();
@@ -124,18 +123,58 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
       lifetime.signal.throwIfAborted();
       for(const target of incoming)if(target.conversationId===id)launch(target);
       if(!discover || jobs.size>=2)return;
-      const discovered=targets(await ports.rpc("DISCOVER",{conversationId:id}),lifetime.signal);
+      const discovered=targets(await ports.rpc("DISCOVER",{conversationId:id},lifetime.signal));
       lifetime.signal.throwIfAborted();
       for(const target of discovered)if(target.conversationId===id && initiator(target))launch(target);
     };
     return work().catch(()=>undefined);
   }
+  /**
+   * One bounded follow-up window: a peer can offer its session a moment after
+   * this device looks, so listen again without another discovery.
+   */
+  function followUp(id:string):Promise<void>{
+    return new Promise<void>(resolve=>{
+      if(closed){resolve();return;}
+      const timers:ReturnType<typeof setTimeout>[]=[];
+      const done=()=>{for(const held of timers)clearTimeout(held);lifetime.signal.removeEventListener("abort",done);resolve();};
+      lifetime.signal.addEventListener("abort",done,{once:true});
+      const delays=[400,1_200];
+      let next=0;
+      const step=()=>{
+        if(next>=delays.length){done();return;}
+        timers.push(setTimeout(()=>{void repairNow(id,false).finally(step);},delays[next++]!));
+      };
+      step();
+    });
+  }
+  /**
+   * At most one look per conversation runs at a time.
+   *
+   * A burst asks for the same conversation from every pass, and a
+   * PENDING+DISCOVER pair per call multiplies Data API traffic exactly when the
+   * server is under load. A request that arrives while a look (or its follow-up
+   * window) is running is remembered, not started; when the look ends the
+   * remembered conversation is checked once more, without a second follow-up
+   * window. The `[400, 1200]` windows are therefore never multiplied.
+   */
+  let repairing=false,queuedRepair:string|null=null;
+  function runRepair(id:string,follow:boolean):Promise<void>{
+    // Set before the first exchange is dispatched, so a request arriving inside
+    // the same turn queues instead of starting a second look.
+    repairing=true;
+    const work=(async()=>{await repairNow(id,true);if(follow)await followUp(id);})();
+    return work.catch(()=>undefined).finally(()=>{
+      repairing=false;
+      const next=queuedRepair;queuedRepair=null;
+      if(next && !closed)void runRepair(next,false);
+    });
+  }
   function repair(conversationId:string){
     if(closed || !ports.active())return;
     const id=uuid(conversationId);
-    for(const held of repairTimers)clearTimeout(held);repairTimers=[];
-    void repairNow(id,true);
-    for(const delay of [400,1_200])repairTimers.push(setTimeout(()=>{void repairNow(id,false);},delay));
+    if(repairing){queuedRepair=id;return;}
+    void runRepair(id,true);
   }
   function schedule(){
     if(closed || !started || timer)return;
