@@ -15,7 +15,7 @@
  *
  * Deploy with `--no-verify-jwt`; the token is the sole credential.
  */
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.116.0";
 import { hashToken, isWellFormedToken, normalizeReplyBody } from "../_shared/replyTokens.ts";
 
 /**

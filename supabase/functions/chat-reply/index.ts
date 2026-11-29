@@ -24,7 +24,7 @@
  * only environment it needs (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) is
  * injected by the runtime.
  */
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.116.0";
 import { corsJson, preflight } from "../_shared/cors.js";
 import { hashToken, isWellFormedToken, normalizeReplyBody } from "../_shared/replyTokens.ts";
 

@@ -23,7 +23,7 @@
  */
 // Edge deployment has no project-wide import map.
 // deno-lint-ignore no-import-prefix
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.116.0";
 import { generateReplyToken, hashToken, REPLY_TOKEN_TTL_MS } from "../_shared/replyTokens.ts";
 import { runDispatchLanes, type LaneResponse } from "../_shared/dispatchLanes.ts";
 import {

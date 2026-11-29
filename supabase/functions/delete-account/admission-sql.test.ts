@@ -2,7 +2,7 @@
  * in-memory Storage transport, actual handleDelete. Never hosted acceptance.
  * Run with --allow-run=psql --allow-env=PGHOST,PGDATABASE on a fresh chain. */
 import { assert, assertEquals } from "jsr:@std/assert";
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.116.0";
 import { deletionClients, handleDelete } from "./index.ts";
 
 const enabled = Deno.permissions.querySync({ name: "run", command: "psql" }).state === "granted";
