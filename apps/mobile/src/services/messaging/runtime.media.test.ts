@@ -2030,23 +2030,35 @@ describe("foreground fast path", () => {
     rangeMail.set(1, prefixBody(2, "Settled while parked"));
     rangeGate = deferred(); rangeEntered = deferred();
     let listConversations: ReturnType<typeof vi.spyOn> | null = null;
-    // Capture the first offline frame the older pass publishes: it is the one
-    // that must carry the newer ready gate instead of overwriting it.
+    // Capture the gate frames this conversation publishes and the first offline
+    // frame the older pass produces: that frame must carry the newest gate
+    // instead of overwriting it.
+    const gates: string[] = [];
     let failedFrame: { status: string; gate: string | null } | null = null;
     const stop = runtime.subscribeMessagingRuntime(() => {
       const state = runtime.getMessagingRuntimeSnapshot();
+      if (state.threadSync?.conversationId === CONV) gates.push(state.threadSync.mode);
       if (!failedFrame && state.status === "offline") {
         failedFrame = { status: state.status, gate: state.threadSync?.mode ?? null };
       }
     });
     try {
+      gates.length = 0;
       await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7770) });
       await rangeEntered.promise;
       rangeGate.resolve(); rangeGate = null;
-      // The hint's receive publishes the ready gate while the pass is still
-      // parked in unrelated media work.
-      await vi.waitFor(() => expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({
-        conversationId: CONV, mode: "ready" }), { timeout: 3000 });
+      // The hint's read reports the revision move as a blocking gate before it
+      // applies, then publishes the ready gate that covers the rows. Wait for
+      // that ready frame: the pass's own reconcile published an earlier ready
+      // gate, so waiting on "ready" alone can unpark this pass between the
+      // hint's two frames.
+      await vi.waitFor(() => {
+        const moved = gates.indexOf("blocking");
+        expect(moved).toBeGreaterThanOrEqual(0);
+        expect(gates.slice(moved)).toContain("ready");
+      }, { timeout: 3000 });
+      expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({
+        conversationId: CONV, mode: "ready" });
       // Now the older pass fails on its way to its own reload.
       listConversations = vi.spyOn(history, "listConversations")
         .mockRejectedValue(new Error("transport gone"));
