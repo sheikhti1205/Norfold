@@ -1,4 +1,6 @@
-/** Chat wakes carry no content and cannot supply an arbitrary route. */
+/** Chat wakes carry no content and cannot supply an arbitrary route. Presentation
+ * fields (sender, preview, replyToken) are native-only: they are admitted but
+ * deliberately ignored here, so message text never reaches the web layer. */
 export interface ChatPush {
   type: "CHAT_REQUEST" | "CHAT_CONNECTED";
   recipientId: string;
@@ -7,10 +9,12 @@ export interface ChatPush {
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const keys = new Set(["type", "recipientId", "conversationId", "notificationId", "sender", "preview", "replyToken"]);
 export function parseChatPush(value: unknown): ChatPush | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const data = value as Record<string, unknown>;
-  if (Object.keys(data).length !== 4 || (data.type !== "CHAT_REQUEST" && data.type !== "CHAT_CONNECTED")) return null;
+  if (!Object.keys(data).every((key) => keys.has(key))) return null;
+  if (data.type !== "CHAT_REQUEST" && data.type !== "CHAT_CONNECTED") return null;
   if (![data.recipientId, data.conversationId, data.notificationId].every((id) => typeof id === "string" && uuid.test(id))) return null;
   return { type: data.type, recipientId: data.recipientId as string,
     conversationId: data.conversationId as string, notificationId: data.notificationId as string };

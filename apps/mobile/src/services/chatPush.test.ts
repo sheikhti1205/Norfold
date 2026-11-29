@@ -6,13 +6,22 @@ const b = "22222222-2222-4222-8222-222222222222";
 const data = { type: "CHAT_REQUEST", recipientId: a, conversationId: b, notificationId: a };
 
 describe("content-free chat push admission", () => {
-  it("accepts only the exact two four-field variants", () => {
+  it("accepts the two four-field variants and rejects every other shape", () => {
     expect(parseChatPush(data)).toEqual(data);
     expect(parseChatPush({ ...data, type: "CHAT_CONNECTED" })?.type).toBe("CHAT_CONNECTED");
     for (const value of [null, {}, { ...data, type: "CHAT_OTHER" }, { ...data, url: "https://evil.invalid" },
-      { ...data, conversationId: "../signin" }, { ...data, recipientId: 42 }, { ...data, body: "private" }]) {
+      { ...data, conversationId: "../signin" }, { ...data, recipientId: 42 }, { ...data, body: "private" },
+      { type: data.type, recipientId: a, conversationId: b }, { ...data, conversationId: "b" },
+      { ...data, message: "private" }]) {
       expect(parseChatPush(value)).toBeNull();
     }
+  });
+
+  it("accepts the full seven-key payload but keeps only the four wake fields", () => {
+    const parsed = parseChatPush({ ...data, type: "CHAT_CONNECTED", sender: "Amina",
+      preview: "Are you still there?", replyToken: "A".repeat(43) });
+    expect(parsed).toEqual({ type: "CHAT_CONNECTED", recipientId: a, conversationId: b, notificationId: a });
+    expect(Object.keys(parsed ?? {}).sort()).toEqual(["conversationId", "notificationId", "recipientId", "type"]);
   });
 
   it("serializes an in-flight old bind, logout clear and new bind without a stale overwrite", async () => {
