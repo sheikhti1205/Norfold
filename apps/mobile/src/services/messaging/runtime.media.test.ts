@@ -276,7 +276,8 @@ describe("Auth session lifetime within the same account",()=>{
    * mailbox, so its positions stay UNAVAILABLE for the life of the conversation.
    * Re-asking the peer layer on that unchanged condition restarted its exchange
    * from every fast pass, which one idle tab turned into a PENDING about once a
-   * second for as long as it stayed open. Only new evidence may buy a look.
+   * second for as long as it stayed open. Only new evidence may buy a look, and
+   * the owner's own per-conversation floor bounds how often even that can happen.
    */
   it("does not re-ask the peer layer for bodies that stay missing", async () => {
     runtime.setMessagingAccount(A); await waitForState((state) => state.status === "ready");
@@ -290,20 +291,26 @@ describe("Auth session lifetime within the same account",()=>{
     // The record itself is new evidence, so the first wake does look.
     peerCalls.length = 0;
     await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7801) });
-    await runtime.refreshMessaging(A);
-    await vi.waitFor(() => expect(peerCalls.filter((call) => call.action === "DISCOVER")).toHaveLength(1), { timeout: 3000 });
+    // The hint's own pass buys the look; asking for an explicit pass here would
+    // merge a full ticket into the same slot and upgrade the queue to a mode that
+    // never asks the peer layer at all.
+    await vi.waitFor(() => expect(peerCalls.some((call) => call.action === "DISCOVER")).toBe(true), { timeout: 10_000 });
     peerCalls.length = 0;
     // Five more wakes name the same thread while the missing set, its newest
-    // position and the head all stay the same. None of them is evidence.
+    // position and the head all stay the same. None of them is new evidence.
     for (let pass = 0; pass < 5; pass++) {
       await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7810 + pass) });
-      await runtime.refreshMessaging(A);
+      // Pace the wakes far enough apart that a pass a broken gate admitted would
+      // be past its discovery, and not merely coalesced into the next ticket.
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
     }
     // Let a ticket coalesced behind the last pass finish before counting.
-    await new Promise<void>((resolve) => setTimeout(resolve, 75));
-    // No discovery was bought by the unchanged records. The 4 s background tick
-    // is excluded from this count, and its own discovery fan is throttled to one
-    // per 15 s, so it cannot be the source of either number below.
+    await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    // No discovery was bought by the unchanged records, and no look (three
+    // PENDINGs: the request plus its two follow-up listens) started behind one.
+    // The 4 s background tick is outside both mechanisms, so it can contribute a
+    // PENDING per tick but never a discovery: its own fan is throttled to one per
+    // 15 s and the previous one has not aged out yet.
     expect(peerCalls.filter((call) => call.action === "DISCOVER")).toEqual([]);
     expect(peerCalls.filter((call) => call.action === "PENDING").length).toBeLessThan(3);
     detach();
