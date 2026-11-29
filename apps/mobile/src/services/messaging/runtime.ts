@@ -12,7 +12,7 @@ import { createSupabaseMessagingSession } from "./supabaseSession";
 import { isUuid, uuid } from "./validation";
 import { markConversationPainted, markHintReceived } from "./latency";
 import { mergeRefresh, ticketFor, type RefreshMode, type RefreshTicket } from "./refreshTicket";
-import type { MessagingPreferences } from "./session";
+import { MESSAGING_SEND_DEADLINE_MS, type MessagingPreferences } from "./session";
 import { onRealtime } from "../realtime";
 import { getSupabaseBackendUrl } from "../supabaseClient";
 import { createPeerHistoryOwner } from "./peerHistoryOwner";
@@ -421,6 +421,25 @@ function retryQueuedSubmit(owner: Owner, messageId: string): void {
     if (rows.some((row) => row.messageId === messageId && !row.accepted && !row.parked
       && row.status !== "NEEDS_REVIEW")) retryRefresh(owner);
   }, () => undefined);
+}
+
+/**
+ * The longest this caller waits for the submit lane.
+ *
+ * The lane bounds its own send exchange; this is the backstop for a lane that
+ * cannot even reach that bound — a claim or a turn still held while the person
+ * waits. Either way the row is durable, so the caller continues exactly as the
+ * `"queued"` outcome does: reload, run the pass, and leave the retry armed.
+ */
+const SUBMIT_LANE_GRACE_MS = 2_000;
+function settleLane<T>(lane: Promise<T>, fallback: T): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(fallback), MESSAGING_SEND_DEADLINE_MS + SUBMIT_LANE_GRACE_MS);
+    lane.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
 }
 
 function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string): Promise<void> {
@@ -913,11 +932,13 @@ export async function sendMessagingText(accountId: string, conversationId: strin
   // submit lane, ahead of the view read and the pass below. A lane failure is not
   // an admission failure: the row keeps its place in the outbox and the pass
   // reports the same way it always has. Either outcome that leaves the row
-  // queued is handed to the retry schedule below, never dropped.
-  const dispatched = canSubmitNow() ? owner.session.sendNow(conversation, id).catch((error: unknown) => {
+  // queued is handed to the retry schedule below, never dropped. The lane is
+  // never awaited unbounded: its own exchange deadline ends the wait, and this
+  // call's backstop ends one that never reached the exchange.
+  const dispatched = canSubmitNow() ? settleLane(owner.session.sendNow(conversation, id).catch((error: unknown) => {
     logError("[messaging] chat submit lane failed", error);
     return "queued" as const;
-  }) : Promise.resolve("queued" as const);
+  }), "queued" as const) : Promise.resolve("queued" as const);
   // The row and its exact identity are durable now. Report that boundary under
   // the same fence as assertOwner, without throwing: an account switch must not
   // call back into the previous thread, and presentation work must not turn a

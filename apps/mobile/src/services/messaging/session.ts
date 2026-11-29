@@ -21,9 +21,35 @@ export type MessagingRpc = (input: MessagingScope & {
   signal: AbortSignal;
 }) => Promise<unknown>;
 
+/**
+ * Upper bound on one send exchange — a SEND from the submit lane or a
+ * SEND_BATCH from a pass. A normal send on a slow mobile connection fits well
+ * inside it, and nothing leaves a person waiting on a request the network has
+ * already abandoned. The wake kick keeps its own, shorter bound.
+ */
+export const MESSAGING_SEND_DEADLINE_MS = 20_000;
+
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid messaging response");
   return value as Record<string, unknown>;
+}
+
+/**
+ * Waits for one exchange, but never past a request that already ended.
+ *
+ * A transport that ignores its signal must not keep the caller — and the send
+ * turn it holds — waiting on a promise nothing will settle.
+ */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal, closed: () => Error): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(closed());
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(
+      (value) => { signal.removeEventListener("abort", stop); resolve(value); },
+      (failure) => { signal.removeEventListener("abort", stop); reject(failure); },
+    );
+    if (signal.aborted) stop();
+  });
 }
 
 const sendTails = new Map<string, Promise<unknown>>();
@@ -154,21 +180,30 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       if (epoch !== mediaEpoch || mediaPaused || mediaController.signal.aborted) throw mediaUnavailable();
     } };
   }
-  const call = async (action: ChatAction, args: Record<string, unknown> = {}, signal?: AbortSignal) => {
+  const call = async (action: ChatAction, args: Record<string, unknown> = {}, signal?: AbortSignal,
+    deadlineMs = 0) => {
     assertOpen();
     const request = new AbortController();
+    // A send the network never answers ends here, not at the browser's
+    // discretion: the deadline cancels the transport request and the wait below
+    // stops with it, even if that transport ignores the abort.
+    let timedOut = false;
+    const timer = deadlineMs > 0 ? setTimeout(() => { timedOut = true; request.abort(); }, deadlineMs) : undefined;
+    const closed = () => new Error(timedOut ? "Messaging request timed out" : "Messaging request closed");
     const abort = () => request.abort();
     controller.signal.addEventListener("abort", abort);
     signal?.addEventListener("abort", abort);
     try {
       if (controller.signal.aborted || signal?.aborted) throw new Error("Messaging request closed");
       await prepare();
-      if (request.signal.aborted) throw new Error("Messaging request closed");
-      const value = await rpc({ ...scope, action, args, signal: request.signal });
+      if (request.signal.aborted) throw closed();
+      const value = await untilAborted(rpc({ ...scope, action, args, signal: request.signal }),
+        request.signal, closed);
       assertOpen();
-      if (request.signal.aborted) throw new Error("Messaging request closed");
+      if (request.signal.aborted) throw closed();
       return value;
     } finally {
+      if (timer !== undefined) clearTimeout(timer);
       controller.signal.removeEventListener("abort", abort);
       signal?.removeEventListener("abort", abort);
     }
@@ -258,8 +293,8 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     }
     return envelopes.length;
   };
-  const readHead = async (id: string) => {
-    const head = copyConversationHead(await call("HEAD", { conversationId: id }));
+  const readHead = async (id: string, deadlineMs = 0) => {
+    const head = copyConversationHead(await call("HEAD", { conversationId: id }, undefined, deadlineMs));
     if (head.accountId !== scope.accountId || head.conversationId !== id) throw new Error("Invalid conversation scope");
     return head;
   };
@@ -385,7 +420,8 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     const send = async (head: ConversationHead, live: StoredHumanMessage | null) => {
       assertStillPending(message, live);
       if (hasMedia) mediaContext().live();
-      const accepted = await call("SEND", sendWire(kind, message, attempt, head));
+      const accepted = await call("SEND", sendWire(kind, message, attempt, head), undefined,
+        MESSAGING_SEND_DEADLINE_MS);
       if (accepted !== message.id) throw new Error("Invalid messaging acknowledgement");
     };
     const live = claimed === undefined ? await history.getMessage(message.id) : claimed;
@@ -395,7 +431,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       await send(expectedHead, live);
     } catch (error) {
       if (errorCode(error) !== "40001") throw error;
-      const fresh = await readHead(message.conversationId);
+      const fresh = await readHead(message.conversationId, MESSAGING_SEND_DEADLINE_MS);
       const pending = await history.getMessage(message.id);
       assertOpen();
       if (pending?.server) return;
@@ -539,7 +575,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
         conversationId, recipientId, messages: pending.map((item) => batchWire(item.message)),
         expectedHead: head,
         ...(pending[0]!.attempt.expectedEpoch ? { expectedEpoch: pending[0]!.attempt.expectedEpoch } : {}),
-      }));
+      }, undefined, MESSAGING_SEND_DEADLINE_MS));
       const outcomes = batchOutcomes(value, pending), stale: BatchItem[] = [];
       for (let index = 0; index < pending.length; index++) {
         const attempt = pending[index]!.attempt, outcome = outcomes[index]!;
@@ -693,7 +729,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       try {
         const { kind, message, hasMedia } = await outbound(attempt);
         if (message.conversationId !== conversation) throw new Error("Invalid messaging conversation");
-        const expectedHead = claim.checkpoint ?? await readHead(conversation);
+        const expectedHead = claim.checkpoint ?? await readHead(conversation, MESSAGING_SEND_DEADLINE_MS);
         await dispatch(kind, message, hasMedia, attempt, expectedHead, claim.message);
       } catch (error) {
         return failAttempt(attempt, error);

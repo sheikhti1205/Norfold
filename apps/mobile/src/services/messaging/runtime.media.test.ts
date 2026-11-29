@@ -11,6 +11,7 @@ import { mediaFixture, deferred } from "./mediaTestDoubles";
 import type { MediaMetadata } from "./media";
 import type { MailboxEnvelope } from "./history";
 import { listPendingMessagingDeletions } from "./scopedMediaBytes";
+import { MESSAGING_SEND_DEADLINE_MS } from "./session";
 import { verifyDeviceProof, type DeviceChallenge } from "./webDeviceIdentity";
 
 const boundary = vi.hoisted(() => ({ sdk: null as unknown, raw: null as unknown,
@@ -54,6 +55,8 @@ let lastGetSignal: AbortSignal | null;
 let mutationGate: ReturnType<typeof deferred> | null, mutationEntered: ReturnType<typeof deferred>, connected: boolean;
 let downloadStatus: number;
 let sent: Array<Record<string, unknown>>;
+/** Identity whose next SEND the gateway takes but never answers. */
+let stallSend: string | null;
 let muted: Map<string, boolean>, muteFails: boolean;
 let wakes: Array<{ messageId: string; committed: boolean }>;
 let headPosition: number, headRevision: number, headState: number;
@@ -93,7 +96,7 @@ beforeEach(async () => {
   requestLog = []; mail = []; remote = new Map(); acked = new Set(); deliveryGate = null;
   entered = deferred(); lastGetSignal = null;
   mutationGate = null; mutationEntered = deferred(); connected = true;
-    downloadStatus = 200; sent = []; muted = new Map(); muteFails = false; wakes = [];
+    downloadStatus = 200; sent = []; stallSend = null; muted = new Map(); muteFails = false; wakes = [];
   const items = new Map<string, string>([["findback.messaging.installation.v1", DEVICE]]);
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("localStorage", { getItem: (key: string) => items.get(key) ?? null,
@@ -209,6 +212,12 @@ beforeEach(async () => {
       if (action === "SEND") {
         // The gateway defaults omitted messageType to TEXT; MEDIA is explicit.
         expect(["MEDIA", undefined]).toContain(fields.messageType); sent.push(fields);
+        if (stallSend === fields.messageId) {
+          // This attempt reached the gateway and its answer never came back, so
+          // the row stays durable while the client keeps its exact identity.
+          stallSend = null;
+          return new Promise<Response>(() => undefined);
+        }
         mail.push({ accountId: account, deviceId: DEVICE, mailboxId: id(400), event: { kind: "TEXT", eventId: id(300),
           sequence: 1, message: { id: fields.messageId as string, conversationId: fields.conversationId as string,
             authorId: account, recipientId: fields.recipientId as string, body: fields.body as string } } });
@@ -1079,6 +1088,40 @@ describe("foreground fast path", () => {
     // Exactly one attempt on the wire for that identity, after the retry.
     expect(sent.map((fields) => fields.body)).toEqual(["self-driving"]);
   }, 15_000);
+  it("does not wait forever on a stalled send exchange and retries the same identity", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const history = boundary.handles[0]!.history, messageId = id(702);
+    stallSend = messageId;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const sending = runtime.sendMessagingText(A, CONV, B, "stalled exchange", undefined, undefined, messageId);
+      // Let the lane reach the wire before the clock moves.
+      for (let i = 0; i < 5_000 && !sent.length; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(sent.map((fields) => fields.body)).toEqual(["stalled exchange"]);
+      // Nothing else wakes this fixture: no peer message, hint, focus or online
+      // event. Only the exchange's own deadline can end the wait.
+      await vi.advanceTimersByTimeAsync(MESSAGING_SEND_DEADLINE_MS + 100);
+      const result = await sending;
+      expect(typeof result === "string" ? result : result.id).toBe(messageId);
+      // Durable and reclaimable: the abandoned attempt released its lease and
+      // the caller was not held past the deadline.
+      const held = await history.listOutbox();
+      expect(held).toEqual([expect.objectContaining({ messageId, status: "FAILED" })]);
+      expect(held[0]!.accepted).toBeUndefined();
+      // Drain the existing retry schedule on the same clock.
+      for (let step = 0; step < 240 && (await history.listOutbox()).length; step++) {
+        await vi.advanceTimersByTimeAsync(250);
+        for (let i = 0; i < 12; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      expect(await history.listOutbox()).toEqual([]);
+      // Two attempts, one identity: the reply the client never saw is replayed,
+      // not sent again as a second message.
+      expect(sent.map((fields) => fields.messageId)).toEqual([messageId, messageId]);
+      expect((await runtime.readMessagingThreadState(A, CONV)).messages
+        .filter((message) => message.id === messageId)).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  }, 20_000);
   it("falls back to the account-wide fast pass for a conversation this device does not know", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);

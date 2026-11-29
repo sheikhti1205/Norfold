@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openWebMessagingHistory } from "./indexedDbHistory";
 import { openSqliteMessagingHistory, type SqliteDriver, type SqliteValue } from "./sqliteHistory";
 import type { HumanMessage, MailboxEnvelope, MessagingHistory } from "./history";
-import { createMessagingSession, type MessagingRpc } from "./session";
+import { createMessagingSession, MESSAGING_SEND_DEADLINE_MS, type MessagingRpc } from "./session";
 import { emptyConversationHead, emptyConversationRange } from "./headTestDoubles";
 import { createSupabaseMessagingSession } from "./supabaseSession";
 
@@ -64,6 +64,38 @@ async function setup() {
  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
  const server=serverFor(history);
  return {history,factory,...server,session:createMessagingSession(scope,history,server.rpc)};
+}
+/**
+ * A server that takes the first SEND and never answers it: the request reached
+ * the gateway while the reply that would settle the row was lost. Every later
+ * attempt carries the same identity and is answered, and one echo is published.
+ */
+function stalledExchange() {
+ let envelope:MailboxEnvelope|null=null; let stalled=false;
+ const sends:string[]=[];
+ const rpc:MessagingRpc=async(input)=>{
+  if(input.accountId!==A) throw new Error("Session changed");
+  if(input.action==="HEAD") return emptyConversationHead(A,input.args.conversationId as string);
+  if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
+  if(input.action==="STATE_SYNC") return [];
+  if(input.action==="SEND"){
+   const id=input.args.messageId as string;
+   sends.push(id);
+   envelope={...scope,mailboxId:MAIL,event:{kind:"TEXT",eventId:id,sequence:1,
+    message:{...message,id,body:input.args.body as string}}};
+   if(!stalled){ stalled=true; return new Promise<never>(()=>undefined); }
+   return id;
+  }
+  if(input.action==="SYNC") return envelope?[envelope]:[];
+  if(input.action==="ACK"){ envelope=null; return null; }
+  return null;
+ };
+ return {rpc,sends};
+}
+/** Real event-loop turns only: these tests fake the clock, not storage I/O. */
+async function settle(ready:()=>boolean) {
+ for(let i=0;i<5_000&&!ready();i++) await new Promise<void>((resolve)=>setImmediate(resolve));
+ expect(ready()).toBe(true);
 }
 
 describe("human messaging session delivery",()=>{
@@ -459,6 +491,56 @@ describe("human messaging session delivery",()=>{
   expect(sends).toEqual([second]);
   expect(await history.listOutbox()).toEqual([expect.objectContaining({messageId:ID,accepted:true})]);
   expect((await history.getMessage(second))?.server).toEqual({eventId:second,sequence:1});
+ });
+ it("bounds a stalled send exchange and retries the same identity",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date"]});
+  vi.setSystemTime(1_000_000);
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const server=stalledExchange();
+  const session=createMessagingSession(scope,history,server.rpc);
+  await session.send(message);
+  // The reply never comes. Nothing else can end the wait: the transport ignores
+  // the signal, so only the exchange's own deadline can release the turn.
+  const timedOut=expect(session.sendNow(CONV,ID)).rejects.toThrow(/timed out/);
+  await settle(()=>server.sends.length===1);
+  await vi.advanceTimersByTimeAsync(MESSAGING_SEND_DEADLINE_MS+100);
+  await timedOut;
+  // The abandoned attempt released its lease: the row is failed and reclaimable
+  // after its cooldown, never accepted and never left holding a token.
+  const failed=(await history.listOutbox())[0]!;
+  expect(failed).toMatchObject({messageId:ID,status:"FAILED",attempts:1});
+  expect(failed.token).toBeUndefined();
+  expect(failed.accepted).toBeUndefined();
+  expect(failed.nextAttemptAt).toBeGreaterThan(Date.now());
+  expect(server.sends).toEqual([ID]);
+  // The retry reuses the durable identity, so the gateway sees a replay of the
+  // attempt it already holds rather than a second message.
+  vi.setSystemTime(failed.nextAttemptAt!);
+  await session.flush();
+  expect(server.sends).toEqual([ID,ID]);
+  expect(await history.listOutbox()).toEqual([]);
+  expect((await history.getMessage(ID))?.server).toEqual({eventId:ID,sequence:1});
+ });
+ it("releases the send turn when a stalled exchange is abandoned",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date"]});
+  vi.setSystemTime(1_000_000);
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const server=stalledExchange();
+  const session=createMessagingSession(scope,history,server.rpc);
+  const second=mailbox(9);
+  await session.send(message);
+  await session.send({...message,id:second,body:"Second"});
+  const timedOut=expect(session.sendNow(CONV,ID)).rejects.toThrow(/timed out/);
+  await settle(()=>server.sends.length===1);
+  await vi.advanceTimersByTimeAsync(MESSAGING_SEND_DEADLINE_MS+100);
+  await timedOut;
+  // The abandoned exchange held the conversation's send turn. If it had kept it,
+  // this call would never run: the earlier row is still first and unaccepted, so
+  // the refused claim reports the row waiting instead of dispatching it.
+  await expect(session.sendNow(CONV,second)).resolves.toBe("queued");
+  expect(server.sends).toEqual([ID]);
  });
  /** Every history call and every RPC action land on one timeline, so a test can
   * prove the order of durable turns against the wire instead of timing it. */
