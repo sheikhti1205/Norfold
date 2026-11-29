@@ -13,22 +13,41 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 // PostgreSQL strings, identifiers, dollar bodies and nested comments may all
 // contain semicolons. Keep their bytes intact; remove only actual comments.
+// A probe opts into printing its row with a `#print` comment marker, either
+// `--#print` or `/*#print*/`. Comments are stripped before PostgreSQL sees the
+// script, so the marker is detected here and tracked per statement.
+const PROBE_PRINT = /#print\b/;
+
 export function splitSql(sql) {
+  return splitSqlStatements(sql).statements;
+}
+
+function splitSqlStatements(sql) {
   const statements = [];
-  let current = "", i = 0;
+  const prints = [];
+  let current = "", print = false, i = 0;
+  // A marker belongs to the statement it trails. After a terminating semicolon
+  // there is no current statement, so attach it to the one just pushed.
+  const mark = () => {
+    if (current.trim()) print = true;
+    else if (statements.length) prints[statements.length - 1] = true;
+  };
   while (i < sql.length) {
     if (sql.startsWith("--", i)) {
+      const start = i + 2;
       while (i < sql.length && sql[i] !== "\n") i++;
+      if (PROBE_PRINT.test(sql.slice(start, i))) mark();
       current += " ";
     } else if (sql.startsWith("/*", i)) {
       i += 2;
-      let depth = 1;
+      let depth = 1, body = "";
       while (i < sql.length && depth) {
-        if (sql.startsWith("/*", i)) { depth++; i += 2; }
+        if (sql.startsWith("/*", i)) { depth++; body += "/*"; i += 2; }
         else if (sql.startsWith("*/", i)) { depth--; i += 2; }
-        else i++;
+        else { body += sql[i]; i++; }
       }
       if (depth) throw new Error("Unclosed SQL comment");
+      if (PROBE_PRINT.test(body)) mark();
       current += " ";
     } else if (sql[i] === "'" || sql[i] === '"') {
       const quote = sql[i];
@@ -53,25 +72,30 @@ export function splitSql(sql) {
       current += sql.slice(i, end + tag.length);
       i = end + tag.length;
     } else if (sql[i] === ";") {
-      if (current.trim()) statements.push(current.trim());
-      current = ""; i++;
+      if (current.trim()) { statements.push(current.trim()); prints.push(print); }
+      current = ""; print = false; i++;
     } else {
       if (sql[i] === "\\") throw new Error("psql meta commands are not SQL probes");
       current += sql[i++];
     }
   }
-  if (current.trim()) statements.push(current.trim());
-  return statements;
+  if (current.trim()) { statements.push(current.trim()); prints.push(print); }
+  return { statements, prints };
 }
 
 export function compileProbes(sql) {
   let count = 0;
-  const script = splitSql(sql).map((statement) => {
+  const { statements, prints } = splitSqlStatements(sql);
+  const script = statements.map((statement, index) => {
     if (!/^(?:select|with)\b/i.test(statement)) return `${statement};`;
     count++;
     // Crucial: NO semicolon before gset. That would execute writes twice.
     // gset requires exactly one row; ON_ERROR_STOP makes empty/error fatal.
-    return `${statement}\n\\gset fb_probe_\n\\echo PASS probe ${count}`;
+    if (!prints[index]) return `${statement}\n\\gset fb_probe_\n\\echo PASS probe ${count}`;
+    // A marked probe reports its row. Wrap it so `\gset` still sees exactly one
+    // row and one fixed column, then echo that text with the probe number. The
+    // wrapped statement runs once, so a side-effecting probe is not doubled.
+    return `select to_jsonb(fb_probe_report)::text as fb_probe_row from (\n${statement}\n) fb_probe_report\n\\gset fb_report_\n\\echo PRINT probe ${count} :fb_report_fb_probe_row`;
   });
   if (!count) throw new Error("No SELECT/WITH probe in assertion file");
   return `set standard_conforming_strings = on;\n${script.join("\n")}\n`;

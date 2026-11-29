@@ -35,6 +35,42 @@ it("refuses an empty assertion file", () => {
   assert.throws(() => compileProbes("begin; rollback;"), /no.*probe/i);
 });
 
+it("prints a marked probe's returned row with its probe number", () => {
+  const script = compileProbes("select 1 as answer, 'x' as label --#print\n;");
+  assert.match(script, /select to_jsonb\(fb_probe_report\)::text as fb_probe_row from \(/);
+  assert.match(script, /\) fb_probe_report\n\\gset fb_report_\n\\echo PRINT probe 1 :fb_report_fb_probe_row/);
+  // The original statement is still executed once, before the gset.
+  assert.match(script, /select 1 as answer, 'x' as label\n\) fb_probe_report/);
+  assert.doesNotMatch(script, /PRINT probe 1\n/);
+});
+
+it("attaches a marker written after the terminating semicolon", () => {
+  const script = compileProbes("select 1 as x; --#print");
+  assert.match(script, /\\gset fb_report_/);
+  assert.match(script, /\\echo PRINT probe 1 :fb_report_fb_probe_row/);
+});
+
+it("never rewrites or prints an unmarked probe", () => {
+  const script = compileProbes("select 1 as x;");
+  assert.equal(script,
+    "set standard_conforming_strings = on;\nselect 1 as x\n\\gset fb_probe_\n\\echo PASS probe 1\n");
+  assert.doesNotMatch(script, /fb_probe_row|fb_report_|PRINT probe|to_jsonb/);
+});
+
+it("ignores a #print inside a string literal", () => {
+  const script = compileProbes("select '#print' as s;");
+  assert.match(script, /\\gset fb_probe_/);
+  assert.doesNotMatch(script, /fb_report_|PRINT probe/);
+});
+
+it("leaves non-SELECT statements untouched and unprinted", () => {
+  const script = compileProbes("begin; insert into t values(1); select 1 as x; rollback;");
+  assert.match(script, /\nbegin;\ninsert into t values\(1\);\n/);
+  assert.match(script, /\nrollback;\n$/);
+  assert.doesNotMatch(script, /to_jsonb\(fb_probe_report\)/);
+  assert.match(script, /\\echo PASS probe 1/);
+});
+
 it("will only connect to explicitly named loopback disposable databases", () => {
   assert.doesNotThrow(() => assertLocalDatabase({ PGHOST: "127.0.0.1", PGDATABASE: "findback_sql_test" }));
   for (const env of [
