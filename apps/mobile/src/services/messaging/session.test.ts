@@ -545,6 +545,45 @@ describe("human messaging session delivery",()=>{
   await expect(session.sendNow(CONV,second)).resolves.toBe("queued");
   expect(server.sends).toEqual([ID]);
  });
+ /** Another session of the same installation can hold the exclusive turn for the
+  * whole budget. Nothing is claimed and nothing is sent, so the pass reports the
+  * row as still in flight instead of a send failure the person cannot act on. */
+ it("reports a turn that expired while queued as in flight, not as a failure",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date"]});
+  vi.setSystemTime(1_000_000);
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const sends:string[]=[]; let stateSyncs=0;
+  const rpc:MessagingRpc=async(input)=>{
+   if(input.accountId!==A) throw new Error("Session changed");
+   if(input.action==="STATE_SYNC"){ stateSyncs+=1; return []; }
+   if(input.action==="HEAD") return emptyConversationHead(A,input.args.conversationId as string);
+   if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
+   if(input.action==="SEND"){ sends.push(input.args.messageId as string); return input.args.messageId; }
+   return null;
+  };
+  const session=createMessagingSession(scope,history,rpc);
+  await session.send(message);
+  // The lane key both sessions of one installation share; here the other session
+  // is held open for the whole test.
+  const key=`findback-messaging-send:${scope.accountId}:${scope.deviceId}`;
+  let release!:()=>void; const held=new Promise<void>((resolve)=>{ release=resolve; });
+  const holding=navigator.locks.request(key,{mode:"exclusive"},()=>held);
+  try{
+   for(let i=0;i<50;i++) await new Promise<void>((resolve)=>setImmediate(resolve));
+   const flushing=session.flush();
+   await settle(()=>stateSyncs===1);
+   // The turn is waiting for the lane now: its own budget is the only thing that
+   // can end the wait, exactly as in the stalled-exchange tests above.
+   for(let i=0;i<20;i++) await new Promise<void>((resolve)=>setImmediate(resolve));
+   await vi.advanceTimersByTimeAsync(MESSAGING_SEND_DEADLINE_MS+100);
+   await expect(flushing).resolves.toEqual({sync:null,inFlight:true});
+  }finally{ release(); await holding; }
+  // Nothing was claimed or sent, so the row is exactly as the submit left it.
+  expect(sends).toEqual([]);
+  expect(await history.listOutbox())
+   .toEqual([expect.objectContaining({messageId:ID,status:"QUEUED",attempts:0})]);
+ });
  /** A stalled *read* inside the turn, not the SEND: one HEAD the network never
   * answers used to hold the exclusive send turn (and every later send with it)
   * until a reload, because only the SEND carried a deadline. */

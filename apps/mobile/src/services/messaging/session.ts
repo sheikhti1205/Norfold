@@ -71,6 +71,19 @@ class RepeatedStaleSend {
   constructor(readonly error: unknown) {}
 }
 
+/**
+ * A send turn whose budget ended before the exclusive lane was granted.
+ *
+ * Nothing was claimed and nothing was sent: another lane — another session of
+ * the same installation, or an attempt that had not finished — held the turn for
+ * the whole window. The durable row is exactly as the submit left it, so this is
+ * not a refused send: the caller keeps its retry armed instead of telling the
+ * reader that a message it never attempted failed.
+ */
+class SendLaneExpired extends Error {
+  constructor() { super("Messaging send lane busy"); this.name = "SendLaneExpired"; }
+}
+
 function errorCode(error: unknown): unknown {
   return error && typeof error === "object" && "code" in error ? error.code : undefined;
 }
@@ -163,10 +176,14 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     // part of the wait a person sees. Bounding only the work inside the turn let
     // an attempt the network never answered keep the exclusive turn — and every
     // later send queued behind it — until a reload. A turn that cannot even
-    // reach its work now ends here, exactly like a refused send, and its durable
-    // row keeps the bounded retry.
+    // reach its work ends here too, but it never attempted its row, so the pass
+    // reports that row as still in flight instead of as a refused send.
     const turn = new AbortController();
     const deadline = setTimeout(() => turn.abort(), MESSAGING_REQUEST_DEADLINE_MS);
+    // Whether this turn ever reached its work. A turn that expires while it is
+    // queued behind another lane never claimed anything, so its failure is not a
+    // refused send.
+    let started = false;
     // The lane wait answers to this turn and to the session's own lifetime.
     const lane = new AbortController();
     const leave = () => { lane.abort(); };
@@ -175,12 +192,18 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     const run = () => {
       assertOpen();
       if (turn.signal.aborted) throw new Error("Messaging send timed out");
+      // From here the turn owns its work: a later abort is a failed attempt, not
+      // a turn that never got the lane.
+      started = true;
       // The turn's signal reaches every request the work issues, so a read the
       // network never answers ends with the turn instead of holding it.
       return work(turn.signal);
     };
     const settle = <V>(pending: Promise<V>): Promise<V> => pending.catch((error: unknown) => {
-      throw turn.signal.aborted ? new Error("Messaging send timed out") : error;
+      if (!turn.signal.aborted) throw error;
+      // Waiting for the lane is part of the wait a person sees, but a window
+      // that closes before the lane is granted never attempted the row.
+      throw started ? new Error("Messaging send timed out") : new SendLaneExpired();
     }).finally(() => {
       clearTimeout(deadline);
       controller.signal.removeEventListener("abort", leave);
@@ -761,40 +784,50 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       let settled: number | null = null;
       await syncState();
       while (true) {
-        const processed = await withOutgoingTurn(async (signal) => {
-          const first = await history.claimNextOutgoing(undefined, true);
-          if (!first) return false;
-          // Every row this turn holds. A failed batch classifies the whole run;
-          // a single row keeps exactly the per-message path below.
-          let batch: OutgoingAttempt[] = [first];
-          try {
-            const { head: expectedHead } = await reconcileConversation(first.message.conversationId, undefined, true, signal);
-            batch = await claimBatch(first, expectedHead);
-            if (batch.length > 1) {
-              await sendBatch(batch, expectedHead, signal);
-              return true;
+        let processed: boolean;
+        try {
+          processed = await withOutgoingTurn(async (signal) => {
+            const first = await history.claimNextOutgoing(undefined, true);
+            if (!first) return false;
+            // Every row this turn holds. A failed batch classifies the whole run;
+            // a single row keeps exactly the per-message path below.
+            let batch: OutgoingAttempt[] = [first];
+            try {
+              const { head: expectedHead } = await reconcileConversation(first.message.conversationId, undefined, true, signal);
+              batch = await claimBatch(first, expectedHead);
+              if (batch.length > 1) {
+                await sendBatch(batch, expectedHead, signal);
+                return true;
+              }
+              // Recovery first checks authoritative history: a lost HTTP reply
+              // must not resend a message the prefix already settled.
+              const unavailable = first.attempt > 1
+                && (await history.listConversationUnavailable(first.message.conversationId))
+                  .some((entry) => entry.streamId === expectedHead.streamId && entry.sourceId === first.message.id
+                    && entry.messageId === first.message.id
+                    && entry.position <= expectedHead.position);
+              const live = await history.getMessage(first.message.id);
+              if (!live?.server && !unavailable) {
+                const { kind, message, hasMedia } = await outbound(first);
+                await dispatch(kind, message, hasMedia, first, expectedHead, hasMedia ? undefined : live, signal);
+              }
+            } catch (error) {
+              // Budget: one failed send per pass — for a batch, the rows it held.
+              // A later wake can progress past a parked row without pushing this
+              // whole burst through a refusal.
+              return batch.length > 1 ? failBatch(batch, error) : failAttempt(first, error);
             }
-            // Recovery first checks authoritative history: a lost HTTP reply
-            // must not resend a message the prefix already settled.
-            const unavailable = first.attempt > 1
-              && (await history.listConversationUnavailable(first.message.conversationId))
-                .some((entry) => entry.streamId === expectedHead.streamId && entry.sourceId === first.message.id
-                  && entry.messageId === first.message.id
-                  && entry.position <= expectedHead.position);
-            const live = await history.getMessage(first.message.id);
-            if (!live?.server && !unavailable) {
-              const { kind, message, hasMedia } = await outbound(first);
-              await dispatch(kind, message, hasMedia, first, expectedHead, hasMedia ? undefined : live, signal);
-            }
-          } catch (error) {
-            // Budget: one failed send per pass — for a batch, the rows it held.
-            // A later wake can progress past a parked row without pushing this
-            // whole burst through a refusal.
-            return batch.length > 1 ? failBatch(batch, error) : failAttempt(first, error);
-          }
-          await history.markOutgoingAccepted(first);
-          return true;
-        });
+            await history.markOutgoingAccepted(first);
+            return true;
+          });
+        } catch (error) {
+          // A turn that expired before the lane was granted never reached its
+          // work, so nothing was claimed and its row is exactly as queued. The
+          // caller keeps its retry armed for it instead of publishing a send
+          // failure for a message this pass never attempted.
+          if (!(error instanceof SendLaneExpired)) throw error;
+          return { sync: settled, inFlight: true };
+        }
         if (!processed) break;
         // Echo persistence, not the HTTP result, removes the durable outbox entry.
         settled = await sync(undefined, true);
