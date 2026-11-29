@@ -23,6 +23,7 @@ import {
 import {
   buildChatFcmMessage,
   deliverClaimedChatWake,
+  isUsableChatDelivery,
   type ChatWakeAdmin,
 } from "../_shared/chatWake.ts";
 
@@ -194,6 +195,7 @@ Deno.test("buildChatFcmMessage wakes a device at high priority with sender and p
     token: "test-device",
     sender: "Amina",
     preview: "I found a blue umbrella by the gate",
+    messageId: "m1",
   }) as {
     token: string;
     data: Record<string, string>;
@@ -205,6 +207,9 @@ Deno.test("buildChatFcmMessage wakes a device at high priority with sender and p
     recipientId: "u1",
     conversationId: "c1",
     notificationId: "w1",
+    // The message this wake is about: the client verifies its own notification
+    // against it. The wake id stays the collapse/dedupe key.
+    messageId: "m1",
     sender: "Amina",
     preview: "I found a blue umbrella by the gate",
   });
@@ -226,14 +231,17 @@ Deno.test("buildChatFcmMessage keeps a first approach content-free", () => {
     token: "test-device",
     sender: "Amina",
     preview: "Hi, is this yours?",
+    messageId: "m2",
   }, "A".repeat(43)) as { data: Record<string, string> };
   // Content before acceptance is not shipped, and a request can never carry a
-  // reply action either.
+  // reply action either. The message id is an id like the conversation, not
+  // content, so it still names the row this wake is about.
   assertEquals(message.data, {
     type: "CHAT_REQUEST",
     recipientId: "u1",
     conversationId: "c1",
     notificationId: "w2",
+    messageId: "m2",
   });
 });
 
@@ -247,22 +255,48 @@ Deno.test("buildChatFcmMessage carries the reply token on an accepted wake", () 
     token: "test-device",
     sender: "Amina",
     preview: "On my way",
+    messageId: "m1",
   }, token) as { data: Record<string, string> };
   assertEquals(message.data.replyToken, token);
+  assertEquals(message.data.messageId, "m1");
   assertEquals(message.data.sender, "Amina");
   assertEquals(message.data.preview, "On my way");
 });
 
-Deno.test("a delivery missing sender or preview is not usable", async () => {
+Deno.test("a connected delivery must name its message; a request need not", () => {
+  const base = {
+    wakeId: "w1",
+    recipientId: "u1",
+    conversationId: "c1",
+    token: "test-device",
+    sender: "Amina",
+    preview: "On my way",
+  };
+  // A half-deployed server cannot ship a connected wake the client cannot
+  // verify against its own notification.
+  assert(!isUsableChatDelivery({ ...base, kind: "CHAT_CONNECTED" }, "w1"));
+  assert(!isUsableChatDelivery({ ...base, kind: "CHAT_CONNECTED", messageId: "" }, "w1"));
+  assert(isUsableChatDelivery({ ...base, kind: "CHAT_CONNECTED", messageId: "m1" }, "w1"));
+  // A request stays ids-only and is not required to carry the new key.
+  assert(isUsableChatDelivery({ ...base, kind: "CHAT_REQUEST" }, "w1"));
+  assert(isUsableChatDelivery({ ...base, kind: "CHAT_REQUEST", messageId: "m2" }, "w1"));
+});
+
+Deno.test("a delivery missing sender, preview or the message id is not usable", async () => {
   const base = {
     wakeId: "w1",
     recipientId: "u1",
     conversationId: "c1",
     kind: "CHAT_CONNECTED",
     token: "test-device",
+    messageId: "m1",
   };
+  const withoutMessageId: Record<string, unknown> = { ...base };
+  delete withoutMessageId.messageId;
   for (const broken of [
     base,
+    { ...base, messageId: "" },
+    withoutMessageId,
     { ...base, sender: "", preview: "hi" },
     { ...base, sender: "Amina" },
     { ...base, sender: "Amina", preview: "" },
@@ -316,6 +350,7 @@ Deno.test("a failed chat wake stores FCM's status and answer instead of a silent
     token: "test-device",
     sender: "Amina",
     preview: "On my way",
+    messageId: "m1",
   };
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const admin: ChatWakeAdmin = {
@@ -377,6 +412,7 @@ Deno.test("an accepted chat wake mints one hashed reply token and ships it", asy
     token: "test-device",
     sender: "Amina",
     preview: "On my way",
+    messageId: "m1",
   };
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const admin: ChatWakeAdmin = {
@@ -431,6 +467,7 @@ Deno.test("an accepted chat wake mints one hashed reply token and ships it", asy
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   const expected = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
   assertEquals(hash, expected, "the payload token is the hash that was minted");
+  assertEquals(data.messageId, "m1");
   assertEquals(data.sender, "Amina");
   assertEquals(data.preview, "On my way");
 });
@@ -444,6 +481,7 @@ Deno.test("a chat request wakes the recipient with no content and no reply token
     token: "test-device",
     sender: "Amina",
     preview: "Hi, is this yours?",
+    messageId: "m2",
   };
   const calls: string[] = [];
   const admin: ChatWakeAdmin = {
@@ -480,12 +518,16 @@ Deno.test("a chat request wakes the recipient with no content and no reply token
   }
   assert(!calls.includes("findback_chat_issue_reply_token"), "a request never mints a reply token");
   assertEquals(payloads.length, 1, "the request wake was sent");
+  // Ids only: the sender, the preview and the reply action are all absent, and
+  // the message id is an id, not content.
   assertEquals(Object.keys(payloads[0]!.data).sort(), [
     "conversationId",
+    "messageId",
     "notificationId",
     "recipientId",
     "type",
   ]);
+  assertEquals(payloads[0]!.data.messageId, "m2");
 });
 
 Deno.test("planDispatchOutcomes retires delivered, device-less and terminal-failure rows", () => {

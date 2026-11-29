@@ -12,9 +12,11 @@
  * step and writes the disposition back. Payloads are data-only. An accepted
  * CHAT_CONNECTED wake carries the sender and a one-line preview so the shade can
  * show who wrote and what they said, plus a single-use reply token so the
- * recipient can answer without opening the app. A CHAT_REQUEST (first approach
- * from a stranger) stays content-free: nothing of it is shipped before
- * acceptance.
+ * recipient can answer without opening the app. Every payload also names the
+ * message it is about, so a device can keep a notification for a message still
+ * in flight apart from another message moving the read position. A CHAT_REQUEST
+ * (first approach from a stranger) stays content-free: nothing of it is shipped
+ * before acceptance.
  *
  * Timing: devices are delivered concurrently and the Google access token is
  * cached per isolate for its stated lifetime, so a wake costs roughly one
@@ -54,6 +56,8 @@ export interface ChatWakeDelivery {
   sender: string;
   /** One-line message text, 1-200 characters; a kind for a non-TEXT message. */
   preview: string;
+  /** The message this wake is about, so a client can verify its own notification. */
+  messageId: string;
 }
 
 /** Bounds the notification shade can render; the SQL emits within them. */
@@ -261,12 +265,19 @@ export function describeFcmFailure(result: FcmSendResult, token?: string): strin
 /** True when one delivery row carries every field the FCM payload needs. */
 export function isUsableChatDelivery(value: Record<string, unknown>, wakeId: string): boolean {
   const kindOk = value.kind === "CHAT_REQUEST" || value.kind === "CHAT_CONNECTED";
+  // A connected wake must name the message it is about: the client checks its
+  // own notification against that id, so a half-deployed server may not ship a
+  // wake the client cannot verify. A request stays ids-only and is not required
+  // to carry it.
+  const messageIdOk = value.kind !== "CHAT_CONNECTED" ||
+    (typeof value.messageId === "string" && value.messageId.length >= 1);
   return (
     value.wakeId === wakeId &&
     typeof value.recipientId === "string" &&
     typeof value.conversationId === "string" &&
     typeof value.token === "string" &&
     kindOk &&
+    messageIdOk &&
     typeof value.sender === "string" &&
     value.sender.length >= 1 &&
     value.sender.length <= SENDER_MAX &&
@@ -287,6 +298,14 @@ export function buildChatFcmMessage(
     conversationId: delivery.conversationId,
     notificationId: delivery.wakeId,
   };
+  // The message this wake is about is an id, not content, so it rides on both
+  // kinds like the ids above: the client needs it to keep a notification for a
+  // message still in flight apart from another message moving the read
+  // position. Omitted only when an older server did not return it, so a request
+  // wake never gains a literal "undefined".
+  if (typeof delivery.messageId === "string" && delivery.messageId.length >= 1) {
+    data.messageId = delivery.messageId;
+  }
   // Content before acceptance is not shipped: a first approach from a stranger
   // stays ids-only whatever the delivery reader returned.
   if (delivery.kind === "CHAT_CONNECTED") {

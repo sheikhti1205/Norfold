@@ -104,6 +104,7 @@ function harness(devices: FakeDevice[], options: HarnessOptions = {}) {
     token: `device-token-${deviceId}`,
     sender: "Amina",
     preview: "On my way",
+    messageId: "message-1",
   });
   const admin: ChatWakeAdmin = {
     rpc(name, args) {
