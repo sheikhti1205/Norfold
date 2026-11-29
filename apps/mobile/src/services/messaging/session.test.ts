@@ -1195,6 +1195,58 @@ describe("human messaging session delivery",()=>{
    rmSync(dir,{recursive:true,force:true});
   }
  });
+ it.each([
+  { name:"keeps same-conversation submits in order on a frozen clock", secondConversation:CONV },
+  { name:"issues both cross-conversation submits on a frozen clock", secondConversation:mailbox(10) },
+ ])("$name",async({secondConversation})=>{
+  const f=await setup();
+  const firstHead=emptyConversationHead(A,CONV);
+  const secondHead=emptyConversationHead(A,secondConversation);
+  await f.history.commitConversationCheckpoint(firstHead,null);
+  if(secondConversation!==CONV) await f.history.commitConversationCheckpoint(secondHead,null);
+  const secondId=mailbox(11);
+  const sends:Record<string,unknown>[]=[];
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const session=createMessagingSession(scope,f.history,async({action,args})=>{
+   expect(action).toBe("SEND");
+   sends.push(args);
+   if(args.messageId===ID) await held;
+   return args.messageId;
+  });
+  vi.useFakeTimers({toFake:["Date","setTimeout","clearTimeout"]});
+  const before=Date.now();
+  await session.send(message);
+  const first=session.sendNow(CONV,ID);
+  let second:ReturnType<typeof session.sendNow>|undefined;
+  try {
+   await settle(()=>sends.length===1);
+   expect(sends[0]).toMatchObject({messageId:ID,expectedHead:firstHead});
+   await session.send({...message,id:secondId,conversationId:secondConversation});
+   let outcome:string|undefined;
+   second=session.sendNow(secondConversation,secondId).then(value=>{outcome=value;return value;});
+   await settle(()=>sends.length>1||outcome!==undefined);
+   if(secondConversation===CONV){
+    expect(outcome).toBe("queued");
+    expect(sends.map(args=>args.messageId)).toEqual([ID]);
+    expect(await f.history.listOutbox()).toContainEqual(expect.objectContaining({
+     messageId:secondId,status:"QUEUED",attempts:0,
+    }));
+   }else{
+    expect(sends.map(args=>args.messageId)).toEqual([ID,secondId]);
+    expect(sends[1]).toMatchObject({conversationId:secondConversation,expectedHead:secondHead});
+    await settle(()=>outcome!==undefined);
+    expect(outcome).toBe("done");
+   }
+   expect(Date.now()).toBe(before);
+  } finally {
+   release();
+   await Promise.all([first,second]);
+  }
+  if(secondConversation===CONV) await expect(session.sendNow(CONV,secondId)).resolves.toBe("done");
+  expect(sends.map(args=>args.messageId)).toEqual([ID,secondId]);
+  expect(Date.now()).toBe(before);
+ });
  it("serializes concurrent submit and flush without resending an accepted message",async()=>{
   const f=await setup();
   const second=mailbox(1);

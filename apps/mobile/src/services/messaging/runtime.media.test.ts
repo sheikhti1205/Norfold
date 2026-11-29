@@ -74,6 +74,7 @@ let peerCalls: Array<{action: string; args: Record<string, unknown>}>;
 let receiptGate: ReturnType<typeof deferred> | null, receiptEntered: ReturnType<typeof deferred> | null;
 /** Parks any state read, so a test can hold a whole pass before its reconcile. */
 let stateSyncGate: ReturnType<typeof deferred> | null;
+let viewsGate: ReturnType<typeof deferred> | null;
 
 async function waitForState(predicate: (state: ReturnType<typeof runtime.getMessagingRuntimeSnapshot>) => boolean) {
   if (predicate(runtime.getMessagingRuntimeSnapshot())) return;
@@ -95,7 +96,7 @@ beforeEach(async () => {
   vi.resetModules(); boundary.handles = []; account = A; online = true; uploadFails = false;
   chatHints.handlers.clear();
   authSession = id(11); enrollmentGate = null; enrollmentCalls = []; challenges = new Map();
-  peerCalls=[]; receiptGate = null; receiptEntered = null; stateSyncGate = null;
+  peerCalls=[]; receiptGate = null; receiptEntered = null; stateSyncGate = null; viewsGate = null;
   headPosition = 0; headRevision = 1; headState = 0; rangeGate = null; rangeEntered = null;
   rangeMail = new Map(); rangeMalformedOnce = false;
   requestLog = []; mail = []; mailPosition = 0; remote = new Map(); acked = new Set(); deliveryGate = null;
@@ -224,6 +225,7 @@ beforeEach(async () => {
       if (action === "REGISTER" || action === "STATE_ACK") return Response.json(null);
       if (action === "DELETE_FOR_ME" || action === "UNSEND") return Response.json(fields.messageId);
       if (action === "STATE_SYNC") { if (stateSyncGate) await stateSyncGate.promise; return Response.json([]); }
+      if (action === "VIEWS" && viewsGate) await viewsGate.promise;
       if (action === "VIEWS") return Response.json([{ conversationId: CONV, peerId: account === A ? B : A,
         mode: connected ? "CONNECTED" : "REQUEST", request: "NONE", requestEpoch: null, ownBlocked: false,
          ownHidden: false, ownDeclined: false, ownMuted: muted.get(account) ?? false,
@@ -285,7 +287,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   runtime.clearMessagingRuntime(); deliveryGate?.resolve(); mutationGate?.resolve(); rangeGate?.resolve(); enrollmentGate?.resolve();
-  receiptGate?.resolve(); stateSyncGate?.resolve();
+  receiptGate?.resolve(); stateSyncGate?.resolve(); viewsGate?.resolve();
   await Promise.all(boundary.handles.map((handle) => handle.close()));
   vi.unstubAllGlobals(); vi.restoreAllMocks();
 });
@@ -1336,6 +1338,43 @@ describe("foreground fast path", () => {
     await running;
     await vi.waitFor(async () =>
       expect((await runtime.readMessagingThreadState(A, CONV)).outbox).toEqual([]), { timeout: 3000 });
+  });
+  it("issues SEND on a frozen clock while a full refresh waits on VIEWS", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready" && !!state.currentProjections);
+    const checkpoint = await boundary.handles[0]!.history.getConversationCheckpoint(CONV);
+    expect(checkpoint).not.toBeNull();
+
+    const heldViews = viewsGate = deferred();
+    requestLog.length = 0;
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const before = Date.now();
+    let refreshed = false;
+    const refresh = runtime.refreshMessaging(A).then(() => { refreshed = true; });
+    let sending: ReturnType<typeof runtime.sendMessagingText> | undefined;
+    try {
+      for (let i = 0; i < 5_000 && !requestLog.includes("VIEWS"); i++) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+      }
+      expect(requestLog).toEqual(["REGISTER", "VIEWS"]);
+      requestLog.length = 0;
+      const messageId = id(713);
+      sending = runtime.sendMessagingText(A, CONV, B, "while views are held", undefined, undefined, messageId);
+      for (let i = 0; i < 5_000 && !requestLog.length; i++) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+      }
+      expect(requestLog).toEqual(["SEND"]);
+      expect(sent[0]).toMatchObject({ messageId, expectedHead: checkpoint });
+      expect(refreshed).toBe(false);
+      expect(Date.now()).toBe(before);
+    } finally {
+      detach();
+      heldViews.resolve(); viewsGate = null;
+      vi.useRealTimers();
+      await Promise.all([sending, refresh]);
+    }
   });
   it("replays a send queued while offline once the connection returns", async () => {
     runtime.setMessagingAccount(A);
