@@ -44,7 +44,8 @@ create function pg_temp.ack_legacy_error(p_user text,p_session text,p_device tex
 returns text language plpgsql as $$ begin
  perform pg_temp.ack_identity(p_user,p_session);
  begin
-  perform public.findback_ack_chat_message(p_mailbox,p_device);
+  perform public.findback_chat_exchange(p_user,p_device,'ACK',
+   jsonb_build_object('mailboxId',p_mailbox));
   return 'none';
  exception when others then return sqlstate;
  end;
@@ -90,9 +91,13 @@ do $$ begin
   raise exception 'cursor RPC is not callable by authenticated'; end if;
  if has_function_privilege('anon','public.findback_chat_ack_conversation(text,text,bigint)','execute') then
   raise exception 'cursor RPC is callable by anon'; end if;
- -- The legacy single-row boundary stays callable for installed clients.
- if not has_function_privilege('authenticated','public.findback_ack_chat_message(text,text)','execute') then
-  raise exception 'legacy acknowledgement lost its client boundary'; end if;
+ -- The legacy single-row acknowledgement is exchange-only: the explicit
+ -- privilege surface in 20261029020000 revokes every chat-named routine and
+ -- re-grants only the canonical exchange, so this one must not be directly
+ -- callable by a client role. The exchange's ACK action still reaches it.
+ if has_function_privilege('authenticated','public.findback_ack_chat_message(text,text)','execute')
+  or has_function_privilege('anon','public.findback_ack_chat_message(text,text)','execute') then
+  raise exception 'legacy acknowledgement escaped the canonical exchange boundary'; end if;
 end $$;
 
 set local role authenticated;
@@ -229,8 +234,9 @@ do $$ begin
  if exists(select 1 from public.chat_conversation_acks a join public.chat_devices d on d.id=a.device_id
    where d.device_id='00000000-0000-4000-9944-000000000031') then raise exception 'foreign cursor row written'; end if;
 end $$;
--- The legacy single-row path keeps the same admission: a wrong session and a
--- revoked device are refused before it can acknowledge a matching row.
+-- The canonical exchange's ACK action reaches the legacy single-row owner with
+-- the same admission: a wrong session and a revoked device are refused before
+-- it can acknowledge a matching row. The owner itself is not client-callable.
 select set_config('ack.legacy23',(select b.id from public.chat_mailbox b join public.chat_devices d on d.id=b.device_id
  where d.device_id='00000000-0000-4000-9944-000000000023'
  and b.message_id='00000000-0000-4000-9944-000000000101'),true);
