@@ -93,7 +93,7 @@ interface ReceiveOperation {
   promise: Promise<ReceiveResult>;
 }
 function receiveResult(request: ReceiveRequest,
-  state: { gated?: boolean; failed?: boolean; published?: boolean }): ReceiveResult {
+  state: { gated?: boolean; failed?: boolean; published?: boolean } = {}): ReceiveResult {
   return { request, gated: state.gated ?? false,
     failed: state.failed ?? false, published: state.published ?? false };
 }
