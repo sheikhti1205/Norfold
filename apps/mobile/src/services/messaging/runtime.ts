@@ -557,9 +557,13 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
       const flushMeetsThread = await flushMeetsActiveThread(owner);
       if (!settledEarly && !flushMeetsThread) await reconcileActiveThread(owner);
       assertOwner(owner);
-      let sendFailed = false;
+      let sendFailed = false, sendInFlight = false;
       let flushSync: number | null = null;
-      try { flushSync = (await owner.session.flush()).sync; } catch { sendFailed = true; }
+      try {
+        const flushed = await owner.session.flush();
+        flushSync = flushed.sync;
+        sendInFlight = flushed.inFlight;
+      } catch { sendFailed = true; }
       assertOwner(owner);
       // A pass that left the open thread to flush still owns a failed pass's gate:
       // meet it now, so a thread this pass could not progress is published as such
@@ -617,6 +621,10 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
         displayProjections: projectionsNow ?? snapshot.displayProjections ?? null });
       if (conversationId) markConversationPainted(conversationId);
       if (mediaFailed || sendFailed || snapshot.threadSync?.mode === "error") retryRefresh(owner);
+      // A send another lane is still attempting is not this pass's failure: its
+      // own outcome settles it, and the retry is armed silently so a crashed
+      // attempt is still retried once its claim lease lapses.
+      else if (sendInFlight) retryRefresh(owner);
       else owner.retryAttempts = 0;
     } catch {
       if (current !== owner || owner.generation !== generation) return;

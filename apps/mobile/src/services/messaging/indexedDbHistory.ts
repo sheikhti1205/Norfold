@@ -446,6 +446,29 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
     });
   }
 
+  /**
+   * One conversation's cached boundary, without the account-wide scan
+   * `listConversations` performs. A submit reads this before its durable commit,
+   * so the cost of a send must not grow with the rest of the account's history.
+   */
+  async function getConversationEpoch(conversationId: string): Promise<string | undefined> {
+    const id = uuid(conversationId);
+    return transaction("readonly", (tx, result, guard) => {
+      const request = tx.objectStore("conversations").get(id);
+      request.onsuccess = guard(() => {
+        const state = request.result as LocalConversationState | undefined;
+        // The same eligibility and integrity checks `summarizeConversations`
+        // applies: a state without its immutable peer is not a conversation this
+        // device can name, and a projection must describe the state it sits on.
+        if (!state?.peerId) { result(undefined); return; }
+        if (state.peerId === scope.accountId) throw new Error("Conversation peer scope mismatch");
+        if (state.projection && (state.projection.conversationId !== state.conversationId
+          || state.projection.peerId !== state.peerId)) throw new Error("Conversation projection scope mismatch");
+        result(state.projection?.epoch);
+      });
+    });
+  }
+
   async function cacheConversation(input: ConversationProjection): Promise<void> {
     const projection = copyConversationProjection(input);
     await transaction<void>("readwrite", (tx, result, guard) => {
@@ -1498,7 +1521,8 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
   return { enqueueOutgoing: serial(enqueueOutgoing), getMessage: serial(getMessage), listMessages: serial(listMessages),
     getUnsentHold: serial(getUnsentHold), listUnsentHolds: serial(listUnsentHolds),
     deleteUnsentHold: serial(deleteUnsentHold), purgeUnsentHolds: serial(purgeUnsentHolds),
-    listConversations: serial(listConversations), cacheConversation: serial(cacheConversation),
+    listConversations: serial(listConversations), getConversationEpoch: serial(getConversationEpoch),
+    cacheConversation: serial(cacheConversation),
     markConversationRead: serial(markConversationRead), saveMessageReadFact: serial(saveMessageReadFact), getStateCursor: serial(getStateCursor),
     getConversationCheckpoint: serial(getConversationCheckpoint), commitConversationCheckpoint: serial(commitConversationCheckpoint),
     recordConversationUnavailable: serial(recordConversationUnavailable), listConversationUnavailable: serial(listConversationUnavailable),

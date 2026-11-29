@@ -138,7 +138,7 @@ describe.each(["sqlite", "web"] as const)("%s complete history purge", (backend)
     for (const history of [one, two, await open(), await open(false)]) {
       for (const operation of [() => history.enqueueOutgoing(message(20)), () => history.getMessage(message(3).id),
         () => history.listMessages(CONV), () => history.listOutbox(), () => history.claimNextOutgoing(),
-        () => history.listConversations(), () => history.cacheConversation(projection), () => history.getStateCursor(),
+        () => history.listConversations(), () => history.getConversationEpoch(CONV), () => history.cacheConversation(projection), () => history.getStateCursor(),
         () => history.markConversationRead(CONV, 3), () => history.persistInbound(envelope(20)),
         () => history.listMedia(CONV), () => history.readMedia(fixture.metadata.id),
         () => history.enqueueOutgoingWithMedia(message(10), fixture.metadata, fixture.bytes),

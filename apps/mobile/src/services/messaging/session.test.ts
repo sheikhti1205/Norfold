@@ -733,7 +733,7 @@ describe("human messaging session delivery",()=>{
    vi.setSystemTime(leaseUntil!+1);
    await recovered.start("web");
    await recovered.refreshConversations();
-   expect(await recovered.flush()).toEqual({sync:1});
+   expect(await recovered.flush()).toEqual({sync:1,inFlight:false});
    for(let page=0;page<10;page++) if(await recovered.sync()<100) break;
   } finally { vi.useRealTimers(); }
   // Wire evidence independent of how a duplicate error would be surfaced: the
@@ -896,7 +896,65 @@ describe("human messaging session delivery",()=>{
   expect(calls).toEqual([ID,second]);
   expect((await f.history.listOutbox()).filter(row=>row.accepted)).toHaveLength(2);
  });
- it.each([true,false])("does not resend a committed id after a lost reply (body available: %s)",async(available)=>{
+ it("sends a new submit while a pass is inside another conversation's send",async()=>{
+  const OTHER_CONV="00000000-0000-4000-8000-00000000000e";
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const sends:string[]=[];
+  let otherEntered!:()=>void, releaseOther!:()=>void;
+  const otherOnWire=new Promise<void>(resolve=>{otherEntered=resolve;});
+  const otherReply=new Promise<void>(resolve=>{releaseOther=resolve;});
+  const rpc:MessagingRpc=async(input)=>{
+   if(input.action==="HEAD") return emptyConversationHead(A,input.args.conversationId as string);
+   if(input.action==="CONVERSATION_SYNC") return emptyConversationRange(input.args.head);
+   if(input.action==="STATE_SYNC"||input.action==="SYNC") return [];
+   if(input.action!=="SEND") return null;
+   sends.push(input.args.messageId as string);
+   // The pass's own row reached the gateway and its reply has not arrived.
+   if(input.args.conversationId===OTHER_CONV){ otherEntered(); await otherReply; }
+   return input.args.messageId;
+  };
+  const session=createMessagingSession(scope,history,rpc);
+  const other={...message,id:mailbox(4),conversationId:OTHER_CONV,body:"Another thread"};
+  await session.send(other);
+  const pass=session.flush();
+  await otherOnWire;
+  await session.send(message);
+  const lane=session.sendNow(CONV,ID);
+  await settle(()=>sends.includes(ID));
+  // The pass's outgoing turn covers only its own claim. The person's send left
+  // on the wire while that pass was still waiting for an unrelated reply, so a
+  // read already in flight can no longer delay a SEND.
+  expect(sends).toEqual([other.id,ID]);
+  releaseOther();
+  await Promise.all([pass,lane]);
+ });
+ it("does not report a row another lane is sending as a failed pass",async()=>{
+  const f=await setup();
+  await f.session.send(message);
+  // Another lane of this account already took the durable claim, so this pass
+  // can neither claim the row nor settle it.
+  expect(await f.history.claimSubmitted(ID,true)).not.toBeNull();
+  await expect(f.session.flush()).resolves.toMatchObject({inFlight:true});
+  const rows=await f.history.listOutbox();
+  expect(rows[0]).toMatchObject({status:"SENDING"});
+  expect(rows[0]?.accepted).toBeUndefined();
+ });
+ it("reads only the sending conversation's boundary before the row is committed",async()=>{
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const epoch="b".repeat(64);
+  await history.cacheConversation({conversationId:CONV,peerId:B,mode:"CONNECTED",request:"NONE",requestEpoch:null,
+   epoch,ownBlocked:false,ownDeclined:false,ownHidden:false,revision:1});
+  const timeline:string[]=[];
+  const session=createMessagingSession(scope,recorded(history,timeline),async()=>null);
+  await session.send(message);
+  // One conversation by id, then the durable commit: no account-wide summary
+  // scan makes a send's cost grow with the rest of the history it holds.
+  expect(timeline).toEqual(["getConversationEpoch","enqueueOutgoing"]);
+  expect((await history.listOutbox())[0]?.expectedEpoch).toBe(epoch);
+ });
+
   vi.useFakeTimers({toFake:["Date"]}); vi.setSystemTime(1_000_000);
   const f=await setup();
   let committed=false;

@@ -80,8 +80,20 @@ function outgoingRetryAt(error: unknown, attempt: number): number | null {
   }
 }
 
+/**
+ * A row another lane already holds: its claim lease is a minute against a
+ * twenty-second exchange, so a live lease means that attempt is still in its own
+ * bounded window and will settle the row itself.
+ */
+function outgoingInFlight(row: OutboxEntry): boolean {
+  return row.status === "SENDING" && !row.accepted && (row.leaseUntil ?? 0) > Date.now();
+}
+
+/** A row no attempt is going to settle: a cooldown, or a lease that lapsed when
+ * its attempt died. Only these keep the caller's retry armed. */
 function outgoingNeedsWake(row: OutboxEntry): boolean {
-  return (row.status === "FAILED" && row.nextAttemptAt !== undefined) || (row.status === "SENDING" && !row.accepted);
+  return row.status === "FAILED" ? row.nextAttemptAt !== undefined
+    : row.status === "SENDING" && !row.accepted && !outgoingInFlight(row);
 }
 
 /**
@@ -120,7 +132,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
   mediaFactory?: MediaTransportFactory, admission?: (signal: AbortSignal) => Promise<void>) {
   const scope = Object.freeze({ accountId: uuid(identity.accountId), deviceId: uuid(identity.deviceId) });
   const controller = new AbortController();
-  let flushing: Promise<{ sync: number | null }> | null = null;
+  let flushing: Promise<{ sync: number | null; inFlight: boolean }> | null = null;
   let stateTail: Promise<unknown> = Promise.resolve();
   /**
    * The state one flush pass settled. Steps inside that same pass — the reconcile
@@ -227,12 +239,11 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     withMediaMutation(() => call(action, args));
   // The cached projection is the boundary the user saw when they acted. A send
   // or accept binds to it durably, so the server can refuse intent that outlived
-  // the request/connection it was composed in.
-  const observedEpoch = async (conversationId: string): Promise<string | undefined> => {
-    const summary = (await history.listConversations())
-      .find((row) => row.conversationId === conversationId);
-    return summary?.cachedProjection?.epoch;
-  };
+  // the request/connection it was composed in. One conversation is read by id:
+  // deriving that one epoch from the account-wide summary list would put every
+  // other conversation, message and outbox row on the commit's critical path.
+  const observedEpoch = (conversationId: string): Promise<string | undefined> =>
+    history.getConversationEpoch(conversationId);
   const syncState = (reusePassState = false): Promise<void> => {
     const pass = statePass;
     // A closed session is refused before anything is dispatched, settled or not.
@@ -615,8 +626,12 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
    * `null` when nothing was queued and therefore no mailbox read happened. A
    * caller that would otherwise run its own sync immediately after this pass uses
    * that to avoid repeating the read it just performed.
+   *
+   * `inFlight` says a row was left to a lane that is still attempting it. That is
+   * not this pass's failure, but the caller still has to keep its retry armed in
+   * case that attempt dies before its claim lease lapses.
    */
-  const flush = (): Promise<{ sync: number | null }> => {
+  const flush = (): Promise<{ sync: number | null; inFlight: boolean }> => {
     if (flushing) return flushing;
     const run = async () => {
       assertOpen();
@@ -624,7 +639,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       // the outbox and persist its echoes, so the caller's mailbox read is this
       // pass's state read: repeating it here was two round trips that always
       // returned the same unchanged page.
-      if (!(await history.listOutbox()).length) return { sync: null };
+      if (!(await history.listOutbox()).length) return { sync: null, inFlight: false };
       statePass = { synced: false };
       let settled: number | null = null;
       await syncState();
@@ -673,12 +688,16 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       // fetch: the caller's own read then waits for the next wake instead.
       const remaining = await history.listOutbox();
       if (remaining.length > 0) settled = await sync(undefined, true);
-      if (remaining.some(outgoingNeedsWake) && (await history.listOutbox()).some(outgoingNeedsWake)) {
-        // An early wake cancels the runtime's previous retry timer. Keep that
-        // scheduler armed without dispatching a row in cooldown or crash recovery.
-        throw new Error("Some messages could not send. Try again.");
-      }
-      return { sync: settled };
+      // A pass reports a row it could not send only when no attempt is going to
+      // settle it: a cooldown, or a claim lease that lapsed with the attempt that
+      // took it. A live lease belongs to a lane still inside its own bounded
+      // exchange — the submit lane no longer waits for this pass's turn — so that
+      // row is returned as in flight instead. An early wake cancels the runtime's
+      // previous retry timer, and the caller re-arms it from this flag without
+      // publishing a send that is on the wire as a send that failed.
+      const after = remaining.length > 0 ? await history.listOutbox() : remaining;
+      if (after.some(outgoingNeedsWake)) throw new Error("Some messages could not send. Try again.");
+      return { sync: settled, inFlight: after.some(outgoingInFlight) };
     };
     // The pass's state scope ends with it, on success or failure. `flushing`
     // stays set until here, so no second pass can own it.
@@ -701,6 +720,14 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
    * accepts, the row is marked accepted (still awaiting its authoritative echo),
    * so the bubble can stop saying "Sending…" without inventing a server identity.
    *
+   * That claim is also the whole turn. `claimSubmitted` takes the adapter's
+   * crash-recovery lease, which lasts a minute — far longer than this exchange's
+   * 20-second deadline plus the caller's grace — so no other lane can claim this
+   * row while the attempt is in flight. Taking the pass's outgoing lock as well
+   * would only queue the person's send behind a pass that is reconciling,
+   * refreshing or heart-beating: a read already on the wire must never delay the
+   * SEND.
+   *
    * `"queued"` says the lane has nothing to send but the row is still waiting:
    * the owner must ask its retry schedule for another attempt instead of letting
    * a durable send wait for an unrelated wake. `"done"` covers every row the
@@ -710,33 +737,31 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
   const sendNow = async (conversationId: string, messageId: string): Promise<"done" | "queued"> => {
     assertOpen();
     const conversation = uuid(conversationId), id = uuid(messageId);
-    return withOutgoingTurn(async (): Promise<"done" | "queued"> => {
-      // Retried/crash-recovered rows must reconcile before sending. The submit
-      // lane only moves a new row that is first in its conversation.
-      const claim = await history.claimSubmitted(id, true);
+    // Retried/crash-recovered rows must reconcile before sending. The submit
+    // lane only moves a new row that is first in its conversation.
+    const claim = await history.claimSubmitted(id, true);
+    assertOpen();
+    if (!claim) {
+      // A refused claim takes no lease, so the row is exactly as it was
+      // queued. Report that instead of returning silently: an earlier send in
+      // this conversation can hold the row behind it for far longer than the
+      // pass that follows this submit.
+      const queued = (await history.listOutbox()).some((row) => row.messageId === id
+        && !row.accepted && !row.parked && row.status !== "NEEDS_REVIEW");
       assertOpen();
-      if (!claim) {
-        // A refused claim takes no lease, so the row is exactly as it was
-        // queued. Report that instead of returning silently: an earlier send in
-        // this conversation can hold the row behind it for far longer than the
-        // pass that follows this submit.
-        const queued = (await history.listOutbox()).some((row) => row.messageId === id
-          && !row.accepted && !row.parked && row.status !== "NEEDS_REVIEW");
-        assertOpen();
-        return queued ? "queued" : "done";
-      }
-      const { attempt } = claim;
-      try {
-        const { kind, message, hasMedia } = await outbound(attempt);
-        if (message.conversationId !== conversation) throw new Error("Invalid messaging conversation");
-        const expectedHead = claim.checkpoint ?? await readHead(conversation, MESSAGING_SEND_DEADLINE_MS);
-        await dispatch(kind, message, hasMedia, attempt, expectedHead, claim.message);
-      } catch (error) {
-        return failAttempt(attempt, error);
-      }
-      await history.markOutgoingAccepted(attempt);
-      return "done";
-    });
+      return queued ? "queued" : "done";
+    }
+    const { attempt } = claim;
+    try {
+      const { kind, message, hasMedia } = await outbound(attempt);
+      if (message.conversationId !== conversation) throw new Error("Invalid messaging conversation");
+      const expectedHead = claim.checkpoint ?? await readHead(conversation, MESSAGING_SEND_DEADLINE_MS);
+      await dispatch(kind, message, hasMedia, attempt, expectedHead, claim.message);
+    } catch (error) {
+      return failAttempt(attempt, error);
+    }
+    await history.markOutgoingAccepted(attempt);
+    return "done";
   };
 
   const flushMedia = (): Promise<void> => {

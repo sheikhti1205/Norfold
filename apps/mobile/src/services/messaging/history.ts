@@ -294,6 +294,11 @@ export interface MessagingHistory {
   listMessages(conversationId: string): Promise<StoredHumanMessage[]>;
   /** Local inbox remains enumerable offline, including cached relationship rows. */
   listConversations(): Promise<ConversationSummary[]>;
+  /** The relationship boundary this device last cached for one conversation.
+   * A send binds to it before it can be committed, so it is a targeted read:
+   * deriving one epoch from `listConversations` puts an account-wide scan (all
+   * conversations, messages and outbox rows) on the commit's critical path. */
+  getConversationEpoch(conversationId: string): Promise<string | undefined>;
   cacheConversation(projection: ConversationProjection): Promise<void>;
   /** Local reading is independent of whether public read receipts are enabled. */
   markConversationRead(conversationId: string, throughSequence: number): Promise<void>;

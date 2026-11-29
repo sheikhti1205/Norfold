@@ -1346,6 +1346,9 @@ describe("relationship-boundary retry (web)", () => {
     await store.cacheConversation(legacy);
     await store.cacheConversation({ ...legacy, epoch: EPOCH_A });
     expect((await store.listConversations())[0]?.cachedProjection?.epoch).toBe(EPOCH_A);
+    // The submit path reads this one boundary by id instead of that whole list.
+    expect(await store.getConversationEpoch(CONVERSATION)).toBe(EPOCH_A);
+    expect(await store.getConversationEpoch(SECOND)).toBeUndefined();
     await expect(store.cacheConversation({ ...legacy, epoch: EPOCH_B }))
       .rejects.toThrow("Conversation revision conflict");
   });

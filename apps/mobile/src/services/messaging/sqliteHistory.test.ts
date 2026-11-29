@@ -2459,6 +2459,9 @@ describe("relationship-boundary retry", () => {
     // the pre-R4 cache: that single upgrade is not a conflict.
     await history.cacheConversation({ ...legacy, epoch: EPOCH_A });
     expect((await history.listConversations())[0]?.cachedProjection?.epoch).toBe(EPOCH_A);
+    // The submit path reads this one boundary by id instead of that whole list.
+    expect(await history.getConversationEpoch(CONVERSATION)).toBe(EPOCH_A);
+    expect(await history.getConversationEpoch(MESSAGE)).toBeUndefined();
     await expect(history.cacheConversation({ ...legacy, epoch: EPOCH_B }))
       .rejects.toThrow("Conversation revision conflict");
     await history.close();

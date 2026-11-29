@@ -823,6 +823,26 @@ export async function openSqliteMessagingHistory(
       (await driver.all<MessageRow>(S.listInboxMessages)).map(toStored), await listOutbox());
   }
 
+  /**
+   * One conversation's cached boundary, read without the account-wide scan
+   * `listConversations` performs. A submit reads this before its durable commit,
+   * so the cost of a send must not grow with the rest of the account's history.
+   */
+  async function getConversationEpoch(conversationId: string): Promise<string | undefined> {
+    const id = uuid(conversationId);
+    await assertOpen();
+    const row = (await driver.all<StateRow>(S.getConversationState, [id]))[0];
+    if (!row?.peerId) return undefined;
+    const state = localState(row);
+    // The same eligibility and integrity checks `summarizeConversations`
+    // applies: a state without its immutable peer is not a conversation this
+    // device can name, and a projection must describe the state it sits on.
+    if (state.peerId === scope.accountId) throw new Error("Conversation peer scope mismatch");
+    if (state.projection && (state.projection.conversationId !== state.conversationId
+      || state.projection.peerId !== state.peerId)) throw new Error("Conversation projection scope mismatch");
+    return state.projection?.epoch;
+  }
+
   async function cacheConversation(input: ConversationProjection): Promise<void> {
     const projection = copyConversationProjection(input);
     await assertOpen();
@@ -2068,7 +2088,8 @@ export async function openSqliteMessagingHistory(
     clearMedia: serial(clearMedia), purgeHistory: serial(purgeHistory, true),
     enqueueOutgoing: serial(enqueueOutgoing), getMessage: serial(getMessage),
     listMessages: serial(listMessages), listOutbox: serial(listOutbox),
-    listConversations: serial(listConversations), cacheConversation: serial(cacheConversation),
+    listConversations: serial(listConversations), getConversationEpoch: serial(getConversationEpoch),
+    cacheConversation: serial(cacheConversation),
     markConversationRead: serial(markConversationRead), saveMessageReadFact: serial(saveMessageReadFact),
     getStateCursor: serial(getStateCursor), applyStateChange: serial(applyStateChange),
     getUnsentHold: serial(getUnsentHold), listUnsentHolds: serial(listUnsentHolds),
