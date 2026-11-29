@@ -153,7 +153,7 @@ begin
   raise exception 'FOLLOW response is missing a key: %',v_page; end if;
  -- The head is the server's observation, not a caller-supplied target: it is
  -- exactly what HEAD reports at this moment.
- if (v_page->'head'-'serverTime') is distinct from (v_head-'serverTime') then
+ if ((v_page->'head')-'serverTime') is distinct from (v_head-'serverTime') then
   raise exception 'FOLLOW head is not the HEAD observation: % vs %',v_page->'head',v_head; end if;
  if (v_page->'head'->>'accountId') is distinct from pg_temp.follow_id(1)
   or (v_page->'head'->>'conversationId') is distinct from pg_temp.follow_id(99) then
