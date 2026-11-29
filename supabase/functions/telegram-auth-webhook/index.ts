@@ -1,7 +1,7 @@
 /** Telegram webhook. Deploy with --no-verify-jwt; Telegram authenticates with
  * TELEGRAM_WEBHOOK_SECRET. TELEGRAM_BOT_TOKEN is used only to send replies.
  * SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are injected by the runtime. */
-import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.116.0";
 import {
   handleUpdate,
   SHARE_CONTACT_LABEL,

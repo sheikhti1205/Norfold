@@ -40,7 +40,7 @@
  * dependency-injected for unit tests: `deno test supabase/functions/delete-account/`.
  */
 import { createAdminClient } from "npm:@supabase/server@1.6.0/core";
-import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.116.0";
 
 const STORAGE_PAGE_SIZE = 1000;
 

@@ -1,5 +1,5 @@
 import { assertEquals, assert } from "jsr:@std/assert";
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.116.0";
 import { deletionClients, handleDelete } from "./index.ts";
 
 const uid = "11111111-1111-4111-8111-111111111111";
