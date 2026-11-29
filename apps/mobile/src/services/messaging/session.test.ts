@@ -832,17 +832,33 @@ describe("human messaging session delivery",()=>{
   const SECOND=mailbox(2);
   const actions:string[]=[];
   const start=emptyConversationHead(A,CONV);
-  const head={...start,revision:2,position:2,messageHead:2};
+  // A page is only partial when the server's own cap stops it, so the head has
+  // to be more than one page ahead: 102 positions put positions 1..100 in the
+  // follow page and leave 101..102 for the ordinary continuation.
+  const head={...start,revision:2,position:102,messageHead:102};
   const first:MailboxEnvelope={...scope,mailboxId:MAIL,position:1,event:{kind:"TEXT",eventId:ID,sequence:1,message}};
-  const second:MailboxEnvelope={...scope,mailboxId:mailbox(3),position:2,event:{kind:"TEXT",eventId:SECOND,sequence:2,
+  const second:MailboxEnvelope={...scope,mailboxId:mailbox(3),position:102,event:{kind:"TEXT",eventId:SECOND,sequence:2,
    message:{...message,id:SECOND,body:"Second"}}};
+  // Only two positions carry a body this mailbox can hold; the rest are the
+  // honest UNAVAILABLE rows a page over other installations' publications has.
+  const row=(position:number)=>{
+   const envelope=position===1?first:position===102?second:null;
+   if(envelope) return {kind:"MESSAGE",position,sourceId:envelope.event.eventId,messageId:envelope.event.message.id,
+    publishedAt:900,envelope};
+   const source=`00000000-0000-4000-8000-${(9000+position).toString(16).padStart(12,"0")}`;
+   return {kind:"MESSAGE",position,sourceId:source,messageId:source,publishedAt:900,disposition:"UNAVAILABLE"};
+  };
+  const page=(after:number,through:number)=>Array.from({length:through-after},(_,index)=>row(after+index+1));
   const rpc:MessagingRpc=async(input)=>{
    actions.push(input.action);
    if(input.action==="HEAD") return start;
-   if(input.action==="CONVERSATION_SYNC") return {head,afterPosition:input.args.afterPosition as number,throughPosition:2,
-    entries:[{kind:"MESSAGE",position:2,sourceId:SECOND,messageId:SECOND,publishedAt:900,envelope:second}]};
-   if(input.action==="CONVERSATION_FOLLOW") return {head,afterPosition:0,throughPosition:1,hasMore:true,
-    entries:[{kind:"MESSAGE",position:1,sourceId:ID,messageId:ID,publishedAt:900,envelope:first}]};
+   if(input.action==="CONVERSATION_SYNC"){
+    const after=input.args.afterPosition as number, target=input.args.head as {position:number};
+    return {head:target,afterPosition:after,throughPosition:Math.min(target.position,after+100),
+     entries:page(after,Math.min(target.position,after+100))};
+   }
+   if(input.action==="CONVERSATION_FOLLOW") return {head,afterPosition:0,throughPosition:100,hasMore:true,
+    entries:page(0,100)};
    if(input.action==="STATE_SYNC") return [];
    return null;
   };
@@ -855,7 +871,7 @@ describe("human messaging session delivery",()=>{
   expect(actions).toEqual(["CONVERSATION_FOLLOW","CONVERSATION_SYNC"]);
   expect((await history.getMessage(ID))?.server).toEqual({eventId:ID,sequence:1});
   expect((await history.getMessage(SECOND))?.server).toEqual({eventId:SECOND,sequence:2});
-  expect(await history.getConversationCheckpoint(CONV)).toMatchObject({position:2,revision:2});
+  expect(await history.getConversationCheckpoint(CONV)).toMatchObject({position:102,revision:2});
  });
  it.each([
   {label:"a page that skips a position",page:(head:unknown)=>({head,afterPosition:0,throughPosition:2,hasMore:false,

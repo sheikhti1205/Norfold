@@ -1598,8 +1598,10 @@ describe("foreground fast path", () => {
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
     // The watched pass is still doing its own mailbox and media work; wait for
-    // its last call so the hint meets a settled owner.
+    // its media sweep, then for the terminal frame that follows it, so the hint
+    // meets a settled owner instead of interleaving with that pass's tail.
     await vi.waitFor(() => expect(requestLog).toContain("delivery"), { timeout: 3000 });
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
     await new Promise((resolve) => setTimeout(resolve, 0));
     const history = boundary.handles.at(-1)!.history;
     expect(await history.getConversationCheckpoint(CONV)).not.toBeNull();
@@ -1756,7 +1758,15 @@ describe("foreground fast path", () => {
   it("paints a hinted conversation before the pass's outbox and media work when it is not the open thread", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    // The follow starts from a position this installation already applied, so the
+    // thread is opened once and closed again to commit that checkpoint. The hint
+    // below still names a conversation that is not the open one.
+    const warm = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
     await new Promise((resolve) => setTimeout(resolve, 0));
+    warm();
+    expect(await boundary.handles.at(-1)!.history.getConversationCheckpoint(CONV)).not.toBeNull();
     requestLog.length = 0;
     headPosition = 1; headRevision = 2;
     rangeMail.set(1, prefixBody(2, "Peer reply"));
@@ -1787,7 +1797,15 @@ describe("foreground fast path", () => {
   it("paints a hinted thread while the running pass is parked in media work", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    // A follow starts from an applied position: open and close the thread once so
+    // that checkpoint exists before the park, while the hinted conversation is
+    // still not the open one.
+    const warm = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
     await new Promise((resolve) => setTimeout(resolve, 0));
+    warm();
+    expect(await boundary.handles.at(-1)!.history.getConversationCheckpoint(CONV)).not.toBeNull();
     // An inbound photo parks the next full pass in its download sweep. That pass
     // has already finished its own state and thread reads, so the parked state
     // is exactly "waiting on unrelated work".
