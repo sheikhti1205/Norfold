@@ -419,8 +419,15 @@ export async function startPushNotifications(owner: {
     ++generation;
     prepared = false;
     wakeFloors.clear();
-    openedChats.clear();
-    if (previous !== null) activeConversation = null;
+    // A real switch forgets what was open under the previous session, so the
+    // next account's reader has to open the thread for themselves. The first
+    // bind is not a switch: the route may have been reported before the app had
+    // any account, and that report is this reader's opening of the screen they
+    // are still looking at when the account arrives.
+    if (previous !== null) {
+      openedChats.clear();
+      activeConversation = null;
+    }
   }
   const epoch = generation;
   accountId = owner.accountId;
