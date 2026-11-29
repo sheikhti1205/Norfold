@@ -69,6 +69,8 @@ let authSession: string | null, enrollmentGate: ReturnType<typeof deferred> | nu
 let enrollmentCalls: string[], challenges: Map<string, Record<string, unknown>>;
 let peerCalls: Array<{action: string; args: Record<string, unknown>}>;
 let receiptGate: ReturnType<typeof deferred> | null, receiptEntered: ReturnType<typeof deferred> | null;
+/** Parks any state read, so a test can hold a whole pass before its reconcile. */
+let stateSyncGate: ReturnType<typeof deferred> | null;
 
 async function waitForState(predicate: (state: ReturnType<typeof runtime.getMessagingRuntimeSnapshot>) => boolean) {
   if (predicate(runtime.getMessagingRuntimeSnapshot())) return;
@@ -90,7 +92,7 @@ beforeEach(async () => {
   vi.resetModules(); boundary.handles = []; account = A; online = true; uploadFails = false;
   chatHints.handlers.clear();
   authSession = id(11); enrollmentGate = null; enrollmentCalls = []; challenges = new Map();
-  peerCalls=[]; receiptGate = null; receiptEntered = null;
+  peerCalls=[]; receiptGate = null; receiptEntered = null; stateSyncGate = null;
   headPosition = 0; headRevision = 1; headState = 0; rangeGate = null; rangeEntered = null;
   rangeMail = new Map(); rangeMalformedOnce = false;
   requestLog = []; mail = []; remote = new Map(); acked = new Set(); deliveryGate = null;
@@ -195,7 +197,7 @@ beforeEach(async () => {
       }
       if (action === "REGISTER" || action === "STATE_ACK") return Response.json(null);
       if (action === "DELETE_FOR_ME" || action === "UNSEND") return Response.json(fields.messageId);
-      if (action === "STATE_SYNC") return Response.json([]);
+      if (action === "STATE_SYNC") { if (stateSyncGate) await stateSyncGate.promise; return Response.json([]); }
       if (action === "VIEWS") return Response.json([{ conversationId: CONV, peerId: account === A ? B : A,
         mode: connected ? "CONNECTED" : "REQUEST", request: "NONE", requestEpoch: null, ownBlocked: false,
          ownHidden: false, ownDeclined: false, ownMuted: muted.get(account) ?? false,
@@ -256,7 +258,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   runtime.clearMessagingRuntime(); deliveryGate?.resolve(); mutationGate?.resolve(); rangeGate?.resolve(); enrollmentGate?.resolve();
-  receiptGate?.resolve();
+  receiptGate?.resolve(); stateSyncGate?.resolve();
   await Promise.all(boundary.handles.map((handle) => handle.close()));
   vi.unstubAllGlobals(); vi.restoreAllMocks();
 });
@@ -1009,6 +1011,61 @@ describe("foreground fast path", () => {
     await vi.waitFor(async () =>
       expect((await runtime.readMessagingThreadState(A, CONV)).outbox).toEqual([]), { timeout: 3000 });
     expect(requestLog).toContain("SYNC");
+    detach();
+  });
+  it("puts the submit's SEND on the wire while the local publish read is still held", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    // That mount pass still owes its own mailbox read and media sweep.
+    await vi.waitFor(() => expect(requestLog).toContain("delivery"), { timeout: 3000 });
+    const history = boundary.handles[0]!.history;
+    const enqueue = history.enqueueOutgoing.bind(history), list = history.listConversations.bind(history);
+    const readHeld = deferred(), releaseRead = deferred();
+    vi.spyOn(history, "enqueueOutgoing").mockImplementation(async (...args) => {
+      await enqueue(...args);
+      // The first view read after this row is durable is the publish it makes.
+      vi.spyOn(history, "listConversations").mockImplementationOnce(async () => {
+        readHeld.resolve(); await releaseRead.promise; return list();
+      });
+    });
+    const sending = runtime.sendMessagingText(A, CONV, B, "wire first");
+    await readHeld.promise;
+    // The person's own send is already accepted: it did not queue behind the
+    // durable read that only publishes the row for display.
+    expect(sent.map((fields) => fields.body)).toEqual(["wire first"]);
+    releaseRead.resolve();
+    await expect(sending).resolves.toEqual(expect.any(String));
+  });
+  it("publishes the sender's settlement on the send acknowledgement, not on a later pass", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    // That pass still owes its own mailbox read and media sweep; its delivery
+    // probe is the last call it makes, so starting from here begins settled.
+    await vi.waitFor(() => expect(requestLog).toContain("delivery"), { timeout: 3000 });
+    // The screen reads this thread; the same cached frame is what a test reads.
+    await runtime.readMessagingThreadState(A, CONV);
+    requestLog.length = 0;
+    // Every pass that follows the submit is parked before its first state read,
+    // so no later pass can be what carries the settled row to the reader.
+    stateSyncGate = deferred();
+    try {
+      await expect(runtime.sendMessagingText(A, CONV, B, "settle on the ack"))
+        .resolves.toEqual(expect.any(String));
+      // One attempt on the wire: the head this device already applied was enough,
+      // so nothing read the live head or repeated the same message first.
+      expect(sent.map((fields) => fields.body)).toEqual(["settle on the ack"]);
+      expect(requestLog).not.toContain("HEAD");
+      // The durable row is settled, and the frame the composer reads says so.
+      expect((await runtime.readMessagingThreadState(A, CONV)).outbox)
+        .toEqual([expect.objectContaining({ status: "SENDING", accepted: true })]);
+      expect(runtime.getCachedMessagingThreadState(A, CONV)?.outbox)
+        .toEqual([expect.objectContaining({ status: "SENDING", accepted: true })]);
+    } finally { stateSyncGate?.resolve(); stateSyncGate = null; }
+    // The pass that was parked still settles the authoritative echo afterwards.
+    await vi.waitFor(async () =>
+      expect((await runtime.readMessagingThreadState(A, CONV)).outbox).toEqual([]), { timeout: 3000 });
     detach();
   });
   it("dispatches a submit while a refresh pass is still running", async () => {

@@ -946,20 +946,28 @@ export async function sendMessagingText(accountId: string, conversationId: strin
   if (current === owner && owner.generation === generation && desiredAccount === owner.handle.scope.accountId) {
     try { onAdmitted?.(); } catch { /* presentation only; the row is committed */ }
   }
+  // The lane's outcome is awaited before any reload below, because every history
+  // read this caller makes is queued on the same durable turn as the lane's
+  // claim: a publish issued here would sit in front of that claim and of the SEND
+  // it leads to. The composer's optimistic bubble already covers the moment the
+  // lane takes, and no lane is dispatched while offline, so a queued row is still
+  // published immediately.
+  const outcome = await dispatched;
   try {
     assertOwner(owner);
-    await reload(owner); // Queued send appears without waiting for connectivity.
+    // One publish settles whatever the lane reported: a queued row appears as the
+    // durable queued row, and an accepted one as accepted on its own
+    // acknowledgement. "Sending…" must not outlast that acceptance while a pass —
+    // which can be superseded, parked behind another one, or abandoned — decides
+    // when to reload.
+    await reload(owner);
   } catch {
-    // The row is durable either way; a lane that could not send it still owes
-    // the retry this submit would have armed below.
-    void dispatched.then(() => retryQueuedSubmit(owner, id), () => undefined);
+    // The row is durable either way; a lane that could not send it still owes the
+    // retry this submit would have armed below.
+    if (outcome === "queued" && current === owner && owner.generation === generation) retryQueuedSubmit(owner, id);
     if (current === owner && owner.generation === generation) void requestRefresh(owner, "fast", conversation);
     return { id, viewStale: true };
   }
-  // The submit's SEND settles before the pass starts: it must be the first
-  // request this send makes, and the pass's flush must see its lease instead of
-  // racing a second attempt at the same row.
-  const outcome = await dispatched;
   // Settle this send and the peer's echo in the conversation that already named
   // itself: a targeted fast pass reconciles that thread instead of rescanning
   // every projection. Projections/media stay on full passes.
