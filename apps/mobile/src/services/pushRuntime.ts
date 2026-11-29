@@ -22,12 +22,49 @@ const wakeFloors = new Map<string, { conversationId: string; floor: number }>();
  *  A push that lands while it is set belongs to a thread the app has on screen. */
 let activeConversation: string | null = null;
 
+/** The conversation this process actually opened while the app was foreground.
+ *  Being on a chat's route is not the same as opening it: an app brought
+ *  forward still reports the route it was backgrounded on, and that must never
+ *  authorize a dismissal. Only a route change into the chat (or a notification
+ *  tap) sets this, and a resume clears it. */
+let openedConversation: string | null = null;
+
 let capturingFloors = false;
+
+/** The visible WebView is the only place a notification can be judged "seen".
+ *  A host without a document (unit tests, web) has no background state. */
+function chatForeground(): boolean {
+  return typeof document === "undefined" || document.visibilityState !== "hidden";
+}
+
+let watchingVisibility = false;
+
+/**
+ * Coming back to the app is not opening the chat it was left on.
+ *
+ * A resume shows the very thread the app was hidden on, so the router reports no
+ * change and the read that follows is indistinguishable from the read after an
+ * opening. The transition itself is therefore observed here: whatever was opened
+ * is closed the moment the app stops being the visible screen, and only a new
+ * navigation - or the wake's own tap - re-authorizes a dismissal. The screen's
+ * own resume hook cannot carry this alone, because it may still be loading when
+ * the app comes forward.
+ */
+function watchVisibility(): void {
+  if (watchingVisibility || typeof document === "undefined"
+    || typeof document.addEventListener !== "function") return;
+  watchingVisibility = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") openedConversation = null;
+  });
+}
 
 export const CHAT_PUSH_BOUND_EVENT = "findback:chat-push-bound";
 
 export function resetChatWakeFloorsForTests(): void {
   wakeFloors.clear();
+  activeConversation = null;
+  openedConversation = null;
 }
 
 function chatWake(account: string): void {
@@ -41,8 +78,13 @@ function chatWake(account: string): void {
   }).catch(() => {});
 }
 
-/** `/chats/<conversationId>` is the only route that can be read. */
+/** `/chats/<conversationId>` is the only route with a readable thread. */
 const CHAT_ROUTE = /^\/chats\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+/** The conversation a router path shows, or null when it shows another screen. */
+export function chatConversationFromPath(pathname: string): string | null {
+  return CHAT_ROUTE.exec(pathname)?.[1] ?? null;
+}
 
 /**
  * The one route report for native chat presentation. Native cannot read the
@@ -51,13 +93,19 @@ const CHAT_ROUTE = /^\/chats\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
  * makes it a no-op off-native; a rejected report just leaves native on "no
  * specific screen", which presents the notification instead of hiding it.
  *
- * Entering a conversation is also the last moment before its read is marked, so
- * the wake positions for that conversation are captured here.
+ * A route *change* into the conversation is the opening that authorizes its
+ * dismissal; a re-report of the same route (every resume) authorizes nothing.
+ * Entering is also the last moment before its read is marked, so the wake
+ * positions for that conversation are captured here.
  */
 export async function reportActiveRoute(route: string): Promise<void> {
-  try { await adapter.setActiveRoute?.(route); } catch { /* presence is an enhancement */ }
+  watchVisibility();
+  const previous = activeConversation;
   const conversationId = CHAT_ROUTE.exec(route)?.[1] ?? null;
   activeConversation = conversationId;
+  if (!conversationId || !chatForeground()) openedConversation = null;
+  else if (conversationId !== previous) openedConversation = conversationId;
+  try { await adapter.setActiveRoute?.(route); } catch { /* presence is an enhancement */ }
   if (conversationId && accountId) await captureChatWakeFloors(accountId, conversationId);
 }
 
@@ -126,6 +174,10 @@ async function captureChatWakeFloors(account: string, conversationId: string): P
  * pending records nothing and leaves an earlier capture in place.
  */
 export async function captureChatWakeFloorsOnResume(account: string, conversationId: string): Promise<void> {
+  // A resume is not an opening. Bringing the app forward must never clear a
+  // notification for a chat that was already on screen before it was hidden;
+  // only the navigation that follows a real opening re-authorizes it.
+  openedConversation = null;
   if (account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
   await captureChatWakeFloors(account, conversationId);
 }
@@ -170,7 +222,17 @@ export async function reportConversationRead(
   if (account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
   const epoch = generation;
   const current = () => epoch === generation && account === accountId && ownerCurrent?.() && binding.isReady(account);
+  // Only a chat the reader has open AND is looking at may clear its own
+  // notifications: foreground, the router's own thread, and an actual opening.
+  // A background read pass, a read of another conversation, or a bring-forward
+  // still commits, but names no wake.
+  const onScreen = () => activeConversation === conversationId
+    && openedConversation === conversationId && chatForeground();
   try {
+    if (!onScreen()) {
+      try { await commitCompleted(); } catch { /* the caller's read is its own */ }
+      return;
+    }
     const arrivals = await adapter.listChatNotifications?.(account, conversationId) ?? [];
     if (!current()) return;
     const listed = arrivals.filter((entry) => entry.conversationId === conversationId);
@@ -205,6 +267,9 @@ export async function reportConversationRead(
     if (!current() || !anchored) return;
     const after = await localMessages(account, conversationId);
     if (!after || !current()) return;
+    // The reader can leave the screen or background the app while the commit
+    // runs; either one revokes this dismissal without undoing the read.
+    if (!onScreen()) return;
     const floors = new Map<string, number>();
     for (const entry of listed) {
       const seen = wakeFloors.get(entry.notificationId);
@@ -226,7 +291,9 @@ export async function takeChatPushTap(account: string) {
   if (epoch !== generation || accountId !== account || !ownerCurrent?.() || !binding.isReady(account)) return null;
   if (!result || result.recipientId !== account) return null;
   // The tap is consumed before the handler navigates, so this is the last state
-  // the conversation stands at before the screen it opens marks the read.
+  // the conversation stands at before the screen it opens marks the read. A tap
+  // is an explicit opening of that conversation.
+  openedConversation = result.conversationId;
   await captureChatWakeFloors(account, result.conversationId);
   chatWake(account);
   return result;
@@ -253,9 +320,16 @@ export function pushController(): PushController {
 export async function startPushNotifications(owner: {
   accountId: string; sessionId: string | null; isCurrent: () => boolean; prepare: () => Promise<void>;
 }): Promise<void> {
+  watchVisibility();
   const previous = accountId;
   const changed = previous !== owner.accountId || sessionId !== owner.sessionId;
-  if (changed) { ++generation; prepared = false; wakeFloors.clear(); if (previous !== null) activeConversation = null; }
+  if (changed) {
+    ++generation;
+    prepared = false;
+    wakeFloors.clear();
+    openedConversation = null;
+    if (previous !== null) activeConversation = null;
+  }
   const epoch = generation;
   accountId = owner.accountId;
   sessionId = owner.sessionId;
@@ -302,6 +376,7 @@ export async function stopPushNotifications(): Promise<void> {
   ownerCurrent = () => false;
   wakeFloors.clear();
   activeConversation = null;
+  openedConversation = null;
   const cleared = binding.set(null, () => true);
   const stopped = pushController().stop();
   try {
