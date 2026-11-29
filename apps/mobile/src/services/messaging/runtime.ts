@@ -489,17 +489,12 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
     try {
       assertOwner(owner);
       if (run === "full") publish({ ...snapshot, currentProjections: null });
-      // A wake is the first evidence of a new row, so the optional peer repair
-      // for the open thread starts here, beside the server reads, instead of
-      // waiting for the peer scheduler's tick. A body this device's mailbox
-      // cannot carry (a same-account sender's other installation) then arrives
-      // while the state replay runs; the peer import applies behind that same
-      // replay (`beforeImport` → `syncState`), so this overlaps transport, never
-      // ordering. Scoped to the open thread: a wake that names another
-      // conversation leaves this one untouched.
-      const openThreadId = owner.activeThread?.conversationId;
-      if (run === "fast" && openThreadId !== undefined
-        && (target === undefined || target === openThreadId)) owner.peers?.repair(openThreadId);
+      // Peer content is asked for only once the pass knows something is
+      // missing. Looking on every wake cost a PENDING/DISCOVER round trip in
+      // front of the paint even when this mailbox already carried the body
+      // (the ordinary different-account delivery), so the earlier unconditional
+      // look moved to `repairMissingPeerContent` after the reconcile has named
+      // the exact missing positions.
       // Projections come from different owners per mode: a full pass refetches
       // the whole account, an untargeted fast pass refetches views (pins, mute
       // and request state only change through a view), and a targeted fast pass
@@ -541,14 +536,20 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
         // Identity, not just the id: a thread switched during the read must not
         // receive a late gate.
         const thread = owner.activeThread?.conversationId === early ? owner.activeThread : null;
+        // The durable rows are painted first and acknowledged after, under this
+        // pass's own bound: the checkpoint already covers them and a lost ACK is
+        // redelivered, so the reader never waits on a round trip it does not
+        // need. Assigned as soon as the reconcile returns so a later failure in
+        // this branch still settles the receipts that were committed.
+        let settleAcks: (() => Promise<void>) | undefined;
         try {
-          await owner.session.reconcileConversation(early);
+          const reconciled = await owner.session.reconcileConversation(early, undefined, false, undefined, true);
+          settleAcks = reconciled.settleAcks;
           assertOwner(owner);
           // The server has now named any position whose body this mailbox did
-          // not carry. The repair started above may have looked before that peer
-          // offered, so ask again once the exact missing set is durable. Only
-          // for the open thread: a wake naming another conversation must not
-          // fetch or paint this one.
+          // not carry, so this is the first moment the peer layer can be asked
+          // for something real instead of on every wake. Only the open thread: a
+          // wake naming another conversation must not fetch or paint this one.
           if (early === owner.activeThread?.conversationId) await repairMissingPeerContent(owner);
           // The reconciled rows are durable now. Hand them to the reader before
           // this pass does unrelated outbox/media work, but only under the
@@ -581,6 +582,8 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
           // this pass finish, then ask for the authoritative full pass.
           if (current !== owner || owner.generation !== generation) throw error;
           owner.pendingRefresh = ticketFor("full");
+        } finally {
+          await settleAcks?.().catch(() => undefined);
         }
       }
       // Open/reconnect compare the active thread before pending SEND admission.

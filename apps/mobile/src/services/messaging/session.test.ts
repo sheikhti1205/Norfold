@@ -283,10 +283,13 @@ describe("human messaging session delivery",()=>{
   await session.send(message);
   actions.length=0;
   await session.flush();
-  // The ACK the pass owed for its own applied state, then one state page, one
-  // HEAD, the SEND and the echo page. Four state reads would re-ACK the same
-  // cursor and re-fetch the same unchanged page for each of those steps.
-  expect(actions.slice(0,3)).toEqual(["STATE_ACK","STATE_SYNC","HEAD"]);
+  // The ACK the pass owed for its own applied state, one state page and one HEAD
+  // in front of the SEND, then the echo page. The ACK acknowledges a cursor
+  // already applied, so it runs beside the state page rather than in front of
+  // it; the page and head are independent reads issued together. Four state
+  // reads would re-ACK the same cursor and re-fetch the same unchanged page for
+  // each of those steps.
+  expect([...actions.slice(0,3)].sort()).toEqual(["HEAD","STATE_ACK","STATE_SYNC"]);
   expect(actions.filter(action=>action==="STATE_ACK")).toHaveLength(1);
   expect(actions.filter(action=>action==="STATE_SYNC")).toHaveLength(1);
   expect(actions.filter(action=>action==="HEAD")).toHaveLength(1);

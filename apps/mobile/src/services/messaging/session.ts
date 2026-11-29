@@ -325,33 +325,52 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       // The pass may have settled state while this call waited for the tail.
       if (reusePassState && pass?.synced) return;
       let cursor = await history.getStateCursor();
-      // Retry an ACK lost after a prior local commit. Server ACK state is never
-      // used to skip local application after reinstall/lost history.
-      if (cursor) await call("STATE_ACK", { ...cursor }, signal);
-      for (let page = 0; page < 100; page++) {
-        const response = await call("STATE_SYNC", { afterSequence: cursor?.sequence ?? 0 }, signal);
-        if (!Array.isArray(response) || response.length > 100) throw new Error("Invalid messaging state batch");
-        const envelopes = response.map((entry) => copyStateEnvelope(object(entry) as unknown as StateChangeEnvelope, scope));
-        let previous = cursor?.sequence ?? 0;
-        for (const envelope of envelopes) {
-          if (envelope.change.sequence <= previous) throw new Error("Invalid messaging state order");
-          previous = envelope.change.sequence;
+      // Retry an ACK lost after a prior local commit. It acknowledges a cursor
+      // already applied, so it does not gate the page below: it runs beside the
+      // read instead of in front of it. The server keeps the greatest
+      // acknowledged sequence, so a page ACK that overtakes it is safe.
+      const retried = cursor ? call("STATE_ACK", { ...cursor }, signal) : null;
+      const observed = retried ? retried.then(() => null, (failure: unknown) => failure) : null;
+      let acknowledged = false;
+      try {
+        for (let page = 0; page < 100; page++) {
+          const response = await call("STATE_SYNC", { afterSequence: cursor?.sequence ?? 0 }, signal);
+          if (!Array.isArray(response) || response.length > 100) throw new Error("Invalid messaging state batch");
+          const envelopes = response.map((entry) => copyStateEnvelope(object(entry) as unknown as StateChangeEnvelope, scope));
+          let previous = cursor?.sequence ?? 0;
+          for (const envelope of envelopes) {
+            if (envelope.change.sequence <= previous) throw new Error("Invalid messaging state order");
+            previous = envelope.change.sequence;
+          }
+          let latest = cursor;
+          for (const envelope of envelopes) {
+            assertOpen();
+            latest = await history.applyStateChange(envelope);
+            assertOpen();
+          }
+          cursor = latest;
+          // One acknowledgement for the page: the server keeps only the greatest
+          // sequence, every row above was applied durably first, and a lost ACK is
+          // replayed idempotently. Per-envelope ACKs made one page N round trips.
+          if (envelopes.length && cursor) { await call("STATE_ACK", { ...cursor }, signal); acknowledged = true; }
+          if (envelopes.length < 100) {
+            // A failed lost-ACK retry is this pass's failure only when no page ACK
+            // above already covered that sequence. When one did, the retry keeps
+            // running under its own bound and needs no further wait.
+            if (observed && !acknowledged) {
+              const failure = await observed;
+              if (failure) throw failure;
+            }
+            if (pass) pass.synced = true;
+            return;
+          }
         }
-        for (const envelope of envelopes) {
-          assertOpen();
-          cursor = await history.applyStateChange(envelope);
-          assertOpen();
-        }
-        // One acknowledgement for the page: the server keeps only the greatest
-        // sequence, every row above was applied durably first, and a lost ACK is
-        // replayed idempotently. Per-envelope ACKs made one page N round trips.
-        if (envelopes.length && cursor) await call("STATE_ACK", { ...cursor }, signal);
-        if (envelopes.length < 100) {
-          if (pass) pass.synced = true;
-          return;
-        }
+        throw new Error("Message state sync is incomplete. Try again.");
+      } catch (error) {
+        // The parallel retry is already observed; never leave it floating.
+        if (observed) await observed;
+        throw error;
       }
-      throw new Error("Message state sync is incomplete. Try again.");
     };
     const next = stateTail.then(run);
     stateTail = next.catch(() => undefined);
@@ -389,22 +408,40 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     return head;
   };
   const reconcileConversation = async (conversationId: string, onGate?: (gate: ConversationGate) => void,
-    reusePassState = false, signal?: AbortSignal) => {
+    reusePassState = false, signal?: AbortSignal, deferAcks = false):
+    Promise<{ head: ConversationHead; settleAcks: () => Promise<void> }> => {
     const id = uuid(conversationId);
-    // Surviving-account suppression precedes thread repair, even if the peer or
-    // conversation no longer exists and therefore cannot supply a readable HEAD.
-    await syncState(reusePassState, signal); assertOpen();
-    const head = await readHead(id, MESSAGING_REQUEST_DEADLINE_MS, signal);
+    // The state page and the head are independent reads: the page advances the
+    // durable cursor the prefix needs, and the head only names the range to
+    // fetch. Issuing them together removes one serial round trip from every
+    // wake; the prefix below still waits for both. Surviving-account
+    // suppression still precedes thread repair, because the prefix runs after
+    // `syncState` has applied the state this check depends on.
+    const [, head] = await Promise.all([
+      syncState(reusePassState, signal),
+      readHead(id, MESSAGING_REQUEST_DEADLINE_MS, signal),
+    ]);
+    assertOpen();
     const checkpoint = await history.getConversationCheckpoint(id); assertOpen();
     const gate = assessConversationHead(checkpoint, head);
     onGate?.(gate);
-    if (gate.mode === "ready") return head;
+    if (gate.mode === "ready") return { head, settleAcks: () => Promise.resolve() };
     if (gate.mode === "blocking" && gate.reason === "integrity") throw new Error("Conversation progress could not be verified");
+    const deferred: PersistenceReceipt[] = [];
     const settled = await applyConversationPrefix(scope, history, head,
       (target, afterPosition) => call("CONVERSATION_SYNC", { head: target, afterPosition }, signal),
       receipts => ackBatch(receipts, signal), assertOpen,
-      () => { mediaDiscoveryRevision++; });
-    assertOpen(); onGate?.({ mode: "ready", missing: 0 }); return settled;
+      () => { mediaDiscoveryRevision++; },
+      deferAcks ? deferred : undefined);
+    assertOpen(); onGate?.({ mode: "ready", missing: 0 });
+    return {
+      head: settled,
+      // Deferred mode hands the acknowledgement back to a caller that paints the
+      // durable rows first. The checkpoint already covers them and a lost ACK is
+      // redelivered and re-applied, so acknowledging after the reader sees the
+      // rows loses nothing.
+      settleAcks: deferAcks && deferred.length ? () => ackBatch(deferred, signal) : () => Promise.resolve(),
+    };
   };
   const refreshConversations = async (): Promise<ConversationProjection[]> => {
     const mutationEpochAtStart = mediaMutationEpoch;
@@ -731,7 +768,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
           // a single row keeps exactly the per-message path below.
           let batch: OutgoingAttempt[] = [first];
           try {
-            const expectedHead = await reconcileConversation(first.message.conversationId, undefined, true, signal);
+            const { head: expectedHead } = await reconcileConversation(first.message.conversationId, undefined, true, signal);
             batch = await claimBatch(first, expectedHead);
             if (batch.length > 1) {
               await sendBatch(batch, expectedHead, signal);

@@ -2,7 +2,7 @@
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, expect, it } from "vitest";
 import { openWebMessagingHistory } from "./indexedDbHistory";
-import type { MessagingHistory, MailboxEnvelope } from "./history";
+import type { MessagingHistory, MailboxEnvelope, PersistenceReceipt } from "./history";
 import type { ConversationHead } from "./conversationHead";
 import { reconcileConversation } from "./conversationReconciliation";
 import { createMessagingSession } from "./session";
@@ -29,6 +29,17 @@ it("commits a complete prefix only after its canonical message has durably persi
     expect(await h.getConversationCheckpoint(conversationId)).toBeNull(); acked = true;
   }, () => {});
   expect(acked).toBe(true); expect(await h.getConversationCheckpoint(conversationId)).toEqual(head);
+});
+it("defers acknowledgements until after the durable checkpoint when the caller asks", async () => {
+  const h = await history(), deferred: PersistenceReceipt[] = []; let acked = false;
+  await reconcileConversation({ accountId, deviceId }, h, head, async () => page(), async () => { acked = true; },
+    () => {}, () => {}, deferred);
+  // The rows are durable and the checkpoint is committed before the caller
+  // acknowledges them, so the reader can be painted first.
+  expect(acked).toBe(false);
+  expect((await h.getMessage(messageId))?.body).toBe("Real persisted fixture");
+  expect(await h.getConversationCheckpoint(conversationId)).toEqual(head);
+  expect(deferred.map(receipt => receipt.eventId)).toEqual([messageId]);
 });
 it.each([
   { throughPosition: 0 }, { afterPosition: 1 }, { entries: [] },
@@ -77,11 +88,14 @@ it("uses the actual session's state-first RPC path and skips range replay only f
     throw Error("unexpected action " + input.action);
   });
   await session.reconcileConversation(conversationId, gate => { gates.push(gate.mode); });
-  expect(calls).toEqual(["STATE_SYNC", "HEAD", "CONVERSATION_SYNC", "ACK"]);
+  // The state page and the head are independent reads issued together, so
+  // either can land first; the range follows both.
+  expect([...calls.slice(0, 2)].sort()).toEqual(["HEAD", "STATE_SYNC"]);
+  expect(calls.slice(2)).toEqual(["CONVERSATION_SYNC", "ACK"]);
   expect(gates).toEqual(["blocking", "ready"]);
   calls.length = 0;
   await session.reconcileConversation(conversationId);
-  expect(calls).toEqual(["STATE_SYNC", "HEAD"]);
+  expect([...calls].sort()).toEqual(["HEAD", "STATE_SYNC"]);
   expect((await h.getMessage(messageId))?.body).toBe("Real persisted fixture");
   await session.close();
 });

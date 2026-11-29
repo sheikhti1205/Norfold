@@ -943,8 +943,9 @@ describe("foreground fast path", () => {
       if (queued) {
         const sendIndex = requestLog.indexOf("SEND");
         expect(sendIndex).toBeGreaterThan(0);
-        expect(requestLog.slice(0, sendIndex).filter((action) => action === "STATE_SYNC" || action === "HEAD"))
-          .toEqual(["STATE_SYNC", "HEAD"]);
+        // The state page and head are issued together, so either can land first.
+        expect([...requestLog.slice(0, sendIndex).filter((action) => action === "STATE_SYNC" || action === "HEAD")].sort())
+          .toEqual(["HEAD", "STATE_SYNC"]);
         expect(sent.map((args) => args.messageId)).toEqual([queuedId]);
       } else {
         expect(requestLog).toContain("HEAD");
@@ -978,8 +979,12 @@ describe("foreground fast path", () => {
     // pass then reads state for the open thread's gate, reads it once more for its
     // own flush pass, and settles the echo. A lane-less pass put both reads and a
     // HEAD in front of the SEND.
-    expect(requestLog.filter((entry) => entry !== "delivery"))
-      .toEqual(["SEND", "STATE_SYNC", "HEAD", "STATE_SYNC", "SYNC", "ACK"]);
+    const afterSubmit = requestLog.filter((entry) => entry !== "delivery");
+    expect(afterSubmit[0]).toBe("SEND");
+    // The state page and the head are independent reads issued together; the
+    // submit lane still sends first and the flush still settles the echo last.
+    expect([...afterSubmit.slice(1, 3)].sort()).toEqual(["HEAD", "STATE_SYNC"]);
+    expect(afterSubmit.slice(3)).toEqual(["STATE_SYNC", "SYNC", "ACK"]);
     expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({ conversationId: CONV, mode: "ready" });
     detach();
   });
@@ -1053,10 +1058,13 @@ describe("foreground fast path", () => {
     try {
       await expect(runtime.sendMessagingText(A, CONV, B, "settle on the ack"))
         .resolves.toEqual(expect.any(String));
-      // One attempt on the wire: the head this device already applied was enough,
-      // so nothing read the live head or repeated the same message first.
+      // One attempt on the wire: the head this device already applied was
+      // enough, so nothing repeated the same message. The parked pass reads
+      // state and head together now, but it cannot settle a range, so it is
+      // still not what carries the settled row to the reader.
       expect(sent.map((fields) => fields.body)).toEqual(["settle on the ack"]);
-      expect(requestLog).not.toContain("HEAD");
+      expect(requestLog.filter((action) => action === "SEND")).toHaveLength(1);
+      expect(requestLog).not.toContain("CONVERSATION_SYNC");
       // The durable row is settled, and the frame the composer reads says so.
       expect((await runtime.readMessagingThreadState(A, CONV)).outbox)
         .toEqual([expect.objectContaining({ status: "SENDING", accepted: true })]);
@@ -1400,9 +1408,14 @@ describe("foreground fast path", () => {
       // From the hint to the frame the pass did nothing but settle and publish
       // the conversation it was told about: no views, receipts, peer history or
       // media work went first, and the receipt read is still parked.
-      expect(frame!.log).toEqual(["STATE_SYNC", "HEAD", "CONVERSATION_SYNC", "ACK"]);
+      // State and head are independent reads issued together; the durable rows
+      // are painted before their acknowledgement, which now runs after the frame.
+      expect([...frame!.log].sort()).toEqual(["CONVERSATION_SYNC", "HEAD", "STATE_SYNC"]);
       expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({
         conversationId: CONV, appliedRevision: frame!.revision });
+      // The acknowledgement the paint no longer waits for still goes out, on
+      // the pass's own time and before its unrelated work.
+      await vi.waitFor(() => expect(requestLog.slice(hintMark)).toContain("ACK"), { timeout: 3000 });
       // The rest of the pass still runs afterwards.
       await vi.waitFor(() => expect(requestLog.slice(hintMark + frame!.log.length)).toContain("SYNC"),
         { timeout: 3000 });
@@ -1428,7 +1441,8 @@ describe("foreground fast path", () => {
       await vi.waitFor(() => expect(frame).not.toBeNull(), { timeout: 3000 });
       // The named conversation is settled and handed to the reader first; the
       // account-wide projection scan is not what painted it.
-      expect(frame).toEqual(["STATE_SYNC", "HEAD", "CONVERSATION_SYNC", "ACK"]);
+      // State and head are issued together; nothing else ran before the paint.
+      expect([...frame].sort()).toEqual(["CONVERSATION_SYNC", "HEAD", "STATE_SYNC"]);
       expect(frame).not.toContain("VIEWS");
       // Everything else still happens afterwards.
       await vi.waitFor(() => expect(requestLog.slice(frame!.length)).toContain("SYNC"), { timeout: 3000 });
