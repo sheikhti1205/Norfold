@@ -216,4 +216,53 @@ describe("one foreground peer discovery owner",()=>{
     }finally{owner.close();}
    }finally{vi.useRealTimers();}
   });
+  /**
+   * The floor has to bind every path that starts a peer session, not only the
+   * one `repair()` admits. The 4 s tick and the follow-up window used to launch
+   * a conversation whose body never arrives as often as they noticed it, so one
+   * conversation could open a session every tick for the life of the
+   * relationship — the chain that measured as six or seven peer calls inside a
+   * second, repeating every few seconds.
+   */
+  it("bounds the tick's session launches to one per conversation window",async()=>{
+   vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date"]});
+   try{
+    vi.setSystemTime(3_000_000);
+    const controller=new AbortController();
+    const calls:string[]=[];
+    const epoch="a".repeat(64);
+    // Two installations of the same peer conversation, offered by every tick.
+    const offered=[
+     {peerAccountId:id(1),targetDeviceId:id(3),conversationId:id(9),epoch,sessionId:id(21)},
+     {peerAccountId:id(1),targetDeviceId:id(4),conversationId:id(9),epoch,sessionId:id(22)},
+    ];
+    const owner=createPeerHistoryOwner({accountId:id(1),deviceId:id(2)},
+     {listConversations:async()=>[]} as unknown as MessagingHistory,
+     {signal:controller.signal,backendUrl:"https://peer.example.test",active:()=>true,
+      rpc:async(action:unknown)=>{
+        calls.push(action as string);
+        // An offered session this device cannot adopt: the launch reaches its
+        // transport and fails, which is what a peer that is not there looks like.
+        return action==="PENDING"?offered:{};
+      },
+      authority:async()=>[],signPeer:async()=>{throw new Error("must not sign");},beforeImport:async()=>{},onImport:()=>{}});
+    const sessions=()=>calls.filter(action=>action==="READ").length;
+    try{
+     owner.start();
+     await settle(()=>sessions()===1);
+     // The second installation of the same conversation is not a second look.
+     expect(sessions()).toBe(1);
+     await vi.advanceTimersByTimeAsync(16_000);
+     expect(sessions()).toBe(1);
+     // Inside the window every tick is refused; at the floor the conversation is
+     // looked at again, exactly once.
+     await vi.advanceTimersByTimeAsync(4_000);
+     await settle(()=>sessions()===2);
+     expect(sessions()).toBe(2);
+     owner.close();
+     await vi.advanceTimersByTimeAsync(8_000);
+     expect(sessions()).toBe(2);
+    }finally{owner.close();}
+   }finally{vi.useRealTimers();}
+  });
 });

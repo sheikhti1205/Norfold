@@ -39,9 +39,27 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
     for(const job of jobs.values())job.abort();jobs.clear();ports.signal.removeEventListener("abort",close);
   };
   ports.signal.addEventListener("abort",close,{once:true});if(ports.signal.aborted)close();
-  function launch(target:Target){
-    const id=key(target);
-    if(closed || jobs.size>=2 || jobs.has(id) || (retryAfter.get(id)??0)>Date.now())return;
+  function launch(target:Target,admitted=false){
+    const id=key(target), now=Date.now();
+    if(closed || jobs.size>=2 || jobs.has(id) || (retryAfter.get(id)??0)>now)return;
+    // The floor binds every automatic look, not only the ones `repair()` admits.
+    // The tick's `PENDING` and discovery launches, and the follow-up window's,
+    // used to start a session for a conversation whose body never arrives as
+    // often as they noticed it — one per tick plus one per follow-up — so the
+    // per-conversation window bounded nothing but the pass path. A look that
+    // already consumed this conversation's window is its own launch and passes;
+    // nothing else starts a session inside it.
+    //
+    // A separate record from `repairAt`: a background launch must not spend the
+    // window a waking pass is entitled to, or a known need would wait behind the
+    // tick that ran a moment earlier.
+    if(!admitted){
+      for(const [seen,at] of launchAt)if(now-at>=REPAIR_FLOOR_MS)launchAt.delete(seen);
+      if((launchAt.get(target.conversationId)??0)+REPAIR_FLOOR_MS>now)return;
+    }
+    // Consumed when the session actually starts, so a request that waited behind
+    // another look keeps its own window.
+    launchAt.set(target.conversationId,now);
     const job=new AbortController();jobs.set(id,job);
     const abort=()=>job.abort();lifetime.signal.addEventListener("abort",abort,{once:true});
     const deadline=setTimeout(abort,125_000);
@@ -129,13 +147,13 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
    * its session a moment after this device looks, so one bounded follow-up
    * window listens again before the ordinary tick resumes.
    */
-  function repairNow(conversationId:string,discover:boolean):Promise<Look>{
+  function repairNow(conversationId:string,discover:boolean,admitted=false):Promise<Look>{
     if(closed || !ports.active())return Promise.resolve("blocked");
     const id=uuid(conversationId);
     const work=async():Promise<Look>=>{
       const incoming=targets(await ports.rpc("PENDING",{},lifetime.signal),true);
       lifetime.signal.throwIfAborted();
-      for(const target of incoming)if(target.conversationId===id)launch(target);
+      for(const target of incoming)if(target.conversationId===id)launch(target,admitted);
       if(!discover)return "looked";
       // Two sessions already occupying the channels cannot take another, so a
       // DISCOVER now could only be dropped. That is not a completed look: the
@@ -143,7 +161,7 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
       if(jobs.size>=2)return "blocked";
       const discovered=targets(await ports.rpc("DISCOVER",{conversationId:id},lifetime.signal));
       lifetime.signal.throwIfAborted();
-      for(const target of discovered)if(target.conversationId===id && initiator(target))launch(target);
+      for(const target of discovered)if(target.conversationId===id && initiator(target))launch(target,admitted);
       return "looked";
     };
     return work().catch(()=>"failed");
@@ -162,7 +180,9 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
       let next=0;
       const step=()=>{
         if(next>=delays.length){done();return;}
-        timers.push(setTimeout(()=>{void repairNow(id,false).finally(step);},delays[next++]!));
+        // Not admitted: this window only listens for a session the peer offers,
+        // it does not buy a second one inside the look's own floor.
+        timers.push(setTimeout(()=>{void repairNow(id,false,false).finally(step);},delays[next++]!));
       };
       step();
     });
@@ -175,11 +195,16 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
    * them. The window is longer than one look plus its follow-up window (~1.6 s)
    * and at least as long as the tick's own 15 s discovery throttle, so an
    * automatic look never re-discovers more often than the cheap background path.
-   * The 4 s tick is deliberately outside this count: it is the repair of last
-   * resort, not the thing being bounded.
+   *
+   * It bounds every path that starts a peer session, not only `repair()`: the
+   * tick and the follow-up window are the same look seen from elsewhere. Their
+   * content-free `PENDING` reads keep their cadence; what the floor limits is how
+   * often a conversation is actually opened and read.
    */
   const REPAIR_FLOOR_MS=20_000;
   const repairAt=new Map<string,number>();
+  /** The last automatic session this conversation started, whichever path asked. */
+  const launchAt=new Map<string,number>();
   /**
    * At most one look per conversation runs at a time, and at most one automatic
    * look per conversation starts inside the floor window.
@@ -222,7 +247,7 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
     // read begins, and one that never starts must not consume it at all.
     repairAt.set(id,Date.now());
     const work=(async()=>{
-      const looked=await repairNow(id,true);
+      const looked=await repairNow(id,true,true);
       if(looked==="blocked"){
         // Inactive or every session slot was taken before discovery: this is
         // not the look the evidence bought. Release the window and retain the
