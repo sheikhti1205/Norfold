@@ -1467,6 +1467,108 @@ describe("foreground fast path", () => {
       stop(); receiptGate?.resolve(); receiptGate = null; await receipts; detach();
     }
   });
+  /**
+   * The peer look is real work with real latency, and this conversation is the
+   * one that never stops needing it: a burst from this account's other
+   * installation leaves positions this mailbox can never carry. The hint that
+   * named the thread is still the first evidence of the row it carried, so the
+   * reader gets that row and the gate that covers it while the look is still
+   * waiting on its own repository reads.
+   */
+  it("paints a hinted thread's reconciled rows before the peer repair is awaited", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    // That pass still owes its own mailbox read and media sweep; wait for its
+    // final frame so the hint meets a settled owner with published projections.
+    await vi.waitFor(() => expect(requestLog).toContain("delivery"), { timeout: 3000 });
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The wake carries position 2. Position 1 is a body this mailbox does not
+    // carry, so the reconcile records it as unavailable and the open thread's
+    // peer repair has a real position to ask about.
+    headPosition = 2; headRevision = 2;
+    rangeMail.set(2, prefixBody(2, "Carried by the mailbox"));
+    const history = boundary.handles.at(-1)!.history;
+    const repairEntered = deferred(), releaseRepair = deferred();
+    const unavailable = history.listConversationUnavailable.bind(history);
+    vi.spyOn(history, "listConversationUnavailable").mockImplementation(async (...args) => {
+      repairEntered.resolve(); await releaseRepair.promise; return unavailable(...args);
+    });
+    const hintMark = requestLog.length;
+    let frame: { revision: number; log: string[] } | null = null;
+    const stop = runtime.subscribeMessagingRuntime(() => {
+      const state = runtime.getMessagingRuntimeSnapshot();
+      if (frame || state.conversations.find((row) => row.conversationId === CONV)?.unreadCount !== 1) return;
+      // The settled frame: the rows are published and the ready gate that now
+      // covers them follows in the same synchronous burst.
+      if (state.threadSync?.conversationId !== CONV || state.threadSync.mode !== "ready"
+        || state.threadSync.appliedRevision !== state.revision) return;
+      frame = { revision: state.revision, log: requestLog.slice(hintMark) };
+    });
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7720) });
+      // The repair reached its first repository read and is parked there.
+      await repairEntered.promise;
+      // The conversation really carries a position this mailbox could not fill,
+      // and the reader already has the row and the gate while the look's own
+      // read is unresolved: no part of the look may stand in front of the paint.
+      expect(frame).not.toBeNull();
+      // Only the named conversation was settled: state and head are independent
+      // reads issued together, the prefix is applied, and no account-wide
+      // projection scan or peer request ran before the reader had the frame.
+      expect([...frame!.log].sort()).toEqual(["CONVERSATION_SYNC", "HEAD", "STATE_SYNC"]);
+      expect((await unavailable(CONV)).length).toBeGreaterThan(0);
+      expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({
+        conversationId: CONV, mode: "ready", appliedRevision: frame!.revision });
+      expect((await runtime.readMessagingThreadState(A, CONV)).messages.map((message) => message.body))
+        .toContain("Carried by the mailbox");
+    } finally { stop(); releaseRepair.resolve(); detach(); }
+  });
+  /**
+   * Moving the look after the paint must not lose what it finds. A peer supplies
+   * a body by importing it durably and then publishing through the ordinary
+   * follow-up path; this pass already owes that publish after the look, so the
+   * recovered body has to end up in the reader's frame.
+   */
+  it("publishes the body a peer repair yields through the pass that follows it", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    await vi.waitFor(() => expect(requestLog).toContain("delivery"), { timeout: 3000 });
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    headPosition = 2; headRevision = 2;
+    rangeMail.set(2, prefixBody(2, "Carried by the mailbox"));
+    const history = boundary.handles.at(-1)!.history;
+    const repairEntered = deferred(), releaseRepair = deferred();
+    const unavailable = history.listConversationUnavailable.bind(history);
+    let parked = false;
+    vi.spyOn(history, "listConversationUnavailable").mockImplementation(async (...args) => {
+      if (!parked) { parked = true; repairEntered.resolve(); await releaseRepair.promise; }
+      return unavailable(...args);
+    });
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7721) });
+      await repairEntered.promise;
+      const painted = runtime.getMessagingRuntimeSnapshot().revision;
+      // The peer recovered the position this mailbox never carried and imported
+      // it durably. What the pass still owes is the publish that carries it.
+      await history.importSnapshot({ conversations: [{ id: CONV, lastSequence: 2, createdAt: 0, updatedAt: 0 }],
+        messages: [{ id: id(1001), conversationId: CONV, authorId: B, recipientId: A, messageType: "TEXT" as const,
+          body: "Recovered by peer", serverEventId: id(1001), serverSequence: 1, unsentAt: null, createdAt: 0 }],
+        tombstones: [], deletedForMe: [], clears: [] });
+      releaseRepair.resolve();
+      await vi.waitFor(() => expect(runtime.getMessagingRuntimeSnapshot().revision).toBeGreaterThan(painted),
+        { timeout: 3000 });
+      expect(runtime.getMessagingRuntimeSnapshot().conversations
+        .find((row) => row.conversationId === CONV)?.unreadCount).toBe(2);
+      expect((await runtime.readMessagingThreadState(A, CONV)).messages.map((message) => message.body))
+        .toContain("Recovered by peer");
+    } finally { releaseRepair.resolve(); detach(); }
+  });
   it("paints a hinted conversation before the pass's outbox and media work when it is not the open thread", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);

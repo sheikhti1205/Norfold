@@ -581,10 +581,10 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
           settleAcks = reconciled.settleAcks;
           assertOwner(owner);
           // The server has now named any position whose body this mailbox did
-          // not carry, so this is the first moment the peer layer can be asked
-          // for something real instead of on every wake. Only the open thread: a
-          // wake naming another conversation must not fetch or paint this one.
-          if (early === owner.activeThread?.conversationId) await repairMissingPeerContent(owner);
+          // not carry, so the peer layer can be asked for something real instead
+          // of on every wake. Only the open thread: a wake naming another
+          // conversation must not fetch or paint this one.
+          const peerRepairOwed = early === owner.activeThread?.conversationId;
           // The reconciled rows are durable now. Hand them to the reader before
           // this pass does unrelated outbox/media work, but only under the
           // authority the reconcile ran beneath: reload checks `live` at the
@@ -611,6 +611,13 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
               if (current !== owner || owner.generation !== generation) throw error;
             }
           }
+          // Only now, with the rows and the ready gate that covers them already
+          // published, is the peer layer asked. The hint is the first evidence of
+          // the new row, so its settle-and-paint must never wait on a peer look;
+          // a look an earlier pass left in flight cannot hold this frame either.
+          // A body this look imports still reaches the reader through `onImport`
+          // and through this pass's own reload below.
+          if (peerRepairOwed) await repairMissingPeerContent(owner);
         } catch (error) {
           // One conversation failing to reconcile is not an account outage: let
           // this pass finish, then ask for the authoritative full pass.
