@@ -80,10 +80,11 @@ async function localMessages(account: string, conversationId: string): Promise<r
  * marks the messages read *before* it calls the report, so the position the
  * report sees is the one the read just reached and a strict advance could never
  * hold. The anchor therefore has to be taken while the conversation still stands
- * before the read. There are four such moments, and each knows the conversation
+ * before the read. There are five such moments, and each knows the conversation
  * without asking the screen for it: entering its route, opening it from its
- * notification, a push that reaches an already-open thread, and the account
- * binding while a route reported before sign-in is still current. Each records a
+ * notification, a push that reaches an already-open thread, the account binding
+ * while a route reported before sign-in is still current, and app resume while
+ * that route is still on screen. Each records a
  * position only for wakes this process has not recorded one for, and the first
  * observation wins.
  *
@@ -117,17 +118,30 @@ async function captureChatWakeFloors(account: string, conversationId: string): P
 }
 
 /**
+ * App resume with a conversation still on screen: a wake the device listed
+ * while the WebView was suspended has no captured position, and the state the
+ * read this resume triggers would leave behind is already past it. Capture the
+ * positions now, from the state the thread stands at before that read, and let
+ * the caller hold its read until this resolves. A resume that finds nothing
+ * pending records nothing and leaves an earlier capture in place.
+ */
+export async function captureChatWakeFloorsOnResume(account: string, conversationId: string): Promise<void> {
+  if (account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
+  await captureChatWakeFloors(account, conversationId);
+}
+
+/**
  * A completed in-app read: clear this conversation's notifications only for the
  * wakes this read proves covered.
  *
  * A wake carries no message identity, so its proof is movement rather than a
  * match. Each wake is measured from the read position the conversation stood at
  * while this process could still see it before the read - captured on route
- * entry, on a notification tap, on a push that reaches an already-open thread, or
- * at bind when a route was reported before the account existed
- * (`captureChatWakeFloors`). The read covers the wake when the state after it
- * has moved the read position past that floor and nothing the server positioned
- * is still unread.
+ * entry, on a notification tap, on a push that reaches an already-open thread, at
+ * bind when a route was reported before the account existed, or on app resume
+ * while the thread is still on screen (`captureChatWakeFloors`). The read covers
+ * the wake when the state after it has moved the read position past that floor
+ * and nothing the server positioned is still unread.
  *
  * The account layer marks the messages read before this runs, so a wake this
  * report is the first to see cannot be proven by it: it gets a position from the

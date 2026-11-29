@@ -89,7 +89,7 @@ import {
 import { storedVoiceMime, VOICE_MAX_MS } from "../services/messaging/voice";
 import { PhotoUnavailableError } from "../services/messaging/mediaTransport";
 import { chooseNativeImage, chooseNativeImages, importNativeImageUri, importedImageToFile } from "../services/media/nativeMedia";
-import { reportConversationRead } from "../services/pushRuntime";
+import { captureChatWakeFloorsOnResume, reportConversationRead } from "../services/pushRuntime";
 import { unreadAfterRead } from "../services/chatNotifications";
 import { FOLLOW_PX, JUMP_PX, useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import "./Messaging.css";
@@ -1742,6 +1742,9 @@ export function ThreadSession({
     onDistance: (distance) => setShowJump(distance > JUMP_PX),
   });
   const lastMarked = useRef(0);
+  // A capture started when the app resumes, kept across the render that follows
+  // so the read it must precede can wait for it.
+  const resumeCapture = useRef<{ key: string; promise: Promise<void> } | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -2244,6 +2247,18 @@ export function ThreadSession({
   useEffect(() => {
     const area = scroll.current;
     if (!area || !loaded || threadBlocked) return;
+    const captureKey = `${accountId}:${conversationId}`;
+    // Resuming is the last moment a wake received while the app was suspended
+    // can be measured from the state before the read it triggers. Capture its
+    // position here; checkRead holds that read until the capture resolves, so a
+    // read can never anchor the wake past the advance it needs.
+    const beginResumeCapture = () => {
+      if (document.visibilityState !== "visible" || !activeRef.current) return;
+      resumeCapture.current = {
+        key: captureKey,
+        promise: captureChatWakeFloorsOnResume(accountId, conversationId),
+      };
+    };
     const checkRead = () => {
       const distance = area.scrollHeight - area.scrollTop - area.clientHeight;
       // Follow comes from the transcript hook, so a reader who scrolled up
@@ -2258,7 +2273,10 @@ export function ThreadSession({
       // unread after the commit - never compared against a notification or a
       // clock.
       const throughSequence = highest;
-      void markMessagingConversationRead(accountId, conversationId, throughSequence).then(() => {
+      const pending = resumeCapture.current;
+      resumeCapture.current = null;
+      const captured = pending && pending.key === captureKey ? pending.promise : Promise.resolve();
+      void captured.then(() => markMessagingConversationRead(accountId, conversationId, throughSequence)).then(() => {
         // The device list is snapshotted inside this report *before* the unread
         // state is read, so the snapshot is older than the evidence: a wake
         // posted while the read is being judged is not in it and cannot be
@@ -2273,9 +2291,11 @@ export function ThreadSession({
     };
     checkRead();
     area.addEventListener("scroll", checkRead, { passive: true });
+    document.addEventListener("visibilitychange", beginResumeCapture);
     document.addEventListener("visibilitychange", checkRead);
     return () => {
       area.removeEventListener("scroll", checkRead);
+      document.removeEventListener("visibilitychange", beginResumeCapture);
       document.removeEventListener("visibilitychange", checkRead);
     };
   }, [accountId, conversationId, highest, loaded, threadBlocked, receiptsActive]);

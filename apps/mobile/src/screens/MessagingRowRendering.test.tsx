@@ -100,6 +100,7 @@ vi.mock("../services/moderation", async (importOriginal) => ({
 }));
 vi.mock("../services/media/nativeMedia", () => ({ chooseNativeImages: m.choose, importNativeImageUri: m.import, importedImageToFile: m.file }));
 vi.mock("../services/pushRuntime", () => ({
+  captureChatWakeFloorsOnResume: async () => {},
   reportActiveRoute: async () => {},
   reportConversationRead: (...args: unknown[]) => m.readNotify(...args),
 }));

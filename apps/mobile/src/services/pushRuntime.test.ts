@@ -485,4 +485,74 @@ describe("dismissing read notifications", () => {
     await reportConversationRead("B", CONVERSATION, read());
     expect(fake.adapter.listChatNotifications).not.toHaveBeenCalled();
   });
+
+  it("dismisses a wake present before a resume on the first read that completes after it", async () => {
+    const { captureChatWakeFloorsOnResume, reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    // The thread stood at 5 while the app was suspended, and the wake the device
+    // listed is still there when it resumes.
+    fake.thread.mockResolvedValue(state(row(5)));
+    await captureChatWakeFloorsOnResume("A", CONVERSATION);
+    // The resume read marks the message it carried (7) before it reports, so the
+    // report sees 7 on both sides. Anchoring there could never advance; the
+    // position captured before the read (5) is what lets this one read clear it.
+    reading(state(row(5), row(7)), state(row(5), row(7)));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
+  });
+
+  it("keeps a wake whose message is not local yet through the resume read", async () => {
+    const { captureChatWakeFloorsOnResume, reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    fake.thread.mockResolvedValue(state(row(5)));
+    await captureChatWakeFloorsOnResume("A", CONVERSATION);
+    // The wake arrived, but its message has not reached local state: the read
+    // moves nothing, so it never stands past the captured position.
+    reading(state(row(5)), state(row(5)));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+    // The message arrives and the read that reaches past the position covers it.
+    reading(state(row(5)), state(row(5), row(7)));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
+  });
+
+  it("leaves a route-entry anchor alone when a resume finds nothing pending", async () => {
+    const { captureChatWakeFloorsOnResume, reportActiveRoute, reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    fake.thread.mockResolvedValue(state(row(5)));
+    await reportActiveRoute(`/chats/${CONVERSATION}`);
+    expect(fake.thread).toHaveBeenCalledTimes(1);
+    // The wake already has a position, so the resume records nothing: it reads
+    // no state and must not replace the floor with the later position (7).
+    await captureChatWakeFloorsOnResume("A", CONVERSATION);
+    expect(fake.thread).toHaveBeenCalledTimes(1);
+    reading(state(row(5), row(7)), state(row(5), row(7)));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
+  });
+
+  it("leaves the wake in place when the state read during the resume capture fails", async () => {
+    const { captureChatWakeFloorsOnResume, reportConversationRead } = await bound();
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
+    fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    // The capture cannot read the state that would give the wake a position.
+    fake.thread.mockRejectedValueOnce(new Error("store closed"));
+    await captureChatWakeFloorsOnResume("A", CONVERSATION);
+    // Nothing was recorded, and the report's own pre-commit read fails too, so
+    // the wake stays instead of being judged on nothing.
+    fake.thread.mockRejectedValueOnce(new Error("store closed"));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+    // The capture latch cleared, so a later capture records a position and the
+    // read that reaches past it covers the wake.
+    fake.thread.mockResolvedValue(state(row(5)));
+    await captureChatWakeFloorsOnResume("A", CONVERSATION);
+    reading(state(row(5)), state(row(5), row(7)));
+    await reportConversationRead("A", CONVERSATION, read());
+    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
+  });
 });
