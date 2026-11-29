@@ -209,11 +209,13 @@ describe("sign-in push lifecycle", () => {
 
 /**
  * Dismissal follows a completed read and the local conversation state on both
- * sides of it, never presence and never a clock. A wake names no message, so its
- * proof is movement: the read position after the read stands past the position
- * captured while the conversation was still before it. A wake whose message is
- * still on its way moves nothing, so the read that races it leaves the wake and
- * the read that covers it sweeps it.
+ * sides of it, never presence and never a clock, and only for the conversation
+ * the reader actually opened. A wake that names its own message is proven by that
+ * message being read; a wake that names nothing is proven by movement instead:
+ * the read position after the read stands past the position captured while the
+ * conversation was still before it. A wake whose message is still on its way
+ * moves nothing, so the read that races it leaves the wake and the read that
+ * covers it sweeps it.
  */
 describe("dismissing read notifications", () => {
   const CONVERSATION = "22222222-2222-4222-8222-222222222222";
@@ -324,6 +326,9 @@ describe("dismissing read notifications", () => {
     const { reportVisibleChats, reportConversationRead } = await bound();
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.thread.mockResolvedValue(state(row(5)));
+    // Leaving the thread and coming back is what puts it on screen anew, so the
+    // wake it already holds gets a position captured before the read that follows.
+    await reportVisibleChats({ route: null });
     await reportVisibleChats({ route: CONVERSATION });
     fake.thread.mockResolvedValue(state(row(5), row(7)));
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
@@ -566,6 +571,8 @@ describe("dismissing read notifications", () => {
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
     fake.thread.mockResolvedValue(state(row(5)));
+    // Re-entering the thread is what captures a position for the wake it holds.
+    await reportVisibleChats({ route: null });
     await reportVisibleChats({ route: CONVERSATION });
     expect(fake.thread).toHaveBeenCalledTimes(1);
     // The wake already has a position, so the resume records nothing; a resume
@@ -655,29 +662,51 @@ describe("dismissing read notifications", () => {
     expect(commit).toHaveBeenCalledOnce();
     expect(fake.adapter.listChatNotifications).not.toHaveBeenCalled();
     // Closing it puts the reader back on the thread they had opened, so the read
-    // that follows the messages on screen clears them.
+    // that follows the messages on screen clears them. Coming back is a reveal,
+    // which captures the wake's position but authorizes nothing on its own.
+    fake.thread.mockReset();
+    fake.thread.mockResolvedValueOnce(state(row(5)))
+      .mockResolvedValueOnce(state(row(5))).mockResolvedValue(state(row(5), row(9)));
     await reportVisibleChats({ route: CONVERSATION });
-    reading(state(row(5)), state(row(5), row(9)));
     await reportConversationRead("A", CONVERSATION, read());
     expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
   });
 
-  it("dismisses a thread opened in the dock, and only that thread", async () => {
-    const { reportVisibleChats, reportConversationRead } = await bound();
+  it("reveals a thread that was only ever reported under a layer, without authorizing it", async () => {
+    const runtime = await import("./pushRuntime");
+    runtime.resetChatWakeFloorsForTests();
+    await runtime.startPushNotifications({
+      accountId: "A", sessionId: "session-1", prepare: async () => {}, isCurrent: () => true,
+    });
     fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
     fake.adapter.dismissChatNotifications = vi.fn(async () => {});
+    // The layer is already up when the thread is first reported, so the reader
+    // never watched it arrive: uncovering shows what was there all along.
+    await runtime.reportVisibleChats({ route: CONVERSATION, covered: true });
+    await runtime.reportVisibleChats({ route: CONVERSATION });
+    const commit = vi.fn(async () => false);
+    await runtime.reportConversationRead("A", CONVERSATION, commit);
+    expect(commit).toHaveBeenCalledOnce();
+    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+  });
+
+  it("dismisses a thread opened in the dock, and only that thread", async () => {
+    const { reportVisibleChats, reportConversationRead } = await bound();
+    const dismiss = vi.fn(async () => {});
+    fake.adapter.listChatNotifications = vi.fn(async () => [wake(WAKE)]);
+    fake.adapter.dismissChatNotifications = dismiss;
     // The dock opens on the conversation while the router shows another screen.
     await reportVisibleChats({ route: null, docked: CONVERSATION });
     reading(state(row(5)), state(row(5), row(9)));
     await reportConversationRead("A", CONVERSATION, read());
-    expect(fake.adapter.dismissChatNotifications).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
+    expect(dismiss).toHaveBeenCalledExactlyOnceWith("A", [WAKE]);
     // A dock on another thread leaves this one's wake alone.
-    fake.adapter.dismissChatNotifications.mockClear();
+    dismiss.mockClear();
     await reportVisibleChats({ route: null, docked: "44444444-4444-4444-8444-444444444444" });
     const commit = vi.fn(async () => false);
     await reportConversationRead("A", CONVERSATION, commit);
     expect(commit).toHaveBeenCalledOnce();
-    expect(fake.adapter.dismissChatNotifications).not.toHaveBeenCalled();
+    expect(dismiss).not.toHaveBeenCalled();
   });
 
   it("dismisses only the on-screen conversation's wakes", async () => {

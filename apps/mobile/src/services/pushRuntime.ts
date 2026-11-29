@@ -171,9 +171,13 @@ export async function reportVisibleChats(surface: {
   activeConversation = route;
   if (!next) {
     // A covering layer or a hidden app shows no thread: nothing is suppressed
-    // and nothing can be read through it. Closing a layer puts the reader back
-    // on the thread they had opened, so only hiding the app revokes an opening.
+    // and nothing can be read through it. What reappears when it goes is what was
+    // already there, so it is revealed, never opened; hiding the app additionally
+    // revokes every opening, because the reader left the app rather than
+    // returning to a thread they had opened.
     visibleChats = new Set();
+    revealPending = true;
+    lastSurface = null;
   } else {
     if (!revealPending) for (const id of openedBy(lastSurface, next)) openedChats.add(id);
     revealPending = false;
@@ -269,9 +273,12 @@ export async function captureChatWakeFloorsOnResume(account: string, conversatio
  * A completed in-app read: clear this conversation's notifications only for the
  * wakes this read proves covered.
  *
- * A wake carries no message identity, so its proof is movement rather than a
- * match. Each wake is measured from the read position the conversation stood at
- * while this process could still see it before the read - captured on route
+ * A wake whose payload named its message is proven by that message: the wake is
+ * named only once that exact message is in local state and this read marked it
+ * read (`dismissibleWakes`). A wake that names nothing - an older server, or an
+ * id that was not usable - is proven by movement instead. Each such wake is
+ * measured from the read position the conversation stood at while this process
+ * could still see it before the read - captured on route
  * entry, on a notification tap, on a push that reaches an already-open thread, at
  * bind when a route was reported before the account existed, or on app resume
  * while the thread is still on screen (`captureChatWakeFloors`). The read covers
