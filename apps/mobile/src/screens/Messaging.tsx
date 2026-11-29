@@ -90,6 +90,7 @@ import { storedVoiceMime, VOICE_MAX_MS } from "../services/messaging/voice";
 import { PhotoUnavailableError } from "../services/messaging/mediaTransport";
 import { chooseNativeImage, chooseNativeImages, importNativeImageUri, importedImageToFile } from "../services/media/nativeMedia";
 import { reportConversationRead } from "../services/pushRuntime";
+import { unreadAfterRead } from "../services/chatNotifications";
 import { FOLLOW_PX, JUMP_PX, useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import "./Messaging.css";
 
@@ -2222,15 +2223,22 @@ export function ThreadSession({
       if (!receiptsActive || !transcript.following.current
         || distance >= FOLLOW_PX || highest <= lastMarked.current) return;
       lastMarked.current = highest;
-      // The reader is at the newest message right now. That instant is the read
-      // boundary, taken before the persisted read settles, so a notification
-      // that arrives during the write is still newer than what they have seen.
-      const boundary = Date.now();
-      void markMessagingConversationRead(accountId, conversationId, highest).then(() => {
-        // Only a successful read dismisses, and only what it covers. The chat
-        // route and the dock both read through this one session, so a read
-        // reached from the dock clears the same notification a route read does.
-        void reportConversationRead(accountId, conversationId, boundary);
+      // The committed read-through: the exact sequence this session asks the
+      // account layer to persist. It is used to judge whether anything is still
+      // unread after the commit - never compared against a notification or a
+      // clock.
+      const throughSequence = highest;
+      void markMessagingConversationRead(accountId, conversationId, throughSequence).then(async () => {
+        // Dismissal reads the conversation's unread state *after* the commit: a
+        // message already stored here keeps both the unread badge and the
+        // notification, and only a conversation that is caught up clears its
+        // notification. The route and the dock read through this one session,
+        // so both surfaces reach the same decision from the same state.
+        const state = await readMessagingThreadState(accountId, conversationId).catch(() => null);
+        // A local state that cannot be read cannot prove the conversation is
+        // caught up, so its notification stays.
+        const unreadRemaining = state === null ? true : unreadAfterRead(state.messages, accountId, throughSequence);
+        void reportConversationRead(accountId, conversationId, unreadRemaining);
       }).catch(() => { lastMarked.current = 0; });
     };
     checkRead();

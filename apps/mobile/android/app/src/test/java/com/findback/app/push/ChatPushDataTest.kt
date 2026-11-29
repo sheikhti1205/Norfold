@@ -90,4 +90,15 @@ class ChatPushDataTest {
         assertTrue(json.contains("\"messageId\":\"m1\""))
         assertTrue(json.contains("say \\\"hi\\\"\\nnow"))
     }
+
+    @Test fun `a sequence key is tolerated and ignored`() {
+        // The field was abandoned: a sender still emitting it must not break
+        // the wake, and nothing in the client reads it.
+        val push = ChatPushData.fromData(connected + ("sequence" to "42"))!!
+        assertEquals(ChatPushData.TYPE_CONNECTED, push.type)
+        assertNull(push.preview)
+        assertNotNull(ChatPushData.fromData(data + ("sequence" to "42")))
+        // Any other unknown key is still rejected.
+        assertNull(ChatPushData.fromData(connected + ("event_sequence" to "42")))
+    }
 }

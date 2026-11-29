@@ -1,6 +1,7 @@
 /** Chat wakes carry no content and cannot supply an arbitrary route. Presentation
- * fields (sender, preview, replyToken) are native-only: they are admitted but
- * deliberately ignored here, so message text never reaches the web layer. */
+ * fields (sender, preview, replyToken) stay native. A `sequence` key is
+ * tolerated so a sender still emitting it cannot break the wake, and it is
+ * ignored: dismissal follows the local unread state, not message metadata. */
 export interface ChatPush {
   type: "CHAT_REQUEST" | "CHAT_CONNECTED";
   recipientId: string;
@@ -9,7 +10,10 @@ export interface ChatPush {
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const keys = new Set(["type", "recipientId", "conversationId", "notificationId", "sender", "preview", "replyToken"]);
+const keys = new Set([
+  "type", "recipientId", "conversationId", "notificationId",
+  "sender", "preview", "replyToken", "sequence",
+]);
 export function parseChatPush(value: unknown): ChatPush | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const data = value as Record<string, unknown>;

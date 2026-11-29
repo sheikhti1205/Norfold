@@ -102,6 +102,11 @@ class NotificationPresenter(private val context: Context) {
      * Replaces the body of one chat notification after an inline reply. The tap
      * target is kept in every case; `keepReply` leaves the action only when the
      * same token can still succeed.
+     *
+     * A completion can land after a read or an account switch. Repainting then
+     * would put back a notification the user already cleared, so this only
+     * updates a wake that is still presented for the account this process is
+     * bound to; otherwise the reply outcome is dropped with the notification.
      */
     fun updateChatStatus(
         notificationId: String,
@@ -113,6 +118,7 @@ class NotificationPresenter(private val context: Context) {
         replyToken: String?,
     ) {
         if (!notificationsAllowed()) return
+        if (!ChatPushState.isPresented(context, notificationId)) return
         PushChannels.ensureCreated(context)
         val title = boundedSingleLine(sender, ChatPushData.MAX_SENDER_LENGTH)
             ?: context.getString(R.string.findback_chat_message_title)

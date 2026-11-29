@@ -159,16 +159,21 @@ describe("createCapacitorPushAdapter with the installed Capacitor runtime", () =
   it("lists the chat notifications the device holds, and only their identity", async () => {
     const { adapter, nativePromise } = nativeAdapter();
     const conversationId = "22222222-2222-4222-8222-222222222222";
+    const legacy = "11111111-1111-4111-8111-111111111111";
     nativePromise.mockImplementation(async (_plugin: string, method: string) =>
       method === "presentedChatNotifications"
         ? { notifications: [
-            { notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10", conversationId, at: 1_000,
-              sender: "someone", preview: "hello" },
-            { notificationId: "malformed", conversationId, at: 2_000 },
+            { notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10", conversationId,
+              sender: "someone", preview: "hello", sequence: 10 },
+            // A legacy wake: no extra metadata at all, handled the same way.
+            { notificationId: legacy, conversationId },
+            { notificationId: "malformed", conversationId },
+            { notificationId: legacy, conversationId: "chat" },
           ] }
         : undefined);
     await expect(adapter.listChatNotifications!("account", conversationId)).resolves.toEqual([
-      { notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10", conversationId, at: 1_000 },
+      { notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10", conversationId },
+      { notificationId: legacy, conversationId },
     ]);
     expect(nativePromise).toHaveBeenCalledExactlyOnceWith(
       "FindbackNotifications", "presentedChatNotifications", { accountId: "account", conversationId },

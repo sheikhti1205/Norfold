@@ -1,7 +1,7 @@
 import { createCapacitorPushAdapter, createPushController, type PushController } from "./pushNotifications";
 import { fetchNotificationPreferences } from "./notificationPreferences";
 import { createChatAccountBinding, parseChatPush } from "./chatPush";
-import { coveredByRead } from "./chatNotifications";
+import { dismissibleAfterRead } from "./chatNotifications";
 
 let controller: PushController | null = null;
 let accountId: string | null = null;
@@ -33,27 +33,32 @@ export async function reportActiveRoute(route: string): Promise<void> {
 }
 
 /**
- * A completed in-app read: dismiss the notifications the reader has now
- * actually reached, and nothing else.
+ * A completed in-app read: clear this conversation's notification only while
+ * the conversation has nothing left unread.
  *
- * `boundary` is the instant the reader reached their position, captured before
- * the read is persisted. A notification posted after it belongs to a message
- * they have not seen, so it stays in the shade. This is driven by the read
- * itself - never by route entry and never by app resume, either of which would
- * clear a message nobody has read - and the chat route and the dock both reach
- * it through the same thread read, so neither surface can behave differently.
+ * `unreadRemaining` is the local conversation state after the read commit, not
+ * a clock and not a message sequence. A conversation with a message still
+ * unread keeps its notification no matter when that wake arrived, so a push for
+ * N+1 cannot be cleared by a read that only reached N, and a legacy wake needs
+ * no metadata to be dismissed. This is driven by the read itself - never by
+ * route entry and never by app resume - and the chat route and the dock both
+ * reach it through the same thread read, so neither surface can behave
+ * differently.
  */
 export async function reportConversationRead(
   account: string,
   conversationId: string,
-  boundary: number,
+  unreadRemaining: boolean,
 ): Promise<void> {
+  if (unreadRemaining) return;
   if (account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
   const epoch = generation;
   try {
+    // One selection, taken once after the commit. A notification posted while
+    // this was being decided is not in it and is therefore never cancelled.
     const arrivals = await adapter.listChatNotifications?.(account, conversationId) ?? [];
     if (epoch !== generation || account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
-    const wakes = coveredByRead(arrivals, { conversationId, boundary });
+    const wakes = dismissibleAfterRead(arrivals, conversationId, unreadRemaining);
     if (wakes.length) await adapter.dismissChatNotifications?.(account, wakes);
   } catch {
     /* dismissal is an enhancement: the in-app inbox stays the source of truth */

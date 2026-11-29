@@ -45,7 +45,7 @@ const m = vi.hoisted(() => {
     read: vi.fn(), download: vi.fn(), remove: vi.fn(), recover: vi.fn(), retry: vi.fn(),
     receipt: vi.fn(), observe: vi.fn(), refresh: vi.fn(), choose: vi.fn(), import: vi.fn(),
     file: vi.fn(), holdIds: vi.fn(), hold: vi.fn(), purgeHold: vi.fn(),
-    readNotify: vi.fn(),
+    readNotify: vi.fn(), markRead: vi.fn(),
   };
 });
 
@@ -77,7 +77,7 @@ vi.mock("../services/messaging/runtime", () => ({
   },
   fetchMessagingReceiptView: m.receipt,
   observeMessagingReceipt: m.observe,
-  markMessagingConversationRead: async () => {},
+  markMessagingConversationRead: (...args: unknown[]) => m.markRead(...args),
   refreshMessaging: m.refresh,
   retryMessagingMedia: m.refresh,
   sendMessagingText: m.text,
@@ -159,6 +159,7 @@ beforeEach(() => {
   m.prepare.mockReset();
   m.choose.mockReset(); m.import.mockReset(); m.file.mockReset();
   m.readNotify.mockReset();
+  m.markRead.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -214,16 +215,37 @@ it("repaints only the row a publish added", async () => {
   expect(document.querySelectorAll(".fb-chat-line").length).toBe(TOTAL + 1);
 });
 
-it("dismisses the conversation's notification from the route read", async () => {
-  const rendered = await open();
-  // The reader is at the newest message, so the thread marks the conversation
-  // read; that same read is what dismisses its notification. The dock reaches
-  // this through the very same session, which is why both surfaces agree.
+it("dismisses the conversation's notification from the route read when nothing is unread", async () => {
+  // The dock test commits this same state - one peer message, read to the end -
+  // so both surfaces hand the shared decision the same input, and the set
+  // itself is `dismissibleAfterRead`.
+  m.messages = [{
+    id: "m1", conversationId: "chat", authorId: "peer", recipientId: "account",
+    body: "Hello from the route", messageType: "TEXT",
+    server: { eventId: "event-1", sequence: 1 },
+  }];
+  const rendered = await open(1);
   await waitFor(() => expect(m.readNotify).toHaveBeenCalled());
-  const [account, conversationId, boundary] = m.readNotify.mock.calls[0] ?? [];
-  expect(account).toBe("account");
-  expect(conversationId).toBe("chat");
-  expect(typeof boundary).toBe("number");
+  expect(m.markRead).toHaveBeenCalledWith("account", "chat", 1);
+  expect(m.readNotify.mock.calls[0]).toEqual(["account", "chat", false]);
+  rendered.unmount();
+});
+
+it("keeps the notification when a peer message arrived after the read commit", async () => {
+  let finishRead!: (value: undefined) => void;
+  m.markRead.mockImplementation(() => new Promise<undefined>((resolve) => { finishRead = resolve; }));
+  const rendered = await open();
+  await waitFor(() => expect(m.markRead).toHaveBeenCalled());
+  // The push for the next message reached local state while the read was still
+  // in flight. The conversation is not caught up, so its notification survives.
+  m.messages = [...m.messages, {
+    id: "m-unread", conversationId: "chat", authorId: "peer", recipientId: "account",
+    body: "A newer message", messageType: "TEXT",
+    server: { eventId: "event-unread", sequence: TOTAL + 1 },
+  }];
+  await act(async () => { finishRead(undefined); });
+  await waitFor(() => expect(m.readNotify).toHaveBeenCalled());
+  expect(m.readNotify.mock.calls[0]?.[2]).toBe(true);
   rendered.unmount();
 });
 

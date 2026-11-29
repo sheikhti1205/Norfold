@@ -63,8 +63,9 @@ export interface PushAdapter {
   onChatTap?(cb: () => void): Promise<() => void>;
   /**
    * Android: the chat notifications the device still holds for one
-   * conversation, identity only. The read path decides which of them a
-   * completed read covers; native only says what is on the device.
+   * conversation, identity only. The read path decides whether the conversation
+   * is caught up; native only says what is on the device. No sender, body,
+   * reply token or message metadata crosses this bridge.
    */
   listChatNotifications?(accountId: string, conversationId: string): Promise<ChatNotificationArrival[]>;
   /** Android: cancels exactly those wakes. Anything newer is never named. */

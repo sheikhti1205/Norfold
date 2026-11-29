@@ -24,6 +24,13 @@ describe("content-free chat push admission", () => {
     expect(Object.keys(parsed ?? {}).sort()).toEqual(["conversationId", "notificationId", "recipientId", "type"]);
   });
 
+  it("tolerates a sequence key, ignores it, and keeps the four-field wake", () => {
+    // A sender that still emits `sequence` must not break the wake; nothing in
+    // the web layer reads it, because dismissal uses local unread state.
+    const parsed = parseChatPush({ ...data, type: "CHAT_CONNECTED", sequence: "42" });
+    expect(parsed).toEqual({ type: "CHAT_CONNECTED", recipientId: a, conversationId: b, notificationId: a });
+  });
+
   it("serializes an in-flight old bind, logout clear and new bind without a stale overwrite", async () => {
     let release!: () => void;
     let entered!: () => void;

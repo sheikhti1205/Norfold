@@ -1,24 +1,27 @@
-/** What a chat notification actually carries across the bridge: a wake id, the
- * conversation it belongs to and the instant the device posted it. Sender,
- * preview and reply token stay native. */
+/** What a chat notification actually carries across the bridge: a wake id and
+ * the conversation it belongs to. Sender, preview and reply token stay native;
+ * dismissal needs no message metadata at all. */
 export interface ChatNotificationArrival {
   notificationId: string;
   conversationId: string;
-  at: number;
 }
 
-/** A completed in-app read: the conversation the reader is in and the instant
- * they reached their position. Anything the device showed after it is newer
- * than what they saw. */
-export interface ChatRead {
-  conversationId: string;
-  boundary: number;
+/** The one local fact a dismissal decision reads: whether this conversation
+ *  still has anything unread once the read has been committed. Mirrors the
+ *  conversation index's unread rule, which is the same state the chat rail and
+ *  the badge count from. */
+export interface ChatUnreadMessage {
+  authorId: string;
+  readLocally?: boolean;
+  unsentAt?: number;
+  server?: { sequence: number } | null;
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** The arrivals a native list actually vouched for. Anything malformed, of the
- * wrong shape or from another conversation is dropped rather than guessed at. */
+/** The arrivals a native list actually vouched for. Anything malformed or of
+ *  the wrong shape is dropped rather than guessed at; any other field the
+ *  platform happens to send is ignored. */
 export function parseChatNotificationArrivals(value: unknown): ChatNotificationArrival[] {
   if (!value || typeof value !== "object" || Array.isArray(value)) return [];
   const list = (value as { notifications?: unknown }).notifications;
@@ -29,26 +32,49 @@ export function parseChatNotificationArrivals(value: unknown): ChatNotificationA
     const row = entry as Record<string, unknown>;
     if (typeof row.notificationId !== "string" || !uuid.test(row.notificationId)) continue;
     if (typeof row.conversationId !== "string" || !uuid.test(row.conversationId)) continue;
-    if (typeof row.at !== "number" || !Number.isFinite(row.at)) continue;
-    arrivals.push({ notificationId: row.notificationId, conversationId: row.conversationId, at: row.at });
+    arrivals.push({ notificationId: row.notificationId, conversationId: row.conversationId });
   }
   return arrivals;
 }
 
 /**
- * The wakes a completed read covers: this conversation, posted at or before the
- * boundary.
+ * Whether anything in this conversation is still unread after a read committed
+ * `throughSequence`: a peer message this device has not marked read, or one the
+ * commit did not reach. This is the conversation index's rule, applied to the
+ * state as it stands *after* the commit.
  *
- * A notification that reached the shade after the reader reached their position
- * is a message they have not seen, so it survives. That is the whole point of
- * passing a boundary instead of clearing by conversation: a read must never
- * dismiss a newer arrival as collateral.
+ * An unusable boundary fails closed: a conversation that cannot be shown to be
+ * caught up keeps its notification.
  */
-export function coveredByRead(
+export function unreadAfterRead(
+  messages: readonly ChatUnreadMessage[],
+  accountId: string,
+  throughSequence: number,
+): boolean {
+  if (!Number.isSafeInteger(throughSequence) || throughSequence < 0) return true;
+  return messages.some((message) => message.authorId !== accountId
+    && message.readLocally !== true
+    && message.unsentAt === undefined
+    && (message.server?.sequence ?? 0) > throughSequence);
+}
+
+/**
+ * The wakes a completed read clears: this conversation's notifications, and
+ * only while the conversation has nothing left unread.
+ *
+ * There is no time and no message sequence to compare. A conversation with
+ * unread state keeps its notification no matter when it arrived, which is also
+ * why a legacy wake with no metadata needs no special case. The caller takes
+ * the list once, after the read commit, so a notification posted while this was
+ * being decided is not in it and survives.
+ */
+export function dismissibleAfterRead(
   arrivals: readonly ChatNotificationArrival[],
-  read: ChatRead,
+  conversationId: string,
+  unreadRemaining: boolean,
 ): string[] {
+  if (unreadRemaining) return [];
   return arrivals
-    .filter((entry) => entry.conversationId === read.conversationId && entry.at <= read.boundary)
+    .filter((entry) => entry.conversationId === conversationId)
     .map((entry) => entry.notificationId);
 }

@@ -1,91 +1,123 @@
 import { describe, expect, it } from "vitest";
 import {
-  coveredByRead,
+  dismissibleAfterRead,
   parseChatNotificationArrivals,
+  unreadAfterRead,
   type ChatNotificationArrival,
 } from "./chatNotifications";
 
 /**
- * The read boundary is what keeps a dismissal honest: only what the reader has
- * actually reached leaves the shade.
+ * A read clears a conversation's notification only when the conversation has
+ * nothing unread afterwards. No clock and no message sequence take part.
  */
 
 const CONVERSATION = "22222222-2222-4222-8222-222222222222";
 const OTHER = "44444444-4444-4444-8444-444444444444";
+const WAKE = "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10";
+const ACCOUNT = "11111111-1111-4111-8111-111111111111";
 
-function arrival(notificationId: string, at: number, conversationId = CONVERSATION): ChatNotificationArrival {
-  return { notificationId, conversationId, at };
+function arrival(notificationId: string, conversationId = CONVERSATION): ChatNotificationArrival {
+  return { notificationId, conversationId };
 }
 
-describe("a completed read covers only what it reached", () => {
-  it("names the notifications posted at or before the boundary", () => {
-    const arrivals = [arrival("a", 1_000), arrival("b", 2_000), arrival("c", 3_000)];
-    expect(coveredByRead(arrivals, { conversationId: CONVERSATION, boundary: 2_000 }))
-      .toEqual(["a", "b"]);
+describe("a completed read dismisses only a conversation with nothing unread", () => {
+  it("clears the notification when the read reached the end", () => {
+    expect(dismissibleAfterRead([arrival(WAKE)], CONVERSATION, false)).toEqual([WAKE]);
   });
 
-  it("leaves a notification that arrived after the read in the shade", () => {
-    // The reader reached their position at 2 000; the message behind `newer`
-    // was pushed afterwards, so it is not a message they saw.
-    const arrivals = [arrival("read", 2_000), arrival("newer", 2_001)];
-    expect(coveredByRead(arrivals, { conversationId: CONVERSATION, boundary: 2_000 }))
-      .toEqual(["read"]);
+  it("keeps the notification while a message remains unread", () => {
+    expect(dismissibleAfterRead([arrival(WAKE)], CONVERSATION, true)).toEqual([]);
   });
 
-  it("never covers another conversation", () => {
-    const arrivals = [arrival("mine", 1_000), arrival("theirs", 500, OTHER)];
-    expect(coveredByRead(arrivals, { conversationId: CONVERSATION, boundary: 10_000 }))
-      .toEqual(["mine"]);
+  it("clears a legacy wake that carries no metadata", () => {
+    // The rule needs no payload field, so wakes presented before any of this
+    // existed are covered by the same decision.
+    expect(dismissibleAfterRead([arrival(WAKE)], CONVERSATION, false)).toEqual([WAKE]);
   });
 
-  it("covers nothing when the read arrived before every notification", () => {
-    expect(coveredByRead([arrival("later", 5_000)], { conversationId: CONVERSATION, boundary: 4_999 }))
-      .toEqual([]);
+  it("never names another conversation's wake", () => {
+    const arrivals = [arrival(WAKE), arrival("5b3d7e91-2c4f-4a8b-9d1e-6f0a2c4b8d31", OTHER)];
+    expect(dismissibleAfterRead(arrivals, CONVERSATION, false)).toEqual([WAKE]);
   });
 
-  it("is idempotent: covering the same read twice names the same wakes", () => {
-    const arrivals = [arrival("a", 1_000)];
-    const read = { conversationId: CONVERSATION, boundary: 2_000 };
-    expect(coveredByRead(arrivals, read)).toEqual(coveredByRead(arrivals, read));
+  it("is the same set for the same committed state, whoever asks", () => {
+    const arrivals = [arrival(WAKE)];
+    // The route and the dock both reach this through one thread read, so the
+    // decision cannot depend on which surface performed it.
+    const route = dismissibleAfterRead(arrivals, CONVERSATION, false);
+    const dock = dismissibleAfterRead(arrivals, CONVERSATION, false);
+    expect(route).toEqual(dock);
+    expect(dismissibleAfterRead(arrivals, CONVERSATION, true))
+      .toEqual(dismissibleAfterRead(arrivals, CONVERSATION, true));
+  });
+});
+
+describe("unread is the local conversation state after the commit", () => {
+  const peer = (sequence: number, over: Partial<{ authorId: string; readLocally: boolean; unsentAt: number }> = {}) => ({
+    authorId: "peer-id",
+    server: { sequence },
+    ...over,
+  });
+
+  it("counts a peer message the commit did not reach", () => {
+    expect(unreadAfterRead([peer(10), peer(11)], ACCOUNT, 10)).toBe(true);
+  });
+
+  it("counts nothing when the commit reached the newest peer message", () => {
+    expect(unreadAfterRead([peer(10), peer(11)], ACCOUNT, 11)).toBe(false);
+  });
+
+  it("never counts the reader's own messages", () => {
+    expect(unreadAfterRead([peer(11, { authorId: ACCOUNT })], ACCOUNT, 10)).toBe(false);
+  });
+
+  it("never counts a message already marked read", () => {
+    expect(unreadAfterRead([peer(11, { readLocally: true })], ACCOUNT, 10)).toBe(false);
+  });
+
+  it("never counts an unsent message", () => {
+    expect(unreadAfterRead([peer(11, { unsentAt: 5 })], ACCOUNT, 10)).toBe(false);
+  });
+
+  it("never counts a message with no server position", () => {
+    expect(unreadAfterRead([{ authorId: "peer-id" }], ACCOUNT, 10)).toBe(false);
+  });
+
+  it("keeps the notification when the boundary itself is unusable", () => {
+    // A conversation that cannot be shown to be caught up keeps its wake.
+    for (const boundary of [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5]) {
+      expect(unreadAfterRead([peer(1)], ACCOUNT, boundary)).toBe(true);
+    }
   });
 });
 
 describe("the bridge list is untrusted input", () => {
-  it("keeps only well-formed arrivals", () => {
+  it("keeps identity only and drops a malformed row", () => {
     const parsed = parseChatNotificationArrivals({
       notifications: [
-        { notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10", conversationId: CONVERSATION, at: 1_000 },
-        { notificationId: "not-a-uuid", conversationId: CONVERSATION, at: 1_000 },
-        { notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10", conversationId: "chat", at: 1_000 },
-        { notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10", conversationId: CONVERSATION, at: "soon" },
-        { notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10", conversationId: CONVERSATION, at: Number.NaN },
+        { notificationId: WAKE, conversationId: CONVERSATION },
+        { notificationId: "not-a-uuid", conversationId: CONVERSATION },
+        { notificationId: WAKE, conversationId: "chat" },
         null,
         "entry",
       ],
     });
-    expect(parsed).toEqual([{
-      notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10",
-      conversationId: CONVERSATION,
-      at: 1_000,
-    }]);
+    expect(parsed).toEqual([{ notificationId: WAKE, conversationId: CONVERSATION }]);
   });
 
-  it("carries no sender, preview or reply token out of the native list", () => {
+  it("ignores every extra field the platform may attach", () => {
     const parsed = parseChatNotificationArrivals({
       notifications: [{
-        notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10",
+        notificationId: WAKE,
         conversationId: CONVERSATION,
-        at: 1_000,
         sender: "someone",
         preview: "a message",
         replyToken: "t".repeat(43),
+        sequence: 42,
+        at: 1_700_000_000_000,
       }],
     });
-    expect(parsed).toEqual([{
-      notificationId: "8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10",
-      conversationId: CONVERSATION,
-      at: 1_000,
-    }]);
+    expect(parsed).toEqual([{ notificationId: WAKE, conversationId: CONVERSATION }]);
   });
 
   it("reads nothing from anything that is not a notification list", () => {

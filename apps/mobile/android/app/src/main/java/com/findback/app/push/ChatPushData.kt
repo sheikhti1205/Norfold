@@ -38,10 +38,12 @@ data class ChatPushData(
          */
         private val token = Regex("^[A-Za-z0-9_-]{43}$")
 
-        /** The frozen payload format. An unexpected key means a message we do not understand. */
+        /** The frozen payload format. An unexpected key means a message we do not
+         * understand. `sequence` is tolerated only so a sender still emitting the
+         * abandoned field cannot break the wake; nothing reads it. */
         private val keys = setOf(
             "type", "recipientId", "conversationId", "notificationId",
-            "sender", "preview", "replyToken",
+            "sender", "preview", "replyToken", "sequence",
         )
 
         fun isUuid(value: String?): Boolean = value != null && uuid.matches(value)

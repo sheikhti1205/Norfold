@@ -83,11 +83,11 @@ public class FindbackNotificationsPlugin extends Plugin {
 
     /**
      * The chat notifications the device still holds for one conversation: wake
-     * id, conversation and the instant each was posted. Identity only - no
-     * sender, body or reply token crosses this bridge.
+     * id and conversation only. No sender, body, reply token or message
+     * metadata crosses this bridge.
      *
-     * The screen decides which of them a completed read covers, because only it
-     * knows how far the reader actually got.
+     * The screen decides whether that conversation is caught up, because only
+     * it knows the unread state after the read commit.
      */
     @PluginMethod
     public void presentedChatNotifications(PluginCall call) {
@@ -103,18 +103,19 @@ public class FindbackNotificationsPlugin extends Plugin {
                 : ChatPushState.presented(getContext(), account, conversation)) {
                 notifications.put(new JSObject()
                     .put("notificationId", entry.getNotificationId())
-                    .put("conversationId", entry.getConversationId())
-                    .put("at", entry.getAt()));
+                    .put("conversationId", entry.getConversationId()));
             }
             call.resolve(new JSObject().put("notifications", notifications));
         } catch (Exception error) { call.reject("Notifications could not be read"); }
     }
 
     /**
-     * Cancels exactly the notifications a completed in-app read named.
+     * Cancels exactly the notifications the read path named.
      *
-     * Anything posted after the read was never in that list, so it survives.
-     * Wakes this account does not own are ignored rather than cancelled.
+     * The caller names a conversation's wakes only while that conversation has
+     * nothing unread after the commit; a conversation with unread is never
+     * named, so its notification survives no matter when it arrived. Wakes this
+     * account does not own are ignored rather than cancelled.
      */
     @PluginMethod
     public void dismissChatNotifications(PluginCall call) {

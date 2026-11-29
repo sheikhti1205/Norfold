@@ -75,20 +75,20 @@ object ChatPushState {
         storageReady = true
     }
 
-    /** One chat notification the shade may still be holding: its wake id, the
-     * conversation it belongs to and the instant it was posted. Never content. */
+    /** One chat notification the shade may still be holding: its wake id and
+     * the conversation it belongs to. Identity only, no content and no message
+     * metadata: whether the conversation is read is decided where the read is. */
     data class PresentedChatNotification(
         val notificationId: String,
         val conversationId: String,
-        val at: Long,
     )
 
     /**
      * The chat notifications this account still holds for one conversation.
      *
-     * Native only reports what is on the device; the screen decides which of
-     * them a completed read covers, because only it knows how far the reader
-     * actually got. Malformed or foreign ids list nothing.
+     * Native only reports what is on the device; the screen decides whether the
+     * conversation is caught up, because only it knows the read state after the
+     * commit. Malformed or foreign ids list nothing.
      */
     @JvmStatic @Synchronized fun presented(
         context: Context,
@@ -103,9 +103,29 @@ object ChatPushState {
         for (i in 0 until seen.length()) {
             val item = seen.getJSONObject(i)
             if (item.optString("conversation") != conversationId) continue
-            result += PresentedChatNotification(item.getString("wake"), conversationId, item.getLong("at"))
+            result += PresentedChatNotification(item.getString("wake"), conversationId)
         }
         return result
+    }
+
+    /** The live lookup [repaintAllowed] decides from, under the state monitor. */
+    @JvmStatic @Synchronized fun isPresented(context: Context, notificationId: String): Boolean {
+        if (!ChatPushData.isUuid(notificationId)) return false
+        val state = load(context)
+        val bound = state.optString("account")
+        if (bound.isEmpty()) return false
+        val seen = entries(state)
+        var wakeAccount: String? = null
+        for (i in 0 until seen.length()) {
+            val item = seen.getJSONObject(i)
+            if (item.getString("wake") == notificationId) {
+                wakeAccount = item.optString("account")
+                break
+            }
+        }
+        val activeTags = context.getSystemService(NotificationManager::class.java)
+            ?.activeNotifications?.mapNotNull { it.tag }?.toSet()
+        return repaintAllowed(bound, wakeAccount, notificationId, activeTags)
     }
 
     /**
@@ -207,4 +227,29 @@ object ChatPushState {
         state.remove("pending")
         save(context, state)
     }
+}
+
+/**
+ * Whether an inline-reply completion may still repaint a wake.
+ *
+ * Three facts only: the account this process is bound to, the account the wake
+ * was admitted for, and the tags Android currently holds. A completion that
+ * arrives after the conversation was read finds its wake gone and must not
+ * repost it; one that arrives after an account switch finds a different bound
+ * account and must not repost it either. An unreadable shade fails closed,
+ * because a repaint that cannot be proven is a notification the user already
+ * cleared.
+ *
+ * Kept as a pure function outside the state object so the decision and its
+ * tests never touch Android.
+ */
+internal fun repaintAllowed(
+    boundAccount: String,
+    wakeAccount: String?,
+    notificationId: String,
+    activeTags: Set<String>?,
+): Boolean {
+    if (boundAccount.isEmpty() || !ChatPushData.isUuid(notificationId)) return false
+    if (wakeAccount != boundAccount) return false
+    return activeTags?.contains("chat:$notificationId") == true
 }

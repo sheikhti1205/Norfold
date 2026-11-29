@@ -447,12 +447,15 @@ it("dismisses the conversation's notification from a dock read, without a route 
   const view = await openDock({ active: true });
   await waitFor(() => expect(m.markRead).toHaveBeenCalledWith("account", "chat", 1));
   // The same read that advanced the unread cursor drives the dismissal, so a
-  // conversation read in the dock clears what the chat route would have.
+  // conversation read in the dock clears exactly what the chat route would.
   await waitFor(() => expect(m.readNotify).toHaveBeenCalledOnce());
-  const [account, conversationId, boundary] = m.readNotify.mock.calls[0] ?? [];
+  const [account, conversationId, unreadRemaining] = m.readNotify.mock.calls[0] ?? [];
   expect(account).toBe("account");
   expect(conversationId).toBe("chat");
-  expect(typeof boundary).toBe("number");
+  // Nothing is unread after the commit, so the notification clears. The route
+  // test asserts this identical tuple for the identical committed state: one
+  // shared decision, two surfaces.
+  expect([account, conversationId, unreadRemaining]).toEqual(["account", "chat", false]);
   // Reaching a notification's conversation is not a dismissal: only the read is.
   expect(location()).toBe("/posts/1");
   view.unmount();
