@@ -473,9 +473,21 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     await settleAcks(signal);
     return envelopes.length;
   };
+  /**
+   * The last head this installation observed for conversations it read. A head
+   * is not a checkpoint — nothing about it is durable, and only the server can
+   * say whether it still describes the conversation — but it is the token a
+   * SEND needs, so a submit that races the pass which observes it does not have
+   * to put a second HEAD on the wire. A head an intervening publication
+   * superseded is refused and repaired exactly like a stale checkpoint: one
+   * fresh HEAD, one retry.
+   */
+  const observedHeads = new Map<string, ConversationHead>();
+  const observedHead = (id: string) => observedHeads.get(id) ?? null;
   const readHead = async (id: string, deadlineMs = MESSAGING_REQUEST_DEADLINE_MS, signal?: AbortSignal) => {
     const head = copyConversationHead(await call("HEAD", { conversationId: id }, signal, deadlineMs));
     if (head.accountId !== scope.accountId || head.conversationId !== id) throw new Error("Invalid conversation scope");
+    observedHeads.set(id, head);
     return head;
   };
   const reconcileConversation = async (conversationId: string, onGate?: (gate: ConversationGate) => void,
@@ -914,7 +926,9 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
    * A submit otherwise waits for a whole refresh pass — projections, the active
    * thread and any pass already running — before its SEND is even attempted.
    * This lane claims the same durable row, builds the same wire payload and
-   * sends it with the head this device already applied instead of a fresh HEAD.
+   * sends it with the head this device already applied — or, while its first
+   * prefix is still out, with the head this session already observed — instead
+   * of paying a fresh HEAD first.
    * Everything that keeps the row safe is unchanged: the client identity, the
    * captured boundary, the claim lease and echo settlement. A row this lane does
    * not settle stays queued for the next background pass.
@@ -959,7 +973,8 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     try {
       const { kind, message, hasMedia } = await outbound(attempt);
       if (message.conversationId !== conversation) throw new Error("Invalid messaging conversation");
-      const expectedHead = claim.checkpoint ?? await readHead(conversation, MESSAGING_SEND_DEADLINE_MS);
+      const expectedHead = claim.checkpoint ?? observedHead(conversation)
+        ?? await readHead(conversation, MESSAGING_SEND_DEADLINE_MS);
       await dispatch(kind, message, hasMedia, attempt, expectedHead, claim.message);
     } catch (error) {
       return failAttempt(attempt, error);

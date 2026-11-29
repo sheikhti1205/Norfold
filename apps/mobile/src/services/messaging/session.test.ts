@@ -751,6 +751,42 @@ describe("human messaging session delivery",()=>{
   expect(await history.listOutbox()).toEqual([expect.objectContaining({
    messageId:ID,status:"SENDING",attempts:1,accepted:true})]);
  });
+ it("sends with the head this session observed when no checkpoint exists yet",async()=>{
+  const factory=new IDBFactory();
+  const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
+  const actions:string[]=[]; const sentHeads:Record<string,unknown>[]=[];
+  // The head is published, but the prefix behind it cannot be read right now.
+  // The pass therefore observes a head and commits no checkpoint — the state a
+  // submit finds when the person sends while the thread is still opening.
+  const observed={accountId:A,conversationId:CONV,streamId:"fixture-stream",epoch:"fixture-epoch",
+   revision:1,position:1,messageHead:1,stateHead:0,serverTime:1_000};
+  const rpc:MessagingRpc=async(input)=>{
+   actions.push(input.action);
+   if(input.action==="HEAD") return observed;
+   if(input.action==="CONVERSATION_SYNC") throw new Error("Chat could not sync. Try again.");
+   if(input.action==="STATE_SYNC") return [];
+   if(input.action==="SYNC") return [];
+   if(input.action==="SEND"){
+    const args=input.args as {messageId:string;expectedHead:Record<string,unknown>};
+    sentHeads.push(args.expectedHead);
+    return args.messageId;
+   }
+   return null;
+  };
+  const session=createMessagingSession(scope,history,rpc);
+  // A failed prefix leaves the head observed and no checkpoint behind it.
+  await expect(session.reconcileConversation(CONV)).rejects.toThrow("Chat could not sync. Try again.");
+  expect(await history.getConversationCheckpoint(CONV)).toBeNull();
+  await session.send(message);
+  actions.length=0;
+  await session.sendNow(CONV,ID);
+  // One SEND carrying the head this device already read. An observed head is not
+  // a checkpoint, but it is the token the gateway compares, so the submit does
+  // not pay a HEAD the pass itself just performed.
+  expect(actions).toEqual(["SEND"]);
+  expect(sentHeads).toEqual([observed]);
+  expect((await history.listOutbox())[0]).toMatchObject({messageId:ID,status:"SENDING",accepted:true});
+ });
  it("does not let a thread read queued behind the lane's turn delay or reorder SEND",async()=>{
   const factory=new IDBFactory();
   const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
