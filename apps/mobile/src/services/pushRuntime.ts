@@ -51,7 +51,9 @@ function chatForeground(): boolean {
   return typeof document === "undefined" || document.visibilityState !== "hidden";
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** One uuid shape, so the route pattern and the id check cannot drift apart. */
+const UUID_SOURCE = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const UUID = new RegExp(`^${UUID_SOURCE}$`);
 
 /** A conversation id, or null for anything that is not one. */
 function asUuid(value: string | null | undefined): string | null {
@@ -129,7 +131,7 @@ function chatWake(account: string): void {
 }
 
 /** `/chats/<conversationId>` is the only route with a readable thread. */
-const CHAT_ROUTE = /^\/chats\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const CHAT_ROUTE = new RegExp(`^/chats/(${UUID_SOURCE})$`);
 
 /** The conversation a router path shows, or null when it shows another screen. */
 export function chatConversationFromPath(pathname: string): string | null {
