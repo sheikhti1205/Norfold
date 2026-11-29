@@ -59,9 +59,8 @@ describe("PostDetail viewer layout", () => {
       expect(within(report).getByTestId("report-viewer-inline-actions")).toBeTruthy();
 
       fireEvent.click(screen.getByRole("button", { name: /^Comments, / }));
-      // The floating surface mounts a portal and an entrance animation; a loaded
-      // CI worker can exceed the 1s default even though the click was accepted.
-      const dialog = await screen.findByRole("dialog", { name: "Comments" }, { timeout: 10_000 });
+      // The surface opens with the tap: nothing about it is deferred.
+      const dialog = await screen.findByRole("dialog", { name: "Comments" });
       expect(within(dialog).getByTestId("detail-comments")).toBeTruthy();
       expect(within(dialog).getByTestId("viewer-composer")).toBeTruthy();
     } finally {
@@ -76,7 +75,7 @@ describe("PostDetail viewer layout", () => {
       await screen.findByTestId("report-viewer-report-pane");
       expect(screen.queryByTestId("report-viewer-conversation-pane")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: /^Comments, / }));
-      const dialog = await screen.findByRole("dialog", { name: "Comments" }, { timeout: 10_000 });
+      const dialog = await screen.findByRole("dialog", { name: "Comments" });
       expect(within(dialog).getByTestId("detail-comments")).toBeTruthy();
       expect(within(dialog).getByTestId("viewer-composer")).toBeTruthy();
     } finally {

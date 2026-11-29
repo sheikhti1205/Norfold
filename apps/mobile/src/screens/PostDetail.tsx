@@ -220,10 +220,21 @@ export function PostDetail({ contextual = false }: { contextual?: boolean } = {}
   }, [id, post?.id, post?.type, post?.userId, user?.id]);
 
   // The comment surface belongs to one report. Replacing the report in place,
-  // or widening the window until the conversation is inline again, closes it
-  // instead of leaving a stale thread over a different report.
+  // opening another one, or crossing the split so the conversation is inline
+  // again closes it instead of leaving a stale thread over a different report.
+  //
+  // The report's own first arrival is not a replacement. Its effects run after
+  // the report has already painted, when the action row is on screen and
+  // tappable, so resetting the surface there closed the very tap that opened it
+  // and that tap was gone for good. Only an identity the reader could not have
+  // tapped against — another route, another report, another composition —
+  // closes it now.
+  const surfaceOwner = useRef({ route: id, report: post?.id, split: wideViewport });
   useEffect(() => {
-    setCommentsOpen(false);
+    const previous = surfaceOwner.current;
+    surfaceOwner.current = { route: id, report: post?.id, split: wideViewport };
+    const replaced = previous.report !== undefined && previous.report !== post?.id;
+    if (replaced || previous.route !== id || previous.split !== wideViewport) setCommentsOpen(false);
   }, [id, post?.id, wideViewport]);
 
   // Typing on an open report belongs to its comment field, never to search:
