@@ -13,10 +13,16 @@ const adapter = createCapacitorPushAdapter();
 const binding = createChatAccountBinding(async (account) => { await adapter.setChatAccount?.(account); });
 
 /** The read position each listed wake was measured from. It is recorded once,
- *  from the state *before* the commit, and never overwritten: the proof a wake
+ *  before the read that could sweep it, and never overwritten: the proof a wake
  *  needs is that a later read carried the position past this, so re-anchoring it
  *  on every call would make the proof unreachable. */
 const wakeFloors = new Map<string, { conversationId: string; floor: number }>();
+
+/** The conversation the last reported route named, or null when it named none.
+ *  A push that lands while it is set belongs to a thread the app has on screen. */
+let activeConversation: string | null = null;
+
+let capturingFloors = false;
 
 export const CHAT_PUSH_BOUND_EVENT = "findback:chat-push-bound";
 
@@ -26,10 +32,17 @@ export function resetChatWakeFloorsForTests(): void {
 
 function chatWake(account: string): void {
   if (account !== accountId || !ownerCurrent?.() || !binding.isReady(account)) return;
+  // If native presented a wake for the thread on screen, the app was not
+  // foreground, so its position is still the one before the read this resume
+  // will trigger. A suppressed wake is not listed, so this captures nothing.
+  if (activeConversation) void captureChatWakeFloors(account, activeConversation);
   void import("./messaging/runtime").then(({ invalidateMessaging }) => {
     if (account === accountId && ownerCurrent?.() && binding.isReady(account)) invalidateMessaging(account);
   }).catch(() => {});
 }
+
+/** `/chats/<conversationId>` is the only route that can be read. */
+const CHAT_ROUTE = /^\/chats\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 /**
  * The one route report for native chat presentation. Native cannot read the
@@ -37,9 +50,15 @@ function chatWake(account: string): void {
  * a notification only for the conversation actually on screen. The adapter
  * makes it a no-op off-native; a rejected report just leaves native on "no
  * specific screen", which presents the notification instead of hiding it.
+ *
+ * Entering a conversation is also the last moment before its read is marked, so
+ * the wake positions for that conversation are captured here.
  */
 export async function reportActiveRoute(route: string): Promise<void> {
   try { await adapter.setActiveRoute?.(route); } catch { /* presence is an enhancement */ }
+  const conversationId = CHAT_ROUTE.exec(route)?.[1] ?? null;
+  activeConversation = conversationId;
+  if (conversationId && accountId) await captureChatWakeFloors(accountId, conversationId);
 }
 
 /** The conversation's local rows, or null when the store cannot answer. A
@@ -54,15 +73,69 @@ async function localMessages(account: string, conversationId: string): Promise<r
 }
 
 /**
+ * Record the read position of every wake the device lists for one conversation
+ * that has none yet.
+ *
+ * The report that follows a read cannot anchor the proof: the account layer
+ * marks the messages read *before* it calls the report, so the position the
+ * report sees is the one the read just reached and a strict advance could never
+ * hold. The anchor therefore has to be taken while the conversation still stands
+ * before the read. There are four such moments, and each knows the conversation
+ * without asking the screen for it: entering its route, opening it from its
+ * notification, a push that reaches an already-open thread, and the account
+ * binding while a route reported before sign-in is still current. Each records a
+ * position only for wakes this process has not recorded one for, and the first
+ * observation wins.
+ *
+ * A capture that loses a race leaves the wake unrecorded, and the report records
+ * a position for it instead. That can only delay its dismissal, never bring it
+ * forward.
+ */
+async function captureChatWakeFloors(account: string, conversationId: string): Promise<void> {
+  if (capturingFloors) return;
+  capturingFloors = true;
+  try {
+    const epoch = generation;
+    const current = () => epoch === generation && account === accountId && ownerCurrent?.() && binding.isReady(account);
+    if (!current()) return;
+    const arrivals = await adapter.listChatNotifications?.(account, conversationId) ?? [];
+    if (!current()) return;
+    const pending = arrivals.filter((entry) => entry.conversationId === conversationId
+      && !wakeFloors.has(entry.notificationId));
+    if (!pending.length) return;
+    const messages = await localMessages(account, conversationId);
+    if (!messages || !current()) return;
+    const floor = provenReadThrough(messages, account);
+    for (const entry of pending) {
+      if (!wakeFloors.has(entry.notificationId)) wakeFloors.set(entry.notificationId, { conversationId, floor });
+    }
+  } catch {
+    /* no position here; the report anchors the wake when it next lists it */
+  } finally {
+    capturingFloors = false;
+  }
+}
+
+/**
  * A completed in-app read: clear this conversation's notifications only for the
  * wakes this read proves covered.
  *
  * A wake carries no message identity, so its proof is movement rather than a
  * match. Each wake is measured from the read position the conversation stood at
- * when this process first listed it, recorded here from the state *before* the
- * commit; the read covers the wake when the state after the commit has moved the
- * read position past that floor and nothing the server positioned is still
- * unread.
+ * while this process could still see it before the read - captured on route
+ * entry, on a notification tap, on a push that reaches an already-open thread, or
+ * at bind when a route was reported before the account existed
+ * (`captureChatWakeFloors`). The read covers the wake when the state after it
+ * has moved the read position past that floor and nothing the server positioned
+ * is still unread.
+ *
+ * The account layer marks the messages read before this runs, so a wake this
+ * report is the first to see cannot be proven by it: it gets a position from the
+ * state found here and is swept by the next read that moves past it. That is the
+ * slow direction, and it is the only one this rule is allowed to be wrong in. It
+ * is also what the dock gets, because opening a docked thread changes no route
+ * to capture: a wake listed only there lingers one read instead of clearing on
+ * the read that read its message.
  *
  * That is what makes the destructive orderings safe in both directions. A wake
  * whose message the reader has just read is cleared by that same read. A wake
@@ -93,19 +166,18 @@ export async function reportConversationRead(
     for (const [id, seen] of wakeFloors) {
       if (seen.conversationId === conversationId && !live.has(id)) wakeFloors.delete(id);
     }
-    // The floor has to come from the state *before* the commit. Taken after it,
-    // every wake listed here would be measured against the position it is about
-    // to be cleared at, and the strict advance could never hold. With nothing
-    // listed there is no floor to record and nothing this read can name, so the
-    // already-clear case reads nothing but the commit's own result.
-    let floor: number | null = null;
+    // A wake first seen here has no captured position, so the state found now
+    // anchors it. The read that just happened is already reflected here, which
+    // only delays the dismissal to the next read that moves past it.
+    let anchored = false;
     if (listed.length) {
       const before = await localMessages(account, conversationId);
       if (!current()) return;
       // A store that cannot answer costs the proof, never the read: the commit
       // still runs and the wakes stay, which the caller can re-judge next time.
       if (before) {
-        floor = provenReadThrough(before, account);
+        anchored = true;
+        const floor = provenReadThrough(before, account);
         for (const entry of listed) {
           if (!wakeFloors.has(entry.notificationId)) wakeFloors.set(entry.notificationId, { conversationId, floor });
         }
@@ -115,9 +187,8 @@ export async function reportConversationRead(
     // throws proves nothing and keeps every wake. Its return value is not the
     // decision - one boolean cannot say which wake is covered.
     try { await commitCompleted(); } catch { return; }
-    // No recorded floor means either nothing was listed or the store could not
-    // say where the wakes stood. Both keep every wake.
-    if (!current() || floor === null) return;
+    // Nothing listed, or no state to anchor it: nothing can be named.
+    if (!current() || !anchored) return;
     const after = await localMessages(account, conversationId);
     if (!after || !current()) return;
     const floors = new Map<string, number>();
@@ -140,6 +211,9 @@ export async function takeChatPushTap(account: string) {
   const result = parseChatPush(await adapter.takeChatTap?.(account));
   if (epoch !== generation || accountId !== account || !ownerCurrent?.() || !binding.isReady(account)) return null;
   if (!result || result.recipientId !== account) return null;
+  // The tap is consumed before the handler navigates, so this is the last state
+  // the conversation stands at before the screen it opens marks the read.
+  await captureChatWakeFloors(account, result.conversationId);
   chatWake(account);
   return result;
 }
@@ -167,7 +241,7 @@ export async function startPushNotifications(owner: {
 }): Promise<void> {
   const previous = accountId;
   const changed = previous !== owner.accountId || sessionId !== owner.sessionId;
-  if (changed) { ++generation; prepared = false; wakeFloors.clear(); }
+  if (changed) { ++generation; prepared = false; wakeFloors.clear(); if (previous !== null) activeConversation = null; }
   const epoch = generation;
   accountId = owner.accountId;
   sessionId = owner.sessionId;
@@ -192,6 +266,10 @@ export async function startPushNotifications(owner: {
     if (active() && typeof window !== "undefined") window.dispatchEvent(new Event(CHAT_PUSH_BOUND_EVENT));
     await stopping;
     if (!active()) return;
+    // A cold start can report its chat route before the account exists, so the
+    // first bind is the last moment that route is still ahead of its read.
+    if (activeConversation) await captureChatWakeFloors(owner.accountId, activeConversation);
+    if (!active()) return;
     await push.start({
       requestPermission: false,
       isCurrent: active,
@@ -209,6 +287,7 @@ export async function stopPushNotifications(): Promise<void> {
   prepared = false;
   ownerCurrent = () => false;
   wakeFloors.clear();
+  activeConversation = null;
   const cleared = binding.set(null, () => true);
   const stopped = pushController().stop();
   try {

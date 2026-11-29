@@ -138,8 +138,11 @@ export function provenReadThrough(messages: readonly ChatUnreadMessage[], accoun
  * nothing, which is what keeps a wake whose message has not reached local state
  * yet - the destructive ordering this rule exists to survive.
  *
- * `floor` is recorded once, from the state *before* the commit, so the read that
- * reads the wake's own message clears it in that same call.
+ * `floor` is recorded once, from the read position the conversation stood at
+ * before the read that could clear the wake, so the read that reads the wake's
+ * own message clears it in that same call. A floor taken after that read already
+ * sits at the position the read reached, so it can only delay the dismissal to
+ * the next read, never bring it forward.
  *
  * The honest limit of the proof: a wake names no message, so a message still in
  * flight while a *different* message moves the position past the floor looks
