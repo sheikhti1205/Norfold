@@ -1852,6 +1852,54 @@ describe("foreground fast path", () => {
     }
   });
   /**
+   * A hint that lands while another read for the same thread is running is not
+   * answered by that read. The pass that follows waits for the read that
+   * actually covers it, so the frame it publishes carries the hinted row
+   * instead of leaving it to the pass that only starts after it retires.
+   */
+  it("publishes a mid-pass hint inside the same pass instead of after it", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Two published rows read one after another: the first hint's read is held,
+    // and the second hint lands while it is still running.
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "First"));
+    rangeGate = deferred(); rangeEntered = deferred();
+    const follows = () => requestLog.filter((entry) => entry === "CONVERSATION_FOLLOW").length;
+    requestLog.length = 0;
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7830) });
+      await rangeEntered.promise;
+      headPosition = 2; headRevision = 3;
+      rangeMail.set(2, prefixBody(3, "Second"));
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7831) });
+      // The first read finishes; the retained hint's own read starts and is held.
+      rangeGate.resolve(); rangeGate = deferred(); rangeEntered = deferred();
+      await vi.waitFor(() => expect(follows()).toBe(2), { timeout: 3000 });
+      // The pass must not retire ahead of the read it retained.
+      const held = runtime.getMessagingRuntimeSnapshot().revision;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(runtime.getMessagingRuntimeSnapshot().revision).toBe(held);
+      expect(runtime.getMessagingRuntimeSnapshot().status).toBe("ready");
+      // Released: the retained read applies both rows, and the pass's frame
+      // follows it rather than racing it.
+      rangeGate.resolve();
+      await vi.waitFor(async () => expect((await boundary.handles.at(-1)!.history.listMessages(CONV)).length).toBe(2),
+        { timeout: 3000 });
+      await vi.waitFor(() => expect(runtime.getMessagingRuntimeSnapshot().revision).toBeGreaterThan(held), { timeout: 3000 });
+      expect(runtime.getMessagingRuntimeSnapshot().status).toBe("ready");
+      expect(runtime.getMessagingRuntimeSnapshot().threadSync?.mode).toBe("ready");
+    } finally {
+      rangeGate?.resolve(); rangeGate = null;
+      detach();
+      await runtime.refreshMessaging(A).catch(() => undefined);
+    }
+  });
+  /**
    * A receive captures the thread it started under. If the reader closes or
    * switches that thread while the read is still in flight, the durable rows may
    * apply but nothing may be published under the thread that is gone.

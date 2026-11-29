@@ -152,9 +152,18 @@ interface Owner {
   /**
    * The current watched lease still owes a read the running operation did not
    * cover. Tracked separately from `pendingReceive` so a hint for another
-   * conversation can never shed the thread the reader is actually on.
+   * conversation can never shed the thread the reader is actually on. It holds
+   * the whole request, not a flag: a retained hint must keep the `direct` lane
+   * it arrived on, or the follow-up silently degrades to the two-exchange
+   * reconcile the hint exists to avoid.
    */
-  leaseReceive: boolean;
+  leaseReceive: ReceiveRequest | null;
+  /**
+   * Requests the single-flight operation could not cover, each waiting for the
+   * read that does. Without this a parked hint could only be pushed into the
+   * next pass: nobody held a promise that said "this row is not painted yet".
+   */
+  receiveWaiters: Array<{ request: ReceiveRequest; resolve: (result: ReceiveResult) => void }>;
   /** Monotonic hint generation; lets a newer hint supersede a read it joined. */
   receiveSeq: number;
   /**
@@ -427,8 +436,13 @@ async function reconcileActiveThread(owner: Owner): Promise<boolean> {
     }
     if (result.gated && sameAttempt) return published;
     // The read was fenced for an older lease or authority. A still-running read
-    // cannot cover this lease, so keep the need without serializing the pass.
-    if (owner.receiving) { owner.leaseReceive = true; return published; }
+    // cannot cover this lease, so keep the need without serializing the pass. A
+    // hint parked there is already a need for this conversation and keeps its
+    // direct lane; this only arms the ordinary reconcile when nothing is parked.
+    if (owner.receiving) {
+      if (owner.leaseReceive === null) owner.leaseReceive = captureReceive(owner, thread.conversationId, false);
+      return published;
+    }
   }
   return published;
 }
@@ -520,6 +534,10 @@ async function receiveOnce(owner: Owner, request: ReceiveRequest): Promise<Recei
     && owner.authorityVersion === request.authorityVersion
     && (thread === null || owner.activeThread === thread);
   let acks: (() => Promise<void>) | undefined;
+  // Set when this read had a prefix to apply, i.e. when it wrote rows. Those
+  // rows are the frame's content but not the conversation-summary list `reload`
+  // compares, so a publish that waits for that list never carries them.
+  let applied = false;
   try {
     // Account state is reused when this pass already established it (the whole
     // submit/flush turn holds one), and the account replay inside
@@ -527,6 +545,7 @@ async function receiveOnce(owner: Owner, request: ReceiveRequest): Promise<Recei
     // conversation's own erasure/block/end state entries travel in its prefix,
     // so no authoritative change is skipped either way.
     const reconciled = await owner.session.reconcileConversation(conversationId, (gate) => {
+      if (gate.mode !== "ready") applied = true;
       if (live() && thread && gate.mode !== "ready") publishThreadGate(owner, {
         conversationId, mode: gate.mode, missing: gate.missing,
         ...(gate.mode === "blocking" ? { reason: gate.reason } : {}),
@@ -535,18 +554,23 @@ async function receiveOnce(owner: Owner, request: ReceiveRequest): Promise<Recei
     acks = reconciled.settleAcks;
     if (!live()) return receiveResult(request);
     // A publish, not just a durable apply, is the gate's precondition: reload
-    // refuses when a newer revision or a changed authority superseded it. An
-    // unchanged frame is not republished: the gate below already covers it, and
-    // a second identical publication would make every consumer re-read.
-    const outcome = await reload(owner, live, true);
+    // refuses when a newer revision or a changed authority superseded it. A read
+    // that applied nothing leaves an unchanged frame unpublished — the gate
+    // below already covers it, and a second identical publication would make
+    // every consumer re-read. A read that applied rows publishes its frame even
+    // when the summary list is identical: the screen re-reads the thread on a
+    // new revision, and skipping that publish is what made a hinted row wait for
+    // the next pass (and the gate claim a revision without it).
+    const outcome = await reload(owner, live, !applied);
     if (outcome.superseded || !live()) return receiveResult(request);
     if (thread) publishThreadGate(owner, {
       conversationId, mode: "ready", missing: 0, appliedRevision: snapshot.revision,
     });
     // Only a newly visible result counts as the hint's paint. A read that found
-    // the frame already published must not consume a waiting hint's sample.
-    if (outcome.changed) markConversationPainted(conversationId);
-    return receiveResult(request, { gated: thread !== null, published: outcome.changed });
+    // the frame already published must not consume a waiting hint's sample; a
+    // read whose rows this frame now carries is exactly that paint.
+    if (outcome.changed || applied) markConversationPainted(conversationId);
+    return receiveResult(request, { gated: thread !== null, published: outcome.changed || applied });
   } catch {
     // A read this operation could not complete is not its claim to report: the
     // ordinary pass still owns the gate, the error and the retry schedule.
@@ -603,21 +627,79 @@ function coversReceive(read: ReceiveRequest, request: ReceiveRequest): boolean {
  * for one follow-up. The watched lease is tracked separately from the
  * newest-hint slot: a hint for another conversation may replace the newest
  * pending ticket, but it can never shed the thread the reader is on.
+ *
+ * A request the running read cannot cover resolves only when a read that does
+ * cover it settles. Returning the running read's promise instead (as this did)
+ * made the hint look answered the moment an older read finished, so the pass
+ * that awaited it could retire — and publish — ahead of the row it named, and
+ * the follow-up was left to a later pass.
  */
 function receiveThread(owner: Owner, conversationId: string, fresh = false): Promise<ReceiveResult> {
   const request = captureReceive(owner, conversationId, fresh);
   const running = owner.receiving;
   if (!running) return startReceive(owner, request);
   if (coversReceive(running.request, request)) return running.promise;
-  if (request.lease !== null && request.lease === owner.activeThread) owner.leaseReceive = true;
-  else owner.pendingReceive = request;
-  return running.promise;
+  // Not covered by the running read. Answering with that read's promise would
+  // report the hint as serviced the moment an older read finished, and the
+  // caller would retire and publish ahead of the row the hint named.
+  const covered = new Promise<ReceiveResult>((resolve) => owner.receiveWaiters.push({ request, resolve }));
+  if (request.lease !== null && request.lease === owner.activeThread) {
+    // A direct hint already parked for this thread is the newer need and keeps
+    // its lane: an ordinary pass capture only takes an empty slot or one that
+    // is itself ordinary.
+    const parked = owner.leaseReceive;
+    if (parked === null || request.direct || !parked.direct) owner.leaseReceive = request;
+  } else {
+    // One newest-wins ticket for the thread that is not open. A newer hint for
+    // a different conversation supersedes this one by design, so the request it
+    // displaces is answered as unserviced instead of waiting forever.
+    const displaced = owner.pendingReceive;
+    owner.pendingReceive = request;
+    if (displaced && displaced.conversationId !== conversationId) dropReceiveWaiter(owner, displaced);
+  }
+  return covered;
+}
+
+/** Answer one parked request as unserviced, because a newer one replaced it. */
+function dropReceiveWaiter(owner: Owner, request: ReceiveRequest): void {
+  const index = owner.receiveWaiters.findIndex((waiter) => waiter.request === request);
+  if (index < 0) return;
+  const [waiter] = owner.receiveWaiters.splice(index, 1);
+  // Deliberately not `failed`: a displaced request is not a failed read, and
+  // reporting a failure would make the caller publish an error gate over a
+  // thread that is fine. A neutral result means "not coverage of your request",
+  // which is exactly true.
+  waiter!.resolve(receiveResult(request));
+}
+
+/**
+ * Answer every parked request the given read settles.
+ *
+ * Coverage is judged on what the read was authorized to publish — the same
+ * conversation, the same session generation, at least the authority the request
+ * captured, and a read no older than the request — not on byte-identical lease
+ * identity. A hint's paint is its conversation's rows; the lease the *read* was
+ * made under travels back in `result.request`, so the caller still decides for
+ * itself whether a replaced lease invalidates its gate. Comparing leases here
+ * instead left a request parked forever once the reader opened the thread
+ * between the park and the follow-up read.
+ */
+function settleReceiveWaiters(owner: Owner, read: ReceiveRequest, result: ReceiveResult): void {
+  for (let index = owner.receiveWaiters.length - 1; index >= 0; index--) {
+    const waiter = owner.receiveWaiters[index]!;
+    if (waiter.request.conversationId !== read.conversationId
+      || waiter.request.generation !== read.generation
+      || waiter.request.authorityVersion > read.authorityVersion
+      || waiter.request.seq > read.seq) continue;
+    owner.receiveWaiters.splice(index, 1);
+    waiter.resolve(result);
+  }
 }
 
 function startReceive(owner: Owner, request: ReceiveRequest): Promise<ReceiveResult> {
   // This read is about to cover the current lease, so an earlier armed lease
   // need is satisfied by it; any newer request will arm again on its own.
-  if (request.lease !== null) owner.leaseReceive = false;
+  if (owner.leaseReceive !== null && coversReceive(request, owner.leaseReceive)) owner.leaseReceive = null;
   const op: ReceiveOperation = { request, promise: Promise.resolve(receiveResult(request)) };
   owner.receiving = op;
   const run = receiveOnce(owner, request);
@@ -630,16 +712,20 @@ function startReceive(owner: Owner, request: ReceiveRequest): Promise<ReceiveRes
 function settleReceive(owner: Owner, op: ReceiveOperation, result: ReceiveResult): void {
   if (owner.receiving !== op) return;
   owner.receiving = null;
-  if (current === owner && owner.generation === generation) {
+  settleReceiveWaiters(owner, result.request, result);
+  if (current === owner && owner.generation === generation
+    // Never overwrite the need a hint parked while this read was running: that
+    // request carries the direct lane and the waiter the hint's caller holds.
+    && owner.leaseReceive === null
+    && op.request.lease !== null && !result.gated && !result.failed) {
     // A read that was skipped (a replaced lease, a revoked authority, or a
     // superseding reload) did not leave the thread that is open now with a
     // gate. Retain that need rather than stranding it; the drain reads it as
     // the current lease, so a thread the reader reopened is never gated by a
     // read that was fenced for its predecessor.
     const thread = owner.activeThread;
-    if (op.request.lease !== null && !result.gated && !result.failed && thread !== null
-      && thread.conversationId === op.request.conversationId) {
-      owner.leaseReceive = true;
+    if (thread !== null && thread.conversationId === op.request.conversationId) {
+      owner.leaseReceive = captureReceive(owner, op.request.conversationId, false);
     }
   }
   drainReceive(owner);
@@ -649,27 +735,80 @@ function settleReceive(owner: Owner, op: ReceiveOperation, result: ReceiveResult
 function drainReceive(owner: Owner): void {
   if (owner.receiving) return;
   if (current !== owner || owner.generation !== generation) return;
-  if (owner.leaseReceive) {
-    owner.leaseReceive = false;
+  const lease = owner.leaseReceive;
+  if (lease !== null) {
     const thread = owner.activeThread;
-    if (thread && owner.started) {
-      void receiveThread(owner, thread.conversationId);
+    if (thread !== null && lease.lease === thread) {
+      // The retained request keeps the lane it arrived on: starting it through
+      // `receiveThread` re-captures the lease and clears this slot only when the
+      // new read truly covers it.
+      void receiveThread(owner, lease.conversationId, lease.direct);
       return;
     }
+    // The reader left that thread: the open one is not what this need named.
+    owner.leaseReceive = null;
+    dropReceiveWaiter(owner, lease);
   }
   const next = owner.pendingReceive;
-  owner.pendingReceive = null;
-  if (next && conversationTarget(owner, next.conversationId)) {
-    // A retained hint is still a hint: the conversation it named is the one the
-    // wake was about, so its own read may ask for the head and the page
-    // together. The lease re-cover above is not a hint and keeps the ordinary
-    // reconcile.
-    void receiveThread(owner, next.conversationId, next.direct);
-    return;
+  if (next !== null) {
+    owner.pendingReceive = null;
+    if (conversationTarget(owner, next.conversationId)) {
+      // A retained hint is still a hint: the conversation it named is the one
+      // the wake was about, so its own read may ask for the head and the page
+      // together. The lease re-cover above is not a hint and keeps the ordinary
+      // reconcile.
+      void receiveThread(owner, next.conversationId, next.direct);
+      return;
+    }
+    dropReceiveWaiter(owner, next);
   }
   // A pass that is still running settles what this read committed; otherwise the
   // lane does it once on its way out. Neither is a retry schedule.
   if (!owner.refreshing) void drainDeferredAcks(owner);
+}
+
+/**
+ * The longest a pass waits for a hint it retained before publishing anyway.
+ *
+ * The lane's own read is what paints; this wait only stops the pass from
+ * retiring ahead of a row it already knows about. A stalled exchange must not
+ * hold the pass's frame, so the wait is bounded and the lane keeps running.
+ */
+const RETAINED_RECEIVE_GRACE_MS = 1_500;
+
+/**
+ * Service the hint this pass retained, before it publishes.
+ *
+ * A hint that lands mid-pass arms `leaseReceive`/`pendingReceive` and is drained
+ * by the read that settles. Waiting for that need to clear — starting it when
+ * nothing is running — makes the pass's terminal frame cover the hint instead of
+ * leaving the row to a second pass that only starts after this one retires.
+ * Returns true when a read it waited for published a frame, so the terminal
+ * reload can skip an identical one.
+ */
+async function waitForRetainedReceive(owner: Owner): Promise<boolean> {
+  const deadline = Date.now() + RETAINED_RECEIVE_GRACE_MS;
+  let published = false;
+  for (;;) {
+    // A waiter is the request's own claim that its row is not painted yet: the
+    // slot a drain consumed clears as soon as its read starts, so the waiters
+    // (not the slots) are what say whether a hint is still outstanding.
+    if (owner.leaseReceive === null && owner.pendingReceive === null && owner.receiveWaiters.length === 0) return published;
+    if (current !== owner || owner.generation !== generation || Date.now() >= deadline) return published;
+    if (!owner.receiving) {
+      drainReceive(owner);
+      // Nothing is running and nothing can be started: the rest is not this
+      // pass's to service, and spinning against the deadline helps no one.
+      if (!owner.receiving) return published;
+    }
+    const running = owner.receiving;
+    if (!running) return published;
+    const settled = await Promise.race([
+      running.promise.then((result) => result, () => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), Math.max(1, deadline - Date.now()))),
+    ]);
+    if (settled?.published) published = true;
+  }
 }
 
 /** One active transcript lease; closing/switching cannot publish a late old gate.
@@ -1001,6 +1140,12 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
         // deliveries or lost-ACK settlement. Each session pass is bounded.
         try { await owner.session.syncMedia(); } catch (error) { mediaFailed = true; reportMediaFailure("download", error); }
       }
+      // A hint that landed while this pass was parked in outbox, mailbox or
+      // media work is serviced here, before the frame that ends the pass. The
+      // pass then covers that row instead of leaving it to the pass that only
+      // starts once this one retires. Bounded: a stalled exchange never holds
+      // this frame.
+      if (await waitForRetainedReceive(owner)) historyPublished = true;
       // When a receive already published this conversation set, an identical
       // terminal frame is not published again: it would bump the revision and
       // make every consumer re-read rows that did not change.
@@ -1104,7 +1249,7 @@ export function setMessagingAccount(accountId: string | null, sessionId?: string
         { sessionId: nextSession, platform: handle.platform }),
         generation: ticket, refreshing: null, pendingRefresh: null, started: false,
         authorityVersion: 0, activeThread: null, repairEvidence: new Map(), receiving: null, pendingReceive: null,
-        leaseReceive: false, receiveSeq: 0, threadGateVersion: 0,
+        leaseReceive: null, receiveWaiters: [], receiveSeq: 0, threadGateVersion: 0,
         deferredAcks: [], restorations: new Map(), historyRevision: 0, threadCache: new Map(), retryTimer: null, retryAttempts: 0, detach: () => undefined };
       current = owner;
       // Scope belongs to this canonical owner. Native/browser signers remain in
