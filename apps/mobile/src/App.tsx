@@ -44,6 +44,7 @@ import { AiConnection } from "./screens/AiConnection";
 import { Notifications } from "./screens/Notifications";
 import { CommunityGuidelines, PrivacyPolicy, Terms } from "./screens/Legal";
 import { ReportLinkHandler } from "./components/ReportLinkHandler";
+import { RouteHead } from "./components/RouteHead";
 import { ChatPushLinkHandler } from "./components/ChatPushLinkHandler";
 import { AuthLinkBootstrap } from "./components/AuthLinkBootstrap";
 import { SharedReport } from "./screens/SharedReport";
@@ -218,6 +219,7 @@ function AppRouteTree() {
   }
   return (
     <>
+          <RouteHead />
           <AuthLinkBootstrap />
           <ReportLinkHandler />
           <ChatPushLinkHandler />
