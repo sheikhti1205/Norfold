@@ -67,27 +67,35 @@ $$;
 insert into public.users(id,username,email,phone,email_verified,created_at,updated_at) values
  (pg_temp.head_id(1),'head_a','head_a@example.invalid','+8801998100001',1,now(),now()),
  (pg_temp.head_id(2),'head_b','head_b@example.invalid','+8801998100002',1,now(),now()),
- (pg_temp.head_id(3),'head_c','head_c@example.invalid','+8801998100003',1,now(),now());
+ (pg_temp.head_id(3),'head_c','head_c@example.invalid','+8801998100003',1,now(),now()),
+ (pg_temp.head_id(4),'head_d','head_d@example.invalid','+8801998100004',1,now(),now());
 insert into auth.users(id,email)
  select id::uuid,email from public.users where id in
-  (pg_temp.head_id(1),pg_temp.head_id(2),pg_temp.head_id(3));
+  (pg_temp.head_id(1),pg_temp.head_id(2),pg_temp.head_id(3),pg_temp.head_id(4));
 insert into auth.sessions(id,user_id) values
  (pg_temp.head_device(11)::uuid,pg_temp.head_id(1)::uuid),
  (pg_temp.head_device(12)::uuid,pg_temp.head_id(2)::uuid),
- (pg_temp.head_device(13)::uuid,pg_temp.head_id(3)::uuid);
+ (pg_temp.head_device(13)::uuid,pg_temp.head_id(3)::uuid),
+ (pg_temp.head_device(14)::uuid,pg_temp.head_id(4)::uuid);
 insert into public.chat_devices(user_id,device_id,platform,public_key,auth_session_id,enrollment_generation) values
  (pg_temp.head_id(1),pg_temp.head_device(1),'web','04'||repeat('ab',64),
   pg_temp.head_device(11)::uuid,pg_temp.head_device(11)::uuid),
  (pg_temp.head_id(2),pg_temp.head_device(2),'web','04'||repeat('ab',64),
   pg_temp.head_device(12)::uuid,pg_temp.head_device(12)::uuid),
  (pg_temp.head_id(3),pg_temp.head_device(3),'web','04'||repeat('ab',64),
-  pg_temp.head_device(13)::uuid,pg_temp.head_device(13)::uuid);
+  pg_temp.head_device(13)::uuid,pg_temp.head_device(13)::uuid),
+ (pg_temp.head_id(4),pg_temp.head_device(4),'web','04'||repeat('ab',64),
+  pg_temp.head_device(14)::uuid,pg_temp.head_device(14)::uuid);
+-- Four conversations, four distinct unordered pairs: (a,b), (a,d), (b,c) and
+-- (a,c). `ux_chat_conversations_pair` is unique on the pair, so no two rows may
+-- repeat one; `head_d` exists so `head-9981-other` can be a second pair with
+-- `head_a` while `head-9981-request` keeps (a,c) for the withheld approach.
 insert into public.chat_conversations(id,user_a,user_b,state,initiated_by,request_epoch,receipt_connection_epoch) values
  ('head-9981-connected',pg_temp.head_id(1),pg_temp.head_id(2),'CONNECTED',pg_temp.head_id(1),
   'head-9981-request','head-9981-connection'),
- ('head-9981-other',pg_temp.head_id(1),pg_temp.head_id(2),'CONNECTED',pg_temp.head_id(1),
+ ('head-9981-other',pg_temp.head_id(1),pg_temp.head_id(4),'CONNECTED',pg_temp.head_id(1),
   'head-9981-request2','head-9981-connection2'),
- ('head-9981-fresh',pg_temp.head_id(1),pg_temp.head_id(2),'CONNECTED',pg_temp.head_id(1),
+ ('head-9981-fresh',pg_temp.head_id(2),pg_temp.head_id(3),'CONNECTED',pg_temp.head_id(2),
   'head-9981-request3','head-9981-connection3'),
  ('head-9981-request',pg_temp.head_id(1),pg_temp.head_id(3),'REQUEST',pg_temp.head_id(1),
   'head-9981-request-epoch',null);
@@ -95,9 +103,9 @@ insert into public.chat_member_state(conversation_id,user_id,mode,request_direct
  ('head-9981-connected',pg_temp.head_id(1),'CONNECTED','NONE',null),
  ('head-9981-connected',pg_temp.head_id(2),'CONNECTED','NONE',null),
  ('head-9981-other',pg_temp.head_id(1),'CONNECTED','NONE',null),
- ('head-9981-other',pg_temp.head_id(2),'CONNECTED','NONE',null),
- ('head-9981-fresh',pg_temp.head_id(1),'CONNECTED','NONE',null),
+ ('head-9981-other',pg_temp.head_id(4),'CONNECTED','NONE',null),
  ('head-9981-fresh',pg_temp.head_id(2),'CONNECTED','NONE',null),
+ ('head-9981-fresh',pg_temp.head_id(3),'CONNECTED','NONE',null),
  ('head-9981-request',pg_temp.head_id(1),'REQUEST','OUTGOING','head-9981-request-epoch'),
  ('head-9981-request',pg_temp.head_id(3),'REQUEST','INCOMING','head-9981-request-epoch');
 -- The recipient of the first approach refuses every stranger, so the sender's
@@ -166,11 +174,11 @@ begin
 
  -- ---- the gate creates the head row it needs --------------------------------
  delete from public.chat_conversation_heads
-  where user_id=a and conversation_id='head-9981-fresh';
- assert pg_temp.head_send(a,'head-9981-fresh',pg_temp.head_id(208),'creates head',0,null)='ACCEPTED',
+  where user_id=b and conversation_id='head-9981-fresh';
+ assert pg_temp.head_send(b,'head-9981-fresh',pg_temp.head_id(208),'creates head',0,null)='ACCEPTED',
   'a send to a conversation without a head row was not accepted';
  assert exists(select 1 from public.chat_conversation_heads
-  where user_id=a and conversation_id='head-9981-fresh'),
+  where user_id=b and conversation_id='head-9981-fresh'),
   'the send did not create the head row it compared';
 
  -- ---- the enqueue's optional arguments equal its read path ------------------
