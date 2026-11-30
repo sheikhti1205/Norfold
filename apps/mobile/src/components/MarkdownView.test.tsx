@@ -86,7 +86,7 @@ describe("MarkdownView", () => {
 
 describe("MarkdownView report unfurl", () => {
   const REPORT_ID = "11111111-1111-4111-8111-111111111111";
-  const ORIGIN = "https://findback.test";
+  const ORIGIN = "https://norfold.test";
   const LINK = `${ORIGIN}/r/${REPORT_ID}`;
 
   function referencedPost(): PostItem {

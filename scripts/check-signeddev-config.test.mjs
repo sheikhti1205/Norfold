@@ -20,7 +20,7 @@ const script = resolve("scripts/check-signeddev-config.mjs");
 const url = "https://sampleproject.supabase.co";
 const key = "sb_publishable_abcdefghijklmnopqrstuvwxyz";
 const dsn = "https://abcdef123456@o123.ingest.sentry.io/123";
-const share = "https://findback.test";
+const share = "https://norfold.test";
 const google = "123456789012-abcdefghijklmnop.apps.googleusercontent.com";
 const PIN = "34:11:5A:E9:B5:97:68:27:6B:54:D4:0B:B0:33:68:2A:46:EF:0F:39:18:D5:B7:83:26:3E:A1:83:3A:07:62:4C";
 
@@ -70,7 +70,7 @@ test("new public preview URLs are explicitly associated, never a blanket /api al
 });
 
 test("the App-Links contract rejects a host that could drift from the share config", () => {
-  const hardcoded = validManifest().replaceAll("${norfoldShareHost}", "findback.test");
+  const hardcoded = validManifest().replaceAll("${norfoldShareHost}", "norfold.test");
   assert.match(String(checkAppLinksManifest(hardcoded)), /placeholder/);
 });
 

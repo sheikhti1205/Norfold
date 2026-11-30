@@ -293,7 +293,7 @@ describe("PostDetail comments", () => {
 
   it("persists a report-only comment through the real composer callback and renders its reference", async () => {
     reportGate.enabled = true;
-    vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", "https://findback.example");
+    vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", "https://norfold.example");
     const id = "11111111-1111-4111-8111-111111111111";
     postsMock.fetchPost.mockImplementation(async (target: string) => target === id
       ? { ...basePost, id, title: "Found blue wallet" }
@@ -310,7 +310,7 @@ describe("PostDetail comments", () => {
       // menu row used to sit in the old attachment popover.
       fireEvent.click(await screen.findByRole("button", { name: "Add attachment" }));
       fireEvent.click(await screen.findByRole("button", { name: "Reference a report" }));
-      fireEvent.change(screen.getByLabelText("Report link"), { target: { value: `https://findback.example/r/${id}` } });
+      fireEvent.change(screen.getByLabelText("Report link"), { target: { value: `https://norfold.example/r/${id}` } });
       fireEvent.click(screen.getByRole("button", { name: "Add report" }));
       await screen.findByRole("button", { name: "Remove report: Found blue wallet" });
       fireEvent.click(screen.getByRole("button", { name: "Send comment" }));

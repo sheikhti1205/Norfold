@@ -168,7 +168,7 @@ test("checkAssetDirectory fails closed: empty dir, missing URL/key/host", () => 
 test("checkAssetDirectory passes when bundle carries URL + key + Sentry host", () => {
   const config = { url: URL, key: KEY, host: "sampleproject.supabase.co" };
   const previous = process.env.VITE_PUBLIC_SHARE_ORIGIN;
-  const origin = "https://findback.test";
+  const origin = "https://norfold.test";
   process.env.VITE_PUBLIC_SHARE_ORIGIN = origin;
   try {
     withDir("sen01-assets-ok-", (dir) => {

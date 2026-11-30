@@ -45,7 +45,7 @@ const JWT_LIKE = ["eyJhbGciOiJIUzI1NiJ9", "cGF5bG9hZA", "c2lnbmF0dXJl"].join("."
 const EMAIL = "synthetic.user@example.test";
 const PHONE = "+1 555 010 2030";
 const PHOTO_DATA_URL = "data:image/jpeg;base64," + "a".repeat(64);
-const BLOB_URL = "blob:https://app.findback.test/uuid-synthetic-1";
+const BLOB_URL = "blob:https://app.norfold.test/uuid-synthetic-1";
 const PROMPT_TEXT = "my lost black wallet near central park";
 const HEX_TOKEN = "a".repeat(40);
 const B64_TOKEN = "z".repeat(50);
@@ -118,7 +118,7 @@ describe("sanitizeSentryBreadcrumb — AI + navigation crumbs, fail-closed", () 
         prompt: PROMPT_TEXT,
         userEmail: EMAIL,
         photoDataUrl: PHOTO_DATA_URL,
-        from: "https://app.findback.test/help?code=synthetic123",
+        from: "https://app.norfold.test/help?code=synthetic123",
         to: "/posts/abc123?preview=true#top",
         priceLines: "prompt 0 USD/token, completion 0 USD/token",
       },
@@ -242,7 +242,7 @@ describe("sanitizeSentryEvent — beforeSendTransaction path (transaction events
           },
         },
       ],
-      request: { url: "https://app.findback.test/help?code=synthetic" },
+      request: { url: "https://app.norfold.test/help?code=synthetic" },
     };
     const clean = sanitizeSentryEvent(transactionEvent);
     expect(clean).not.toBeNull();

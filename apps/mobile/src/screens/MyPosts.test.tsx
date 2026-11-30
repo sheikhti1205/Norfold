@@ -599,7 +599,7 @@ describe("MyPosts management (owner row actions)", () => {
   it("shows a selectable link instead of claiming a copy the platform refused", async () => {
     copyReportLinkMock.mockResolvedValue({
       status: "manual",
-      url: "https://findback.example/posts/p1",
+      url: "https://norfold.example/posts/p1",
     });
     renderMyPosts();
     await waitFor(() => expect(screen.getAllByTestId("owner-report-card")).toHaveLength(2));
@@ -607,7 +607,7 @@ describe("MyPosts management (owner row actions)", () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: /copy link/i }));
 
     const field = await screen.findByLabelText("Report link");
-    expect((field as HTMLInputElement).value).toBe("https://findback.example/posts/p1");
+    expect((field as HTMLInputElement).value).toBe("https://norfold.example/posts/p1");
     expect((field as HTMLInputElement).readOnly).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByTestId("my-posts-copy-manual")).toBeNull();

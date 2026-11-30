@@ -96,7 +96,7 @@ function renderHomeFeed(
 }
 
 beforeEach(() => {
-  vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", "https://findback.test");
+  vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", "https://norfold.test");
   feedFetchMock.mockReset();
   loveToggleMock.mockReset();
   feedFetchMock.mockResolvedValue({});
@@ -231,7 +231,7 @@ describe("PostCardContent home-feed (content-first Home layout)", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     await waitFor(() => expect(share).toHaveBeenCalledWith({
       title: "Norfold report",
-      url: "https://findback.test/api/share/p1",
+      url: "https://norfold.test/api/share/p1",
     }));
   });
 
@@ -244,7 +244,7 @@ describe("PostCardContent home-feed (content-first Home layout)", () => {
     renderHomeFeed(imagePost());
     fireEvent.click(screen.getByRole("button", { name: /share report/i }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(
-      "https://findback.test/api/share/p1",
+      "https://norfold.test/api/share/p1",
     ));
     fireEvent.click(screen.getByRole("button", { name: /share report/i }));
     await waitFor(() => expect(share).toHaveBeenCalledTimes(2));

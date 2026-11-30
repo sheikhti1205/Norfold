@@ -30,7 +30,7 @@ function renderDetail(contextual: boolean) {
 }
 describe("PostDetail viewer layout", () => {
   beforeEach(() => {
-    vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", "https://findback.test");
+    vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", "https://norfold.test");
     posts.fetchPost.mockResolvedValue(post);
     posts.fetchComments.mockResolvedValue([]);
     posts.fetchSocialState.mockResolvedValue({ myReaction: null, myRating: null });

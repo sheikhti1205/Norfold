@@ -11,7 +11,7 @@ const script = resolve("scripts/check-mobile-build-config.mjs");
 const url = "https://sampleproject.supabase.co";
 const key = "sb_publishable_abcdefghijklmnopqrstuvwxyz";
 const dsn = "https://abcdef123456@o123.ingest.sentry.io/123";
-const share = "https://findback.test";
+const share = "https://norfold.test";
 
 function run(args, env = {}) {
   return spawnSync(process.execPath, [script, ...args], {

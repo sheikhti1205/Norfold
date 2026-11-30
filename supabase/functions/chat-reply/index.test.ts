@@ -14,7 +14,7 @@ const TOKEN = "A".repeat(43);
 const MESSAGE_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
 function post(body: unknown): Request {
-  return new Request("https://findback.invalid/chat-reply", {
+  return new Request("https://norfold.invalid/chat-reply", {
     method: "POST",
     body: JSON.stringify(body),
   });
@@ -181,7 +181,7 @@ Deno.test("malformed input never reaches the RPC", async () => {
   // A body that is not JSON at all.
   assertEquals(
     (await handleChatReply(
-      new Request("https://findback.invalid/chat-reply", { method: "POST", body: "{" }),
+      new Request("https://norfold.invalid/chat-reply", { method: "POST", body: "{" }),
       spy,
     )).status,
     400,
@@ -196,7 +196,7 @@ Deno.test("a browser preflight and a wrong method are answered, not refused by t
     return { data: { ok: true }, error: null };
   });
   const preflightResponse = await handleChatReply(
-    new Request("https://findback.invalid/chat-reply", {
+    new Request("https://norfold.invalid/chat-reply", {
       method: "OPTIONS",
       headers: { origin: "https://findbackapp.social", "access-control-request-method": "POST" },
     }),
@@ -205,7 +205,7 @@ Deno.test("a browser preflight and a wrong method are answered, not refused by t
   assertEquals(preflightResponse.status, 204);
   assertEquals(preflightResponse.headers.get("access-control-allow-origin"), "*");
   assertEquals(
-    (await handleChatReply(new Request("https://findback.invalid/chat-reply", { method: "GET" }), spy)).status,
+    (await handleChatReply(new Request("https://norfold.invalid/chat-reply", { method: "GET" }), spy)).status,
     405,
   );
   assertEquals(reached, false);

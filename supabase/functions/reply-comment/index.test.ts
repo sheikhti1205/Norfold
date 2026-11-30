@@ -13,7 +13,7 @@ import {
 const TOKEN = "A".repeat(43);
 
 function post(body: unknown): Request {
-  return new Request("https://findback.invalid/reply-comment", {
+  return new Request("https://norfold.invalid/reply-comment", {
     method: "POST",
     body: JSON.stringify(body),
   });
@@ -168,7 +168,7 @@ Deno.test("malformed input never reaches the RPC", async () => {
   assertEquals((await handleReply(post({ token: TOKEN, body: "   " }), spy)).status, 422);
   assertEquals((await handleReply(post({ token: TOKEN }), spy)).status, 422);
   assertEquals(
-    (await handleReply(new Request("https://findback.invalid/x", { method: "GET" }), spy)).status,
+    (await handleReply(new Request("https://norfold.invalid/x", { method: "GET" }), spy)).status,
     405,
   );
   assertEquals(reached, false);

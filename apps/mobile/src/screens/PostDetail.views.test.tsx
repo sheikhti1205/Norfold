@@ -36,7 +36,7 @@ function renderDetail() {
 describe("PostDetail views", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", "https://findback.test");
+    vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", "https://norfold.test");
     posts.fetchPost.mockImplementation(async (id: string) => ({ ...post, id }));
     posts.fetchComments.mockResolvedValue([]);
     posts.fetchSocialState.mockResolvedValue({ myReaction: null, myRating: null });

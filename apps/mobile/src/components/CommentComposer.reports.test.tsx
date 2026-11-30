@@ -18,7 +18,7 @@ vi.mock("../services/posts", () => ({ fetchPost: state.fetchPost }));
 vi.mock("../services/media/nativeMedia", () => ({ chooseNativeImages: state.choose }));
 
 const reportId = "11111111-1111-4111-8111-111111111111";
-const reportUrl = `https://findback.example/r/${reportId}`;
+const reportUrl = `https://norfold.example/r/${reportId}`;
 const staged = {
   id: `report-${reportId}`, kind: "report" as const, status: "uploaded" as const,
   reportPostId: reportId, title: "Found blue wallet",
@@ -45,7 +45,7 @@ beforeEach(() => {
   state.native = false;
   state.choose.mockReset(); state.prepare.mockReset(); state.upload.mockReset();
   state.fetchPost.mockReset().mockResolvedValue({ id: reportId, title: "Found blue wallet" });
-  vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", "https://findback.example");
+  vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", "https://norfold.example");
   vi.stubEnv("VITE_KLIPY_API_KEY", "");
 });
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
@@ -192,7 +192,7 @@ describe("typed report references in the composer", () => {
     for (let i = 1; i <= 4; i++) {
       const id = `${i}1111111-1111-4111-8111-111111111111`;
       chooseAttachment("Report");
-      fireEvent.change(screen.getByLabelText("Report link"), { target: { value: `https://findback.example/r/${id}` } });
+      fireEvent.change(screen.getByLabelText("Report link"), { target: { value: `https://norfold.example/r/${id}` } });
       fireEvent.click(screen.getByRole("button", { name: "Add report" }));
       await screen.findByRole("button", { name: `Remove report: ${id}` });
     }
@@ -213,7 +213,7 @@ describe("typed report references in the composer", () => {
     for (let i = 1; i <= 3; i++) {
       const id = `${i}1111111-1111-4111-8111-111111111111`;
       chooseAttachment("Report");
-      fireEvent.change(screen.getByLabelText("Report link"), { target: { value: `https://findback.example/r/${id}` } });
+      fireEvent.change(screen.getByLabelText("Report link"), { target: { value: `https://norfold.example/r/${id}` } });
       fireEvent.click(screen.getByRole("button", { name: "Add report" }));
       await screen.findByRole("button", { name: `Remove report: ${id}` });
     }

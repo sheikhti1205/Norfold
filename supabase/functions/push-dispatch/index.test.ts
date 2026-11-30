@@ -602,17 +602,17 @@ Deno.test("planDeliveries drops an unknown reaction kind", () => {
 Deno.test("buildFcmMessage carries the reaction kind on REACTION pushes only", () => {
   const withKind = buildFcmMessage(
     delivery({ type: "REACTION", commentId: null, reactionKind: "SUPPORT" }),
-    "https://findback.example",
+    "https://norfold.example",
   );
   assertEquals((withKind.data as Record<string, string>).reactionKind, "SUPPORT");
 
   const withoutKind = buildFcmMessage(
     delivery({ type: "REACTION", commentId: null }),
-    "https://findback.example",
+    "https://norfold.example",
   );
   assertEquals("reactionKind" in (withoutKind.data as Record<string, string>), false);
 
-  const comment = buildFcmMessage(delivery(), "https://findback.example");
+  const comment = buildFcmMessage(delivery(), "https://norfold.example");
   assertEquals("reactionKind" in (comment.data as Record<string, string>), false);
 });
 
@@ -711,7 +711,7 @@ async function dispatchFixture(states: Array<boolean | "error">, deviceStates: A
   const fakeEnv: Record<string, string> = {
     PUSH_DISPATCH_SECRET: "test-only", SUPABASE_URL: "https://dispatch.invalid",
     SUPABASE_SERVICE_ROLE_KEY: "test-only-not-a-credential", FCM_PROJECT_ID: "test-project",
-    PUBLIC_SHARE_ORIGIN: "https://findback.invalid", FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({
+    PUBLIC_SHARE_ORIGIN: "https://norfold.invalid", FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({
       client_email: "test@example.invalid", private_key: pem,
     }),
   };

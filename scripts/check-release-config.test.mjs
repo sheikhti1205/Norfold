@@ -29,7 +29,7 @@ const WEB_CLIENT = "123456789012-abcdefghijklmnop.apps.googleusercontent.com";
 const URL = "https://sampleproject.supabase.co";
 const KEY = "sb_publishable_abcdefghijklmnopqrstuvwxyz";
 const DSN = "https://abcdef123456@o123.ingest.sentry.io/123";
-const SHARE = "https://findback.test";
+const SHARE = "https://norfold.test";
 
 /**
  * Escape a literal so it can be embedded in a RegExp. The client id's dots are
