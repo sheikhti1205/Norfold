@@ -295,6 +295,14 @@ jobs:
         # same position-zero stream id the read reported. Runs on the migration
         # chain applied by the step above.
         run: node supabase/tests/verify_20261130143000_chat_lockfree_reads.mjs
+      - name: Web-push wakes treat missing preferences as defaults-on
+        # Proves the browser wake reader matches the preferences-table contract
+        # and the FCM lane: an absent notification_preferences row means every
+        # preference is on, so a subscribed recipient with no row is woken, while
+        # an explicit push_enabled=0 or messages=0 still suppresses. Only
+        # CHAT_CONNECTED is messages-gated, and the service-role-only grant still
+        # refuses an authenticated caller. Runs on the chain applied above.
+        run: node supabase/tests/verify_20261130160000_web_wake_missing_preferences_opt_in.mjs
       - name: Unenrolled device list regression
         run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_device_list_unenrolled.sql
       - name: Scoped history authority and recipient-private suppression regression
