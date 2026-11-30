@@ -6,9 +6,10 @@
 --
 -- It measures wall-clock cost inside the database around
 -- public.findback_chat_send_batch_internal for a first single item, ten items,
--- fifty items and a second single item. The second single call separates first
--- call overhead (conversation head creation, the batch temp relation) from the
--- steady insertion path. The four PRINT probe lines carry the numbers.
+-- fifty items and a second single item. The head row is seeded below, so no
+-- measured call pays to create it. The second single call separates first-call
+-- overhead (the batch temp relation and one-time setup) from the steady
+-- insertion path. The four PRINT probe lines carry the numbers.
 --
 -- Every round uses fresh message ids: 1001; 1101-1110; 1201-1250; 1301. A
 -- repeated id inside one batch is rejected and the same id on a later call
@@ -58,6 +59,11 @@ insert into public.chat_conversations(id,user_a,user_b,state,receipt_connection_
 insert into public.chat_member_state(conversation_id,user_id,mode,request_direction,request_epoch) values
  ('cost-9966-connected','00000000-0000-4000-9966-000000000001','CONNECTED','NONE',null),
  ('cost-9966-connected','00000000-0000-4000-9966-000000000002','CONNECTED','NONE',null);
+-- HEAD is read-only after 20261130143000, so seed the head the batch path reads
+-- before the measured calls. No explicit stream_id: the zero-stream trigger
+-- assigns the deterministic value the reader would report.
+insert into public.chat_conversation_heads(user_id,conversation_id) values
+ ('00000000-0000-4000-9966-000000000001','cost-9966-connected');
 
 set local role authenticated;
 do $$ begin
@@ -66,10 +72,13 @@ do $$ begin
  perform pg_temp.cost_enroll('00000000-0000-4000-9966-000000000011');
  if pg_temp.cost_register('00000000-0000-4000-9966-000000000011') is null then
   raise exception 'cost device A did not register'; end if;
+ -- HEAD is a read now: this only confirms the seeded head is readable through
+ -- the authenticated exchange and the device is admitted. It does not create
+ -- the row seeded above.
  if public.findback_chat_exchange('00000000-0000-4000-9966-000000000001',
   '00000000-0000-4000-9966-000000000011','HEAD',
   jsonb_build_object('conversationId','cost-9966-connected')) is null then
-  raise exception 'cost head did not initialize'; end if;
+  raise exception 'cost seeded head is not readable'; end if;
  if pg_temp.cost_claim('00000000-0000-4000-9966-000000000002',
   '00000000-0000-4000-9966-000000000022') is null then raise exception 'cost claim B failed'; end if;
  perform pg_temp.cost_enroll('00000000-0000-4000-9966-000000000022');
