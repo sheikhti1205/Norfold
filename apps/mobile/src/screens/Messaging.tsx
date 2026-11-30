@@ -573,26 +573,31 @@ function ChatVoice({ accountId, conversationId, attachment, playback, snapshot, 
     let cancelled = false, made: string | null = null;
     setUrl(null);
     if (attachment.state === "EVICTED") {
+      // Nothing is going to autoplay from here, so a press that arrived before
+      // the gate was read must not fire on a later version bump.
+      tapWanted.current = false;
       setState(attachment.expiresAt !== null && attachment.expiresAt <= Date.now() ? "unavailable" : "missing");
       return;
     }
     setState("loading");
     void readMessagingMedia(accountId, attachment.id).then((bytes) => {
       if (cancelled) return;
-      if (!bytes) { setState("missing"); return; }
+      if (!bytes) { tapWanted.current = false; setState("missing"); return; }
       made = URL.createObjectURL(new Blob([bytes.slice(0)], { type: attachment.mime }));
       setUrl(made);
       // The player loads metadata on demand; the stored duration is what the
       // clock shows, so no decode is required to call it ready.
       setState("ready");
-      if (tapWanted.current && playback.load(attachment.id, made, durationMs)) {
-        // The press has been honoured; do not autoplay again if this effect
-        // re-runs later for an unrelated readiness change.
+      if (tapWanted.current) {
+        // The press is answered at most once: the load either starts now or has
+        // failed, and neither leaves an old press waiting to autoplay later.
         tapWanted.current = false;
-        playback.setRate(latestRate.current);
-        void playback.play();
+        if (playback.load(attachment.id, made, durationMs)) {
+          playback.setRate(latestRate.current);
+          void playback.play();
+        }
       }
-    }).catch(() => { if (!cancelled) setState("failed"); });
+    }).catch(() => { if (!cancelled) { tapWanted.current = false; setState("failed"); } });
     return () => { cancelled = true; if (made) URL.revokeObjectURL(made); setUrl(null); };
   }, [wantsBytes, accountId, attachment.id, attachment.mime, attachment.state, attachment.expiresAt, version,
     playback, durationMs]);
@@ -1834,6 +1839,11 @@ export function ThreadSession({
       viewerUrls.current.clear();
       for (const url of stagedUrls.current) URL.revokeObjectURL(url);
       stagedUrls.current.clear();
+      // A refused document or video keeps its stored object only while this
+      // tray can retry it. Leaving the screen removes that surface, so release
+      // every kept object instead of stranding bytes no message can name.
+      for (const meta of fileUploads.current.values()) void removeChatFile(meta.key);
+      fileUploads.current.clear();
     };
   }, []);
   // A late result may only touch the thread it was submitted to. The session is
@@ -2215,12 +2225,16 @@ export function ThreadSession({
    * message identity and the caption it first carried stay in the review tray,
    * and the stored object rides with them, so Send retries the same message
    * instead of sending a second one from a picker the device may have closed.
+   * Returns whether the row was kept: a full tray has no row to retry from, so
+   * the caller releases the object instead of stranding it.
    */
-  function stageFailedFile(file: File, meta: ChatFileMeta, messageId: string, createdAt: number, caption: string) {
+  function stageFailedFile(file: File, meta: ChatFileMeta, messageId: string, createdAt: number, caption: string): boolean {
+    if (photosRef.current.length >= MAX_STAGED_PHOTOS) return false;
     const key = `staged-${crypto.randomUUID()}`;
     fileUploads.current.set(key, meta);
     fileAdmissions.current.set(key, { messageId, createdAt, caption });
     setPhotos((list) => [...list, { key, kind: "file", file, name: file.name, preparing: false }]);
+    return true;
   }
   /**
    * Web/browser pick: one selection may mix photos and videos. A still goes
@@ -2908,11 +2922,10 @@ export function ThreadSession({
         // Each item is its own message, so a failed one leaves the rest of the
         // stack intact. The caption rides the first message that actually
         // leaves, whichever lane carries it. A retry keeps the instant (and,
-        // for an animation, the message id) of the admission that already left.
-        const prior = [...photoAdmissions.current.values(), ...fileAdmissions.current.values()];
-        const batchCreatedAt = prior.length > 0
-          ? Math.min(...prior.map((entry) => entry.createdAt))
-          : Date.now();
+        // for an animation, the message id) of the admission that already left;
+        // every new item in the batch is stamped with this press. A refused row
+        // left in the tray must never backdate attachments sent after it.
+        const batchCreatedAt = Date.now();
         // A bare preview link is its own message, not a caption for the first
         // photo: the batch stays captionless and the link follows as text.
         const splitPreviewLink = isStandalonePreviewBody(body);
@@ -3118,10 +3131,13 @@ export function ThreadSession({
     // One pick is one composition: every file it carries is stamped with the
     // same instant, taken before the first upload yields.
     const batchCreatedAt = Date.now();
-    // A bare preview link is its own message, not a caption for the file.
+    // A bare preview link is its own message, not a caption for the file. The
+    // caption is the exact string the admission compares the draft against, so
+    // a successful retry clears a draft whose trailing whitespace survives
+    // conversion; the wire body trims it in `chatFileBody`.
     const body = convertEmoticons(draft);
     const splitPreviewLink = isStandalonePreviewBody(body);
-    let caption = splitPreviewLink ? "" : draft.trim();
+    let caption = splitPreviewLink ? "" : body;
     let leaving = false;
     let stagedFailure = false;
     let ownedLinkRevision: number | null = null;
@@ -3141,10 +3157,11 @@ export function ThreadSession({
           // The bytes are already stored. Keep them, and keep the file, its
           // message identity and the caption it first carried in the tray: the
           // retry resends this object as the same message. With no screen left
-          // to retry from, keep the old guarantee instead: no orphan object.
-          if (alive.current) stageFailedFile(file, meta, messageId, batchCreatedAt, caption);
-          else void removeChatFile(meta.key);
-          stagedFailure = true;
+          // to retry from, or no free tray slot to hold it, keep the old
+          // guarantee instead: no orphan object.
+          const kept = alive.current && stageFailedFile(file, meta, messageId, batchCreatedAt, caption);
+          if (!kept) void removeChatFile(meta.key);
+          stagedFailure = kept;
           throw error;
         }
         leaving = true;
@@ -3720,7 +3737,7 @@ export function ThreadSession({
                 <span className="sr-only">{item.error ? "Could not prepare photo" : "Preparing photo"}</span>
               </span>}
           <button type="button" className="fb-chat-photo-remove" aria-label={`Remove ${stagedAttachments ? "attachment" : "photo"} ${index + 1}`}
-            disabled={photoSending || admissionFailed} onClick={() => removeStaged(item.key)}
+            disabled={photoSending} onClick={() => removeStaged(item.key)}
             {...hoverLabel(stagedAttachments ? "Remove attachment" : "Remove photo")}><X size={14} aria-hidden="true" /></button>
         </li>;
         })}

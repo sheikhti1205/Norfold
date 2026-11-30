@@ -1452,7 +1452,7 @@ it("shows a prepared draft preview and revokes it when removed", async () => {
   fireEvent.click(screen.getByRole("button", { name: /remove photo/i }));
   await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:draft"));
 });
-it("does not allow replacing or silently discarding an uncertain admission", async () => {
+it("does not allow replacing an uncertain admission but lets the reader abandon it", async () => {
   m.prepare.mockResolvedValue({ bytes: new Uint8Array([1]).buffer, sha256: "a".repeat(64), mime: "image/jpeg", byteSize: 1, width: 2, height: 1 });
   m.send.mockRejectedValue(new Error("uncertain"));
   await open();
@@ -1460,10 +1460,13 @@ it("does not allow replacing or silently discarding an uncertain admission", asy
   await waitFor(() => expect(screen.getByText("1 photo ready. Tap one to review.")).toBeTruthy());
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(m.send).toHaveBeenCalledTimes(1));
-  // An uncertain admission owns the attachment controls: neither the tray nor
-  // the staged photo can be used to replace or discard it.
+  // An uncertain admission owns the intake: the tray cannot be used to add a
+  // replacement beside it. Abandoning it is not a replacement, so its own
+  // Remove control stays available and drops the row.
   expect((screen.getByRole("button", { name: "Add attachment" }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole("button", { name: /remove photo/i }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: /remove photo/i }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: /remove photo/i }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /remove photo/i })).toBeNull());
 });
 it("does not show a deleted photo caption, image or send status", async () => {
   m.messages = [{ id: "message", conversationId: "chat", authorId: "account", recipientId: "peer", body: "old caption", unsentAt: 123, server: { eventId: "event", sequence: 1 } }];
@@ -1759,6 +1762,60 @@ it("keeps a staged video's identity and composition instant across a retry", asy
   // One upload for both attempts: the retry reuses the stored object.
   expect(m.upload).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText("Message")).toHaveProperty("value", "Edited after failure");
+});
+it("releases a refused file's stored object when the screen is left", async () => {
+  m.upload.mockResolvedValue({ key: "files/account/chat/notes.pdf", name: "notes.pdf", mime: "application/pdf", byteSize: 3, kind: "pdf" });
+  m.text.mockRejectedValueOnce(new Error("offline"));
+  const rendered = await open();
+  fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["pdf"], "notes.pdf", { type: "application/pdf" })] } });
+  await screen.findByText("That file was not sent. Tap Send to try again.");
+  await screen.findByText("1 attachment ready. Tap Send to share.");
+  // The object is kept only while this tray can retry it.
+  expect(m.removeFile).not.toHaveBeenCalled();
+  rendered.unmount();
+  // Leaving removes that retry surface: the kept object must not outlive it.
+  expect(m.removeFile).toHaveBeenCalledWith("files/account/chat/notes.pdf");
+});
+it("clears a retried document's caption when the draft ends in whitespace", async () => {
+  m.upload.mockResolvedValue({ key: "files/account/chat/notes.pdf", name: "notes.pdf", mime: "application/pdf", byteSize: 3, kind: "pdf" });
+  m.text.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce("saved");
+  await open();
+  const field = screen.getByLabelText("Message");
+  // A mobile keyboard leaves a trailing space behind. The admission compares
+  // the untrimmed draft, so the stored caption has to be that same string.
+  fireEvent.change(field, { target: { value: "see the notes " } });
+  fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["pdf"], "notes.pdf", { type: "application/pdf" })] } });
+  await screen.findByText("That file was not sent. Tap Send to try again.");
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
+  // The retry carried its caption; nothing of it stays behind to be sent twice.
+  await waitFor(() => expect(field).toHaveProperty("value", ""));
+  expect(String(m.text.mock.calls[1]?.[3])).toContain("see the notes");
+  // One message: the retry reused the identity of the refused attempt.
+  expect(m.text.mock.calls[1]?.[6]).toBe(m.text.mock.calls[0]?.[6]);
+});
+it("stamps attachments added after a refused file with the new send instant", async () => {
+  let now = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  m.prepare.mockResolvedValue({ bytes: new ArrayBuffer(1), sha256: "a".repeat(64), mime: "image/jpeg", byteSize: 1, width: 2, height: 1 });
+  m.upload.mockResolvedValue({ key: "files/account/chat/notes.pdf", name: "notes.pdf", mime: "application/pdf", byteSize: 3, kind: "pdf" });
+  m.text.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce("saved");
+  await open();
+  fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["pdf"], "notes.pdf", { type: "application/pdf" })] } });
+  await screen.findByText("That file was not sent. Tap Send to try again.");
+  const refusedAt = m.text.mock.calls[0]?.[8] as number;
+  // Half an hour later the reader adds a photo and sends the tray.
+  now += 30 * 60_000;
+  fireEvent.change(screen.getByLabelText("Photo file input"), { target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] } });
+  await screen.findByRole("button", { name: /^Review photo 1 of 1$/ });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(m.send).toHaveBeenCalledTimes(1));
+  const photoAt = m.send.mock.calls[0]?.[7] as number;
+  // The new photo is stamped with this press, not with the refused row's time;
+  // the retry of that row keeps the instant it first left with.
+  expect(photoAt).toBe(now);
+  expect(photoAt).not.toBe(refusedAt);
+  expect(m.text.mock.calls[1]?.[8]).toBe(refusedAt);
 });
 it("does not stage a non-photo, non-video file chosen through the attachment picker", async () => {
   await open();
