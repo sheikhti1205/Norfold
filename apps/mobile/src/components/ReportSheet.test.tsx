@@ -53,7 +53,7 @@ describe("the one report sheet", () => {
     const props = { open: true, onClose: () => {}, target, onReported };
     const heard: string[] = [];
     const listener = (event: Event) => { heard.push((event as CustomEvent<string>).detail); };
-    window.addEventListener("findback:announce", listener);
+    window.addEventListener("norfold:announce", listener);
     try {
       const { rerender } = render(<ReportSheet {...props} />);
       fireEvent.click(screen.getByRole("radio", { name: /harassment/i }));
@@ -71,7 +71,7 @@ describe("the one report sheet", () => {
       expect((screen.getByLabelText(/anything else we should know/i) as HTMLTextAreaElement).value).toBe("second draft");
       expect((screen.getByRole("button", { name: /send report/i }) as HTMLButtonElement).disabled).toBe(false);
     } finally {
-      window.removeEventListener("findback:announce", listener);
+      window.removeEventListener("norfold:announce", listener);
     }
   });
 
@@ -227,7 +227,7 @@ describe("the one report sheet", () => {
     const listener = (event: Event): void => {
       heard.push((event as CustomEvent<string>).detail);
     };
-    window.addEventListener("findback:announce", listener);
+    window.addEventListener("norfold:announce", listener);
     try {
       renderSheet();
       fireEvent.click(screen.getByRole("radio", { name: /harassment/i }));
@@ -235,7 +235,7 @@ describe("the one report sheet", () => {
       await screen.findByTestId("report-receipt");
       expect(heard).toContain("Report sent.");
     } finally {
-      window.removeEventListener("findback:announce", listener);
+      window.removeEventListener("norfold:announce", listener);
     }
   });
 

@@ -78,7 +78,7 @@ device-harness: notification capture stub (acceptance matrix: Push/sharing).
 EOF
     {
       echo "# dumpsys notification @ $(date -u +%Y%m%dT%H%M%SZ)"
-      ANDROID_SERIAL="$SERIAL" adb shell dumpsys notification | grep -i -A3 -B3 findback | head -60
+      ANDROID_SERIAL="$SERIAL" adb shell dumpsys notification | grep -i -A3 -B3 -e norfold -e 'findback.' | head -60
     } >"$HARNESS_OUT/notification-dump.txt" 2>&1 || true
     scrub_file "$HARNESS_OUT/notification-dump.txt"
     auto_captures "notification"

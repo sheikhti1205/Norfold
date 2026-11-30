@@ -566,7 +566,7 @@ where 0 = (select count(*) from public.user_blocks);
 -- 2B. Recovery (D25) and ratings (D26, D23).
 -- ===========================================================================
 
--- R1. The owner marks the lost report recovered with a FindBack helper.
+-- R1. The owner marks the lost report recovered with a Norfold helper.
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
 do $$

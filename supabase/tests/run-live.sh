@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FindBack canonical live-backend behavioral runner (LIVE-PENDING).
+# Norfold canonical live-backend behavioral runner (LIVE-PENDING).
 #
 # ONE entry point for every live contract suite. Run ONLY against a disposable
 # test backend with manually provisioned test-account JWTs. NEVER point this at

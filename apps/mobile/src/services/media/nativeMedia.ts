@@ -72,9 +72,9 @@ interface MediaPlugin {
   addListener(event: "keyboardMediaEligibility", listener: (event: KeyboardMediaEligibility) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(event: "keyboardMediaRejected", listener: (event: KeyboardMediaRejected) => void): Promise<{ remove: () => Promise<void> }>;
 }
-const plugin = registerPlugin<MediaPlugin>("FindbackMedia");
+const plugin = registerPlugin<MediaPlugin>("NorfoldMedia");
 export function isNativeMediaIntakeAvailable(): boolean {
-  return Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("FindbackMedia");
+  return Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("NorfoldMedia");
 }
 function requireAndroid(): void {
   if (!isNativeMediaIntakeAvailable()) throw new MediaError("UNSUPPORTED_FORMAT", "Native photo preparation is not available here.");

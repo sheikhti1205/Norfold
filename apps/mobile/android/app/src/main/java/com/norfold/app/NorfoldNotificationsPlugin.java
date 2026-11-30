@@ -22,8 +22,8 @@ import java.util.List;
  * Android 13+ permission can re-enable it. The in-app inbox never depends on
  * this; it is purely a recovery path from the notification settings UI.
  */
-@CapacitorPlugin(name = "FindbackNotifications")
-public class FindbackNotificationsPlugin extends Plugin {
+@CapacitorPlugin(name = "NorfoldNotifications")
+public class NorfoldNotificationsPlugin extends Plugin {
     /**
      * Whether this build carries a usable Firebase Android client config.
      *

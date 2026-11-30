@@ -16,7 +16,7 @@ const fakeExec = (digest) => (_cmd, _args) =>
   [
     "Verifies",
     "Verified using v2 scheme (APK Signature Scheme v2): true",
-    "Signer #1 certificate DN: CN=FindBack",
+    "Signer #1 certificate DN: CN=Norfold",
     `Signer #1 certificate SHA-256 digest: ${digest.toLowerCase().replace(/:/g, "")}`,
     "Signer #1 certificate SHA-1 digest: 61e932d514a0287b7b6e49f190702cf4f7cfd18a",
   ].join("\n");

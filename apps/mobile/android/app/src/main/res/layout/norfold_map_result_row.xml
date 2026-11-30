@@ -16,7 +16,7 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="2"
-        android:textColor="@color/findback_map_on_surface"
+        android:textColor="@color/norfold_map_on_surface"
         android:textSize="15sp" />
 
     <TextView
@@ -26,6 +26,6 @@
         android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="@color/findback_map_on_surface_variant"
+        android:textColor="@color/norfold_map_on_surface_variant"
         android:textSize="13sp" />
 </LinearLayout>

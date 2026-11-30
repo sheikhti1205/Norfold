@@ -44,7 +44,7 @@ function isAndroidApp(): boolean {
 
 function native(): NativeImeBridge | null {
   if (!isAndroidApp() || typeof registerPlugin !== "function") return null;
-  const api = bridge ?? registerPlugin<NativeImeBridge>("FindbackIme");
+  const api = bridge ?? registerPlugin<NativeImeBridge>("NorfoldIme");
   // A partial or stale registration (an older build, or a test double) must read
   // as "unknown" and let the caller fall back to geometry. Throwing here would
   // take the whole editor tree down instead.

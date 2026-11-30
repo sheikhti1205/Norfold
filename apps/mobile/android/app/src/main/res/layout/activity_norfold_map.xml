@@ -10,7 +10,7 @@
     android:id="@+id/map_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/findback_map_surface"
+    android:background="@color/norfold_map_surface"
     android:orientation="vertical">
 
     <!-- Compact navigation row: Back + title. -->
@@ -27,9 +27,9 @@
             android:id="@+id/map_back"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:background="@drawable/findback_map_icon_ripple"
-            android:contentDescription="@string/findback_map_back"
-            android:src="@drawable/findback_map_ic_back" />
+            android:background="@drawable/norfold_map_icon_ripple"
+            android:contentDescription="@string/norfold_map_back"
+            android:src="@drawable/norfold_map_ic_back" />
 
         <TextView
             android:id="@+id/map_title"
@@ -40,8 +40,8 @@
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
             android:maxLines="1"
-            android:text="@string/findback_map_choose_location"
-            android:textColor="@color/findback_map_on_surface"
+            android:text="@string/norfold_map_choose_location"
+            android:textColor="@color/norfold_map_on_surface"
             android:textSize="19sp" />
     </LinearLayout>
 
@@ -61,10 +61,10 @@
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1"
-            android:background="@drawable/findback_map_search_field"
+            android:background="@drawable/norfold_map_search_field"
             android:backgroundTint="@null"
             android:gravity="center_vertical"
-            android:hint="@string/findback_map_search_hint"
+            android:hint="@string/norfold_map_search_hint"
             android:imeOptions="actionSearch"
             android:importantForAutofill="no"
             android:inputType="text"
@@ -75,22 +75,22 @@
             android:paddingEnd="14dp"
             android:paddingTop="0dp"
             android:paddingBottom="0dp"
-            android:textColor="@color/findback_map_on_surface"
-            android:textColorHighlight="@color/findback_map_primary_container"
-            android:textColorHint="@color/findback_map_on_surface_variant"
+            android:textColor="@color/norfold_map_on_surface"
+            android:textColorHighlight="@color/norfold_map_primary_container"
+            android:textColorHint="@color/norfold_map_on_surface_variant"
             android:textSize="15sp" />
 
         <Button
             android:id="@+id/map_search_button"
-            style="@style/FindbackMapActionButton"
+            style="@style/NorfoldMapActionButton"
             android:layout_width="wrap_content"
             android:layout_height="48dp"
             android:layout_marginStart="8dp"
-            android:background="@drawable/findback_map_secondary_button"
+            android:background="@drawable/norfold_map_secondary_button"
             android:minHeight="48dp"
-            android:text="@string/findback_map_search"
+            android:text="@string/norfold_map_search"
             android:textAllCaps="false"
-            android:textColor="@color/findback_map_secondary_button_text" />
+            android:textColor="@color/norfold_map_secondary_button_text" />
     </LinearLayout>
 
     <!-- Map + fixed center pin + floating search results. -->
@@ -99,7 +99,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="@color/findback_map_surface_container">
+        android:background="@color/norfold_map_surface_container">
 
         <com.google.android.gms.maps.MapView
             android:id="@+id/map_view"
@@ -112,7 +112,7 @@
             android:layout_height="40dp"
             android:layout_gravity="center"
             android:clickable="false"
-            android:contentDescription="@string/findback_map_pin_description"
+            android:contentDescription="@string/norfold_map_pin_description"
             android:focusable="false"
             android:src="@drawable/map_center_pin" />
 
@@ -121,8 +121,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:contentDescription="@string/findback_map_loading"
-            android:indeterminateTint="@color/findback_map_primary" />
+            android:contentDescription="@string/norfold_map_loading"
+            android:indeterminateTint="@color/norfold_map_primary" />
 
         <!-- Floating results card at the top; attribution stays clear below. -->
         <FrameLayout
@@ -133,7 +133,7 @@
             android:layout_marginStart="12dp"
             android:layout_marginTop="8dp"
             android:layout_marginEnd="12dp"
-            android:background="@drawable/findback_map_results_card"
+            android:background="@drawable/norfold_map_results_card"
             android:clipToOutline="true"
             android:elevation="6dp"
             android:visibility="gone">
@@ -144,10 +144,10 @@
                 android:layout_height="match_parent"
                 android:background="@android:color/transparent"
                 android:cacheColorHint="@android:color/transparent"
-                android:divider="@color/findback_map_divider"
+                android:divider="@color/norfold_map_divider"
                 android:dividerHeight="1dp"
                 android:drawSelectorOnTop="false"
-                android:listSelector="@drawable/findback_map_result_ripple"
+                android:listSelector="@drawable/norfold_map_result_ripple"
                 android:overScrollMode="never"
                 android:padding="4dp" />
         </FrameLayout>
@@ -162,7 +162,7 @@
         android:layout_marginTop="10dp"
         android:layout_marginEnd="12dp"
         android:layout_marginBottom="8dp"
-        android:background="@drawable/findback_map_action_panel"
+        android:background="@drawable/norfold_map_action_panel"
         android:elevation="2dp"
         android:orientation="vertical"
         android:padding="12dp">
@@ -183,20 +183,20 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:accessibilityLiveRegion="polite"
-                android:textColor="@color/findback_map_on_surface_variant"
+                android:textColor="@color/norfold_map_on_surface_variant"
                 android:textSize="13sp" />
 
             <Button
                 android:id="@+id/map_retry"
-                style="@style/FindbackMapActionButton"
+                style="@style/NorfoldMapActionButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:background="@drawable/findback_map_secondary_button"
+                android:background="@drawable/norfold_map_secondary_button"
                 android:minHeight="48dp"
-                android:text="@string/findback_map_retry"
+                android:text="@string/norfold_map_retry"
                 android:textAllCaps="false"
-                android:textColor="@color/findback_map_secondary_button_text"
+                android:textColor="@color/norfold_map_secondary_button_text"
                 android:textSize="14sp"
                 android:visibility="gone" />
         </LinearLayout>
@@ -214,8 +214,8 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:lineSpacingExtra="1dp"
-                android:text="@string/findback_map_no_pin"
-                android:textColor="@color/findback_map_on_surface_variant"
+                android:text="@string/norfold_map_no_pin"
+                android:textColor="@color/norfold_map_on_surface_variant"
                 android:textSize="13sp" />
 
             <ImageButton
@@ -223,12 +223,12 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:layout_marginStart="8dp"
-                android:background="@drawable/findback_map_secondary_button"
+                android:background="@drawable/norfold_map_secondary_button"
                 android:backgroundTint="@null"
-                android:contentDescription="@string/findback_map_use_my_location"
+                android:contentDescription="@string/norfold_map_use_my_location"
                 android:padding="12dp"
-                android:src="@drawable/findback_map_ic_my_location"
-                android:tint="@color/findback_map_icon_tint" />
+                android:src="@drawable/norfold_map_ic_my_location"
+                android:tint="@color/norfold_map_icon_tint" />
         </LinearLayout>
 
         <!-- Single primary action. -->
@@ -241,17 +241,17 @@
 
             <Button
                 android:id="@+id/map_confirm"
-                style="@style/FindbackMapActionButton"
+                style="@style/NorfoldMapActionButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/findback_map_primary_button"
+                android:background="@drawable/norfold_map_primary_button"
                 android:maxLines="2"
                 android:minHeight="52dp"
                 android:paddingTop="12dp"
                 android:paddingBottom="12dp"
-                android:text="@string/findback_map_confirm"
+                android:text="@string/norfold_map_confirm"
                 android:textAllCaps="false"
-                android:textColor="@color/findback_map_primary_button_text" />
+                android:textColor="@color/norfold_map_primary_button_text" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

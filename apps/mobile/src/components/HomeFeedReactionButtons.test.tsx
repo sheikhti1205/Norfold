@@ -93,20 +93,20 @@ describe("HomeFeedReactionButtons (Like and Dislike)", () => {
   it("keeps background count updates silent", () => {
     const listener = vi.fn();
     const normalListener = vi.fn();
-    window.addEventListener("findback:announce-quietly", listener);
-    window.addEventListener("findback:announce", normalListener);
+    window.addEventListener("norfold:announce-quietly", listener);
+    window.addEventListener("norfold:announce", normalListener);
     render(<LiveRegion />);
     const view = render(<HomeFeedReactionButtons postId="p1" likeCount={2} dislikeCount={0} />);
     view.rerender(<HomeFeedReactionButtons postId="p1" likeCount={3} dislikeCount={0} />);
     expect(listener).not.toHaveBeenCalled();
     expect(normalListener).not.toHaveBeenCalled();
     expect(screen.queryByTestId("snackbar-message")).toBeNull();
-    window.removeEventListener("findback:announce-quietly", listener);
-    window.removeEventListener("findback:announce", normalListener);
+    window.removeEventListener("norfold:announce-quietly", listener);
+    window.removeEventListener("norfold:announce", normalListener);
   });
   it.each([true, false])("announces only settled counts after a local tap (provider: %s)", async (provider) => {
     const quiet = vi.fn();
-    window.addEventListener("findback:announce-quietly", quiet);
+    window.addEventListener("norfold:announce-quietly", quiet);
     let release!: (value: unknown) => void;
     likeToggleMock.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
     const item = { ...post(), likeCount: 2, dislikeCount: 0 };
@@ -118,7 +118,7 @@ describe("HomeFeedReactionButtons (Like and Dislike)", () => {
     await act(async () => release({ postId: "p1", likeCount: 4, dislikeCount: 0, myReaction: "LIKE", reactionCounts: { counts: { LOVE: 4 }, myReaction: "LIKE", total: 4 } }));
     await waitFor(() => expect(quiet).toHaveBeenCalledTimes(1));
     expect((quiet.mock.calls[0]?.[0] as CustomEvent<string>).detail).toBe("4 likes, 0 dislikes.");
-    window.removeEventListener("findback:announce-quietly", quiet);
+    window.removeEventListener("norfold:announce-quietly", quiet);
   });
   it("keeps normal snackbars separate from quiet announcements", () => {
     render(<LiveRegion />);
@@ -235,11 +235,11 @@ describe("HomeFeedReactionButtons (Like and Dislike)", () => {
   it("announces a failed Like inline and reverts the control", async () => {
     const heard: string[] = [];
     const quiet = vi.fn();
-    window.addEventListener("findback:announce-quietly", quiet);
+    window.addEventListener("norfold:announce-quietly", quiet);
     const handler = (e: Event) => {
       heard.push((e as CustomEvent<string>).detail ?? "");
     };
-    window.addEventListener("findback:announce", handler);
+    window.addEventListener("norfold:announce", handler);
     try {
       likeToggleMock.mockRejectedValueOnce(new Error("offline"));
       renderButton();
@@ -254,8 +254,8 @@ describe("HomeFeedReactionButtons (Like and Dislike)", () => {
       expect(like.getAttribute("aria-describedby")).toBe("home-feed-like-error-p1");
       expect(quiet).not.toHaveBeenCalled();
     } finally {
-      window.removeEventListener("findback:announce-quietly", quiet);
-      window.removeEventListener("findback:announce", handler);
+      window.removeEventListener("norfold:announce-quietly", quiet);
+      window.removeEventListener("norfold:announce", handler);
     }
   });
 

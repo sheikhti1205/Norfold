@@ -200,7 +200,7 @@ export default defineConfig(({ command, mode }) => {
   // Explicit local behavior (S3): say which mode we are in so a missing upload
   // token can never be mistaken for an upload — maps simply do not exist.
   console.info(
-    `[findback] sourcemaps ${sourcemap
+    `[norfold] sourcemaps ${sourcemap
       ? `ENABLED (hidden, ${process.env.SENTRY_UPLOAD_SOURCEMAPS === "true" ? "Sentry upload then strip" : "diagnostic only — do not package dist"})`
       : "DISABLED (local build: no .map files emitted)"}`,
   );

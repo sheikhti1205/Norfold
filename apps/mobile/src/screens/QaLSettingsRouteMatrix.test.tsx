@@ -59,7 +59,7 @@ vi.mock("../services/notificationPreferences", () => ({
 }));
 vi.mock("../services/pushRuntime", () => ({
   pushController: () => ({ permission: async () => "unsupported" as const }),
-  CHAT_PUSH_BOUND_EVENT: "findback:chat-push-bound",
+  CHAT_PUSH_BOUND_EVENT: "norfold:chat-push-bound",
   takeChatPushTap: async () => null,
   listenForChatPushTap: async () => () => {},
   acknowledgeChatPushTap: async () => {},

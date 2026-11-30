@@ -143,7 +143,7 @@ def signeddevSigningReady() {
 // This is NON-SECRET provider config (a public style endpoint), never
 // a credential — safe to ship in BuildConfig and safe to log. Switching
 // providers means changing this URL only; no picker logic changes.
-def findbackMapStyleUrl() {
+def norfoldMapStyleUrl() {
     def url = System.getenv("FINDBACK_MAP_STYLE_URL") ?: "https://tiles.openfreemap.org/styles/liberty"
     return url.trim()
 }
@@ -151,7 +151,7 @@ def findbackMapStyleUrl() {
 // Public contact for the Nominatim User-Agent (usage policy requires an
 // identifying contact). Canonical local env name FINDBACK_MAP_CONTACT;
 // default is the app's public site. NON-SECRET — safe to ship and log.
-def findbackMapContact() {
+def norfoldMapContact() {
     def contact = System.getenv("FINDBACK_MAP_CONTACT") ?: "https://findbackapp.social"
     return contact.trim()
 }
@@ -161,7 +161,7 @@ def findbackMapContact() {
 // (VITE_NOMINATIM_SEARCH_URL); absent resolves to the public default which
 // mirrors MapValidation.DEFAULT_NOMINATIM_ENDPOINT (the default value
 // source). Validated natively before use with that default as fallback.
-def findbackMapSearchUrl() {
+def norfoldMapSearchUrl() {
     def url = System.getenv("VITE_NOMINATIM_SEARCH_URL") ?: "https://nominatim.openstreetmap.org/search"
     return url.trim()
 }
@@ -214,8 +214,8 @@ android {
         // never derived from git history.
         versionCode buildVersionCode()
         versionName appVersionName()
-        resValue "string", "findback_build_git_sha", gitCommitSha()
-        manifestPlaceholders = [findbackShareHost: shareLinkHostname(), findbackMapsApiKey: googleMapsApiKey]
+        resValue "string", "norfold_build_git_sha", gitCommitSha()
+        manifestPlaceholders = [norfoldShareHost: shareLinkHostname(), norfoldMapsApiKey: googleMapsApiKey]
         // Native direct-reply endpoint. The Supabase URL is public (it is baked
         // into the web bundle); the publishable key is NOT needed here — the
         // reply-comment function is token-authenticated. Env override first so
@@ -241,16 +241,16 @@ android {
         // above). Public-by-design restricted client key; empty keeps the build
         // valid and the map surface fails closed.
         buildConfigField "String", "GOOGLE_MAPS_ANDROID_API_KEY", "\"${googleMapsApiKey}\""
-        // Keyless map style endpoint (see findbackMapStyleUrl above). Public
+        // Keyless map style endpoint (see norfoldMapStyleUrl above). Public
         // non-secret config; validated natively before use (HTTPS, non-empty,
         // non-placeholder) with the OpenFreeMap default as fallback.
-        buildConfigField "String", "MAP_STYLE_URL", "\"${findbackMapStyleUrl()}\""
-        // Public Nominatim contact (see findbackMapContact above). Non-secret.
-        buildConfigField "String", "MAP_SEARCH_CONTACT", "\"${findbackMapContact()}\""
-        // Canonical search endpoint (see findbackMapSearchUrl above).
+        buildConfigField "String", "MAP_STYLE_URL", "\"${norfoldMapStyleUrl()}\""
+        // Public Nominatim contact (see norfoldMapContact above). Non-secret.
+        buildConfigField "String", "MAP_SEARCH_CONTACT", "\"${norfoldMapContact()}\""
+        // Canonical search endpoint (see norfoldMapSearchUrl above).
         // Public non-secret config; validated natively before use (HTTPS,
         // non-empty) with MapValidation.DEFAULT_NOMINATIM_ENDPOINT as fallback.
-        buildConfigField "String", "MAP_SEARCH_URL", "\"${findbackMapSearchUrl()}\""
+        buildConfigField "String", "MAP_SEARCH_URL", "\"${norfoldMapSearchUrl()}\""
         // Native chat-file export origin (see chatFileStorageOrigin above).
         // Public, compiled, mandatory; the plugin rejects every request when
         // this is not a bare https://<project>.supabase.co origin.

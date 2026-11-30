@@ -15,7 +15,7 @@ test("retained native live source/build checker passes", () => {
 });
 
 test("app native source has no rejected engines, but keeps embeddings and diagnostics", () => {
-  for (const file of ["ai/QwenTextPlugin.kt", "vlm/SmolVlmPlugin.kt", "llama/FindbackLlama.kt", "vlm/RuntimeTimingRunner.kt", "vlm/DeviceProbe.kt", "vlm/NativeProbe.kt"]) {
+  for (const file of ["ai/QwenTextPlugin.kt", "vlm/SmolVlmPlugin.kt", "llama/NorfoldLlama.kt", "vlm/RuntimeTimingRunner.kt", "vlm/DeviceProbe.kt", "vlm/NativeProbe.kt"]) {
     assert.equal(existsSync(resolve(root, native, "java/com/norfold/app", file)), false, file);
   }
   for (const file of ["EmbeddingPlugin.kt", "UniversalSentenceEmbedder.kt", "Diag.kt"]) {

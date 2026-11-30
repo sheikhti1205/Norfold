@@ -64,7 +64,7 @@ import com.google.android.gms.tasks.CancellationTokenSource
  * The map object is created only when the build carried a Maps key: a blank
  * key fails closed to the load-failure surface instead of an empty map.
  */
-class FindbackMapActivity : AppCompatActivity() {
+class NorfoldMapActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_MODE = "mode"
@@ -166,7 +166,7 @@ class FindbackMapActivity : AppCompatActivity() {
         // credentials 1.6.0 requires 1.15.0), so use the 1.5.0 call that
         // enableEdgeToEdge itself wraps.
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        setContentView(R.layout.activity_findback_map)
+        setContentView(R.layout.activity_norfold_map)
 
         isPicker = intent.getStringExtra(EXTRA_MODE) != MODE_VIEWER
         nightMode = isNightMode()
@@ -421,9 +421,9 @@ class FindbackMapActivity : AppCompatActivity() {
     private fun initialTitle(): String {
         if (!isPicker) {
             val label = intent.getStringExtra(EXTRA_LABEL)?.trim().orEmpty()
-            return label.ifEmpty { getString(R.string.findback_map_view) }
+            return label.ifEmpty { getString(R.string.norfold_map_view) }
         }
-        return getString(R.string.findback_map_choose_location)
+        return getString(R.string.norfold_map_choose_location)
     }
 
     private fun initialCamera(): LatLng {
@@ -439,7 +439,7 @@ class FindbackMapActivity : AppCompatActivity() {
             String.format(java.util.Locale.US, "%.5f, %.5f", lat, lng)
         } else {
             getString(
-                if (isPicker) R.string.findback_map_no_pin else R.string.findback_map_no_location,
+                if (isPicker) R.string.norfold_map_no_pin else R.string.norfold_map_no_location,
             )
         }
     }
@@ -549,7 +549,7 @@ class FindbackMapActivity : AppCompatActivity() {
         hideLoading()
         // Truthful failure: retry offered, Cancel works, and Confirm stays
         // available when a valid draft exists — never a fake loaded map.
-        showStatus(getString(R.string.findback_map_style_failed), showRetry = true)
+        showStatus(getString(R.string.norfold_map_style_failed), showRetry = true)
     }
 
     /**
@@ -559,7 +559,7 @@ class FindbackMapActivity : AppCompatActivity() {
     private fun onMapUnavailable() {
         mapFailed = true
         hideLoading()
-        showStatus(getString(R.string.findback_map_unavailable_build), showRetry = false)
+        showStatus(getString(R.string.norfold_map_unavailable_build), showRetry = false)
     }
 
     private fun hideLoading() {
@@ -604,17 +604,17 @@ class FindbackMapActivity : AppCompatActivity() {
         hideKeyboard()
         val query = searchInput.text?.toString()?.trim().orEmpty()
         if (query.isEmpty()) {
-            showStatus(getString(R.string.findback_map_empty_query), showRetry = false)
+            showStatus(getString(R.string.norfold_map_empty_query), showRetry = false)
             return
         }
         val waitMs = searchGate.retryAfterMs(System.currentTimeMillis())
         if (waitMs > 0) {
-            showStatus(getString(R.string.findback_map_rate_limited), showRetry = false)
+            showStatus(getString(R.string.norfold_map_rate_limited), showRetry = false)
             return
         }
         searching = true
         searchButton.isEnabled = false
-        showStatus(getString(R.string.findback_map_searching), showRetry = false)
+        showStatus(getString(R.string.norfold_map_searching), showRetry = false)
         val userAgent = userAgent()
         // Canonical search endpoint seam: BuildConfig value validated with the
         // MapValidation default as the fallback (no secret). validateSearchEndpoint
@@ -658,7 +658,7 @@ class FindbackMapActivity : AppCompatActivity() {
                 searchResults = places
                 if (places.isEmpty()) {
                     resultsCard.visibility = View.GONE
-                    showStatus(getString(R.string.findback_map_no_results), showRetry = false)
+                    showStatus(getString(R.string.norfold_map_no_results), showRetry = false)
                 } else {
                     hideStatus()
                     resultsList.adapter = SearchResultAdapter(places)
@@ -669,10 +669,10 @@ class FindbackMapActivity : AppCompatActivity() {
                 resultsCard.visibility = View.GONE
                 val message = when ((error as? NominatimException)?.kind) {
                     NominatimException.Kind.RATE_LIMITED ->
-                        getString(R.string.findback_map_rate_limited)
+                        getString(R.string.norfold_map_rate_limited)
                     NominatimException.Kind.NETWORK ->
-                        getString(R.string.findback_map_search_offline)
-                    else -> getString(R.string.findback_map_search_failed)
+                        getString(R.string.norfold_map_search_offline)
+                    else -> getString(R.string.norfold_map_search_failed)
                 }
                 showStatus(message, showRetry = false)
             },
@@ -705,7 +705,7 @@ class FindbackMapActivity : AppCompatActivity() {
     private inner class SearchResultAdapter(results: List<NominatimResult>) :
         ArrayAdapter<NominatimResult>(
             this,
-            R.layout.findback_map_result_row,
+            R.layout.norfold_map_result_row,
             R.id.map_result_name,
             results,
         ) {
@@ -787,20 +787,20 @@ class FindbackMapActivity : AppCompatActivity() {
             fetchCurrentLocation()
         } else {
             // Denied: the map stays fully usable — no dead end, no re-prompt loop.
-            showStatus(getString(R.string.findback_map_location_denied), showRetry = false)
+            showStatus(getString(R.string.norfold_map_location_denied), showRetry = false)
         }
     }
 
     private fun fetchCurrentLocation() {
         locating = true
         myLocationButton.isEnabled = false
-        showStatus(getString(R.string.findback_map_locating), showRetry = false)
+        showStatus(getString(R.string.norfold_map_locating), showRetry = false)
         val source = CancellationTokenSource()
         locationCancel = source
         locationTimeout.postDelayed({
             if (locating) {
                 source.cancel()
-                onLocationFailed(getString(R.string.findback_map_location_timeout))
+                onLocationFailed(getString(R.string.norfold_map_location_timeout))
             }
         }, LOCATION_TIMEOUT_MS)
         try {
@@ -809,7 +809,7 @@ class FindbackMapActivity : AppCompatActivity() {
                 .addOnSuccessListener { location ->
                     if (!locating) return@addOnSuccessListener
                     if (location == null) {
-                        onLocationFailed(getString(R.string.findback_map_location_unavailable))
+                        onLocationFailed(getString(R.string.norfold_map_location_unavailable))
                         return@addOnSuccessListener
                     }
                     locating = false
@@ -822,15 +822,15 @@ class FindbackMapActivity : AppCompatActivity() {
                     map?.animateCamera(
                         CameraUpdateFactory.newLatLngZoom(LatLng(location.latitude, location.longitude), draftZoom.toFloat()),
                     )
-                    showStatus(getString(R.string.findback_map_location_ready), showRetry = false)
+                    showStatus(getString(R.string.norfold_map_location_ready), showRetry = false)
                 }
                 .addOnFailureListener {
-                    if (locating) onLocationFailed(getString(R.string.findback_map_location_unavailable))
+                    if (locating) onLocationFailed(getString(R.string.norfold_map_location_unavailable))
                 }
         } catch (e: SecurityException) {
-            onLocationFailed(getString(R.string.findback_map_location_denied))
+            onLocationFailed(getString(R.string.norfold_map_location_denied))
         } catch (e: Exception) {
-            onLocationFailed(getString(R.string.findback_map_location_unavailable))
+            onLocationFailed(getString(R.string.norfold_map_location_unavailable))
         }
     }
 

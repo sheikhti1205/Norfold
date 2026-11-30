@@ -59,19 +59,19 @@ object PushChannels {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (manager.getNotificationChannelGroup(GROUP_ID) == null) {
             manager.createNotificationChannelGroup(
-                NotificationChannelGroup(GROUP_ID, context.getString(R.string.findback_channel_group)),
+                NotificationChannelGroup(GROUP_ID, context.getString(R.string.norfold_channel_group)),
             )
         }
-        create(context, manager, COMMENTS, R.string.findback_channel_comments, R.string.findback_channel_comments_description, NotificationManager.IMPORTANCE_HIGH)
-        create(context, manager, ACTIVITY, R.string.findback_channel_activity, R.string.findback_channel_activity_description, NotificationManager.IMPORTANCE_DEFAULT)
-        create(context, manager, UPDATES, R.string.findback_channel_updates, R.string.findback_channel_updates_description, NotificationManager.IMPORTANCE_DEFAULT)
-        create(context, manager, CHAT_MESSAGES, R.string.findback_channel_chat_messages,
-            R.string.findback_channel_chat_messages_description, NotificationManager.IMPORTANCE_HIGH)
+        create(context, manager, COMMENTS, R.string.norfold_channel_comments, R.string.norfold_channel_comments_description, NotificationManager.IMPORTANCE_HIGH)
+        create(context, manager, ACTIVITY, R.string.norfold_channel_activity, R.string.norfold_channel_activity_description, NotificationManager.IMPORTANCE_DEFAULT)
+        create(context, manager, UPDATES, R.string.norfold_channel_updates, R.string.norfold_channel_updates_description, NotificationManager.IMPORTANCE_DEFAULT)
+        create(context, manager, CHAT_MESSAGES, R.string.norfold_channel_chat_messages,
+            R.string.norfold_channel_chat_messages_description, NotificationManager.IMPORTANCE_HIGH)
         if (manager.getNotificationChannel(CHAT_REQUESTS) == null) {
             manager.createNotificationChannel(NotificationChannel(CHAT_REQUESTS,
-                context.getString(R.string.findback_channel_chat_requests), NotificationManager.IMPORTANCE_LOW).apply {
+                context.getString(R.string.norfold_channel_chat_requests), NotificationManager.IMPORTANCE_LOW).apply {
                 group = GROUP_ID
-                description = context.getString(R.string.findback_channel_chat_requests_description)
+                description = context.getString(R.string.norfold_channel_chat_requests_description)
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)

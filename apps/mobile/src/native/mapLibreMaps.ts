@@ -1,12 +1,12 @@
 /**
- * FindbackMap native bridge facade (keyless MAP pivot).
+ * NorfoldMap native bridge facade (keyless MAP pivot).
  *
- * The native side is `FindbackMapPlugin` (MapLibre Native Activity +
+ * The native side is `NorfoldMapPlugin` (MapLibre Native Activity +
  * snapshotter). This module is the only JS surface the map screens touch.
  *
  * Fail-closed rules:
  * - off Android (or bridge missing) every call rejects with a stable
- *   `FindbackMapError` code — callers fall back to the raster map, search,
+ *   `NorfoldMapError` code — callers fall back to the raster map, search,
  *   and manual coordinates; the map never hard-fails a report,
  * - malformed native results are rejected, never committed,
  * - native errors surface with our own stable, consumer-safe message — never
@@ -33,7 +33,7 @@ const CODE_FOR_MESSAGE: Record<MapFailureCode, string> = {
   failed: "MAP_FAILED",
 };
 
-export class FindbackMapError extends Error {
+export class NorfoldMapError extends Error {
   readonly code: string;
   constructor(kind: MapFailureCode) {
     super(
@@ -49,7 +49,7 @@ export class FindbackMapError extends Error {
                 ? "The map preview failed."
                 : "The map failed.",
     );
-    this.name = "FindbackMapError";
+    this.name = "NorfoldMapError";
     this.code = CODE_FOR_MESSAGE[kind];
   }
 }
@@ -143,7 +143,7 @@ export interface MapSnapshotResult {
   cacheKey: string;
 }
 
-interface NativeFindbackMap {
+interface NativeNorfoldMap {
   getCapabilities(): Promise<MapCapabilities>;
   openPicker(options: {
     latitude?: number;
@@ -172,16 +172,16 @@ interface NativeFindbackMap {
   }): Promise<MapSnapshotResult>;
 }
 
-function nativeBridge(): NativeFindbackMap | null {
+function nativeBridge(): NativeNorfoldMap | null {
   try {
     if (!Capacitor.isNativePlatform()) return null;
-    return registerPlugin<NativeFindbackMap>("FindbackMap");
+    return registerPlugin<NativeNorfoldMap>("NorfoldMap");
   } catch {
     return null;
   }
 }
 
-/** True on a native build where the FindbackMap plugin can exist. */
+/** True on a native build where the NorfoldMap plugin can exist. */
 export function isNativeMapPickerAvailable(): boolean {
   return nativeBridge() !== null;
 }
@@ -200,12 +200,12 @@ function isValidCoordinate(latitude: unknown, longitude: unknown): boolean {
 }
 
 function sanitizePickerResult(result: unknown): MapPickerResult {
-  if (result == null || typeof result !== "object") throw new FindbackMapError("invalid-result");
+  if (result == null || typeof result !== "object") throw new NorfoldMapError("invalid-result");
   const candidate = result as Partial<MapPickerResult & { latitude: unknown; longitude: unknown; zoom: unknown }>;
   if (candidate.cancelled === true) return { cancelled: true };
-  if (candidate.cancelled !== false) throw new FindbackMapError("invalid-result");
+  if (candidate.cancelled !== false) throw new NorfoldMapError("invalid-result");
   if (!isValidCoordinate(candidate.latitude, candidate.longitude)) {
-    throw new FindbackMapError("invalid-result");
+    throw new NorfoldMapError("invalid-result");
   }
   const zoom =
     typeof candidate.zoom === "number" && Number.isFinite(candidate.zoom)
@@ -222,11 +222,11 @@ function sanitizePickerResult(result: unknown): MapPickerResult {
 /**
  * Open the native MapLibre picker. Resolves `{cancelled:true}` on cancel —
  * the caller must not mutate the draft in that case. Rejects with
- * {@link FindbackMapError} (never a raw platform error).
+ * {@link NorfoldMapError} (never a raw platform error).
  */
 export async function openMapPickerNative(input: MapPickerInput): Promise<MapPickerResult> {
   const bridge = nativeBridge();
-  if (!bridge) throw new FindbackMapError("unavailable");
+  if (!bridge) throw new NorfoldMapError("unavailable");
   const appearance = resolveNativeMapAppearance();
   let raw: MapPickerResult;
   try {
@@ -239,7 +239,7 @@ export async function openMapPickerNative(input: MapPickerInput): Promise<MapPic
       ...(appearance ? { appearance } : {}),
     });
   } catch (err) {
-    throw new FindbackMapError(fromNativeCode((err as { code?: unknown } | null)?.code));
+    throw new NorfoldMapError(fromNativeCode((err as { code?: unknown } | null)?.code));
   }
   return sanitizePickerResult(raw);
 }
@@ -247,10 +247,10 @@ export async function openMapPickerNative(input: MapPickerInput): Promise<MapPic
 /** Open the read-only native viewer for committed coordinates. */
 export async function openMapViewerNative(input: MapViewerInput): Promise<{ closed: boolean }> {
   if (!isValidCoordinate(input.latitude, input.longitude)) {
-    throw new FindbackMapError("invalid-coordinates");
+    throw new NorfoldMapError("invalid-coordinates");
   }
   const bridge = nativeBridge();
-  if (!bridge) throw new FindbackMapError("unavailable");
+  if (!bridge) throw new NorfoldMapError("unavailable");
   const appearance = resolveNativeMapAppearance();
   try {
     await bridge.openViewer({
@@ -262,7 +262,7 @@ export async function openMapViewerNative(input: MapViewerInput): Promise<{ clos
     });
     return { closed: true };
   } catch (err) {
-    throw new FindbackMapError(fromNativeCode((err as { code?: unknown } | null)?.code));
+    throw new NorfoldMapError(fromNativeCode((err as { code?: unknown } | null)?.code));
   }
 }
 
@@ -288,15 +288,15 @@ function clampEdge(px: number): number {
 
 /**
  * Render a post-detail map preview through the native snapshotter. Rejects
- * with {@link FindbackMapError} on invalid input, missing bridge, malformed
+ * with {@link NorfoldMapError} on invalid input, missing bridge, malformed
  * payloads, or native failure — the caller shows the truthful fallback.
  */
 export async function renderMapSnapshotNative(input: MapSnapshotInput): Promise<MapSnapshotResult> {
   if (!isValidCoordinate(input.latitude, input.longitude)) {
-    throw new FindbackMapError("invalid-coordinates");
+    throw new NorfoldMapError("invalid-coordinates");
   }
   const bridge = nativeBridge();
-  if (!bridge) throw new FindbackMapError("unavailable");
+  if (!bridge) throw new NorfoldMapError("unavailable");
   let raw: unknown;
   try {
     raw = await bridge.renderSnapshot({
@@ -308,7 +308,7 @@ export async function renderMapSnapshotNative(input: MapSnapshotInput): Promise<
       theme: input.theme ?? "light",
     });
   } catch (err) {
-    throw new FindbackMapError(fromNativeCode((err as { code?: unknown } | null)?.code));
+    throw new NorfoldMapError(fromNativeCode((err as { code?: unknown } | null)?.code));
   }
   const candidate = raw as Partial<MapSnapshotResult>;
   if (
@@ -319,7 +319,7 @@ export async function renderMapSnapshotNative(input: MapSnapshotInput): Promise<
     typeof candidate.cacheKey !== "string" ||
     !candidate.cacheKey.trim()
   ) {
-    throw new FindbackMapError("invalid-result");
+    throw new NorfoldMapError("invalid-result");
   }
   return raw as MapSnapshotResult;
 }

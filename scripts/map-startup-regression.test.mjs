@@ -7,8 +7,8 @@ const read = (path) => readFileSync(new URL(path, native), "utf8");
 
 // Structural integration guards, not an on-device MapLibre rendering proof.
 test("manifest application initializes MapLibre before any activity or bridge call", () => {
-  assert.match(read("AndroidManifest.xml"), /android:name="\.FindbackApp"/);
-  const app = read("java/com/norfold/app/FindbackApp.kt");
+  assert.match(read("AndroidManifest.xml"), /android:name="\.NorfoldApp"/);
+  const app = read("java/com/norfold/app/NorfoldApp.kt");
   assert.match(app, /override fun onCreate\(\)\s*\{\s*super\.onCreate\(\)\s*MapLibre\.getInstance\(this\)/);
 });
 

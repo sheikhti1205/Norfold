@@ -27,8 +27,8 @@ import java.io.File
  * Only `.cact` files load; anything else is `model_not_installed`, never
  * a guess.
  */
-@CapacitorPlugin(name = "FindbackNeedle")
-class FindbackNeedle : Plugin() {
+@CapacitorPlugin(name = "NorfoldNeedle")
+class NorfoldNeedle : Plugin() {
 
     private val lock = Any()
     private var residentModelId: String? = null

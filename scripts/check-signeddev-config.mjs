@@ -67,8 +67,8 @@ export function checkAppLinksManifest(xml) {
     const scheme = /android:scheme="([^"]*)"/.exec(dataTag)?.[1];
     if (scheme !== "https") return "App-Links data element must be https-only";
     const host = /android:host="([^"]*)"/.exec(dataTag)?.[1];
-    if (host !== "${findbackShareHost}") {
-      return "App-Links host must be the ${findbackShareHost} placeholder (share config is the single source)";
+    if (host !== "${norfoldShareHost}") {
+      return "App-Links host must be the ${norfoldShareHost} placeholder (share config is the single source)";
     }
     const pathPrefix = /android:pathPrefix="([^"]*)"/.exec(dataTag)?.[1];
     if (!pathPrefix || !APPLINK_PATH_PREFIXES.includes(pathPrefix)) {

@@ -401,7 +401,7 @@ describe("android bridge", () => {
       location: "downloads",
     });
 
-    expect(m.registerPlugin).toHaveBeenCalledWith("FindbackFileExport");
+    expect(m.registerPlugin).toHaveBeenCalledWith("NorfoldFileExport");
     expect(m.signed).toHaveBeenCalledExactlyOnceWith(SIGN_KEY, 60);
     const request = bridge.saveToDownloads.mock.calls[0]![0] as {
       requestId: string; url: string; name: string; mime: string; byteSize: number;

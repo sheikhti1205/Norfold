@@ -81,7 +81,7 @@ browser/APK build.
   the `findback` group), registers the FCM token, and writes preferences through
   the `auth.uid()`-scoped RPCs. Notification taps route through the same
   `/r/<UUID>` parser as App Links.
-- Push messages are **data-only**: the app's `FindbackMessagingService` replaces
+- Push messages are **data-only**: the app's `NorfoldMessagingService` replaces
   the Capacitor plugin's service (removed via manifest merge) and presents the
   notification, attaching a `RemoteInput` reply action for COMMENT
   notifications. Foreground messages still forward to JS; taps open MainActivity

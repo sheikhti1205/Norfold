@@ -61,8 +61,8 @@ import java.util.regex.Pattern;
  *     logging of SQL, parameters or platform exception text (parameters carry
  *     message bodies).
  */
-@CapacitorPlugin(name = "FindbackMessagingSqlite")
-public class FindbackMessagingSqlitePlugin extends Plugin {
+@CapacitorPlugin(name = "NorfoldMessagingSqlite")
+public class NorfoldMessagingSqlitePlugin extends Plugin {
 
     static final String PREFERENCES = "findback_messaging_native";
     static final String INSTALLATION_KEY = "installation_id";
@@ -172,10 +172,10 @@ public class FindbackMessagingSqlitePlugin extends Plugin {
     private static final class Owner {
         final String accountId;
         final String documentId;
-        final FindbackMessagingSqlitePlugin plugin;
+        final NorfoldMessagingSqlitePlugin plugin;
         volatile Handle handle;
 
-        Owner(String accountId, String documentId, FindbackMessagingSqlitePlugin plugin) {
+        Owner(String accountId, String documentId, NorfoldMessagingSqlitePlugin plugin) {
             this.accountId = accountId;
             this.documentId = documentId;
             this.plugin = plugin;

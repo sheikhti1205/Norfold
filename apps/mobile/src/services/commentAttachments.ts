@@ -244,7 +244,7 @@ export function createKlipyAttachment(input: {
 
 /**
  * Canonical native photo intake for comments (FBX-038): an already-prepared
- * native derivative (`FindbackMedia` — EXIF applied, edges capped,
+ * native derivative (`NorfoldMedia` — EXIF applied, edges capped,
  * metadata stripped) becomes the composer entry plus its upload File. The
  * bytes are the bounded derivative, never a source original, and the preview
  * is a `blob:` object URL, never base64. Videos never enter through here —
@@ -272,7 +272,7 @@ export async function createCommentAttachmentFromImportedImage(item: ImportedIma
 export async function isNativeCommentPhotoIntakeAvailable(): Promise<boolean> {
   try {
     const { Capacitor } = await import("@capacitor/core");
-    return Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("FindbackMedia");
+    return Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("NorfoldMedia");
   } catch {
     return false;
   }

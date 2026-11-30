@@ -88,7 +88,7 @@ async function defaultFetchCandidates(targetId: string): Promise<PostItem[]> {
  * of throwing or claiming a semantic result.
  *
  * VISUAL MATCHING: there is no visual pass in this build, and none is faked.
- * The only embedding capability that exists is TEXT (`FindBackEmbeddings`
+ * The only embedding capability that exists is TEXT (`NorfoldEmbeddings`
  * embeds strings; the Needle challenger embeds strings). The vision runtime
  * is a generative VLM that produces text descriptions, not image vectors.
  * Single-resident ownership would also need sequential scheduling of a real

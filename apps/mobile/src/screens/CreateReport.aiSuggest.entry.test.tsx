@@ -34,18 +34,18 @@ const { suggestFieldsMock, suggestCategoryMock, nlHelperStateMock, prewarmNeedle
 vi.mock("@capacitor/core", () => {
   // `utils/location` registers the short-link resolver at module scope on
   // Android, so the partial core mock must expose the real export. The editor
-  // also subscribes to `FindbackIme`: only the app shell can read IME insets,
+  // also subscribes to `NorfoldIme`: only the app shell can read IME insets,
   // so this JS double answers "unknown" and leaves the keyboard decision to the
   // real geometry fallback these AI tests never model.
   const shortLinks = { resolve: vi.fn(async ({ url }: { url: string }) => ({ url })) };
-  const findbackIme = {
+  const norfoldIme = {
     getImeState: async () => ({ known: false, visible: false }),
     addListener: async () => ({ remove: async () => {} }),
   };
   return {
     Capacitor: { isNativePlatform: () => true, getPlatform: () => "android" },
     registerPlugin: (name: string) =>
-      name === "ShortLinkResolver" ? shortLinks : name === "FindbackIme" ? findbackIme : {},
+      name === "ShortLinkResolver" ? shortLinks : name === "NorfoldIme" ? norfoldIme : {},
     Plugins: { ShortLinkResolver: shortLinks },
   };
 });

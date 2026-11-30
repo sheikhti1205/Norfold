@@ -69,7 +69,7 @@ function watchVisibility(): void {
   });
 }
 
-export const CHAT_PUSH_BOUND_EVENT = "findback:chat-push-bound";
+export const CHAT_PUSH_BOUND_EVENT = "norfold:chat-push-bound";
 
 export function resetChatWakeFloorsForTests(): void {
   wakeFloors.clear();

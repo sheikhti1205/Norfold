@@ -48,7 +48,7 @@ import { interactionRefusalCopy } from "../utils/interactionRefusal";
  * - Photo attach only (§7): new video intake is stopped at the
  *   picker's accept list and the client gate, while every stored video row
  *   keeps rendering. On Android photos come through the canonical native
- *   intake (`FindbackMedia` multi-pick + per-URI import, FBX-038); every other
+ *   intake (`NorfoldMedia` multi-pick + per-URI import, FBX-038); every other
  *   runtime uses the deliberate file-input path whose preview is a `blob:`
  *   object-URI and whose upload streams bytes to Storage under the caller's
  *   own folder (same RLS path as report photos) with progress / retry /

@@ -17,7 +17,7 @@ package com.norfold.app.needle
  * "yes" can let the OS evict the app mid-load.
  *
  * Pure and side-effect free so the decision is unit-testable without a device;
- * [FindbackNeedle] owns the actual `MemoryInfo` read.
+ * [NorfoldNeedle] owns the actual `MemoryInfo` read.
  */
 internal object NeedleMemoryPolicy {
 

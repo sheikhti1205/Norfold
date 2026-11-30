@@ -22,7 +22,7 @@ function reader(files) {
 const REL = {
   variables: "apps/mobile/android/variables.gradle",
   buildGradle: "apps/mobile/android/app/build.gradle",
-  plugin: "apps/mobile/android/app/src/main/java/com/norfold/app/map/FindbackMapPlugin.kt",
+  plugin: "apps/mobile/android/app/src/main/java/com/norfold/app/map/NorfoldMapPlugin.kt",
 };
 
 const WEB_KEY = "${{ secrets.GOOGLE_MAPS_WEB_API_KEY }}";
@@ -92,8 +92,8 @@ test("rejects a drifted renderer version or missing style wiring", () => {
 test("flags a literal Google API key in a build file", () => {
   const literal = `AIza${"A".repeat(35)}`;
   const read = reader({
-    "dirty.gradle": `manifestPlaceholders = [findbackMapsApiKey: "${literal}"]`,
-    "clean.gradle": 'manifestPlaceholders = [findbackMapsApiKey: "${findbackMapsApiKey}"]',
+    "dirty.gradle": `manifestPlaceholders = [norfoldMapsApiKey: "${literal}"]`,
+    "clean.gradle": 'manifestPlaceholders = [norfoldMapsApiKey: "${norfoldMapsApiKey}"]',
   });
   assert.deepEqual(findLiteralApiKeys(["dirty.gradle"], read), [
     "dirty.gradle: literal Google API key",
@@ -106,7 +106,7 @@ test("rejects a literal Maps key in the manifest instead of a placeholder", () =
   const read = reader({
     "app/build.gradle": [
       'def googleMapsApiKey = System.getenv("GOOGLE_MAPS_ANDROID_API_KEY") ?: ""',
-      "manifestPlaceholders = [findbackShareHost: shareLinkHostname(), findbackMapsApiKey: googleMapsApiKey]",
+      "manifestPlaceholders = [norfoldShareHost: shareLinkHostname(), norfoldMapsApiKey: googleMapsApiKey]",
       'buildConfigField "String", "GOOGLE_MAPS_ANDROID_API_KEY", "\\"${googleMapsApiKey}\\""',
     ].join("\n"),
     "AndroidManifest.xml": [

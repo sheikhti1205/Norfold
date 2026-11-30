@@ -19,10 +19,10 @@ arrive through build config.
 
 | Surface | Android APK | Web, key built in | Web, no key |
 |---|---|---|---|
-| Report → Choose on map | `FindbackMapActivity` picker: Google Maps `MapView`, fixed centre pin | `GoogleMapCanvas` in picking mode | OSM 3×3 raster grid with move/zoom controls |
-| Report form location row (`location-row`) → picker sheet | No in-form map: the row opens `FindbackMapActivity` | The same row opens the sheet's `GoogleMapCanvas` picking surface, with search, one-shot GPS, the exact toggle and Open in Maps | The same row opens the sheet's OSM 3×3 raster grid, with the same sheet controls |
+| Report → Choose on map | `NorfoldMapActivity` picker: Google Maps `MapView`, fixed centre pin | `GoogleMapCanvas` in picking mode | OSM 3×3 raster grid with move/zoom controls |
+| Report form location row (`location-row`) → picker sheet | No in-form map: the row opens `NorfoldMapActivity` | The same row opens the sheet's `GoogleMapCanvas` picking surface, with search, one-shot GPS, the exact toggle and Open in Maps | The same row opens the sheet's OSM 3×3 raster grid, with the same sheet controls |
 | Post detail / shared location (`InteractiveLocationMap`) | MapLibre snapshot bitmap; tap opens the native viewer | Google preview | OSM 3×3 raster grid |
-| Post/shared-location viewer | `FindbackMapActivity` viewer: Google Maps `MapView`, read-only | — | — |
+| Post/shared-location viewer | `NorfoldMapActivity` viewer: Google Maps `MapView`, read-only | — | — |
 
 The picker is a separate Activity, never a map embedded under the WebView, so
 there is no transparency or z-order contract with the web layer. The native
@@ -47,8 +47,8 @@ resolved.
 
 - `buildConfigField "String", "GOOGLE_MAPS_ANDROID_API_KEY"` — the Activity
   refuses to create a map when it is blank,
-- `manifestPlaceholders [findbackMapsApiKey: …]` — the manifest declares
-  `com.google.android.geo.API_KEY` with the value `${findbackMapsApiKey}`,
+- `manifestPlaceholders [norfoldMapsApiKey: …]` — the manifest declares
+  `com.google.android.geo.API_KEY` with the value `${norfoldMapsApiKey}`,
   never a literal.
 
 CI supplies the key from the `GOOGLE_MAPS_ANDROID_API_KEY` secret. The key is
@@ -141,7 +141,7 @@ Web result lists print `© OpenStreetMap contributors (Nominatim, ODbL)`.
 
 - The MapLibre AAR is pinned once as `mapLibreVersion` in
   `apps/mobile/android/variables.gradle`; `app/build.gradle` references
-  `$mapLibreVersion` and `FindbackMapPlugin` reports the same value as
+  `$mapLibreVersion` and `NorfoldMapPlugin` reports the same value as
   `RENDERER_VERSION`. The gate asserts the dependency uses that pin and that
   the reported renderer version matches it.
 - The snapshotter renders the style in `BuildConfig.MAP_STYLE_URL`, sourced
@@ -196,7 +196,7 @@ It requires:
 
 - `app/build.gradle` to read `GOOGLE_MAPS_ANDROID_API_KEY` from the
   environment, expose it as a BuildConfig field and as the
-  `findbackMapsApiKey` manifest placeholder,
+  `norfoldMapsApiKey` manifest placeholder,
 - the manifest to reference the key as a placeholder,
 - `vite.config.ts` to read `VITE_GOOGLE_MAPS_API_KEY` and `.env.example` to
   document both names,

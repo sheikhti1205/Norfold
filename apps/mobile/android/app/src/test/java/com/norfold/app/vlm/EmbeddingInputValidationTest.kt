@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * WB-05: the FindBackEmbeddings bridge must reject invalid batches before the
+ * WB-05: the NorfoldEmbeddings bridge must reject invalid batches before the
  * native embedder is touched — no empty/silent success, bounded batch and
  * string lengths matching the TS contract (services/embeddings.ts).
  */

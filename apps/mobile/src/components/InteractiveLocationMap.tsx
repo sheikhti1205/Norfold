@@ -30,7 +30,7 @@ interface InteractiveLocationMapProps {
   lng?: number | null;
   label?: string | null;
   /**
-   * Snapshot seam. `undefined` (default) auto-detects the FindbackMap bridge
+   * Snapshot seam. `undefined` (default) auto-detects the NorfoldMap bridge
    * on-device; `null` forces the keyless raster fallback (web/dev/tests).
    */
   snapshotter?: ((input: MapSnapshotInput) => Promise<MapSnapshotResult>) | null;

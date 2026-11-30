@@ -40,7 +40,7 @@ const { bridge, listeners, nativePromise, nativeCallback } = vi.hoisted(() => {
       },
       // Open-settings goes through the separate synchronous accessor at
       // `pushNotifications.ts:190`, not through the PushNotifications plugin.
-      { name: "FindbackNotifications", methods: [
+      { name: "NorfoldNotifications", methods: [
         { name: "openSettings", rtype: "promise" },
         { name: "setVisibleChats", rtype: "promise" },
         { name: "presentedChatNotifications", rtype: "promise" },
@@ -139,7 +139,7 @@ describe("createCapacitorPushAdapter with the installed Capacitor runtime", () =
   it("opens notification settings through the settings plugin", async () => {
     const { adapter, nativePromise } = nativeAdapter();
     await expect(adapter.openSettings!()).resolves.toBeUndefined();
-    expect(nativePromise).toHaveBeenCalledExactlyOnceWith("FindbackNotifications", "openSettings", undefined);
+    expect(nativePromise).toHaveBeenCalledExactlyOnceWith("NorfoldNotifications", "openSettings", undefined);
   });
 
   it("reports the visible conversations on native and does nothing on web", async () => {
@@ -147,7 +147,7 @@ describe("createCapacitorPushAdapter with the installed Capacitor runtime", () =
     const conversations = ["22222222-2222-4222-8222-222222222222",
       "44444444-4444-4444-8444-444444444444"];
     await expect(adapter.setVisibleChats!(conversations)).resolves.toBeUndefined();
-    expect(nativePromise).toHaveBeenCalledExactlyOnceWith("FindbackNotifications", "setVisibleChats", { conversationIds: conversations });
+    expect(nativePromise).toHaveBeenCalledExactlyOnceWith("NorfoldNotifications", "setVisibleChats", { conversationIds: conversations });
     nativePromise.mockClear();
     delete (globalThis as Record<string, unknown>).androidBridge;
     try {
@@ -178,7 +178,7 @@ describe("createCapacitorPushAdapter with the installed Capacitor runtime", () =
       { notificationId: legacy, conversationId },
     ]);
     expect(nativePromise).toHaveBeenCalledExactlyOnceWith(
-      "FindbackNotifications", "presentedChatNotifications", { accountId: "account", conversationId },
+      "NorfoldNotifications", "presentedChatNotifications", { accountId: "account", conversationId },
     );
     nativePromise.mockClear();
     delete (globalThis as Record<string, unknown>).androidBridge;
@@ -195,7 +195,7 @@ describe("createCapacitorPushAdapter with the installed Capacitor runtime", () =
     await expect(adapter.dismissChatNotifications!("account", ["8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10"]))
       .resolves.toBeUndefined();
     expect(nativePromise).toHaveBeenCalledExactlyOnceWith(
-      "FindbackNotifications", "dismissChatNotifications",
+      "NorfoldNotifications", "dismissChatNotifications",
       { accountId: "account", notificationIds: ["8a2f5c1e-3b7d-4c9a-9e1f-2d6b8c4a7e10"] },
     );
     nativePromise.mockClear();

@@ -56,8 +56,8 @@ public final class NorfoldDeviceIdentityPlugin extends Plugin {
         run(call, () -> {
             DeviceProofPolicy.scope(backend, account, device);
             // Reuse the canonical installation; never mint an alias on signing failure.
-            if (!device.equals(getContext().getSharedPreferences(FindbackMessagingSqlitePlugin.PREFERENCES, Context.MODE_PRIVATE)
-                .getString(FindbackMessagingSqlitePlugin.INSTALLATION_KEY, null))) throw new IllegalArgumentException();
+            if (!device.equals(getContext().getSharedPreferences(NorfoldMessagingSqlitePlugin.PREFERENCES, Context.MODE_PRIVATE)
+                .getString(NorfoldMessagingSqlitePlugin.INSTALLATION_KEY, null))) throw new IllegalArgumentException();
             String alias = "norfold-device-v1-" + DeviceSignatureCodec.hex(MessageDigest.getInstance("SHA-256")
                 .digest((backend + "\n" + account + "\n" + device).getBytes(StandardCharsets.UTF_8)));
             KeyStore.PrivateKeyEntry keys;

@@ -19,7 +19,7 @@ import type { FeedLayout } from "../components/responsive";
 export const FEED_LAYOUT_STORAGE_KEY = "findback.feedLayout.v1";
 
 /** Window event fired on every save so other tabs/mounts re-apply. */
-export const FEED_LAYOUT_EVENT = "findback:feedLayout";
+export const FEED_LAYOUT_EVENT = "norfold:feedLayout";
 
 /** Auto is the default: the viewport decides until the reader says otherwise. */
 export const DEFAULT_FEED_LAYOUT: FeedLayout = "auto";

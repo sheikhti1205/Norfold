@@ -1,20 +1,20 @@
 package com.norfold.app;
 
 import com.norfold.app.LocationServicesPlugin;
-import com.norfold.app.map.FindbackMapPlugin;
+import com.norfold.app.map.NorfoldMapPlugin;
 import com.norfold.app.GoogleAuthPlugin;
 import com.norfold.app.DriveAuthPlugin;
-import com.norfold.app.FindbackNotificationsPlugin;
+import com.norfold.app.NorfoldNotificationsPlugin;
 import com.norfold.app.shortlink.ShortLinkResolverPlugin;
 import com.norfold.app.download.ModelDownloadPlugin;
-import com.norfold.app.needle.FindbackNeedle;
-import com.norfold.app.vlm.FindBackDiagPlugin;
+import com.norfold.app.needle.NorfoldNeedle;
+import com.norfold.app.vlm.NorfoldDiagPlugin;
 import com.norfold.app.vlm.EmbeddingPlugin;
 import com.norfold.app.OpenRouterKeyPlugin;
 import com.getcapacitor.BridgeActivity;
-import com.norfold.app.media.FindbackMediaPlugin;
-import com.norfold.app.file.FindbackFileExportPlugin;
-import com.norfold.app.messaging.FindbackMessagingSqlitePlugin;
+import com.norfold.app.media.NorfoldMediaPlugin;
+import com.norfold.app.file.NorfoldFileExportPlugin;
+import com.norfold.app.messaging.NorfoldMessagingSqlitePlugin;
 import com.norfold.app.messaging.NorfoldDeviceIdentityPlugin;
 import com.norfold.app.push.ChatPushState;
 import android.content.Intent;
@@ -26,20 +26,20 @@ public class MainActivity extends BridgeActivity {
         // taps stay in private storage until the JS session actually rehydrates.
         captureChatIntent(getIntent());
         registerPlugin(ShortLinkResolverPlugin.class);
-        registerPlugin(FindBackDiagPlugin.class);
+        registerPlugin(NorfoldDiagPlugin.class);
         registerPlugin(ModelDownloadPlugin.class);
         registerPlugin(com.norfold.app.update.AppUpdatePlugin.class);
-        registerPlugin(FindbackNeedle.class);
+        registerPlugin(NorfoldNeedle.class);
         registerPlugin(OpenRouterKeyPlugin.class);
         registerPlugin(EmbeddingPlugin.class);
         registerPlugin(LocationServicesPlugin.class);
-        registerPlugin(FindbackMapPlugin.class);
+        registerPlugin(NorfoldMapPlugin.class);
         registerPlugin(GoogleAuthPlugin.class);
         registerPlugin(DriveAuthPlugin.class);
-        registerPlugin(FindbackNotificationsPlugin.class);
-        registerPlugin(FindbackMediaPlugin.class);
-        registerPlugin(FindbackFileExportPlugin.class);
-        registerPlugin(FindbackMessagingSqlitePlugin.class);
+        registerPlugin(NorfoldNotificationsPlugin.class);
+        registerPlugin(NorfoldMediaPlugin.class);
+        registerPlugin(NorfoldFileExportPlugin.class);
+        registerPlugin(NorfoldMessagingSqlitePlugin.class);
         registerPlugin(NorfoldDeviceIdentityPlugin.class);
         registerPlugin(SystemColorsPlugin.class);
         registerPlugin(DataEpochPlugin.class);
@@ -49,8 +49,8 @@ public class MainActivity extends BridgeActivity {
         // insets listener of its own.
         registerPlugin(ImeInsetsPlugin.class);
         super.onCreate(savedInstanceState);
-        if (savedInstanceState != null && savedInstanceState.getBundle("findbackMediaRequest") != null) {
-            mediaPlugin().restoreMediaRequestState(savedInstanceState.getBundle("findbackMediaRequest"));
+        if (savedInstanceState != null && savedInstanceState.getBundle("norfoldMediaRequest") != null) {
+            mediaPlugin().restoreMediaRequestState(savedInstanceState.getBundle("norfoldMediaRequest"));
         }
     }
     /**
@@ -71,8 +71,8 @@ public class MainActivity extends BridgeActivity {
         Intent safe = chat ? new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN) : intent;
         setIntent(safe);
         super.onNewIntent(safe);
-        if (captured && getBridge() != null && getBridge().getPlugin("FindbackNotifications") != null) {
-            ((FindbackNotificationsPlugin) getBridge().getPlugin("FindbackNotifications").getInstance()).chatTapAvailable();
+        if (captured && getBridge() != null && getBridge().getPlugin("NorfoldNotifications") != null) {
+            ((NorfoldNotificationsPlugin) getBridge().getPlugin("NorfoldNotifications").getInstance()).chatTapAvailable();
         }
     }
     private boolean captureChatIntent(Intent intent) {
@@ -92,15 +92,15 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         super.onPause();
-        if (getBridge() == null || getBridge().getPlugin("FindbackMedia") == null) return;
-        ((FindbackMediaPlugin) getBridge().getPlugin("FindbackMedia").getInstance()).onHostPaused();
+        if (getBridge() == null || getBridge().getPlugin("NorfoldMedia") == null) return;
+        ((NorfoldMediaPlugin) getBridge().getPlugin("NorfoldMedia").getInstance()).onHostPaused();
     }
     @Override public void onSaveInstanceState(android.os.Bundle outState) {
         android.os.Bundle media = mediaPlugin().saveMediaRequestState();
-        if (media != null) outState.putBundle("findbackMediaRequest", media);
+        if (media != null) outState.putBundle("norfoldMediaRequest", media);
         super.onSaveInstanceState(outState);
     }
-    private FindbackMediaPlugin mediaPlugin() {
-        return (FindbackMediaPlugin) getBridge().getPlugin("FindbackMedia").getInstance();
+    private NorfoldMediaPlugin mediaPlugin() {
+        return (NorfoldMediaPlugin) getBridge().getPlugin("NorfoldMedia").getInstance();
     }
 }

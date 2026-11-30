@@ -2,7 +2,7 @@
  * Capacitor bridge driver for the Android messaging SQLite database.
  *
  * This module is the ONLY JavaScript surface over the native
- * `FindbackMessagingSqlite` plugin. It is a thin transport: it owns no schema,
+ * `NorfoldMessagingSqlite` plugin. It is a thin transport: it owns no schema,
  * no messaging policy and no file naming — the plugin opens one app-private,
  * fixed-name database per validated account and hands back an opaque handle.
  *
@@ -31,7 +31,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { SqliteDriver, SqliteValue } from "./sqliteHistory";
 import { isUuid } from "./validation";
 
-export const MESSAGING_SQLITE_PLUGIN = "FindbackMessagingSqlite";
+export const MESSAGING_SQLITE_PLUGIN = "NorfoldMessagingSqlite";
 
 /** 32 SecureRandom bytes encoded URL-safe Base64 without padding. */
 const OPAQUE_HANDLE = /^[A-Za-z0-9_-]{43}$/;

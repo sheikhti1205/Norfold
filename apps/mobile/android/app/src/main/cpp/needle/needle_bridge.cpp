@@ -4,7 +4,7 @@
  *
  * Threading: the engine is process-global and non-thread-safe (see
  * needle.h), so every call below must happen under the Kotlin-side single
- * lock in FindbackNeedle — never concurrently.
+ * lock in NorfoldNeedle — never concurrently.
  *
  * Telemetry: NEEDLE_TELEMETRY=0 + DO_NOT_TRACK=1 are set in JNI_OnLoad,
  * before any needle_* call can run. This is the vendor off-switch; the JS

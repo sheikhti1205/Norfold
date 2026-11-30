@@ -23,8 +23,8 @@ class NotificationPresenter(private val context: Context) {
         PushChannels.ensureCreated(context)
         val notification = NotificationCompat.Builder(context, PushChannels.CHAT_REQUESTS)
             .setSmallIcon(R.drawable.ic_stat_findback)
-            .setContentTitle(context.getString(R.string.findback_chat_request_title))
-            .setContentText(context.getString(R.string.findback_chat_request_body))
+            .setContentTitle(context.getString(R.string.norfold_chat_request_title))
+            .setContentText(context.getString(R.string.norfold_chat_request_body))
             .setContentIntent(chatTapIntent(tap))
             .setAutoCancel(true)
             .setSilent(true)
@@ -48,10 +48,10 @@ class NotificationPresenter(private val context: Context) {
         val content = chatNotificationContent(
             sender = push.sender,
             preview = push.preview,
-            fallbackTitle = context.getString(R.string.findback_chat_message_title),
-            fallbackBody = context.getString(R.string.findback_chat_message_body),
+            fallbackTitle = context.getString(R.string.norfold_chat_message_title),
+            fallbackBody = context.getString(R.string.norfold_chat_message_body),
             appName = context.getString(R.string.app_name),
-            privateBody = context.getString(R.string.findback_chat_private_body),
+            privateBody = context.getString(R.string.norfold_chat_private_body),
         )
         val builder = baseChatMessage(content.title, content.body, pending)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content.body))
@@ -121,7 +121,7 @@ class NotificationPresenter(private val context: Context) {
         if (!ChatPushState.isPresented(context, notificationId)) return
         PushChannels.ensureCreated(context)
         val title = boundedSingleLine(sender, ChatPushData.MAX_SENDER_LENGTH)
-            ?: context.getString(R.string.findback_chat_message_title)
+            ?: context.getString(R.string.norfold_chat_message_title)
         val builder = baseChatMessage(title, text, chatTapIntent(tap)).setSilent(true)
         if (keepReply && replyToken != null) {
             builder.addAction(
@@ -168,7 +168,7 @@ class NotificationPresenter(private val context: Context) {
         NotificationCompat.Builder(context, PushChannels.CHAT_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_findback)
             .setContentTitle(context.getString(R.string.app_name))
-            .setContentText(context.getString(R.string.findback_chat_group_summary))
+            .setContentText(context.getString(R.string.norfold_chat_group_summary))
             .setGroup(CHAT_GROUP)
             .setGroupSummary(true)
             .setAutoCancel(true)
@@ -213,11 +213,11 @@ class NotificationPresenter(private val context: Context) {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
         val pending = PendingIntent.getBroadcast(context, notificationId.hashCode(), intent, flags)
         val remoteInput = RemoteInput.Builder(ChatReplyReceiver.KEY_REPLY_TEXT)
-            .setLabel(context.getString(R.string.findback_reply_label))
+            .setLabel(context.getString(R.string.norfold_reply_label))
             .build()
         return NotificationCompat.Action.Builder(
             R.drawable.ic_stat_findback,
-            context.getString(R.string.findback_reply_label),
+            context.getString(R.string.norfold_reply_label),
             pending,
         )
             .addRemoteInput(remoteInput)
@@ -252,11 +252,11 @@ class NotificationPresenter(private val context: Context) {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
         val pending = PendingIntent.getBroadcast(context, PushData.notificationIdFor(push), intent, flags)
         val remoteInput = RemoteInput.Builder(ReplyReceiver.KEY_REPLY_TEXT)
-            .setLabel(context.getString(R.string.findback_reply_label))
+            .setLabel(context.getString(R.string.norfold_reply_label))
             .build()
         return NotificationCompat.Action.Builder(
             R.drawable.ic_stat_findback,
-            context.getString(R.string.findback_reply_label),
+            context.getString(R.string.norfold_reply_label),
             pending,
         )
             .addRemoteInput(remoteInput)

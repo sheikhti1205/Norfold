@@ -33,14 +33,14 @@ class ChatReplyReceiver : BroadcastReceiver() {
             try {
                 val result = postReply(token, text)
                 val message = when (val outcome = result.outcome) {
-                    is ReplyOutcome.Sent -> context.getString(R.string.findback_reply_sent)
+                    is ReplyOutcome.Sent -> context.getString(R.string.norfold_reply_sent)
                     is ReplyOutcome.TooFast -> context.getString(
-                        R.string.findback_reply_too_fast,
+                        R.string.norfold_reply_too_fast,
                         outcome.retryAfterSeconds,
                     )
-                    is ReplyOutcome.DailyLimit -> context.getString(R.string.findback_reply_limit_reached)
-                    is ReplyOutcome.Restricted -> context.getString(R.string.findback_reply_restricted)
-                    is ReplyOutcome.Failed -> context.getString(R.string.findback_reply_failed)
+                    is ReplyOutcome.DailyLimit -> context.getString(R.string.norfold_reply_limit_reached)
+                    is ReplyOutcome.Restricted -> context.getString(R.string.norfold_reply_restricted)
+                    is ReplyOutcome.Failed -> context.getString(R.string.norfold_reply_failed)
                 }
                 NotificationPresenter(context).updateChatStatus(
                     notificationId = notificationId,

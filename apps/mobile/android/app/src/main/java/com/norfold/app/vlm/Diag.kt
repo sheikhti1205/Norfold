@@ -15,7 +15,7 @@ import java.util.Locale
  * Structured diagnostic sink (native side, authoritative storage).
  *
  * Appends redacted JSONL to `cacheDir/diag/` (7-day rotation) with an
- * optional `Log.i("FindBackDiag")` logcat mirror. Redaction is load-bearing
+ * optional `Log.i("NorfoldDiag")` logcat mirror. Redaction is load-bearing
  * and mirrors the JS pipeline semantics: secrets and PII-shaped values never
  * survive, and model outputs travel as length/hash/verdict only — never raw
  * text. A redacted bounded sample (<=200 chars, explicit dev flag only) is
@@ -26,7 +26,7 @@ import java.util.Locale
  * [appendEvent] calls always write: an explicit call is explicit intent.
  */
 object Diag {
-    const val TAG = "FindBackDiag"
+    const val TAG = "NorfoldDiag"
     const val REDACTED = "[redacted]"
     const val MAX_DEV_SAMPLE_CHARS = 200
     const val RETENTION_MS = 7L * 24 * 60 * 60 * 1000
@@ -191,16 +191,16 @@ object Diag {
 
 /**
  * Capacitor bridge for JS diag events. Contract (fixed by DIAG-JS, not
- * renegotiated here): plugin "FindBackDiag", method "logEvent({json:
+ * renegotiated here): plugin "NorfoldDiag", method "logEvent({json:
  * string})". The JS side redacts before sending; the payload already carries
  * traceId and is appended verbatim so the JSONL sink outlives the WebView.
  *
  * NOTE: this plugin must be registered in MainActivity (outside this task's
- * file lease) with `registerPlugin(FindBackDiagPlugin::class.java)` before
+ * file lease) with `registerPlugin(NorfoldDiagPlugin::class.java)` before
  * JS can reach it.
  */
-@CapacitorPlugin(name = "FindBackDiag")
-class FindBackDiagPlugin : Plugin() {
+@CapacitorPlugin(name = "NorfoldDiag")
+class NorfoldDiagPlugin : Plugin() {
 
     @PluginMethod
     fun logEvent(call: PluginCall) {

@@ -12,7 +12,7 @@ export interface RememberedAccount {
 }
 
 const KEY = "findback.rememberedAccounts";
-const EVENT = "findback:remembered-accounts";
+const EVENT = "norfold:remembered-accounts";
 const LIMIT = 6;
 const cleanText = (value: unknown, max: number): value is string => typeof value === "string"
   && value.length > 0 && value.length <= max

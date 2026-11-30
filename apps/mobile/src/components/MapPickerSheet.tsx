@@ -91,7 +91,7 @@ export interface MapPickerSheetProps {
   /** Search-endpoint seam for Nominatim (the future controlled proxy plugs in here). */
   nominatimOverride?: NominatimSearchOverride;
   /**
-   * Native picker seam. `undefined` (default) auto-detects the FindbackMap
+   * Native picker seam. `undefined` (default) auto-detects the NorfoldMap
    * bridge on-device; `null` forces the keyless fallback (web/dev/tests).
    */
   nativePicker?: ((options: MapPickerInput) => Promise<MapPickerResult>) | null;

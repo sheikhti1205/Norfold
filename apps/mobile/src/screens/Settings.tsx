@@ -205,8 +205,8 @@ function SettingsNavigation({ detailSelected }: { detailSelected: boolean }) {
   useEffect(() => {
     // roles.ts emits this only after a server-confirmed explicit acceptance.
     const refresh = () => setRoleRevision(value => value + 1);
-    window.addEventListener("findback:role-changed", refresh);
-    return () => window.removeEventListener("findback:role-changed", refresh);
+    window.addEventListener("norfold:role-changed", refresh);
+    return () => window.removeEventListener("norfold:role-changed", refresh);
   }, []);
 
   useEffect(() => {

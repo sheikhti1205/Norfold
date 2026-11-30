@@ -6,7 +6,7 @@
  * other account's action, but a block made in THIS tab is local: whatever was
  * already loaded must be revoked now, not on the next focus event.
  */
-export const SAFETY_CHANGED_EVENT = "findback:safety-changed";
+export const SAFETY_CHANGED_EVENT = "norfold:safety-changed";
 
 /** Notify listeners that the signed-in reader's safety state changed locally. */
 export function signalSafetyChanged(): void {

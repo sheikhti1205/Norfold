@@ -16,7 +16,7 @@ full hosted, browser or physical-device acceptance**. It is not end-to-end encry
 | Local history contract | `history.ts`, `conversationIndex.ts`, `stateChanges.ts` |
 | Platform selection | `platformHistory.ts` |
 | Web storage | `indexedDbHistory.ts`; `indexedDbBackup.ts` merges portable metadata |
-| Android storage | `androidSqliteDriver.ts`, native `FindbackMessagingSqlite`, `sqliteHistory.ts`, `sqliteSchema.ts` |
+| Android storage | `androidSqliteDriver.ts`, native `NorfoldMessagingSqlite`, `sqliteHistory.ts`, `sqliteSchema.ts` |
 | Image preparation and transfer | `preparePhoto.ts`, `mediaTransport.ts`, `mediaContent.ts` |
 | Byte storage and deletion ledger | `mediaBytes.ts`, `scopedMediaBytes.ts` |
 | Portable history | `backup.ts`, both history adapters |

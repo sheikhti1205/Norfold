@@ -349,7 +349,7 @@ describe("PostCardContent home-feed (content-first Home layout)", () => {
     const handler = (e: Event) => {
       heard.push((e as CustomEvent<string>).detail ?? "");
     };
-    window.addEventListener("findback:announce", handler);
+    window.addEventListener("norfold:announce", handler);
     try {
       renderHomeFeed(imagePost());
       loveToggleMock.mockRejectedValueOnce(new Error("offline"));
@@ -357,7 +357,7 @@ describe("PostCardContent home-feed (content-first Home layout)", () => {
       expect((await screen.findByTestId("home-feed-love-error")).textContent).toMatch(/try again/i);
       await waitFor(() => expect(heard.join(" ")).toMatch(/try again/i));
     } finally {
-      window.removeEventListener("findback:announce", handler);
+      window.removeEventListener("norfold:announce", handler);
     }
   });
 
@@ -400,7 +400,7 @@ describe("PostCardContent home-feed (content-first Home layout)", () => {
     const handler = (e: Event) => {
       heard.push((e as CustomEvent<string>).detail ?? "");
     };
-    window.addEventListener("findback:announce", handler);
+    window.addEventListener("norfold:announce", handler);
     try {
       let release!: (value: unknown) => void;
       loveToggleMock.mockImplementationOnce(
@@ -423,7 +423,7 @@ describe("PostCardContent home-feed (content-first Home layout)", () => {
       // And nothing was announced: no false failure reached the user.
       expect(heard.join(" ")).not.toMatch(/try again/i);
     } finally {
-      window.removeEventListener("findback:announce", handler);
+      window.removeEventListener("norfold:announce", handler);
     }
   });
 });

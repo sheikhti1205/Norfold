@@ -30,7 +30,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * OnApplyWindowInsetsListener, so Capacitor's own inset handling — and the map
  * activity's — is left exactly as it is.
  */
-@CapacitorPlugin(name = "FindbackIme")
+@CapacitorPlugin(name = "NorfoldIme")
 public class ImeInsetsPlugin extends Plugin {
 
     /** A bottom inset smaller than this is a navigation bar, never a keyboard. */

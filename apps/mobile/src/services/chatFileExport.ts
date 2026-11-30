@@ -20,7 +20,7 @@ import { getSupabase } from "./supabaseClient";
  *
  * Platform split, and why:
  * - Android streams a 60-second signed Storage URL through the native
- *   `FindbackFileExport` bridge. A 20 MB base64 payload over the JS bridge
+ *   `NorfoldFileExport` bridge. A 20 MB base64 payload over the JS bridge
  *   would cost roughly 26.7 MB plus a second copy, so bytes never transit JS.
  * - Windows/web uses the canonical authenticated Storage download, then a
  *   typed Blob and the normal browser file flow. A signed URL is never handed
@@ -92,7 +92,7 @@ const MESSAGES = {
   invalid: "That file can't be exported.",
 } as const;
 
-const NATIVE_PLUGIN = "FindbackFileExport";
+const NATIVE_PLUGIN = "NorfoldFileExport";
 /** One browser object URL lives at most this long; auth invalidation is sooner. */
 const OBJECT_URL_LIFETIME_MS = 60_000;
 

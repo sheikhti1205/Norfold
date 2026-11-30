@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Map-scoped action button: flat, compact, sentence case. -->
-    <style name="FindbackMapActionButton" parent="Widget.AppCompat.Button">
+    <style name="NorfoldMapActionButton" parent="Widget.AppCompat.Button">
         <item name="android:backgroundTint">@null</item>
         <item name="android:minWidth">0dp</item>
         <item name="android:minHeight">48dp</item>

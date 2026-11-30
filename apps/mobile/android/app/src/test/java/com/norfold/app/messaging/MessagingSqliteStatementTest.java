@@ -28,7 +28,7 @@ import org.junit.Test;
 /** Runs the actual native validator; no Android database/runtime claim. */
 public class MessagingSqliteStatementTest {
     @Test public void dataEpochRefusesOutstandingAccountLeaseBeforeTouchingFiles() throws Exception {
-        Field ownersField = FindbackMessagingSqlitePlugin.class.getDeclaredField("accountOwners");
+        Field ownersField = NorfoldMessagingSqlitePlugin.class.getDeclaredField("accountOwners");
         ownersField.setAccessible(true);
         @SuppressWarnings("unchecked") Map<String, Object> owners = (Map<String, Object>) ownersField.get(null);
         String account = "00000000-0000-4000-8000-0000000000e8";
@@ -37,7 +37,7 @@ public class MessagingSqliteStatementTest {
         try {
             // Null context is intentional:no platform/file operation may be
             // reached while any old/recreated plugin still owns a database.
-            assertThrows(IllegalStateException.class, () -> FindbackMessagingSqlitePlugin.resetForDataEpoch(null));
+            assertThrows(IllegalStateException.class, () -> NorfoldMessagingSqlitePlugin.resetForDataEpoch(null));
             assertEquals(owner, owners.get(account));
         } finally { owners.remove(account, owner); }
     }
@@ -50,7 +50,7 @@ public class MessagingSqliteStatementTest {
         final CountDownLatch settled = new CountDownLatch(1);
         RecordedCall(String account) { this(account, TEST_DOCUMENT); }
         RecordedCall(String account, String documentId) {
-            super(null, "FindbackMessagingSqlite", "test", "open",
+            super(null, "NorfoldMessagingSqlite", "test", "open",
                     new JSObject().put("accountId", account).put("documentId", documentId));
         }
         @Override public void reject(String message, String code) {
@@ -65,7 +65,7 @@ public class MessagingSqliteStatementTest {
         }
     }
 
-    private static final class FakeConnection implements FindbackMessagingSqlitePlugin.DatabaseConnection {
+    private static final class FakeConnection implements NorfoldMessagingSqlitePlugin.DatabaseConnection {
         final java.util.concurrent.atomic.AtomicInteger closes = new java.util.concurrent.atomic.AtomicInteger();
         final boolean failClose;
         FakeConnection() { this(false); }
@@ -82,7 +82,7 @@ public class MessagingSqliteStatementTest {
         String account = "00000000-0000-4000-8000-0000000000d1";
         FakeConnection firstConnection = new FakeConnection();
         FakeConnection secondConnection = new FakeConnection();
-        FindbackMessagingSqlitePlugin plugin = new FindbackMessagingSqlitePlugin() {
+        NorfoldMessagingSqlitePlugin plugin = new NorfoldMessagingSqlitePlugin() {
             int opened, handles;
             @Override DatabaseConnection openDatabase(String ignored) {
                 opened++;
@@ -113,7 +113,7 @@ public class MessagingSqliteStatementTest {
 
     @Test public void sameDocumentDoubleOpenIsStillRejected() throws Exception {
         String account = "00000000-0000-4000-8000-0000000000d2";
-        FindbackMessagingSqlitePlugin plugin = new FindbackMessagingSqlitePlugin() {
+        NorfoldMessagingSqlitePlugin plugin = new NorfoldMessagingSqlitePlugin() {
             int handles;
             @Override DatabaseConnection openDatabase(String ignored) { return new FakeConnection(); }
             @Override String newHandle() { return "test-handle-" + (++handles); }
@@ -135,11 +135,11 @@ public class MessagingSqliteStatementTest {
 
     @Test public void uncertainTeardownRejectsTheNewDocumentInsteadOfReopening() throws Exception {
         String account = "00000000-0000-4000-8000-0000000000d3";
-        FindbackMessagingSqlitePlugin first = new FindbackMessagingSqlitePlugin() {
+        NorfoldMessagingSqlitePlugin first = new NorfoldMessagingSqlitePlugin() {
             @Override DatabaseConnection openDatabase(String ignored) { return new FakeConnection(true); }
             @Override String newHandle() { return "test-handle-first"; }
         };
-        FindbackMessagingSqlitePlugin replacement = new FindbackMessagingSqlitePlugin() {
+        NorfoldMessagingSqlitePlugin replacement = new NorfoldMessagingSqlitePlugin() {
             int handles;
             @Override DatabaseConnection openDatabase(String ignored) { return new FakeConnection(); }
             @Override String newHandle() { return "test-handle-new-" + (++handles); }
@@ -160,7 +160,7 @@ public class MessagingSqliteStatementTest {
         } finally {
             replacement.handleOnDestroy();
             // The lease is deliberately retained: clear it only for test isolation.
-            Field owners = FindbackMessagingSqlitePlugin.class.getDeclaredField("accountOwners");
+            Field owners = NorfoldMessagingSqlitePlugin.class.getDeclaredField("accountOwners");
             owners.setAccessible(true);
             ((Map<?, ?>) owners.get(null)).remove(account);
         }
@@ -168,12 +168,12 @@ public class MessagingSqliteStatementTest {
 
     @Test public void unexpectedFailureBeforeConnectionDoesNotStrandAccountAcrossRecreation() throws Exception {
         String account = "00000000-0000-4000-8000-0000000000c3";
-        FindbackMessagingSqlitePlugin first = new FindbackMessagingSqlitePlugin() {
+        NorfoldMessagingSqlitePlugin first = new NorfoldMessagingSqlitePlugin() {
             @Override DatabaseConnection openDatabase(String ignored) {
                 throw new SecurityException("private directory unavailable");
             }
         };
-        FindbackMessagingSqlitePlugin replacement = new FindbackMessagingSqlitePlugin() {
+        NorfoldMessagingSqlitePlugin replacement = new NorfoldMessagingSqlitePlugin() {
             @Override DatabaseConnection openDatabase(String ignored) {
                 throw new SecurityException("private directory unavailable");
             }
@@ -195,9 +195,9 @@ public class MessagingSqliteStatementTest {
     }
 
     @Test public void duplicatePendingOpenIsRejectedBeforeTheNativeLaneAndAcrossPluginInstances() throws Exception {
-        FindbackMessagingSqlitePlugin first = new FindbackMessagingSqlitePlugin();
-        FindbackMessagingSqlitePlugin second = new FindbackMessagingSqlitePlugin();
-        Field field = FindbackMessagingSqlitePlugin.class.getDeclaredField("lane");
+        NorfoldMessagingSqlitePlugin first = new NorfoldMessagingSqlitePlugin();
+        NorfoldMessagingSqlitePlugin second = new NorfoldMessagingSqlitePlugin();
+        Field field = NorfoldMessagingSqlitePlugin.class.getDeclaredField("lane");
         field.setAccessible(true);
         ExecutorService lane = (ExecutorService) field.get(first);
         CountDownLatch entered = new CountDownLatch(1);
@@ -222,7 +222,7 @@ public class MessagingSqliteStatementTest {
             release.countDown();
             org.junit.Assert.assertTrue(lane.awaitTermination(2, TimeUnit.SECONDS));
             org.junit.Assert.assertTrue(((ExecutorService) field.get(second)).awaitTermination(2, TimeUnit.SECONDS));
-            Field owners = FindbackMessagingSqlitePlugin.class.getDeclaredField("accountOwners");
+            Field owners = NorfoldMessagingSqlitePlugin.class.getDeclaredField("accountOwners");
             owners.setAccessible(true);
             org.junit.Assert.assertFalse(((Map<?, ?>) owners.get(null))
                     .containsKey("00000000-0000-4000-8000-0000000000c1"));
@@ -230,24 +230,24 @@ public class MessagingSqliteStatementTest {
     }
 
     @Test public void destroyedPluginDoesNotReserveAnAccount() throws Exception {
-        FindbackMessagingSqlitePlugin plugin = new FindbackMessagingSqlitePlugin();
+        NorfoldMessagingSqlitePlugin plugin = new NorfoldMessagingSqlitePlugin();
         plugin.handleOnDestroy();
         String account = "00000000-0000-4000-8000-0000000000c2";
         RecordedCall call = new RecordedCall(account);
         plugin.open(call);
         assertEquals("MESSAGING_STORAGE_CLOSED", call.rejectedCode);
-        Field owners = FindbackMessagingSqlitePlugin.class.getDeclaredField("accountOwners");
+        Field owners = NorfoldMessagingSqlitePlugin.class.getDeclaredField("accountOwners");
         owners.setAccessible(true);
         org.junit.Assert.assertFalse(((Map<?, ?>) owners.get(null)).containsKey(account));
-        Field field = FindbackMessagingSqlitePlugin.class.getDeclaredField("lane");
+        Field field = NorfoldMessagingSqlitePlugin.class.getDeclaredField("lane");
         field.setAccessible(true);
         org.junit.Assert.assertTrue(((ExecutorService) field.get(plugin)).awaitTermination(2, TimeUnit.SECONDS));
     }
 
     private static String validate(String sql) throws Exception {
         try {
-            return (String) MethodHandles.privateLookupIn(FindbackMessagingSqlitePlugin.class,
-                    MethodHandles.lookup()).findStatic(FindbackMessagingSqlitePlugin.class,
+            return (String) MethodHandles.privateLookupIn(NorfoldMessagingSqlitePlugin.class,
+                    MethodHandles.lookup()).findStatic(NorfoldMessagingSqlitePlugin.class,
                     "validateStatement", MethodType.methodType(String.class, String.class)).invokeExact(sql);
         } catch (Exception failure) {
             throw failure;
@@ -338,8 +338,8 @@ public class MessagingSqliteStatementTest {
     }
 
     private static Object[] arguments(JSArray values) throws Throwable {
-        return (Object[]) MethodHandles.privateLookupIn(FindbackMessagingSqlitePlugin.class,
-                MethodHandles.lookup()).findStatic(FindbackMessagingSqlitePlugin.class,
+        return (Object[]) MethodHandles.privateLookupIn(NorfoldMessagingSqlitePlugin.class,
+                MethodHandles.lookup()).findStatic(NorfoldMessagingSqlitePlugin.class,
                 "readArguments", MethodType.methodType(Object[].class, JSArray.class)).invokeExact(values);
     }
 

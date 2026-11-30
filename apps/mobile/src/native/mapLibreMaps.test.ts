@@ -29,7 +29,7 @@ vi.mock("@capacitor/core", () => ({
 }));
 
 import {
-  FindbackMapError,
+  NorfoldMapError,
   getMapCapabilities,
   isNativeMapPickerAvailable,
   openMapPickerNative,
@@ -80,7 +80,7 @@ describe("mapLibreMaps bridge facade", () => {
     expect(isNativeMapPickerAvailable()).toBe(false);
     await expect(
       openMapPickerNative({ latitude: 23.8, longitude: 90.4 }),
-    ).rejects.toMatchObject({ name: "FindbackMapError", code: "MAP_UNAVAILABLE" });
+    ).rejects.toMatchObject({ name: "NorfoldMapError", code: "MAP_UNAVAILABLE" });
   });
 
   it("returns capabilities on-device and null on web", async () => {
@@ -141,8 +141,8 @@ describe("mapLibreMaps bridge facade", () => {
     ]) {
       bridgeState.pickerResult = bad;
       const error = await openMapPickerNative({}).catch((e: unknown) => e);
-      expect(error).toBeInstanceOf(FindbackMapError);
-      expect((error as FindbackMapError).code).toBe("MAP_INVALID_RESULT");
+      expect(error).toBeInstanceOf(NorfoldMapError);
+      expect((error as NorfoldMapError).code).toBe("MAP_INVALID_RESULT");
     }
   });
 
@@ -151,7 +151,7 @@ describe("mapLibreMaps bridge facade", () => {
     bridgeState.registerImpl = nativeBridge;
     bridgeState.pickerError = new Error("ActivityNotFoundException: internal state");
     const error = await openMapPickerNative({}).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(FindbackMapError);
+    expect(error).toBeInstanceOf(NorfoldMapError);
     expect((error as Error).message).not.toContain("ActivityNotFoundException");
   });
 
@@ -165,8 +165,8 @@ describe("mapLibreMaps bridge facade", () => {
       width: 512,
       height: 320,
     }).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(FindbackMapError);
-    expect((error as FindbackMapError).code).toBe("MAP_SNAPSHOT_FAILED");
+    expect(error).toBeInstanceOf(NorfoldMapError);
+    expect((error as NorfoldMapError).code).toBe("MAP_SNAPSHOT_FAILED");
   });
 
   it("opens the viewer for valid coordinates and rejects invalid ones before the bridge", async () => {

@@ -135,7 +135,7 @@ export async function acceptRoleOffer(token: string): Promise<void> {
     const { data, error } = await getSupabase().rpc("findback_accept_role_offer", { p_token: token });
     if (error || data !== true) throw new Error("Unconfirmed acceptance");
     // Existing staff discovery must refresh even when acceptance occurs in Settings.
-    if (typeof window !== "undefined") window.dispatchEvent(new Event("findback:role-changed"));
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("norfold:role-changed"));
   } catch {
     throw new ApiError("Could not accept this role offer.", 503, "ROLE_ACCEPT_UNCONFIRMED");
   }

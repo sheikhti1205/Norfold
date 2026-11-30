@@ -90,7 +90,7 @@ describe("findViolations", () => {
     }
   });
   const packages = {
-    "": { name: "findback", version: "0.9.0-beta.1" },
+    "": { name: "norfold", version: "0.9.0-beta.1" },
     "node_modules/@graphql-tools/utils": { version: "12.0.2" },
     "node_modules/@graphql-tools/executor/node_modules/@graphql-tools/utils": { version: "11.2.2" },
     "node_modules/sharp": { version: "0.35.4" },

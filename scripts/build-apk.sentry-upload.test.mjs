@@ -47,7 +47,7 @@ const name = (...parts) => parts.join("_");
 const TOKEN_NAME = name("SENTRY", "AUTH", "TOKEN");
 const ORG_NAME = name("SENTRY", "ORG");
 const PROJECT_NAME = name("SENTRY", "PROJECT");
-const UPLOAD_FLAG = name("FINDBACK", "SENTRY", "UPLOAD");
+const UPLOAD_FLAG = name("NORFOLD", "SENTRY", "UPLOAD");
 
 const VERSION = "1.0.0";
 const SHA = "abc123def456";

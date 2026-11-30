@@ -78,6 +78,6 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
   if (texts.length > 21 || texts.some((text) => !text.trim() || text.length > 5000)) {
     throw new Error("Invalid embedding input");
   }
-  const { vectors } = await registerPlugin<EmbeddingBridge>("FindBackEmbeddings").embedTexts({ texts });
+  const { vectors } = await registerPlugin<EmbeddingBridge>("NorfoldEmbeddings").embedTexts({ texts });
   return validateEmbeddingVectors(texts, vectors);
 }

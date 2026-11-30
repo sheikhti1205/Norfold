@@ -1,5 +1,5 @@
 /**
- * Production Needle bridge over the `FindbackNeedle` native plugin (JNI
+ * Production Needle bridge over the `NorfoldNeedle` native plugin (JNI
  * over the pinned needle3 engine). Web builds never construct this — the
  * factory throws a fail-closed `DriverError`-shaped Error when there is no
  * native platform, so callers keep the stub/test path without inventing
@@ -15,7 +15,7 @@ import {
   type NativeNeedleBridge,
 } from "./embedder";
 
-interface FindbackNeedlePlugin {
+interface NorfoldNeedlePlugin {
   isNeedleAvailable(): Promise<{ available: boolean }>;
   loadNeedleModel(args: { modelId: string; installedPath?: string }): Promise<{
     ready: boolean;
@@ -31,11 +31,11 @@ interface FindbackNeedlePlugin {
 export class CapacitorNeedleBridge implements NativeNeedleBridge {
   readonly bridgeName = "needle-cact";
 
-  private plugin(): FindbackNeedlePlugin {
+  private plugin(): NorfoldNeedlePlugin {
     if (Capacitor.isNativePlatform() !== true) {
       throw new Error("Needle native bridge is absent on web");
     }
-    return registerPlugin<FindbackNeedlePlugin>("FindbackNeedle");
+    return registerPlugin<NorfoldNeedlePlugin>("NorfoldNeedle");
   }
 
   async isNeedleAvailable(): Promise<boolean> {

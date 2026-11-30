@@ -5,7 +5,7 @@ package com.norfold.app.push
  *
  * The FCM thread must never read `WebView.url` (the WebView is not thread
  * safe), so JS reports the visible conversations here through the
- * `FindbackNotifications` plugin. "Foreground" alone means "some Norfold screen
+ * `NorfoldNotifications` plugin. "Foreground" alone means "some Norfold screen
  * is open", which is too coarse: only the pushed conversation itself being on
  * screen may suppress its notification.
  *

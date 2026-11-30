@@ -35,29 +35,29 @@ class ReplyReceiver : BroadcastReceiver() {
                 val keepReply: Boolean
                 when (outcome) {
                     is ReplyOutcome.Sent -> {
-                        message = context.getString(R.string.findback_reply_sent)
+                        message = context.getString(R.string.norfold_reply_sent)
                         keepReply = false
                     }
                     is ReplyOutcome.TooFast -> {
                         message = context.getString(
-                            R.string.findback_reply_too_fast,
+                            R.string.norfold_reply_too_fast,
                             outcome.retryAfterSeconds,
                         )
                         keepReply = true
                     }
                     is ReplyOutcome.DailyLimit -> {
-                        message = context.getString(R.string.findback_reply_limit_reached)
+                        message = context.getString(R.string.norfold_reply_limit_reached)
                         keepReply = false
                     }
                     is ReplyOutcome.Restricted -> {
                         // Standing, not a spent day: the retry would fail identically
                         // for as long as the restriction lasts, so the action is
                         // retired like the ceiling and the copy says so.
-                        message = context.getString(R.string.findback_reply_restricted)
+                        message = context.getString(R.string.norfold_reply_restricted)
                         keepReply = false
                     }
                     is ReplyOutcome.Failed -> {
-                        message = context.getString(R.string.findback_reply_failed)
+                        message = context.getString(R.string.norfold_reply_failed)
                         keepReply = true
                     }
                 }

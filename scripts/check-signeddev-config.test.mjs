@@ -70,7 +70,7 @@ test("new public preview URLs are explicitly associated, never a blanket /api al
 });
 
 test("the App-Links contract rejects a host that could drift from the share config", () => {
-  const hardcoded = validManifest().replaceAll("${findbackShareHost}", "findback.test");
+  const hardcoded = validManifest().replaceAll("${norfoldShareHost}", "findback.test");
   assert.match(String(checkAppLinksManifest(hardcoded)), /placeholder/);
 });
 

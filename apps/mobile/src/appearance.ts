@@ -41,7 +41,7 @@ export { ACCENT_OPTIONS, accentTokensFor, type AccentId, type AccentOption } fro
 export const APPEARANCE_STORAGE_KEY = "findback.appearance.v1";
 
 /** Window event fired on every save so other tabs/mounts re-apply. */
-export const APPEARANCE_EVENT = "findback:appearance";
+export const APPEARANCE_EVENT = "norfold:appearance";
 
 
 /** Accepts old IDs only at the persistence boundary; UI always uses new IDs. */

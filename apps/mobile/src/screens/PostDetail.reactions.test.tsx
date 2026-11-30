@@ -135,8 +135,8 @@ describe("PostDetail post reactions (Like and Dislike)", () => {
   it("announces only the settled reaction count once without a snackbar", async () => {
     const quiet = vi.fn();
     const normal = vi.fn();
-    window.addEventListener("findback:announce-quietly", quiet);
-    window.addEventListener("findback:announce", normal);
+    window.addEventListener("norfold:announce-quietly", quiet);
+    window.addEventListener("norfold:announce", normal);
     render(<LiveRegion />);
     let release!: (value: unknown) => void;
     postsMock.reactToPost.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
@@ -152,8 +152,8 @@ describe("PostDetail post reactions (Like and Dislike)", () => {
     expect(normal).not.toHaveBeenCalled();
     expect(screen.getByTestId("live-region-announcement").textContent).toBe("6 likes, 1 dislike.");
     expect(screen.queryByTestId("snackbar-message")).toBeNull();
-    window.removeEventListener("findback:announce-quietly", quiet);
-    window.removeEventListener("findback:announce", normal);
+    window.removeEventListener("norfold:announce-quietly", quiet);
+    window.removeEventListener("norfold:announce", normal);
   });
   it("taps Like over the real post RPC and unlikes on the second tap", async () => {
     renderDetail();
@@ -237,7 +237,7 @@ describe("PostDetail post reactions (Like and Dislike)", () => {
 
   it("announces a failed Like inline and reverts the optimistic state", async () => {
     const quiet = vi.fn();
-    window.addEventListener("findback:announce-quietly", quiet);
+    window.addEventListener("norfold:announce-quietly", quiet);
     render(<LiveRegion />);
     renderDetail();
     const like = await screen.findByTestId("detail-like");
@@ -255,12 +255,12 @@ describe("PostDetail post reactions (Like and Dislike)", () => {
     await waitFor(() => expect(like.getAttribute("aria-pressed")).toBe("false"));
     expect(like.getAttribute("aria-label")).toBe("Like, 4 likes");
     expect(quiet).not.toHaveBeenCalled();
-    window.removeEventListener("findback:announce-quietly", quiet);
+    window.removeEventListener("norfold:announce-quietly", quiet);
   });
 
   it("counts only positive kinds from a reaction:changed broadcast", async () => {
     const quiet = vi.fn();
-    window.addEventListener("findback:announce-quietly", quiet);
+    window.addEventListener("norfold:announce-quietly", quiet);
     renderDetail();
     await screen.findByTestId("detail-like");
     const handler = realtimeHandlers.get("reaction:changed");
@@ -280,7 +280,7 @@ describe("PostDetail post reactions (Like and Dislike)", () => {
       "Like, 11 likes",
     );
     expect(quiet).not.toHaveBeenCalled();
-    window.removeEventListener("findback:announce-quietly", quiet);
+    window.removeEventListener("norfold:announce-quietly", quiet);
   });
 });
 

@@ -13,7 +13,7 @@ export function checkNativeRetirement(root = resolve(import.meta.dirname, ".."))
   const main = read(`${base}/java/com/norfold/app/MainActivity.java`);
   if (/litertlm-android|fetchLlamaCpp|fetch-llama-cpp|implementation[^\n]*kotlinx-coroutines-android/.test(gradle)) errors.push("rejected app dependency or fetch owner remains");
   if (/findback_llama|findback_probe|third_party\/llama\.cpp/.test(cmake)) errors.push("rejected native CMake target remains");
-  for (const name of ["FindbackNeedle", "EmbeddingPlugin", "FindBackDiagPlugin", "ModelDownloadPlugin"]) {
+  for (const name of ["NorfoldNeedle", "EmbeddingPlugin", "NorfoldDiagPlugin", "ModelDownloadPlugin"]) {
     if (!new RegExp(`registerPlugin\\(${name}\\.class\\)`).test(main)) errors.push(`retained registration missing: ${name}`);
   }
   for (const name of ["fetchUseModel", "fetchNeedleEngine", "com.google.mediapipe:tasks-text"]) {

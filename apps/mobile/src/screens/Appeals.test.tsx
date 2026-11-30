@@ -94,10 +94,10 @@ it("account switching discards private drafts, old receipts and late submission 
   fireEvent.change(screen.getByLabelText("Why should we review this?"), { target: { value: "Private draft" } });
   fireEvent.click(screen.getByRole("button", { name: "Send appeal" }));
   f.user = "person-b"; f.mine.mockResolvedValue(page()); f.subjects.mockResolvedValue(page());
-  const heard = vi.fn(); window.addEventListener("findback:announce", heard);
+  const heard = vi.fn(); window.addEventListener("norfold:announce", heard);
   try { view.rerender(tree()); await act(async () => { finish({ appealId: "new" }); });
     expect(screen.queryByDisplayValue("Private draft")).toBeNull(); expect(screen.queryByText("Your appeal was sent.")).toBeNull(); expect(heard).not.toHaveBeenCalled();
-  } finally { window.removeEventListener("findback:announce", heard); }
+  } finally { window.removeEventListener("norfold:announce", heard); }
 });
 it("ordinary accounts cannot request staff lists or detail", async () => {
   f.role.mockResolvedValue({ isAdmin: false, capabilities: [] }); render(tree("/settings/moderation/appeals/appeal-1"));

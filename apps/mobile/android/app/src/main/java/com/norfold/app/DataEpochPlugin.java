@@ -9,7 +9,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 /** No paths/credentials cross the bridge. Invoked before any JS application owner. */
-@CapacitorPlugin(name = "FindbackDataEpoch")
+@CapacitorPlugin(name = "NorfoldDataEpoch")
 public final class DataEpochPlugin extends Plugin {
     static final String EPOCH = DataEpochReset.EPOCH;
 

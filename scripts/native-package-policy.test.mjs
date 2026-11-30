@@ -57,7 +57,7 @@ test("rejects every exact retired helper descriptor but keeps retained vlm owner
   for (const descriptor of retired) {
     assert.equal(retiredDexOwners(Buffer.from(descriptor)).length, 1, descriptor);
   }
-  for (const retained of ["Lcom/norfold/app/vlm/EmbeddingPlugin;", "Lcom/norfold/app/vlm/FindBackDiagPlugin;", "Lcom/norfold/app/download/ModelDownloadPlugin;"]) {
+  for (const retained of ["Lcom/norfold/app/vlm/EmbeddingPlugin;", "Lcom/norfold/app/vlm/NorfoldDiagPlugin;", "Lcom/norfold/app/download/ModelDownloadPlugin;"]) {
     assert.deepEqual(retiredDexOwners(Buffer.from(retained)), [], retained);
   }
 });

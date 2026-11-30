@@ -3,8 +3,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { motionDurations, snackbarVariants } from "./uiMotion";
 import "./LiveRegion.css";
 
-const EVENT = "findback:announce";
-const QUIET_EVENT = "findback:announce-quietly";
+const EVENT = "norfold:announce";
+const QUIET_EVENT = "norfold:announce-quietly";
 
 /** Visible toast lifetime before it auto-exits (the announcement persists). */
 export const SNACKBAR_AUTO_EXIT_MS = 3000;

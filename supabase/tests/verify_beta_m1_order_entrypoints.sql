@@ -52,7 +52,7 @@ do $$ begin
  end if;
 end $$;
 -- D25 remains an owner-declared recovery, even for an owner's hidden report.
--- But neither the caller nor a named FindBack helper may be deleting.
+-- But neither the caller nor a named Norfold helper may be deleting.
 insert into public.account_deletion_fences(user_id) values('00000000-0000-4000-9873-000000000003');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9873-000000000001',true);

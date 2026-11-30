@@ -100,7 +100,7 @@ describe("recovered items", () => {
   it("suppresses previous-account rating completion and announcement", async () => {
     let finish!: () => void;
     mockRateReturn.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
-    const heard = vi.fn(); window.addEventListener("findback:announce", heard);
+    const heard = vi.fn(); window.addEventListener("norfold:announce", heard);
     try {
       const view = renderScreen();
       fireEvent.click(await screen.findByRole("button", { name: /rate sam 5/i }));
@@ -111,7 +111,7 @@ describe("recovered items", () => {
       await act(async () => { finish(); });
       expect(screen.queryByTestId("returns-notice")).toBeNull();
       expect(heard).not.toHaveBeenCalled();
-    } finally { window.removeEventListener("findback:announce", heard); }
+    } finally { window.removeEventListener("norfold:announce", heard); }
   });
   it("keeps recovery errors distinct from empty and retries independently", async () => {
     mockListMyRecoveries.mockRejectedValueOnce(new ApiError("missing", 501, TRUST_UNAVAILABLE_CODE));

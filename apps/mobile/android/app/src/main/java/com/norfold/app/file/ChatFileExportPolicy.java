@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 
 /**
  * Pure decision logic for the native chat-file export bridge
- * ({@link FindbackFileExportPlugin}).
+ * ({@link NorfoldFileExportPlugin}).
  *
  * <p>Deliberately free of any {@code android.*} import so every rule can be
  * exercised on the JVM. The plugin owns the Android side (MediaStore,

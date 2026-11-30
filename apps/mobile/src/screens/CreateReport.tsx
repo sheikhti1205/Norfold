@@ -815,7 +815,7 @@ function ReportForm() {
 
   // Durable mount restore: rehydrate persisted photo bytes,
   // then reopen native-ref slots through photoStore's canonical revive
-  // (reviveNativePhotos → FindbackMedia importNativeImageUri),
+  // (reviveNativePhotos → NorfoldMedia importNativeImageUri),
   // then merge everything into state in draft order. Never touches the editor.
   // Unrecoverable slots are NAMED (failedPhotoIds) instead of a bare boolean:
   // publish stays blocked until the user retries or explicitly removes the

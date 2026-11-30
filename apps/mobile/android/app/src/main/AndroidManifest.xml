@@ -27,7 +27,7 @@
     </queries>
 
     <application
-        android:name=".FindbackApp"
+        android:name=".NorfoldApp"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:hardwareAccelerated="true"
@@ -54,14 +54,14 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="${findbackShareHost}" android:pathPrefix="/r/" />
-                <data android:scheme="https" android:host="${findbackShareHost}" android:pathPrefix="/api/share/" />
+                <data android:scheme="https" android:host="${norfoldShareHost}" android:pathPrefix="/r/" />
+                <data android:scheme="https" android:host="${norfoldShareHost}" android:pathPrefix="/api/share/" />
                 <!-- X4: the same share host also carries the password-recovery
                      landing and the browser OAuth callback so an App Link can
                      enter those flows directly. Same scheme/host; allowlisted
                      paths only (see scripts/check-signeddev-config.mjs). -->
-                <data android:scheme="https" android:host="${findbackShareHost}" android:pathPrefix="/recovery" />
-                <data android:scheme="https" android:host="${findbackShareHost}" android:pathPrefix="/auth/callback" />
+                <data android:scheme="https" android:host="${norfoldShareHost}" android:pathPrefix="/recovery" />
+                <data android:scheme="https" android:host="${norfoldShareHost}" android:pathPrefix="/auth/callback" />
             </intent-filter>
 
         </activity>
@@ -72,7 +72,7 @@
           Not exported (launched only from this app's Capacitor bridge).
         -->
         <activity
-            android:name=".map.FindbackMapActivity"
+            android:name=".map.NorfoldMapActivity"
             android:theme="@style/AppTheme.NoActionBar"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
@@ -98,7 +98,7 @@
             android:name="com.capacitorjs.plugins.pushnotifications.MessagingService"
             tools:node="remove" />
         <service
-            android:name=".push.FindbackMessagingService"
+            android:name=".push.NorfoldMessagingService"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
@@ -111,10 +111,10 @@
             android:resource="@drawable/ic_stat_findback" />
 
         <!-- Google Maps Android SDK key (MAP migration): injected at build time
-             through the findbackMapsApiKey manifest placeholder, never a literal. -->
+             through the norfoldMapsApiKey manifest placeholder, never a literal. -->
         <meta-data
             android:name="com.google.android.geo.API_KEY"
-            android:value="${findbackMapsApiKey}" />
+            android:value="${norfoldMapsApiKey}" />
 
         <!-- Receives the notification-shade reply text and posts it. -->
         <receiver android:name=".update.AppUpdateReceiver" android:exported="false" />

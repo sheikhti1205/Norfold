@@ -5,7 +5,7 @@ export const DATA_EPOCH = 'product-fit-2026-11-01';
 export const DATA_EPOCH_KEY = 'findback.data-epoch';
 interface NativeEpochReceipt {epoch:string;changed:boolean}
 interface NativeEpochPlugin {prepare(options:{epoch:string}):Promise<NativeEpochReceipt>}
-const nativeEpoch=registerPlugin<NativeEpochPlugin>('FindbackDataEpoch');
+const nativeEpoch=registerPlugin<NativeEpochPlugin>('NorfoldDataEpoch');
 
 export interface DataEpochEnvironment {
   local:Storage;

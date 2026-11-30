@@ -26,7 +26,7 @@ function sanitizeVersionCode(value: unknown): number | undefined {
  * Cloud-first build identity. Returns the installed native build SHA and
  * versionCode when available, otherwise {}. VersionCode comes from the
  * Capacitor App info; the SHA comes from the optional native
- * `FindBackBuildInfo` bridge when a build provides it. Fails closed (never
+ * `NorfoldBuildInfo` bridge when a build provides it. Fails closed (never
  * throws): off-device or unreadable means {} and callers show "unknown".
  */
 export async function readBuildInfo(): Promise<BuildInfo> {
@@ -41,7 +41,7 @@ export async function readBuildInfo(): Promise<BuildInfo> {
       // App info unreadable: still try the SHA bridge below.
     }
     try {
-      const bridge = registerPlugin<NativeBuildInfoBridge>("FindBackBuildInfo");
+      const bridge = registerPlugin<NativeBuildInfoBridge>("NorfoldBuildInfo");
       const native = await bridge.getBuildInfo();
       const sha = sanitizeSha(native?.buildGitSha);
       if (sha !== undefined) out.buildGitSha = sha;

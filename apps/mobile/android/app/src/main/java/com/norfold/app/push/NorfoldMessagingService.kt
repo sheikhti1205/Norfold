@@ -2,7 +2,7 @@ package com.norfold.app.push
 
 import android.util.Log
 import com.capacitorjs.plugins.pushnotifications.PushNotificationsPlugin
-import com.norfold.app.FindbackApp
+import com.norfold.app.NorfoldApp
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
@@ -21,7 +21,7 @@ import com.google.firebase.messaging.RemoteMessage
  * keep updating live. `PushChannels.notificationsAllowed` stays the single
  * authority on whether Android may show anything at all.
  */
-class FindbackMessagingService : FirebaseMessagingService() {
+class NorfoldMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         if (message.data["type"].orEmpty().startsWith("CHAT_")) {
@@ -29,13 +29,13 @@ class FindbackMessagingService : FirebaseMessagingService() {
             // "Already on screen", not merely "foreground": being elsewhere in
             // the app still needs a notification.
             val onScreen = PushPresence.isChatOpen(
-                PushPresence.visibleConversations, chat.conversationId, FindbackApp.foreground)
+                PushPresence.visibleConversations, chat.conversationId, NorfoldApp.foreground)
             try {
                 ChatPushState.deliver(this, chat, onScreen) { PushNotificationsPlugin.sendRemoteMessage(message) }
             } catch (error: Exception) {
                 // Nothing was presented and nothing was remembered: the wake is
                 // retryable, and this line is the only trace it left.
-                Log.w("FindbackPush", "chat wake=${chat.notificationId} conversation=${chat.conversationId} branch=drop reason=presentation-failed", error)
+                Log.w("NorfoldPush", "chat wake=${chat.notificationId} conversation=${chat.conversationId} branch=drop reason=presentation-failed", error)
             }
             return
         }

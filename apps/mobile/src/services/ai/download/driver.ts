@@ -1,7 +1,7 @@
 /**
  * Managed model downloads: the TS orchestrator between `OfflineModelManager`
  * (gating + transitions), the manifest pin, and a `ModelDownloadDriver`
- * (production: the `FindbackModelDownload` native plugin; tests: a fake).
+ * (production: the `NorfoldModelDownload` native plugin; tests: a fake).
  *
  * Bytes never transit JS: the driver streams to staged app-private storage
  * natively and returns only counts + the running digest. Verify compares
@@ -404,7 +404,7 @@ interface NativeDownloadPlugin {
 }
 
 /**
- * Production driver over the `FindbackModelDownload` native plugin.
+ * Production driver over the `NorfoldModelDownload` native plugin.
  * Web builds never construct this (no native module) — callers gate on
  * `Capacitor.isNativePlatform()` and fail closed without it.
  */
@@ -416,7 +416,7 @@ export class CapacitorModelDownloadDriver implements ModelDownloadDriver {
       if (Capacitor.isNativePlatform() !== true) {
         throw new DriverError("DRIVER_UNAVAILABLE", "native download bridge is absent on web");
       }
-      this.plugin = registerPlugin<NativeDownloadPlugin>("FindbackModelDownload");
+      this.plugin = registerPlugin<NativeDownloadPlugin>("NorfoldModelDownload");
     }
     return this.plugin;
   }

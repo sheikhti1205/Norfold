@@ -112,7 +112,7 @@ describe("the one feedback form", () => {
   it("suppresses old-account submit completion, feedback text and announcement", async () => {
     let finish!: () => void;
     mockSubmitFeedback.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
-    const heard = vi.fn(); window.addEventListener("findback:announce", heard);
+    const heard = vi.fn(); window.addEventListener("norfold:announce", heard);
     try {
       const view = renderScreen();
       fireEvent.click(screen.getByRole("radio", { name: /something is broken/i }));
@@ -124,7 +124,7 @@ describe("the one feedback form", () => {
       expect(screen.queryByDisplayValue("Private old account text")).toBeNull();
       expect(screen.queryByTestId("feedback-notice")).toBeNull();
       expect(heard).not.toHaveBeenCalled();
-    } finally { window.removeEventListener("findback:announce", heard); }
+    } finally { window.removeEventListener("norfold:announce", heard); }
   });
   it.each([new ApiError("missing", 500, "PGRST202"), new Error("network")])("keeps failed history distinct from empty and retries without submitting", async (failure) => {
     mockListMyFeedback.mockRejectedValueOnce(failure);

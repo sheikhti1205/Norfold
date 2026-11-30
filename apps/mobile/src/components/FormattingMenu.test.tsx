@@ -36,14 +36,14 @@ function collectQuietAnnouncements(): string[] {
     messages.push((event as CustomEvent<string>).detail);
   };
   quietListeners.push(listener);
-  window.addEventListener("findback:announce-quietly", listener);
+  window.addEventListener("norfold:announce-quietly", listener);
   return messages;
 }
 
 afterEach(() => {
   cleanup();
   for (const listener of quietListeners.splice(0)) {
-    window.removeEventListener("findback:announce-quietly", listener);
+    window.removeEventListener("norfold:announce-quietly", listener);
   }
 });
 

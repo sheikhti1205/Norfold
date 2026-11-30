@@ -60,10 +60,10 @@ class MapScreenContractTest {
         assertEquals("actionSearch", input.attr("imeOptions"))
         assertEquals("120", input.attr("maxLength"))
         assertEquals(
-            "@string/findback_map_search",
+            "@string/norfold_map_search",
             element(layout, "map_search_button").attr("text"),
         )
-        assertEquals("Search", stringResource("findback_map_search"))
+        assertEquals("Search", stringResource("norfold_map_search"))
     }
 
     @Test fun `every control keeps a 48dp target`() {
@@ -88,29 +88,29 @@ class MapScreenContractTest {
             assertEquals("$id should follow sentence case", "false", element(layout, id).attr("textAllCaps"))
         }
         for (name in listOf(
-            "findback_map_confirm",
-            "findback_map_search",
-            "findback_map_retry",
-            "findback_map_use_my_location",
+            "norfold_map_confirm",
+            "norfold_map_search",
+            "norfold_map_retry",
+            "norfold_map_use_my_location",
         )) {
             val value = stringResource(name)
             assertFalse("$name should not be shouted: $value", value == value.uppercase(Locale.US))
             assertEquals("$name should start with a capital: $value", value.first().uppercaseChar(), value.first())
         }
-        assertTrue(stringResource("findback_map_confirm").startsWith("Confirm"))
+        assertTrue(stringResource("norfold_map_confirm").startsWith("Confirm"))
     }
 
     @Test fun `missing key is a distinct build message without retry`() {
-        val unavailable = stringResource("findback_map_unavailable_build")
-        assertNotEquals(stringResource("findback_map_style_failed"), unavailable)
+        val unavailable = stringResource("norfold_map_unavailable_build")
+        assertNotEquals(stringResource("norfold_map_style_failed"), unavailable)
         assertTrue(unavailable.isNotBlank())
         val source = activitySource()
         assertTrue(
-            Regex("""R\.string\.findback_map_unavailable_build\)\s*,\s*showRetry\s*=\s*false""")
+            Regex("""R\.string\.norfold_map_unavailable_build\)\s*,\s*showRetry\s*=\s*false""")
                 .containsMatchIn(source),
         )
         assertTrue(
-            Regex("""R\.string\.findback_map_style_failed\)\s*,\s*showRetry\s*=\s*true""")
+            Regex("""R\.string\.norfold_map_style_failed\)\s*,\s*showRetry\s*=\s*true""")
                 .containsMatchIn(source),
         )
     }
@@ -123,22 +123,22 @@ class MapScreenContractTest {
     }
 
     @Test fun `named results row keeps a 48dp accessible target`() {
-        val row = parse("src/main/res/layout/findback_map_result_row.xml")
+        val row = parse("src/main/res/layout/norfold_map_result_row.xml")
         val minHeight = row.documentElement.attr("minHeight").removeSuffix("dp").toIntOrNull() ?: 0
         assertTrue("result row should keep a 48dp target", minHeight >= 48)
         assertEquals("15sp", element(row, "map_result_name").attr("textSize"))
         assertEquals("13sp", element(row, "map_result_coords").attr("textSize"))
         val source = activitySource()
-        assertTrue(source.contains("R.layout.findback_map_result_row"))
+        assertTrue(source.contains("R.layout.norfold_map_result_row"))
         assertTrue(source.contains("15f * uiTextScale"))
     }
 
     // region source lookup
 
-    private fun layout(): Document = parse("src/main/res/layout/activity_findback_map.xml")
+    private fun layout(): Document = parse("src/main/res/layout/activity_norfold_map.xml")
 
     private fun activitySource(): String =
-        resourceFile("src/main/java/com/norfold/app/map/FindbackMapActivity.kt").readText()
+        resourceFile("src/main/java/com/norfold/app/map/NorfoldMapActivity.kt").readText()
 
     private fun resourceFile(relative: String): File {
         // Gradle's Test working directory is normally the app module; the
@@ -179,7 +179,7 @@ class MapScreenContractTest {
     }
 
     private fun stringResource(name: String): String {
-        val document = parse("src/main/res/values/findback_map_strings.xml")
+        val document = parse("src/main/res/values/norfold_map_strings.xml")
         val nodes = document.getElementsByTagName("string")
         for (index in 0 until nodes.length) {
             val candidate = nodes.item(index) as? Element ?: continue

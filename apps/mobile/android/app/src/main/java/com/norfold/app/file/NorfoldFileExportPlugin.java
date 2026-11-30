@@ -78,13 +78,13 @@ import javax.net.ssl.SSLException;
  * from that cache. No log line ever contains a URL, token or path.
  */
 @CapacitorPlugin(
-    name = "FindbackFileExport",
+    name = "NorfoldFileExport",
     permissions = @Permission(
-        alias = FindbackFileExportPlugin.STORAGE_ALIAS,
+        alias = NorfoldFileExportPlugin.STORAGE_ALIAS,
         strings = { Manifest.permission.WRITE_EXTERNAL_STORAGE }
     )
 )
-public final class FindbackFileExportPlugin extends Plugin {
+public final class NorfoldFileExportPlugin extends Plugin {
 
     static final String STORAGE_ALIAS = "storage";
 

@@ -25,7 +25,7 @@ describe("bounded read-only native System colors owner", () => {
   it("accepts safe native principal roles without altering their values", async () => {
     const m = await import("./systemColors");
     expect(await m.refreshSystemColors()).toEqual({ supported: true, palette: { light: good.light, dark: good.dark } });
-    expect(bridge.register).toHaveBeenCalledWith("FindbackSystemColors");
+    expect(bridge.register).toHaveBeenCalledWith("NorfoldSystemColors");
   });
   it("old Android and rejected native reads yield no fabricated palette", async () => {
     const m = await import("./systemColors");

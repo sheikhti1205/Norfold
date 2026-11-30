@@ -14,7 +14,7 @@ import { clearAllPhotoBytes, clearPhotoBytes, readPhotoBytes, writePhotoBytes } 
  * Durability across process death (G15): IndexedDB holds full-size Files;
  * small Files fall back to data URLs where IndexedDB is unavailable. Native
  * URI references are reopened on a later session ONLY through the canonical
- * native processor (FindbackMedia `importNativeImageUri`, see
+ * native processor (NorfoldMedia `importNativeImageUri`, see
  * reviveNativePhotos) — never through the legacy photoToFile conversion
  * (fetch over webPath: it cannot read a granted content URI and produced a
  * dead attachment with wrong format/memory bounds — FBX-030).
@@ -379,7 +379,7 @@ export interface NativeReviveReport {
 
 /**
  * FBX-030: reopen persisted native refs through the canonical native
- * processor (FindbackMedia `importNativeImageUri`), one slot at a time in
+ * processor (NorfoldMedia `importNativeImageUri`), one slot at a time in
  * request order. Each success restashes the bounded derivative File under its
  * ORIGINAL id (meta picked updated with the motion-still result), so draft
  * references, ordering and persistence stay coherent — kill/reboot restore:
@@ -417,7 +417,7 @@ export async function reviveNativePhotos(
     }
     try {
       // Loaded on first revive: photoStore itself is pulled in at app boot
-      // (auth chain), while the FindbackMedia bridge only matters when a
+      // (auth chain), while the NorfoldMedia bridge only matters when a
       // persisted ref is actually reopened. Load failure classifies the slot
       // as failed below — there is no other conversion path to fall back to.
       const { importNativeImageUri, importedImageToFile } = await import("./media/nativeMedia");

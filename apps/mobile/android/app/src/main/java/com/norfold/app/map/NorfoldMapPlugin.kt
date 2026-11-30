@@ -5,17 +5,17 @@ import android.content.Intent
 import android.util.Log
 import androidx.activity.result.ActivityResult
 import com.norfold.app.BuildConfig
-import com.norfold.app.FindbackApp
-import com.norfold.app.map.FindbackMapActivity.Companion.EXTRA_ALLOW_CURRENT_LOCATION
-import com.norfold.app.map.FindbackMapActivity.Companion.EXTRA_APPEARANCE_THEME
-import com.norfold.app.map.FindbackMapActivity.Companion.EXTRA_LABEL
-import com.norfold.app.map.FindbackMapActivity.Companion.EXTRA_LATITUDE
-import com.norfold.app.map.FindbackMapActivity.Companion.EXTRA_LONGITUDE
-import com.norfold.app.map.FindbackMapActivity.Companion.EXTRA_MODE
-import com.norfold.app.map.FindbackMapActivity.Companion.EXTRA_TEXT_SCALE
-import com.norfold.app.map.FindbackMapActivity.Companion.EXTRA_ZOOM
-import com.norfold.app.map.FindbackMapActivity.Companion.MODE_PICKER
-import com.norfold.app.map.FindbackMapActivity.Companion.MODE_VIEWER
+import com.norfold.app.NorfoldApp
+import com.norfold.app.map.NorfoldMapActivity.Companion.EXTRA_ALLOW_CURRENT_LOCATION
+import com.norfold.app.map.NorfoldMapActivity.Companion.EXTRA_APPEARANCE_THEME
+import com.norfold.app.map.NorfoldMapActivity.Companion.EXTRA_LABEL
+import com.norfold.app.map.NorfoldMapActivity.Companion.EXTRA_LATITUDE
+import com.norfold.app.map.NorfoldMapActivity.Companion.EXTRA_LONGITUDE
+import com.norfold.app.map.NorfoldMapActivity.Companion.EXTRA_MODE
+import com.norfold.app.map.NorfoldMapActivity.Companion.EXTRA_TEXT_SCALE
+import com.norfold.app.map.NorfoldMapActivity.Companion.EXTRA_ZOOM
+import com.norfold.app.map.NorfoldMapActivity.Companion.MODE_PICKER
+import com.norfold.app.map.NorfoldMapActivity.Companion.MODE_VIEWER
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -25,21 +25,21 @@ import com.getcapacitor.annotation.CapacitorPlugin
 
 /**
  * Keyless MapLibre map bridge (MAP pivot): picker + viewer over the native
- * [FindbackMapActivity], snapshots via [MapSnapshotService] (added with the
+ * [NorfoldMapActivity], snapshots via [MapSnapshotService] (added with the
  * post-preview commit). Renderer-agnostic on the JS side — the web layer
  * never names MapLibre, OpenFreeMap, or Nominatim.
  *
- * Result contract (mirrors the established FindbackMedia ActivityResult
+ * Result contract (mirrors the established NorfoldMedia ActivityResult
  * pattern): one picker call in flight per plugin instance; a concurrent call
  * rejects with MAP_PICKER_BUSY. Cancel NEVER mutates the report draft — the
  * web layer only writes on `{cancelled:false}` with valid coordinates.
  * Nothing secret ever crosses this bridge (there is no map secret).
  */
-@CapacitorPlugin(name = "FindbackMap")
-class FindbackMapPlugin : Plugin() {
+@CapacitorPlugin(name = "NorfoldMap")
+class NorfoldMapPlugin : Plugin() {
 
     companion object {
-        private const val TAG = "FindbackMapPlugin"
+        private const val TAG = "NorfoldMapPlugin"
 
         /** Must match `mapLibreVersion` in variables.gradle (release-gated). */
         const val RENDERER_VERSION = "13.6.1"
@@ -79,7 +79,7 @@ class FindbackMapPlugin : Plugin() {
         // Invalid initial coordinates seed a neutral display-only camera —
         // extras are passed ONLY when valid, so native can never mistake a
         // fallback for a committed pin.
-        val intent = Intent(context, FindbackMapActivity::class.java)
+        val intent = Intent(context, NorfoldMapActivity::class.java)
             .putExtra(EXTRA_MODE, MODE_PICKER)
             .putExtra(EXTRA_LABEL, call.getString(EXTRA_LABEL, ""))
             .putExtra(EXTRA_ZOOM, MapValidation.clampZoom(call.getDouble(EXTRA_ZOOM)))
@@ -135,7 +135,7 @@ class FindbackMapPlugin : Plugin() {
             call.reject("A map preview needs valid coordinates.", "MAP_INVALID_COORDINATES")
             return
         }
-        val intent = Intent(context, FindbackMapActivity::class.java)
+        val intent = Intent(context, NorfoldMapActivity::class.java)
             .putExtra(EXTRA_MODE, MODE_VIEWER)
             .putExtra(EXTRA_LATITUDE, lat!!)
             .putExtra(EXTRA_LONGITUDE, lng!!)
@@ -191,7 +191,7 @@ class FindbackMapPlugin : Plugin() {
         val theme = call.getString("theme", "light")
         val styleUrl = MapValidation.validateStyleUrl(BuildConfig.MAP_STYLE_URL)
         val context = context
-        if (!FindbackApp.mapLibreInitialized) {
+        if (!NorfoldApp.mapLibreInitialized) {
             Log.w(TAG, "MapLibre was not initialized at application startup before renderSnapshot.")
         }
         try {

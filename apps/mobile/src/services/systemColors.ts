@@ -16,7 +16,7 @@ let snapshot: SystemColorsSnapshot = { supported: false, palette: null };
 let revision = 0;
 const listeners = new Set<() => void>();
 const isAndroid = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
-const native = () => bridge ??= registerPlugin<NativeSystemColors>("FindbackSystemColors");
+const native = () => bridge ??= registerPlugin<NativeSystemColors>("NorfoldSystemColors");
 export const getSystemColorsSnapshot = () => snapshot;
 export const systemColorsSupported = () => snapshot.supported;
 export function subscribeSystemColors(listener: () => void): () => void {

@@ -64,7 +64,7 @@ describe("the accounts a reader blocked", () => {
   it("suppresses old-account unblock outcome and announcement", async () => {
     let finish!: (value: { stillHidden: boolean }) => void;
     mockUnblockUser.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-    const heard = vi.fn(); window.addEventListener("findback:announce", heard);
+    const heard = vi.fn(); window.addEventListener("norfold:announce", heard);
     try {
       const view = renderScreen();
       fireEvent.click(await screen.findByText("Unblock sam"));
@@ -75,7 +75,7 @@ describe("the accounts a reader blocked", () => {
       await act(async () => { finish({ stillHidden: false }); });
       expect(screen.queryByTestId("blocked-users-notice")).toBeNull();
       expect(heard).not.toHaveBeenCalled();
-    } finally { window.removeEventListener("findback:announce", heard); }
+    } finally { window.removeEventListener("norfold:announce", heard); }
   });
   it("keeps an unavailable unblock honest and retains the row", async () => {
     mockUnblockUser.mockRejectedValueOnce(new ApiError("missing", 500, "PGRST202"));

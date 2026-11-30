@@ -18,9 +18,9 @@ import org.maplibre.android.MapLibre
  *
  * Presence only. Being in the app, or returning to the conversation it last
  * showed, is not a read: dismissing a notification belongs to the read path in
- * `FindbackNotifications`, so resuming cannot clear one nobody has seen.
+ * `NorfoldNotifications`, so resuming cannot clear one nobody has seen.
  */
-class FindbackApp : Application() {
+class NorfoldApp : Application() {
 
     override fun onCreate() {
         super.onCreate()

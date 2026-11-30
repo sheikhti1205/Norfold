@@ -6,7 +6,7 @@
  * also refresh the bell badge. Components emit this after a successful
  * mutation; the shell refetches the unread count.
  */
-export const INBOX_CHANGED_EVENT = "findback:inbox-changed";
+export const INBOX_CHANGED_EVENT = "norfold:inbox-changed";
 
 /** Notify listeners that the signed-in user's inbox changed locally. */
 export function signalInboxChanged(): void {

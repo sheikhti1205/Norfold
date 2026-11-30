@@ -85,7 +85,7 @@ describe("NotificationSettings", () => {
     pushControllerMock[action].mockReturnValueOnce(pending.promise);
     const heard: string[] = [];
     const onAnnounce = (event: Event) => heard.push((event as CustomEvent<string>).detail);
-    window.addEventListener("findback:announce", onAnnounce);
+    window.addEventListener("norfold:announce", onAnnounce);
     try {
       const view = render(<NotificationSettings />);
       if (action === "stop") fireEvent.click(await screen.findByRole("switch", { name: "Push notifications" }));
@@ -102,7 +102,7 @@ describe("NotificationSettings", () => {
       expect(heard).toEqual([]);
       expect(screen.queryByRole("alert")).toBeNull();
       expect((screen.getByRole("switch", { name: "Push notifications" }) as HTMLButtonElement).disabled).toBe(false);
-    } finally { window.removeEventListener("findback:announce", onAnnounce); }
+    } finally { window.removeEventListener("norfold:announce", onAnnounce); }
   });
 
   it("does not announce A's issued stop success after B mounts", async () => {
@@ -112,7 +112,7 @@ describe("NotificationSettings", () => {
     pushControllerMock.stop.mockReturnValueOnce(pending.promise);
     const heard: string[] = [];
     const onAnnounce = (event: Event) => heard.push((event as CustomEvent<string>).detail);
-    window.addEventListener("findback:announce", onAnnounce);
+    window.addEventListener("norfold:announce", onAnnounce);
     try {
       const view = render(<NotificationSettings />);
       fireEvent.click(await screen.findByRole("switch", { name: "Push notifications" }));
@@ -121,7 +121,7 @@ describe("NotificationSettings", () => {
       view.rerender(<NotificationSettings />);
       await act(async () => { pending.resolve({ unregistered: true, released: true }); });
       expect(heard).toEqual([]);
-    } finally { window.removeEventListener("findback:announce", onAnnounce); }
+    } finally { window.removeEventListener("norfold:announce", onAnnounce); }
   });
 
   it("does not revive A's pending save when switching A to B and back to A", async () => {
@@ -174,7 +174,7 @@ describe("NotificationSettings", () => {
     saveMock.mockReturnValueOnce(save.promise);
     const heard: string[] = [];
     const onAnnounce = (event: Event) => heard.push((event as CustomEvent<string>).detail);
-    window.addEventListener("findback:announce", onAnnounce);
+    window.addEventListener("norfold:announce", onAnnounce);
     try {
       const view = render(<NotificationSettings />);
       fireEvent.click(await screen.findByRole("switch", { name: "Push notifications" }));
@@ -188,7 +188,7 @@ describe("NotificationSettings", () => {
       expect(heard).toEqual([]);
       expect(screen.queryByRole("alert")).toBeNull();
       expect(screen.getByRole("switch", { name: "Push notifications" }).getAttribute("aria-checked")).toBe("true");
-    } finally { window.removeEventListener("findback:announce", onAnnounce); }
+    } finally { window.removeEventListener("norfold:announce", onAnnounce); }
   });
 
   it("ignores A's rejected save after switching to B", async () => {
@@ -307,7 +307,7 @@ describe("NotificationSettings — the master push switch", () => {
     pushControllerMock.stop.mockResolvedValue({ unregistered: true, released: true });
     const heard: string[] = [];
     const handler = (event: Event) => heard.push((event as CustomEvent<string>).detail);
-    window.addEventListener("findback:announce", handler);
+    window.addEventListener("norfold:announce", handler);
     render(<NotificationSettings />);
 
     fireEvent.click(await screen.findByRole("switch", { name: "Push notifications" }));
@@ -318,7 +318,7 @@ describe("NotificationSettings — the master push switch", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open notification settings" })).toBeTruthy();
     expect(heard).toContain("This phone is no longer registered for push notifications.");
-    window.removeEventListener("findback:announce", handler);
+    window.removeEventListener("norfold:announce", handler);
   });
 
   it("never claims the device was released when the release failed", async () => {

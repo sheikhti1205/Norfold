@@ -9,11 +9,11 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
  * failure under investigation, the ring is the first thing lost.
  *
  * NATIVE BRIDGE CONTRACT (the Kotlin side is implemented against these names):
- * - Capacitor plugin name: `FindBackDiag`
+ * - Capacitor plugin name: `NorfoldDiag`
  * - Method: `logEvent(options: { json: string }) => Promise<void>`
  * - `json` is one serialized {@link DiagEvent} (already redacted here).
  * - Native appends one line per call to `cacheDir/diag/*.jsonl` (7-day
- *   rotation) and mirrors via `Log.i("FindBackDiag", json)`.
+ *   rotation) and mirrors via `Log.i("NorfoldDiag", json)`.
  * - JS never throws when native is absent (web, old build): ring-only.
  *
  * REDACTION is load-bearing: secrets/PII-shaped values never survive, and
@@ -28,9 +28,9 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 
 export const DIAG_RING_CAP = 2000;
 
-export const DIAG_BRIDGE_PLUGIN = "FindBackDiag";
+export const DIAG_BRIDGE_PLUGIN = "NorfoldDiag";
 export const DIAG_BRIDGE_METHOD = "logEvent";
-export const DIAG_LOGCAT_TAG = "FindBackDiag";
+export const DIAG_LOGCAT_TAG = "NorfoldDiag";
 
 export type DiagScalar = string | number | boolean | null | undefined;
 export type DiagFields = Record<string, DiagScalar | Record<string, unknown>>;

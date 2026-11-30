@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // FBX-030 (W2D-RECOVERY): the revive registry reopens persisted native refs
-// ONLY through the canonical native processor (FindbackMedia
+// ONLY through the canonical native processor (NorfoldMedia
 // importNativeImageUri). Kill/reboot restore is proven here at unit level
 // (device matrix DEFERRED per OWNERSHIP R10); no test may pass through the
 // legacy photoToFile conversion.
@@ -171,7 +171,7 @@ describe("revive registry through the canonical native processor (FBX-030)", () 
 
   it("unreachable processor fails every slot into the Failed/Retry list with no fallback", async () => {
     const photos = await freshPhotos();
-    // requireAndroid()'s rejection shape when FindbackMedia is unavailable.
+    // requireAndroid()'s rejection shape when NorfoldMedia is unavailable.
     importNativeImageUri.mockRejectedValue(
       new Error("Native photo preparation is not available here."),
     );

@@ -14,7 +14,7 @@
  *
  * Confirms the Google Maps key arrives only through build-time plumbing:
  * the Android gradle reads `GOOGLE_MAPS_ANDROID_API_KEY` from the environment
- * and exposes it as a `findbackMapsApiKey` manifest placeholder and a
+ * and exposes it as a `norfoldMapsApiKey` manifest placeholder and a
  * BuildConfig field; the manifest references it as a placeholder (never a
  * literal); the web build reads `VITE_GOOGLE_MAPS_API_KEY`; `.env.example`
  * documents both names; each CI workflow exports `VITE_GOOGLE_MAPS_API_KEY`
@@ -24,7 +24,7 @@
  * Confirms the retained MapLibre pin:
  * - `mapLibreVersion` pin exists in variables.gradle and is referenced as
  *   `$mapLibreVersion` by the MapLibre dependency in app/build.gradle
- * - `FindbackMapPlugin.kt` RENDERER_VERSION matches that pin (single source)
+ * - `NorfoldMapPlugin.kt` RENDERER_VERSION matches that pin (single source)
  * - MAP_STYLE_URL BuildConfig wiring exists with an https default
  *
  * Deliberately NOT banned: the Google Maps SDK and JS loader (now sanctioned),
@@ -142,8 +142,8 @@ export function checkGoogleKeyPlumbing(read = readFileSync) {
   if (!buildGradle.includes('buildConfigField "String", "GOOGLE_MAPS_ANDROID_API_KEY"')) {
     errors.push("app/build.gradle must expose GOOGLE_MAPS_ANDROID_API_KEY as a BuildConfig field");
   }
-  if (!/manifestPlaceholders\s*=\s*\[[^\]]*findbackMapsApiKey/.test(buildGradle)) {
-    errors.push("app/build.gradle must carry findbackMapsApiKey in its manifestPlaceholders");
+  if (!/manifestPlaceholders\s*=\s*\[[^\]]*norfoldMapsApiKey/.test(buildGradle)) {
+    errors.push("app/build.gradle must carry norfoldMapsApiKey in its manifestPlaceholders");
   }
   if (
     !/android:name="com\.google\.android\.geo\.API_KEY"[\s\S]{0,80}?android:value="\$\{[A-Za-z0-9_]+\}"/.test(
@@ -208,7 +208,7 @@ export function checkMapLibrePin(read = readFileSync) {
     variables = read(resolve(root, "apps/mobile/android/variables.gradle"), "utf8");
     buildGradle = read(resolve(root, "apps/mobile/android/app/build.gradle"), "utf8");
     plugin = read(
-      resolve(root, "apps/mobile/android/app/src/main/java/com/norfold/app/map/FindbackMapPlugin.kt"),
+      resolve(root, "apps/mobile/android/app/src/main/java/com/norfold/app/map/NorfoldMapPlugin.kt"),
       "utf8",
     );
   } catch {
@@ -223,7 +223,7 @@ export function checkMapLibrePin(read = readFileSync) {
     }
     const renderer = /RENDERER_VERSION\s*=\s*"([^"]+)"/.exec(plugin)?.[1];
     if (renderer !== pin) {
-      errors.push(`FindbackMapPlugin RENDERER_VERSION (${renderer ?? "missing"}) must match mapLibreVersion (${pin})`);
+      errors.push(`NorfoldMapPlugin RENDERER_VERSION (${renderer ?? "missing"}) must match mapLibreVersion (${pin})`);
     }
   }
   if (!buildGradle.includes('buildConfigField "String", "MAP_STYLE_URL"')) {

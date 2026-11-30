@@ -19,7 +19,7 @@ object ChatPushState {
     private const val TTL = 24 * 60 * 60 * 1000L
 
     /** Where a wake went. A lost notification used to leave no trace at all. */
-    private const val TAG = "FindbackPush"
+    private const val TAG = "NorfoldPush"
 
     /** How many wakes the cache keeps. Admission evicts to fit instead of
      * refusing, so this bounds memory, never delivery. */

@@ -4,7 +4,7 @@ const native = vi.hoisted(() => ({ available: true, supportedAbis: vi.fn() }));
 vi.mock("@capacitor/core", () => ({
   Capacitor: { isNativePlatform: () => native.available },
   registerPlugin: (name: string) => {
-    if (name !== "FindbackModelDownload") throw new Error(`Unexpected plugin ${name}`);
+    if (name !== "NorfoldModelDownload") throw new Error(`Unexpected plugin ${name}`);
     return { supportedAbis: native.supportedAbis };
   },
 }));

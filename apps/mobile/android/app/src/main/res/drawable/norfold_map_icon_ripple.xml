@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="@color/findback_map_control_ripple">
+    android:color="@color/norfold_map_control_ripple">
     <item>
         <selector>
             <item android:state_focused="true">
                 <shape android:shape="oval">
-                    <solid android:color="@color/findback_map_surface_container" />
+                    <solid android:color="@color/norfold_map_surface_container" />
                 </shape>
             </item>
             <item>

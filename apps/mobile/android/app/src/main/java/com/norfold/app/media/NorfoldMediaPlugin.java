@@ -35,8 +35,8 @@ import java.util.regex.Pattern;
 import org.json.JSONArray;
 
 /** Native permissionless photo picker/document picker and delegated camera capture. */
-@CapacitorPlugin(name = "FindbackMedia")
-public final class FindbackMediaPlugin extends Plugin {
+@CapacitorPlugin(name = "NorfoldMedia")
+public final class NorfoldMediaPlugin extends Plugin {
     private static final MediaRequestState.Registry REGISTRY = new MediaRequestState.Registry();
     /** Equal to the canonical request-id shape used by the JS admission owner. */
     private static final Pattern REQUEST_ID = Pattern.compile("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}");

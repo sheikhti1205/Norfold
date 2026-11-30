@@ -130,7 +130,7 @@ it.each(["account", "target"])("suppresses stale reads across %s switches", asyn
 it.each(["account", "target"])("suppresses stale mutation state, callbacks and announcements across %s switches", async (kind) => {
   let finish!: () => void;
   mocks.block.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
-  const heard = vi.fn(); window.addEventListener("findback:announce", heard);
+  const heard = vi.fn(); window.addEventListener("norfold:announce", heard);
   const onChanged = vi.fn();
   const { rerender } = render(<BlockControl {...props} onChanged={onChanged} />);
   fireEvent.click(await screen.findByRole("button", { name: "Block Sam" }));
@@ -141,5 +141,5 @@ it.each(["account", "target"])("suppresses stale mutation state, callbacks and a
   await act(async () => { finish(); });
   expect(onChanged).not.toHaveBeenCalled(); expect(heard).not.toHaveBeenCalled();
   expect(screen.queryByTestId("block-outcome")).toBeNull();
-  window.removeEventListener("findback:announce", heard);
+  window.removeEventListener("norfold:announce", heard);
 });

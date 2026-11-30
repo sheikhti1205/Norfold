@@ -5,7 +5,7 @@
  * The stub produces deterministic finite vectors of `NEEDLE_EMBEDDING_DIM`
  * so matching experiments can run shape-correct comparisons against the USE
  * default without wiring any real model. Production injects
- * `NativeNeedleEmbedder` (backed by the `FindbackNeedle` JNI bridge over
+ * `NativeNeedleEmbedder` (backed by the `NorfoldNeedle` JNI bridge over
  * the pinned needle3 engine) via `setNeedleEmbedder` in
  * `services/embeddings.ts`; the stub never serves production traffic.
  */
@@ -142,7 +142,7 @@ export class StubNeedleEmbedder implements NeedleEmbedder {
 
 /**
  * Native bridge surface for one embed call. Implemented by the
- * `FindbackNeedle` Capacitor plugin (JNI over the pinned engine);
+ * `NorfoldNeedle` Capacitor plugin (JNI over the pinned engine);
  * faked in tests. Rejects while the engine or weights are absent — never
  * falls back to the stub (stub vectors must never mix with real ones).
  */

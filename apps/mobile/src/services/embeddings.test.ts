@@ -6,7 +6,7 @@ const { embedMock, nativePlatform } = vi.hoisted(() => ({
 }));
 vi.mock("@capacitor/core", () => ({
   Capacitor: { isNativePlatform: () => nativePlatform.isNative },
-  registerPlugin: (name: string) => name === "FindBackEmbeddings" ? { embedTexts: embedMock } : null,
+  registerPlugin: (name: string) => name === "NorfoldEmbeddings" ? { embedTexts: embedMock } : null,
 }));
 
 import { embeddingInput, embedTexts } from "./embeddings";

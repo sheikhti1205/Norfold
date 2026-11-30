@@ -546,7 +546,7 @@ describe("the staff console entry", () => {
     await waitFor(() => expect(mockFetchMyRole).toHaveBeenCalled());
     expect(screen.queryByRole("link", { name: /staff console/i })).toBeNull();
     mockFetchMyRole.mockResolvedValue({role:"ADMIN",isAdmin:true,capabilities:[]});
-    fireEvent(window, new Event("findback:role-changed"));
+    fireEvent(window, new Event("norfold:role-changed"));
     expect(await screen.findByRole("link", { name: /staff console/i })).toBeTruthy();
   });
 

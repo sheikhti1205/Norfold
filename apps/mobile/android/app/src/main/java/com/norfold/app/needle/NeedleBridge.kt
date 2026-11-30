@@ -2,7 +2,7 @@ package com.norfold.app.needle
 
 /**
  * Thin JNI surface over `findback_needle`. All calls serialize on the
- * plugin-side lock in [FindbackNeedle] — the engine is process-global and
+ * plugin-side lock in [NorfoldNeedle] — the engine is process-global and
  * non-thread-safe. Throws [NativeNeedleException] on engine failures.
  */
 internal object NeedleBridge {

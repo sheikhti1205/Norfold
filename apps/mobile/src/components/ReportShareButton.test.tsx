@@ -29,8 +29,8 @@ function listenForAnnouncements(): { heard: string[]; stop: () => void } {
   const handler = (event: Event) => {
     heard.push((event as CustomEvent<string>).detail ?? "");
   };
-  window.addEventListener("findback:announce", handler);
-  return { heard, stop: () => window.removeEventListener("findback:announce", handler) };
+  window.addEventListener("norfold:announce", handler);
+  return { heard, stop: () => window.removeEventListener("norfold:announce", handler) };
 }
 
 beforeEach(() => {

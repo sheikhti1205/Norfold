@@ -92,7 +92,7 @@ function renderSheet(overrides: { onClose?: () => void; onRecovered?: (id: strin
 /** Listen for the shared live-region event so silence is provable. */
 function announcements(): string[] {
   const heard: string[] = [];
-  window.addEventListener("findback:announce", ((event: CustomEvent<string>) => {
+  window.addEventListener("norfold:announce", ((event: CustomEvent<string>) => {
     heard.push(event.detail);
   }) as EventListener);
   return heard;

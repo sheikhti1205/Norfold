@@ -40,7 +40,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The v1 journal JSON matches TS `download/journal.ts` field-for-field so
  * either side can read what the other wrote.
  */
-@CapacitorPlugin(name = "FindbackModelDownload")
+@CapacitorPlugin(name = "NorfoldModelDownload")
 class ModelDownloadPlugin : Plugin() {
 
     private val active = ConcurrentHashMap<String, DownloadTask>()

@@ -10,7 +10,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.Locale;
 import java.util.Map;
 
-@CapacitorPlugin(name = "FindbackSystemColors")
+@CapacitorPlugin(name = "NorfoldSystemColors")
 public class SystemColorsPlugin extends Plugin {
     @PluginMethod public void getColors(PluginCall call) {
         JSObject result = new JSObject();

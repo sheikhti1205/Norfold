@@ -8,7 +8,7 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 
 /** Non-generative on-device similarity; independent of archived VLM engines. */
-@CapacitorPlugin(name = "FindBackEmbeddings")
+@CapacitorPlugin(name = "NorfoldEmbeddings")
 class EmbeddingPlugin : Plugin() {
     companion object {
         const val MAX_TEXTS = 21

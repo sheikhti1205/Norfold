@@ -8,7 +8,7 @@ export type PushPermissionState = "granted" | "denied" | "prompt" | "unsupported
 
 /**
  * Android notification channels are owned natively (`PushChannels` /
- * `FindbackApp.onCreate`): one channel per category under the "Norfold" group,
+ * `NorfoldApp.onCreate`): one channel per category under the "Norfold" group,
  * created before the first push so Android Settings shows them immediately.
  * The JS layer deliberately does not create channels.
  */
@@ -20,9 +20,9 @@ export const FINDBACK_PUSH_CHANNELS = {
 } as const;
 
 /** Window event fired when a push arrives while the app is foregrounded. */
-export const PUSH_RECEIVED_EVENT = "findback:notification-received";
+export const PUSH_RECEIVED_EVENT = "norfold:notification-received";
 /** Window event fired with a report URL when a notification is tapped. */
-export const PUSH_REPORT_LINK_EVENT = "findback:report-link";
+export const PUSH_REPORT_LINK_EVENT = "norfold:report-link";
 
 export interface PushAdapter {
   isNative(): boolean;
@@ -339,7 +339,7 @@ export function createCapacitorPushAdapter(): PushAdapter {
       presentedChatNotifications(options: { accountId: string; conversationId: string }): Promise<unknown>;
       dismissChatNotifications(options: { accountId: string; notificationIds: string[] }): Promise<{ cleared?: number }>;
       addListener(event: "chatTapAvailable", cb: () => void): Promise<{ remove(): Promise<void> }>;
-    }>("FindbackNotifications");
+    }>("NorfoldNotifications");
 
   return {
     isNative: native,

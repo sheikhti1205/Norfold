@@ -489,7 +489,7 @@ public class ChatFileExportPolicyTest {
     public void thePluginSendsTheNotFoundCodeForHttpNotFound() throws Exception {
         File source = locatePluginSource();
         assertTrue(
-            "FindbackFileExportPlugin.java missing: expected src/main/java/com/norfold/app/file/"
+            "NorfoldFileExportPlugin.java missing: expected src/main/java/com/norfold/app/file/"
                 + " or apps/mobile/android/app/src/main/java/com/norfold/app/file/ relative to the"
                 + " JVM test working dir (resolved to " + source.getAbsolutePath() + ")",
             source.isFile());
@@ -547,8 +547,8 @@ public class ChatFileExportPolicyTest {
 
     private static File locatePluginSource() {
         File[] candidates = {
-            new File("src/main/java/com/norfold/app/file/FindbackFileExportPlugin.java"),
-            new File("apps/mobile/android/app/src/main/java/com/norfold/app/file/FindbackFileExportPlugin.java"),
+            new File("src/main/java/com/norfold/app/file/NorfoldFileExportPlugin.java"),
+            new File("apps/mobile/android/app/src/main/java/com/norfold/app/file/NorfoldFileExportPlugin.java"),
         };
         for (File candidate : candidates) {
             if (candidate.isFile()) return candidate;
