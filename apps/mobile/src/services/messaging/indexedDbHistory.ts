@@ -1196,12 +1196,21 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
   function snapshotTransaction<T>(mode: IDBTransactionMode,
     work: (view: PortableView, tx: IDBTransaction, guard: (callback: () => void) => () => void) => T): Promise<T> {
     return transaction(mode, (tx, result, guard) => {
-      const names = ["messages", "conversations", "unsends", "deletions", "clears", "mediaAttachments"] as const;
-      const requests = names.map((name) => tx.objectStore(name).getAll());
+      // The persisted store keeps its own name; the portable field it feeds is
+      // `media`. Assigning the literal to `PortableView` is what makes the
+      // compiler check that every field names the store it was read from.
+      const messages = tx.objectStore("messages").getAll();
+      const conversations = tx.objectStore("conversations").getAll();
+      const unsends = tx.objectStore("unsends").getAll();
+      const deletions = tx.objectStore("deletions").getAll();
+      const clears = tx.objectStore("clears").getAll();
+      const media = tx.objectStore("mediaAttachments").getAll();
+      const requests = [messages, conversations, unsends, deletions, clears, media];
       let remaining = requests.length;
       const complete = guard(() => {
         if (--remaining) return;
-        const view = Object.fromEntries(names.map((name, index) => [name, requests[index]!.result])) as unknown as PortableView;
+        const view: PortableView = { messages: messages.result, conversations: conversations.result,
+          unsends: unsends.result, deletions: deletions.result, clears: clears.result, media: media.result };
         result(work(view, tx, guard));
       });
       for (const request of requests) request.onsuccess = complete;

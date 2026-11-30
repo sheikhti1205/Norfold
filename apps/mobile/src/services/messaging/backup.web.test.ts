@@ -9,6 +9,7 @@ import { openWebMessagingHistory } from "./indexedDbHistory";
 import { createBackup, decodeBackup, encodeBackup, restoreBackup } from "./backup";
 import type { HistorySnapshot, MessagingHistory } from "./history";
 import { openSqliteMessagingHistory } from "./sqliteHistory";
+import { FakeMediaBytes, mediaFixture } from "./mediaTestDoubles";
 
 const id = (n: number) => `00000000-0000-4000-9902-${String(n).padStart(12, "0")}`;
 const A = id(1), B = id(2), C = id(3), CHAT = id(10);
@@ -291,5 +292,30 @@ describe("portable IndexedDB history, not live delivery authority", () => {
     expect(await target.listMessages(CHAT)).toHaveLength(2);
     expect(await native.listOutbox()).toEqual([]); expect(await target.listOutbox()).toEqual([]);
     expect(await native.getStateCursor()).toBeNull(); expect(await target.getStateCursor()).toBeNull();
+  });
+
+  it("carries one attachment's metadata through createBackup, decodeBackup and importSnapshot", async () => {
+    // The row is persisted under `mediaAttachments`; the portable field the
+    // snapshot reads is `media`. A view keyed by store name exported none of it,
+    // so a web backup silently dropped every photo, voice note and file.
+    const bytes = new FakeMediaBytes();
+    const source = await openWebMessagingHistory(scope, { indexedDB: factory, mediaBytes: bytes,
+      decodeMedia: async () => undefined });
+    handles.push(source);
+    await source.persistInbound({ ...scope, mailboxId: id(301), event: { kind: "TEXT", eventId: id(201),
+      sequence: 1, message: { id: id(101), conversationId: CHAT, authorId: B, recipientId: A,
+        body: "caption", messageType: "MEDIA", createdAt: 0 } } });
+    const fixture = await mediaFixture(id(501), id(101), { direction: "IN", expiresAt: 1_760_000_100_000 });
+    await source.persistVerifiedMediaAndAck(fixture.metadata, fixture.bytes, async () => undefined);
+
+    const backup = await createBackup(source, scope, 100);
+    expect(backup.snapshot.attachments).toEqual([fixture.metadata]);
+
+    const decoded = await decodeBackup(encodeBackup(backup));
+    const target = await open(id(12));
+    await target.importSnapshot(decoded.snapshot);
+    expect(await target.listMedia(CHAT)).toMatchObject([{ id: id(501), messageId: id(101),
+      direction: "IN", sha256: fixture.metadata.sha256, mime: "image/png" }]);
+    expect(await target.getMessage(id(101))).toMatchObject({ body: "caption", messageType: "MEDIA" });
   });
 });
