@@ -92,6 +92,12 @@ interface ReceiveResult {
   failed: boolean;
   /** A history frame was published, so the rows are newly visible. */
   published: boolean;
+  /**
+   * The account-wide summary materialisation this read handed off after it
+   * published its frame. The rows are already visible; a caller that must not
+   * act on the list before it follows them awaits this.
+   */
+  settled?: Promise<void>;
 }
 /** The one receive in flight for an owner, shared by hints and the ordinary pass. */
 interface ReceiveOperation {
@@ -99,9 +105,9 @@ interface ReceiveOperation {
   promise: Promise<ReceiveResult>;
 }
 function receiveResult(request: ReceiveRequest,
-  state: { gated?: boolean; failed?: boolean; published?: boolean } = {}): ReceiveResult {
+  state: { gated?: boolean; failed?: boolean; published?: boolean; settled?: Promise<void> } = {}): ReceiveResult {
   return { request, gated: state.gated ?? false,
-    failed: state.failed ?? false, published: state.published ?? false };
+    failed: state.failed ?? false, published: state.published ?? false, settled: state.settled };
 }
 export interface MessagingThreadState {
   messages: StoredHumanMessage[]; outbox: OutboxEntry[]; media: MediaAttachment[];
@@ -166,6 +172,17 @@ interface Owner {
   receiveWaiters: Array<{ request: ReceiveRequest; resolve: (result: ReceiveResult) => void }>;
   /** Monotonic hint generation; lets a newer hint supersede a read it joined. */
   receiveSeq: number;
+  /**
+   * The account-wide summary materialisation a receive handed off after it
+   * published its frame. One runs at a time; the newest request replaces the
+   * parked one, because each run re-reads the whole account under the revision
+   * current when it retires. This is what keeps the receive lane free: a frame
+   * publishes rows that are already durable, and the scan of every conversation
+   * then costs the next coalesced hint nothing.
+   */
+  summaryWork: Promise<void> | null;
+  /** The newest materialisation waiting for the one in flight to retire. */
+  pendingSummary: (() => Promise<void>) | null;
   /**
    * Increments on every thread gate this owner publishes. A pass records it at
    * start, so a failure from an older pass cannot overwrite a newer result.
@@ -329,6 +346,9 @@ function beginRestoration(owner: Owner, source: "backup" | "history", missing: n
 }
 
 /**
+ * Materialise the account-wide conversation list and publish it under
+ * `revision`.
+ *
  * `shouldPublish` is re-evaluated at the publication point, so a caller can
  * refuse a frame whose authority changed during these reads.
  *
@@ -339,27 +359,13 @@ function beginRestoration(owner: Owner, source: "backup" | "history", missing: n
  * changed. `changed` is still reported so a caller can decide whether a paint is
  * newly visible.
  *
- * `publishFrameFirst` names the read that wrote rows: that frame is visible
- * without the conversation list, so its revision is published before the
- * account-wide scan and the list follows as a later frame. `changed` still
- * reports whether a paint is newly visible.
+ * `revision` is the whole fence: a summary read that started before a newer
+ * frame must not publish over it, exactly as the frame-first publication
+ * refuses to. `frame` records that this revision is already published, so the
+ * rows are visible and only the list follows them.
  */
-async function reload(owner: Owner, shouldPublish: () => boolean = () => true,
-  skipUnchanged = false, publishFrameFirst = false): Promise<{ superseded: boolean; changed: boolean }> {
-  const revision = ++owner.historyRevision;
-  assertOwner(owner);
-  // The rows are already durable and a revision is all a consumer needs to
-  // re-read the thread, so publish that frame now. The summary read below scans
-  // every conversation with bodies; the row a hint named must not wait on it.
-  let frame = false;
-  if (publishFrameFirst) {
-    if (revision !== owner.historyRevision || !shouldPublish()) return { superseded: true, changed: false };
-    // Only the revision moves: `localReady` still means "the conversation list
-    // has been read", so the first inbound row must not make an unread list look
-    // like an empty one.
-    publish({ ...snapshot, revision: snapshot.revision + 1 });
-    frame = true;
-  }
+async function materialiseSummaries(owner: Owner, revision: number, shouldPublish: () => boolean,
+  skipUnchanged: boolean, frame: boolean): Promise<{ superseded: boolean; changed: boolean }> {
   const conversations = await owner.handle.history.listConversations();
   assertOwner(owner);
   // Refresh previously opened threads before publishing the revision, avoiding
@@ -376,6 +382,99 @@ async function reload(owner: Owner, shouldPublish: () => boolean = () => true,
   if (skipUnchanged && !changed) return { superseded: false, changed: false };
   if (changed || !frame) publish({ ...snapshot, localReady: true, conversations, revision: snapshot.revision + 1 });
   return { superseded: false, changed: changed || frame };
+}
+
+/**
+ * Run the summary materialisation after a receive published its frame, or park
+ * it behind the one still running.
+ *
+ * The frame carries rows that are already durable, so the lane does not have to
+ * hold for a scan of every conversation in the account: the next coalesced hint
+ * starts its own read and paints its own frame while this list is still being
+ * built. Exactly one runs at a time, and a newer turn replaces whatever is
+ * parked instead of appending to it — each run re-reads the whole account under
+ * the revision current when it retires, so a burst of any length leaves at most
+ * one superseded run plus the newest, never a queue.
+ */
+function handOffSummaries(owner: Owner, run: () => Promise<void>): Promise<void> {
+  if (owner.summaryWork !== null) { owner.pendingSummary = run; return owner.summaryWork; }
+  return startSummaries(owner, run);
+}
+
+/** Start one materialisation and retire the parked one when it ends. */
+function startSummaries(owner: Owner, run: () => Promise<void>): Promise<void> {
+  // Never rejects: the lane's caller must not inherit this read's failure, and a
+  // rejection nothing observes would be an unhandled one.
+  const work = run().catch(() => undefined).then(() => {
+    const next = owner.pendingSummary;
+    owner.pendingSummary = null;
+    owner.summaryWork = next === null ? null : startSummaries(owner, next);
+  });
+  owner.summaryWork = work;
+  return work;
+}
+
+/**
+ * The one summary read a receive hands off. `revision` is the same fence the
+ * on-lane read uses, so a scan that started before a newer frame publishes
+ * nothing. A failure is the evidence a failed on-lane read is — the pass that
+ * follows owns the retry — so it asks for the authoritative full pass, which is
+ * what throwing out of `reload` did while this read was still on the lane.
+ */
+function summariesOffLane(owner: Owner, revision: number, shouldPublish: () => boolean,
+  skipUnchanged: boolean, frame: boolean): () => Promise<void> {
+  return async () => {
+    // A newer turn already published its own frame: this scan could only produce
+    // a publication the fence refuses.
+    if (revision !== owner.historyRevision) return;
+    try {
+      await materialiseSummaries(owner, revision, shouldPublish, skipUnchanged, frame);
+    } catch {
+      if (current === owner && owner.generation === generation) {
+        owner.pendingRefresh = mergeRefresh(owner.pendingRefresh, ticketFor("full"));
+      }
+    }
+  };
+}
+
+/**
+ * Publish this read's frame, then its account-wide conversation list.
+ *
+ * `publishFrameFirst` names the read that wrote rows: that frame is visible
+ * without the conversation list, so its revision is published before the
+ * account-wide scan and the list follows as a later frame. `changed` still
+ * reports whether a paint is newly visible.
+ *
+ * `offLane` names the receive: the frame it just published is the whole of what
+ * the reader was waiting for, so the list is handed to the owner's detached slot
+ * and returned as `settled` instead of holding the lane. Every other caller
+ * still awaits the list here, because `changed` is what it reports.
+ */
+async function reload(owner: Owner, shouldPublish: () => boolean = () => true, skipUnchanged = false,
+  publishFrameFirst = false, offLane = false):
+  Promise<{ superseded: boolean; changed: boolean; settled?: Promise<void> }> {
+  const revision = ++owner.historyRevision;
+  assertOwner(owner);
+  // The rows are already durable and a revision is all a consumer needs to
+  // re-read the thread, so publish that frame now. The summary read below scans
+  // every conversation with bodies; the row a hint named must not wait on it.
+  let frame = false;
+  if (publishFrameFirst) {
+    if (revision !== owner.historyRevision || !shouldPublish()) return { superseded: true, changed: false };
+    // Only the revision moves: `localReady` still means "the conversation list
+    // has been read", so the first inbound row must not make an unread list look
+    // like an empty one.
+    publish({ ...snapshot, revision: snapshot.revision + 1 });
+    frame = true;
+  }
+  if (offLane) {
+    // This read wrote rows and their frame is published, so the lane is free:
+    // the list follows under the same revision fence instead of holding the next
+    // coalesced hint behind it.
+    return { superseded: false, changed: frame,
+      settled: handOffSummaries(owner, summariesOffLane(owner, revision, shouldPublish, skipUnchanged, frame)) };
+  }
+  return materialiseSummaries(owner, revision, shouldPublish, skipUnchanged, frame);
 }
 
 /**
@@ -592,20 +691,32 @@ async function receiveOnce(owner: Owner, request: ReceiveRequest): Promise<Recei
     // that wrote no row leaves an unchanged frame unpublished — the gate below
     // already covers it, and a second identical publication would make every
     // consumer re-read. A read that wrote rows publishes its frame before the
-    // account-wide summary read: the screen re-reads the thread on a new
-    // revision, and waiting for that scan is what made a hinted row wait behind
-    // every conversation in the account (and the gate claim a revision without
-    // it). The summary then lands as its own later frame.
-    const outcome = await reload(owner, live, !applied, applied);
+    // account-wide summary read and then hands that read off: the screen
+    // re-reads the thread on the new revision, and holding the lane for the scan
+    // is what made a hinted row wait behind every conversation in the account.
+    const outcome = await reload(owner, live, !applied, applied, applied);
     if (outcome.superseded || !live()) return receiveResult(request);
-    if (thread) publishThreadGate(owner, {
-      conversationId, mode: "ready", missing: 0, appliedRevision: snapshot.revision,
-    });
-    // Only a newly visible result counts as the hint's paint. A read that found
-    // the frame already published must not consume a waiting hint's sample; a
-    // read whose rows this frame now carries is exactly that paint.
-    if (outcome.changed || applied) markConversationPainted(conversationId);
-    return receiveResult(request, { gated: thread !== null, published: outcome.changed || applied });
+    const settle = () => {
+      if (!live()) return;
+      if (thread) publishThreadGate(owner, {
+        conversationId, mode: "ready", missing: 0, appliedRevision: snapshot.revision,
+      });
+      // Only a newly visible result counts as the hint's paint. A read that found
+      // the frame already published must not consume a waiting hint's sample; a
+      // read whose rows this frame now carries is exactly that paint — the frame
+      // is what put them on screen, not the list that follows it.
+      if (outcome.changed || applied) markConversationPainted(conversationId);
+    };
+    if (outcome.settled !== undefined) {
+      // The list this read still owes lands as its own later frame, so the gate
+      // names the revision that frame publishes and follows it here instead of
+      // on the lane. `gated` reports the read's coverage, not that the gate has
+      // already been published: a pass that must not act before the list exists
+      // awaits `settled`.
+      void outcome.settled.then(() => { settle(); }).catch(() => undefined);
+    } else settle();
+    return receiveResult(request, { gated: thread !== null, published: outcome.changed || applied,
+      settled: outcome.settled });
   } catch {
     // A read this operation could not complete is not its claim to report: the
     // ordinary pass still owns the gate, the error and the retry schedule.
@@ -890,8 +1001,10 @@ function closePlatformHandle(handle: PlatformMessagingHandle): Promise<void> {
 
 function closeOwner(owner: Owner): Promise<void> {
   // Nothing will read for this owner again, so every parked request is answered
-  // here instead of waiting for a follow-up that its drain will refuse.
+  // here instead of waiting for a follow-up that its drain will refuse. A parked
+  // summary would only scan a closed handle.
   abandonReceiveWaiters(owner);
+  owner.pendingSummary = null;
   owner.peers?.close();
   if (owner.retryTimer !== null) clearTimeout(owner.retryTimer);
   owner.retryTimer = null;
@@ -1112,6 +1225,11 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
             // let this pass finish, then ask for the authoritative full pass.
             owner.pendingRefresh = ticketFor("full");
           }
+          // The list this read handed off lands before the look, and not on the
+          // lane: an import the look yields arrives after whatever list is
+          // painted, so letting the look go first would paint a list the import
+          // never saw. Only this pass waits here — the rows are on screen.
+          if (received.settled) await received.settled;
           // Only now, with the rows and the ready gate that covers them already
           // published, is the peer layer asked. The hint is the first evidence
           // of the new row, so its settle-and-paint must never wait on a peer
@@ -1339,7 +1457,8 @@ export function setMessagingAccount(accountId: string | null, sessionId?: string
         { sessionId: nextSession, platform: handle.platform }),
         generation: ticket, refreshing: null, pendingRefresh: null, started: false,
         authorityVersion: 0, activeThread: null, repairEvidence: new Map(), receiving: null, pendingReceive: null,
-        leaseReceive: null, receiveWaiters: [], receiveSeq: 0, threadGateVersion: 0,
+        leaseReceive: null, receiveWaiters: [], receiveSeq: 0, summaryWork: null, pendingSummary: null,
+        threadGateVersion: 0,
         deferredAcks: [], restorations: new Map(), historyRevision: 0, threadCache: new Map(), retryTimer: null, retryAttempts: 0, detach: () => undefined };
       current = owner;
       // Scope belongs to this canonical owner. Native/browser signers remain in

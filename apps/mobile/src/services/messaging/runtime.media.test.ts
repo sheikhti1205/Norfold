@@ -2152,6 +2152,186 @@ describe("foreground fast path", () => {
     }
   });
   /**
+   * The lane is the frame, not the account-wide scan. A hinted read that wrote
+   * rows publishes them and hands its summary read off, so the next hint starts
+   * its own turn and paints its own row while that scan is still outstanding —
+   * the cadence is the turn, not the scan.
+   */
+  it("paints the next hinted turn while the previous summary scan is outstanding", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    // Retire the watch's pass (and anything it queued) so the hinted turns below
+    // are the only reads the request log can attribute to the lane.
+    await runtime.refreshMessaging(A);
+    const history = boundary.handles.at(-1)!.history;
+    const scanEntered = deferred(), releaseScan = deferred();
+    const list = history.listConversations.bind(history);
+    let held = false;
+    vi.spyOn(history, "listConversations").mockImplementation(async (...args) => {
+      const rows = await list(...args);
+      // The scan that already carries the hinted row is the list the first turn
+      // handed off; it stays outstanding until this test releases it, so nothing
+      // below can be its completion.
+      if (!held && rows.some((row) => row.conversationId === CONV && row.unreadCount > 0)) {
+        held = true; scanEntered.resolve(); await releaseScan.promise;
+      }
+      return rows;
+    });
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "First while scanning"));
+    const follows = () => requestLog.filter((entry) => entry === "CONVERSATION_FOLLOW").length;
+    requestLog.length = 0;
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7940) });
+      await scanEntered.promise;
+      const painted = runtime.getMessagingRuntimeSnapshot().revision;
+      const issued = follows();
+      headPosition = 2; headRevision = 3;
+      rangeMail.set(2, prefixBody(3, "Second while scanning"));
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7941) });
+      // A second turn, issued and painted while the first scan is still parked:
+      // its RPC and revision prove the turn, and the parked read proves the scan
+      // was not what ordered them.
+      await vi.waitFor(() => {
+        expect(follows()).toBe(issued + 1);
+        expect(runtime.getMessagingRuntimeSnapshot().revision).toBeGreaterThan(painted);
+      }, { timeout: 3000 });
+      expect((await history.listMessages(CONV)).map((message) => message.body))
+        .toEqual(expect.arrayContaining(["First while scanning", "Second while scanning"]));
+      releaseScan.resolve();
+      await vi.waitFor(() => expect(runtime.getMessagingRuntimeSnapshot().conversations
+        .find((row) => row.conversationId === CONV)?.unreadCount).toBe(2), { timeout: 3000 });
+      expect(runtime.getMessagingRuntimeSnapshot().threadSync?.mode).toBe("ready");
+    } finally {
+      releaseScan.resolve();
+      detach();
+    }
+  });
+  /**
+   * The supersede fence the on-lane read already had now covers the detached one.
+   * A scan that started before a newer frame must not publish the list it read,
+   * or the unread count would step back to a state that frame moved past.
+   */
+  it("refuses a summary scan that a newer frame superseded", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await runtime.refreshMessaging(A);
+    const history = boundary.handles.at(-1)!.history;
+    const scanEntered = deferred(), releaseScan = deferred();
+    const list = history.listConversations.bind(history);
+    let held = false;
+    vi.spyOn(history, "listConversations").mockImplementation(async (...args) => {
+      // Read the rows before parking: this is the list as it stood when the scan
+      // started, so publishing it after the newer frame would be stale.
+      const rows = await list(...args);
+      if (!held && rows.some((row) => row.conversationId === CONV && row.unreadCount > 0)) {
+        held = true; scanEntered.resolve(); await releaseScan.promise;
+      }
+      return rows;
+    });
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "First while scanning"));
+    const unread: number[] = [];
+    const stop = runtime.subscribeMessagingRuntime(() => {
+      const state = runtime.getMessagingRuntimeSnapshot();
+      unread.push(state.conversations.find((row) => row.conversationId === CONV)?.unreadCount ?? 0);
+    });
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7942) });
+      await scanEntered.promise;
+      // The frame carried the row without the list, so nothing has counted yet.
+      expect(unread).not.toContain(1);
+      // A newer frame than the scan captured, published while it is still parked.
+      await runtime.importMessagingSnapshot(A, { conversations: [{ id: CONV, lastSequence: 3, createdAt: 0, updatedAt: 0 }],
+        messages: [{ id: id(1601), conversationId: CONV, authorId: B, recipientId: A, messageType: "TEXT" as const,
+          body: "Imported behind the scan", serverEventId: id(1601), serverSequence: 3, unsentAt: null, createdAt: 0 }],
+        tombstones: [], deletedForMe: [], clears: [] });
+      const afterImport = runtime.getMessagingRuntimeSnapshot().revision;
+      expect(runtime.getMessagingRuntimeSnapshot().conversations
+        .find((row) => row.conversationId === CONV)?.unreadCount).toBe(2);
+      releaseScan.resolve();
+      // The read's ready gate publishes only after the parked scan resolves, so
+      // waiting for it proves the scan was given every chance to publish its
+      // stale list before this test looked.
+      await vi.waitFor(() => expect(runtime.getMessagingRuntimeSnapshot().threadSync)
+        .toMatchObject({ conversationId: CONV, mode: "ready", appliedRevision: afterImport }), { timeout: 3000 });
+      // The stale list never landed: nothing moved the frame past the import, and
+      // the count never passed through the 1 the parked scan had already read.
+      expect(runtime.getMessagingRuntimeSnapshot().revision).toBe(afterImport);
+      expect(unread).not.toContain(1);
+    } finally {
+      stop();
+      releaseScan.resolve();
+      detach();
+    }
+  });
+  /**
+   * Freeing the lane must not become a second read of the same conversation, nor
+   * a scan per painted turn: the turns that arrive while a summary runs replace
+   * each other in the one parked slot, so the account pays the scan that was
+   * already running plus at most one more, however long the burst.
+   */
+  it("replaces the parked summary instead of paying a scan per painted turn", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await runtime.refreshMessaging(A);
+    const history = boundary.handles.at(-1)!.history;
+    const scanEntered = deferred(), releaseScan = deferred();
+    const list = history.listConversations.bind(history);
+    let scans = 0, held = false, scanBase = 0;
+    vi.spyOn(history, "listConversations").mockImplementation(async (...args) => {
+      const rows = await list(...args);
+      scans++;
+      // Only the scan that already carries the first hinted row is parked; it is
+      // the one the later turns must not queue behind and must not duplicate.
+      if (!held && rows.some((row) => row.conversationId === CONV && row.unreadCount > 0)) {
+        held = true; scanBase = scans; scanEntered.resolve(); await releaseScan.promise;
+      }
+      return rows;
+    });
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "First while scanning"));
+    const follows = () => requestLog.filter((entry) => entry === "CONVERSATION_FOLLOW").length;
+    requestLog.length = 0;
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7943) });
+      await scanEntered.promise;
+      const issued = follows();
+      const before = runtime.getMessagingRuntimeSnapshot().revision;
+      headPosition = 2; headRevision = 3;
+      rangeMail.set(2, prefixBody(3, "Second while scanning"));
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7944) });
+      await vi.waitFor(() => {
+        expect(follows()).toBe(issued + 1);
+        expect(runtime.getMessagingRuntimeSnapshot().revision).toBeGreaterThan(before);
+      }, { timeout: 3000 });
+      headPosition = 3; headRevision = 4;
+      rangeMail.set(3, prefixBody(4, "Third while scanning"));
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7945) });
+      await vi.waitFor(() => expect(follows()).toBe(issued + 2), { timeout: 3000 });
+      // Three turns painted, no further scan: the two newer requests replaced
+      // each other in the parked slot rather than queueing behind the running one.
+      expect(scans).toBe(scanBase);
+      expect((await history.listMessages(CONV)).map((message) => message.body))
+        .toEqual(expect.arrayContaining(["First while scanning", "Second while scanning", "Third while scanning"]));
+      releaseScan.resolve();
+      await vi.waitFor(() => expect(runtime.getMessagingRuntimeSnapshot().conversations
+        .find((row) => row.conversationId === CONV)?.unreadCount).toBe(3), { timeout: 3000 });
+    } finally {
+      releaseScan.resolve();
+      detach();
+    }
+  });
+  /**
    * Media work is a write lane, so a pass that claimed an upload has not settled
    * the summaries: the receive's own scan ran before the upload. Only a pass
    * that re-reads them afterwards can publish what the media write made visible.
