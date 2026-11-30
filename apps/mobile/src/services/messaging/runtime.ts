@@ -1863,7 +1863,9 @@ export async function fetchMessagingReceiptView(accountId: string, conversationI
   assertOwner(owner);
   if (signal.aborted || snapshot.currentProjections !== projections || snapshot.status !== "ready") throw new Error("Receipt context changed");
   if (value.readIds.length) {
-    await owner.handle.history.saveMessageReadFact(conversationId, value.readIds, "readByPeer");
+    // The returned ids reduce to one conversation watermark inside history, so a
+    // receipt round no longer writes one fact row per message.
+    await owner.handle.history.markPeerReadThrough(conversationId, value.readIds);
     assertOwner(owner);
     await reload(owner);
   }
@@ -1876,13 +1878,15 @@ export async function observeMessagingReceipt(accountId: string, conversationId:
   assertOwner(owner);
   if (signal.aborted || snapshot.currentProjections !== projections || snapshot.status !== "ready") throw new Error("Receipt context changed");
   if (value) {
-    const messages = await owner.handle.history.listMessages(conversationId);
-    const boundary = messages.find(message => message.id === messageId)?.server?.sequence;
+    // The observation is one watermark position, so there is no transcript scan
+    // and no per-message write: the observed message itself supplies the
+    // boundary, and every known inbound message below it reads as observed.
+    const observed = await owner.handle.history.getMessage(uuid(messageId));
+    const boundary = observed && observed.conversationId === uuid(conversationId)
+      && observed.authorId !== uuid(accountId) && observed.recipientId === uuid(accountId)
+      && observed.unsentAt === undefined ? observed.server?.sequence : undefined;
     if (boundary !== undefined) {
-      // The accepted observation is a watermark. Older known inbound messages
-      // need not be re-observed on every scroll or refresh.
-      await owner.handle.history.saveMessageReadFact(conversationId, messages.filter(message => message.recipientId === accountId
-        && message.unsentAt === undefined && message.server && message.server.sequence <= boundary).map(message => message.id), "receiptObserved");
+      await owner.handle.history.markReceiptObservedThrough(conversationId, boundary);
       assertOwner(owner);
       await reload(owner);
     }

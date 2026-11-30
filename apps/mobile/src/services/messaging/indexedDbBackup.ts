@@ -2,7 +2,7 @@
 import { BackupError } from "./backup";
 import { conversationPeer, type LocalConversationState } from "./conversationIndex";
 import type { HistorySnapshot, MediaAttachment, MessagingScope, SnapshotAttachment,
-  SnapshotConversation, StoredHumanMessage } from "./history";
+  SnapshotConversation, SnapshotMessage, StoredHumanMessage } from "./history";
 import { sameMediaIdentity } from "./media";
 import { compatibleMessageType, sameMessagePayload } from "./validation";
 import { mergeReadFacts } from "./readFacts";
@@ -15,6 +15,13 @@ export interface PortableMessage extends StoredHumanMessage {
 export interface PortableConversation extends Omit<LocalConversationState, "peerId"> {
   peerId?: string;
   snapshot?: SnapshotConversation;
+  /**
+   * Conversation-level read watermarks: one record per conversation, never one
+   * fact per message. `readThrough` already carries local reading; these carry
+   * the peer's proven read position and this device's observed inbound position.
+   */
+  peerReadThrough?: number;
+  receiptObservedThrough?: number;
 }
 export interface PortableErasure {
   kind: "UNSEND" | "DELETE_FOR_ME";
@@ -49,7 +56,7 @@ export function erasureMatches(state: PortableErasure, message: Pick<StoredHuman
 }
 
 export function exportPortable(view: PortableView, accountId?: string): HistorySnapshot {
-  const readThrough = new Map(view.conversations.map(state => [state.conversationId, state.readThrough]));
+  const states = new Map(view.conversations.map(state => [state.conversationId, state]));
   const conversations = new Map(view.conversations.map((state) => [state.conversationId, {
     id: state.conversationId, lastSequence: state.snapshot?.lastSequence ?? 0,
     createdAt: state.snapshot?.createdAt ?? 0, updatedAt: Math.max(state.updatedAt, state.snapshot?.updatedAt ?? 0),
@@ -57,6 +64,28 @@ export function exportPortable(view: PortableView, accountId?: string): HistoryS
   const deleted = new Set(view.deletions.map((row) => row.messageId));
   const clears = new Map(view.clears.map((row) => [row.conversationId, row.throughSequence]));
   const unsends = new Map(view.unsends.map((row) => [row.messageId, row]));
+  // Read facts are derived from the conversation's three watermarks, exactly as
+  // the live reads derive them; a stored flag is a true-only union so history
+  // written before the watermarks existed (or restored by a snapshot) survives.
+  // The peer floor applies the reply rule to history stored before the watermark
+  // existed: an earlier reply proves own messages seen.
+  const peerFloors = new Map<string, number>();
+  if (accountId !== undefined) {
+    for (const row of view.messages) {
+      if (!row.server || row.authorId === accountId) continue;
+      peerFloors.set(row.conversationId, Math.max(peerFloors.get(row.conversationId) ?? 0, row.server.sequence));
+    }
+  }
+  const derived = (row: StoredHumanMessage, sequence: number) => {
+    const state = states.get(row.conversationId);
+    if (!state || accountId === undefined) return undefined;
+    return {
+      ...(row.authorId === accountId && sequence <= Math.max(state.peerReadThrough ?? 0, peerFloors.get(row.conversationId) ?? 0)
+        ? { readByPeer: true } : {}),
+      ...(row.recipientId === accountId && sequence <= state.readThrough ? { readLocally: true } : {}),
+      ...(row.recipientId === accountId && sequence <= (state.receiptObservedThrough ?? 0) ? { receiptObserved: true } : {}),
+    };
+  };
   const messages = view.messages.filter((row) => row.server).map((row) => {
     const server = row.server!;
     const prior = conversations.get(row.conversationId) ?? { id: row.conversationId, lastSequence: 0, createdAt: 0, updatedAt: 0 };
@@ -71,8 +100,7 @@ export function exportPortable(view: PortableView, accountId?: string): HistoryS
       replyToId: suppressed ? null : row.replyToId ?? null,
       location: suppressed ? null : row.location ? { ...row.location } : null,
       messageType: row.messageType ?? null, serverEventId: server.eventId, serverSequence: server.sequence,
-      ...mergeReadFacts(row, row.recipientId === accountId && server.sequence <= (readThrough.get(row.conversationId) ?? 0)
-        ? { readLocally: true } : undefined), unsentAt,
+      ...mergeReadFacts(row, derived(row, server.sequence)), unsentAt,
       createdAt: row.snapshotCreatedAt ?? row.createdAt ?? 0 };
   }).sort((a, b) => a.conversationId.localeCompare(b.conversationId) || a.serverSequence - b.serverSequence || a.id.localeCompare(b.id));
   // A suppressed message does not carry its media into a backup: the bubble is
@@ -180,6 +208,43 @@ export function mergePortable(view: PortableView, incoming: HistorySnapshot, sco
       ...(unsentAt !== undefined ? { unsentAt } : {}), ...(row.body === null ? { snapshotSuppressed: true as const } : {}),
       createdAt: resolvedTime, snapshotCreatedAt: resolvedTime });
     eventOwners.set(row.serverEventId, row.id); sequenceOwners.set(sequenceKey, row.id);
+  }
+  // A snapshot carries facts per message; the live adapters keep watermarks. A
+  // peer read reduces to its maximum: a receipt or a later reply proves the whole
+  // prefix before it. An observation does not — a sparse snapshot holding only
+  // seq 10 observed says nothing about 1..9 — so the observation watermark is
+  // the longest contiguous prefix the snapshot actually carries, stopping at the
+  // first position it lacks. Each observed message already keeps its own record
+  // flag above (`mergeReadFacts`), so no tick is lost by the cap.
+  const peerRead = new Map<string, number>(), positions = new Map<string, Map<number, SnapshotMessage>>();
+  for (const row of incoming.messages) {
+    if (row.readByPeer) {
+      peerRead.set(row.conversationId, Math.max(peerRead.get(row.conversationId) ?? 0, row.serverSequence));
+    }
+    let bySequence = positions.get(row.conversationId);
+    if (!bySequence) positions.set(row.conversationId, bySequence = new Map());
+    bySequence.set(row.serverSequence, row);
+  }
+  for (const [conversationId, sequence] of peerRead) {
+    const state: PortableConversation = ensure(conversationId);
+    state.peerReadThrough = Math.max(state.peerReadThrough ?? 0, sequence);
+  }
+  for (const [conversationId, bySequence] of positions) {
+    // One pass, not a spread: a long conversation must not overflow the argument limit.
+    let limit = 0;
+    for (const sequence of bySequence.keys()) if (sequence > limit) limit = sequence;
+    let through = 0;
+    for (let sequence = 1; sequence <= limit; sequence += 1) {
+      const message = bySequence.get(sequence);
+      if (!message) break;
+      // An own message occupies the sequence but is not what bit 4 describes.
+      if (message.recipientId !== scope.accountId) { through = sequence; continue; }
+      if (!message.receiptObserved) break;
+      through = sequence;
+    }
+    if (through === 0) continue;
+    const state: PortableConversation = ensure(conversationId);
+    state.receiptObservedThrough = Math.max(state.receiptObservedThrough ?? 0, through);
   }
   // Attachments follow their parent: only a message that survives every
   // suppression may bring a row back. The metadata is immutable; a disagreement

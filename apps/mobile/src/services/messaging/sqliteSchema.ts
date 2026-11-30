@@ -166,6 +166,10 @@ export const MESSAGING_SQLITE_SCHEMA = [
     on messages(server_event_id) where server_event_id is not null`,
   `create index if not exists ix_messages_conversation
     on messages(conversation_id, server_sequence)`,
+  // Covers the reply rule in MESSAGE_COLUMNS: the peer's highest position for a
+  // conversation is one index seek instead of a scan that dereferences each row.
+  `create index if not exists ix_messages_conversation_author
+    on messages(conversation_id, author_id, server_sequence)`,
   // v8 retains the enqueue-time boundary; only pre-v8 rows may have a NULL epoch,
   // which the server refuses rather than guessing a new relationship boundary.
   // v15 adds `accepted`: this device saw the server accept the id, and only the
@@ -274,16 +278,80 @@ export const MESSAGING_SQLITE_SCHEMA = [
     on media_attachments(message_id)`,
 ] as const;
 
-const MESSAGE_COLUMNS = `m.id as id, m.conversation_id as conversationId,
+/**
+ * Conversation-level read watermarks, one `messaging_meta` row per conversation
+ * and per fact. A receipt round writes one of these instead of one row per
+ * message, so the read-fact cost never grows with message count.
+ */
+export const PEER_READ_THROUGH_PREFIX = "peer_read_through:";
+export const RECEIPT_OBSERVED_THROUGH_PREFIX = "receipt_observed_through:";
+/** Per-message fact rows carried by a restored snapshot; never written in traffic. */
+export const READ_FACT_PREFIX = "read_facts:";
+
+/**
+ * Every message column except the derived read facts. A snapshot identity probe
+ * (`getSnapshotMessage`) reads only these: deriving a fact there would run the
+ * watermark and reply lookups once per imported message for a value nobody reads.
+ */
+const MESSAGE_FIELDS = `m.id as id, m.conversation_id as conversationId,
   m.author_id as authorId, m.recipient_id as recipientId, m.body as body, m.message_type as messageType,
   m.context_report_id as contextReportId, m.reply_to_id as replyToId,
   m.location_lat as locationLat, m.location_lng as locationLng,
   m.location_accuracy_m as locationAccuracy,
-  m.server_event_id as eventId, m.server_sequence as sequence, m.unsent_at as unsentAt, m.created_at as createdAt,
-  (coalesce((select cast(value as integer) from messaging_meta where key = 'read_facts:' || m.id), 0)
+  m.server_event_id as eventId, m.server_sequence as sequence, m.unsent_at as unsentAt, m.created_at as createdAt`;
+
+/**
+ * All three read facts are derived here, in one query, from watermarks and the
+ * messages themselves:
+ *
+ *  - bit 1 `readByPeer`: a reply always proves earlier own messages seen, and a
+ *    receipt RPC can prove read up to one own position. Both are unioned. The
+ *    reply is one `max()` over the peer's positions rather than a correlated
+ *    `exists`: `check (author_id <> recipient_id)` on the table plus the
+ *    adapter's immutable one-peer-per-conversation binding mean the only other
+ *    author this conversation can hold is `m.recipient_id`. When the peer has no
+ *    positioned message the maximum is NULL, the comparison is NULL, and the
+ *    clause is false — the correct "no reply yet" answer. The subquery is served
+ *    by `ix_messages_conversation_author` as a single seek.
+ *  - bit 2 `readLocally`: the existing local read-through cursor.
+ *  - bit 4 `receiptObserved`: the one observed inbound position this device has
+ *    acknowledged, so an older known inbound message is not re-observed.
+ *
+ * A `messaging_meta` row named `read_facts:<id>` is still unioned: a build that
+ * predates these watermarks wrote one such row per message, and a restored
+ * snapshot carries per-message local-read and observation state that no prefix
+ * watermark can restate without also claiming messages this device has never
+ * seen. Facts are true-only, so keeping the union never invents or retracts a
+ * tick. Traffic writes none of these rows; only a restore does.
+ */
+const MESSAGE_FACTS = `(coalesce((select cast(value as integer) from messaging_meta where key = '${READ_FACT_PREFIX}' || m.id), 0)
+    | case when m.author_id = (select value from messaging_meta where key = 'account_id')
+      and (m.server_sequence <= coalesce((select cast(value as integer) from messaging_meta
+          where key = '${PEER_READ_THROUGH_PREFIX}' || m.conversation_id), 0)
+        or m.server_sequence < (select max(p.server_sequence) from messages p
+          where p.conversation_id = m.conversation_id and p.author_id = m.recipient_id))
+      then 1 else 0 end
     | case when m.recipient_id = (select value from messaging_meta where key = 'account_id')
       and m.server_sequence <= coalesce((select read_through from conversation_state where conversation_id = m.conversation_id), 0)
-      then 2 else 0 end) as readFacts`;
+      then 2 else 0 end
+    | case when m.recipient_id = (select value from messaging_meta where key = 'account_id')
+      and m.server_sequence <= coalesce((select cast(value as integer) from messaging_meta
+          where key = '${RECEIPT_OBSERVED_THROUGH_PREFIX}' || m.conversation_id), 0)
+      then 4 else 0 end) as readFacts`;
+
+const MESSAGE_COLUMNS = `${MESSAGE_FIELDS}, ${MESSAGE_FACTS}`;
+
+/**
+ * The participant/visibility rule a peer-read proof must satisfy: this account
+ * authored the message, it is accepted, and it is still visible here. The
+ * validation query and the watermark write interpolate the same expression, so
+ * the position written is always computed over exactly the ids that validated.
+ */
+const PEER_READ_SCOPE = `m.conversation_id = ? and m.id in (/*ids*/) and m.author_id = ?
+      and m.server_sequence is not null and m.unsent_at is null
+      and not exists (select 1 from deleted_for_me d where d.message_id = m.id)
+      and m.server_sequence > coalesce((select c.through_sequence from conversation_cleared c
+        where c.conversation_id = m.conversation_id), 0)`;
 
 const MEDIA_COLUMNS = `a.id as id, a.message_id as messageId, a.direction as direction,
   a.sha256 as sha256, a.mime as mime, a.byte_size as byteSize, a.width as width,
@@ -339,6 +407,29 @@ export const MESSAGING_SQLITE_STATEMENTS = {
   cacheConversation: `update conversation_state set projection_json = ?, observed_at = ? where conversation_id = ?`,
   markConversationRead: `update conversation_state set read_through = max(read_through, ?) where conversation_id = ?`,
   maxConversationSequence: `select coalesce(max(server_sequence), 0) as sequence from messages where conversation_id = ?`,
+  /**
+   * Validation and reduction in one read: how many of the ids a receipt round
+   * returned are this account's own visible accepted messages, and the highest
+   * position among them. A batch partly invalidated by another device still
+   * writes the covered position instead of discarding every id.
+   */
+  peerReadScope: `select count(*) as covered, coalesce(max(m.server_sequence), 0) as through
+    from messages m where ${PEER_READ_SCOPE}`,
+  /** The covered peer-read position; monotonic, one meta row per conversation. */
+  mergePeerReadThrough: `insert into messaging_meta (key, value) values ('${PEER_READ_THROUGH_PREFIX}' || ?, ?)
+    on conflict(key) do update set value = cast(max(cast(messaging_meta.value as integer),
+      cast(excluded.value as integer)) as text)`,
+  /** The one observed inbound position; monotonic, one meta row per conversation. */
+  mergeReceiptObservedThrough: `insert into messaging_meta (key, value) values ('${RECEIPT_OBSERVED_THROUGH_PREFIX}' || ?, ?)
+    on conflict(key) do update set value = cast(max(cast(messaging_meta.value as integer),
+      cast(excluded.value as integer)) as text)`,
+  /** Restore-only: union a snapshot's per-message facts into that message's row. */
+  mergeSnapshotReadFact: `insert into messaging_meta (key, value) values ('${READ_FACT_PREFIX}' || ?, ?)
+    on conflict(key) do update set value = cast(cast(messaging_meta.value as integer) | cast(excluded.value as integer) as text)`,
+  /** Monotonic meta write, used when a snapshot is replayed into this device. */
+  mergeMetaMax: `insert into messaging_meta (key, value) values (?, ?)
+    on conflict(key) do update set value = cast(max(cast(messaging_meta.value as integer),
+      cast(excluded.value as integer)) as text)`,
   /** Internal identity lookup: ignores personal visibility. */
   getMessage: `select ${MESSAGE_COLUMNS} from messages m where m.id = ?`,
   /** Consumer read: honours delete-for-me and clear-through. */
@@ -558,11 +649,13 @@ export const MESSAGING_SQLITE_STATEMENTS = {
       server_sequence, created_at, unsent_at from messages)`,
   dropMessages: `drop table messages`,
   renameMessagesV5: `alter table messages_v5 rename to messages`,
-  // Indexes are dropped with their table, so both are recreated by name.
+  // Indexes are dropped with their table, so all three are recreated by name.
   recreateMessagesEventIndex: `create unique index if not exists ux_messages_event
     on messages(server_event_id) where server_event_id is not null`,
   recreateMessagesConversationIndex: `create index if not exists ix_messages_conversation
     on messages(conversation_id, server_sequence)`,
+  recreateMessagesConversationAuthorIndex: `create index if not exists ix_messages_conversation_author
+    on messages(conversation_id, author_id, server_sequence)`,
   /** Foreign keys are off during the rebuild, so integrity is proven afterwards. */
   foreignKeyCheck: `pragma foreign_key_check`,
 
@@ -640,8 +733,7 @@ export const MESSAGING_SQLITE_STATEMENTS = {
     set last_sequence = max(last_sequence, ?), updated_at = max(updated_at, ?),
       created_at = min(created_at, ?) where id = ?`,
   getConversationCreated: `select created_at as createdAt from conversations where id = ?`,
-  getSnapshotMessage: `select ${MESSAGE_COLUMNS}, m.created_at as createdAt
-    from messages m where m.id = ?`,
+  getSnapshotMessage: `select ${MESSAGE_FIELDS} from messages m where m.id = ?`,
   /** One unsend is one event: the message adopts the tombstone's stamp if it has none. */
   setMessageUnsentAt: `update messages set unsent_at = ?
     where id = ? and unsent_at is null`,

@@ -12,11 +12,11 @@
  */
 import type {
   HistorySnapshot, HumanMessage, ImportReport, MailboxEnvelope, MediaAttachment, MediaBytesPort,
-  MessagingHistory, MessagingScope, OutboxEntry, OutgoingAttempt, PersistenceReceipt, StoredHumanMessage,
-  SubmitClaim, UnsentHold,
+  MessagingHistory, MessagingScope, OutboxEntry, OutgoingAttempt, PersistenceReceipt, SnapshotMessage,
+  StoredHumanMessage, SubmitClaim, UnsentHold,
 } from "./history";
 import { MediaParentUnavailableError, OUTBOX_PARKED, UNSENT_HOLD_MS } from "./history";
-import { assertReadFact, readFactsFromMask, readFactsMask } from "./readFacts";
+import { readFactsFromMask, readFactsMask } from "./readFacts";
 import { BackupError, normaliseSnapshot, validateSnapshot } from "./backup";
 import {
   MESSAGES_V5_BODY_CHECK,
@@ -28,6 +28,8 @@ import {
   MESSAGING_SQLITE_SCHEMA,
   MESSAGING_SQLITE_SCHEMA_VERSION,
   MESSAGING_SQLITE_STATEMENTS as S,
+  PEER_READ_THROUGH_PREFIX,
+  RECEIPT_OBSERVED_THROUGH_PREFIX,
 } from "./sqliteSchema";
 import {
   conversationPeer, copyConversationProjection, isProjectionFormatUpgrade, nonnegativeSequence, summarizeConversations,
@@ -212,7 +214,7 @@ function toStored(row: MessageRow): StoredHumanMessage {
 }
 
 /** Immutable identity fields. Body is checked separately because unsend erases it. */
-function sameIdentity(row: MessageRow, message: HumanMessage): boolean {
+function sameIdentity(row: Omit<MessageRow, "readFacts">, message: HumanMessage): boolean {
   const rowLocation = row.locationLat !== null && row.locationLng !== null
     ? { lat: row.locationLat, lng: row.locationLng, accuracy: row.locationAccuracy } : null;
   const messageLocation = message.location ?? null;
@@ -351,6 +353,7 @@ export async function openSqliteMessagingHistory(
         await restoreDependents();
         await driver.exec(S.recreateMessagesEventIndex);
         await driver.exec(S.recreateMessagesConversationIndex);
+        await driver.exec(S.recreateMessagesConversationAuthorIndex);
         if ((await driver.all(S.foreignKeyCheck)).length > 0) {
           throw new Error("Messaging v5 rebuild broke referential integrity");
         }
@@ -452,6 +455,7 @@ export async function openSqliteMessagingHistory(
         await restoreDependents();
         await driver.exec(S.recreateMessagesEventIndex);
         await driver.exec(S.recreateMessagesConversationIndex);
+        await driver.exec(S.recreateMessagesConversationAuthorIndex);
         if ((await driver.all(S.foreignKeyCheck)).length > 0) {
           throw new Error("Messaging v9 rebuild broke referential integrity");
         }
@@ -488,6 +492,7 @@ export async function openSqliteMessagingHistory(
       await restoreDependents();
       await driver.exec(S.recreateMessagesEventIndex);
       await driver.exec(S.recreateMessagesConversationIndex);
+      await driver.exec(S.recreateMessagesConversationAuthorIndex);
       if ((await driver.all(S.foreignKeyCheck)).length > 0) {
         throw new Error("Messaging v11 rebuild broke referential integrity");
       }
@@ -872,32 +877,45 @@ export async function openSqliteMessagingHistory(
       const pair = (await driver.all<{ authorId: string; recipientId: string }>(S.getConversationParticipants, [id]))[0];
       if (pair) await ensureConversationState(id, conversationPeer(scope, pair));
       await driver.run(S.markConversationRead, [through, id]);
-      for (const row of await driver.all<MessageRow>(S.listMessages, [id])) {
-        if (row.recipientId === scope.accountId && row.sequence !== null && row.sequence <= through) {
-          await mergeMessageReadFacts(row.id, row.readFacts | 2);
-        }
-      }
     });
   }
 
-  async function mergeMessageReadFacts(id: string, mask: number): Promise<void> {
-    if (!mask) return;
-    const key = `read_facts:${id}`;
-    const prior = (await driver.all<{ value: string }>(S.getMeta, [key]))[0];
-    const merged = Number(prior?.value ?? 0) | mask;
-    if (merged !== Number(prior?.value ?? 0)) await driver.run(S.setMeta, [key, String(merged)]);
+  /**
+   * The peer-read watermark for one receipt round: one `messaging_meta` row for
+   * the conversation, however many ids the RPC returned. Ids are reduced as a
+   * batch, so an id another device erased during the round trip no longer
+   * discards the ids that are still valid; only a batch with no valid id at all
+   * is refused, exactly as the per-message write refused a wrong-direction one.
+   */
+  async function markPeerReadThrough(conversationId: string, messageIds: readonly string[]): Promise<void> {
+    await assertOpen();
+    const id = uuid(conversationId);
+    const ids = [...new Set(messageIds.map(uuid))];
+    if (ids.length === 0) return;
+    const placeholders = ids.map(() => "?").join(",");
+    await transaction(async () => {
+      const covered = (await driver.all<{ covered: number; through: number }>(
+        S.peerReadScope.replace("/*ids*/", placeholders), [id, ...ids, scope.accountId]))[0];
+      if (!covered || covered.covered === 0) throw new Error("Invalid message read fact");
+      await driver.run(S.mergePeerReadThrough, [id, String(covered.through)]);
+    });
   }
 
-  async function saveMessageReadFact(conversationId: string, messageIds: string[], fact: "readByPeer" | "receiptObserved"): Promise<void> {
-    await assertOpen(); uuid(conversationId); messageIds.forEach(uuid);
-    if (fact !== "readByPeer" && fact !== "receiptObserved") throw new Error("Invalid message read fact");
+  /**
+   * The observed inbound position: the single write that replaces the old
+   * per-message `receiptObserved` fan-out. Refuses a boundary the local history
+   * does not contain, so a watermark can never claim messages this device lacks.
+   * Zero means "nothing observed" and succeeds as a no-op, matching web.
+   */
+  async function markReceiptObservedThrough(conversationId: string, throughSequence: number): Promise<void> {
+    await assertOpen();
+    const id = uuid(conversationId);
+    const through = nonnegativeSequence(throughSequence);
+    if (through === 0) return;
     await transaction(async () => {
-      for (const id of messageIds) {
-        const row = (await driver.all<MessageRow>(S.getVisibleMessage, [id]))[0];
-        const message = row ? toStored(row) : null;
-        assertReadFact(scope, conversationId, message, fact);
-        await mergeMessageReadFacts(id, readFactsMask({ [fact]: true }));
-      }
+      const highest = (await driver.all<{ sequence: number }>(S.maxConversationSequence, [id]))[0]?.sequence ?? 0;
+      if (through > highest) throw new Error("Cannot read beyond local history");
+      await driver.run(S.mergeReceiptObservedThrough, [id, through]);
     });
   }
 
@@ -1561,7 +1579,7 @@ export async function openSqliteMessagingHistory(
       for (const tombstone of incoming.tombstones) {
         const claimed = incomingMessages.get(tombstone.messageId);
         if (claimed) assertSnapshotTombstone(tombstone, claimed);
-        const localMessage = (await driver.all<MessageRow>(
+        const localMessage = (await driver.all<Omit<MessageRow, "readFacts">>(
           S.getSnapshotMessage, [tombstone.messageId],
         ))[0];
         if (localMessage) {
@@ -1619,6 +1637,49 @@ export async function openSqliteMessagingHistory(
         report.clears += 1;
       }
 
+      // This device derives the read facts from conversation watermarks, but a
+      // portable snapshot carries them per message. A peer read is safe to reduce
+      // to its maximum: a receipt or a later reply proves the whole prefix before
+      // it. An observation is not — a sparse snapshot that holds only seq 10
+      // observed says nothing about 1..9 — so the observation watermark is the
+      // longest contiguous prefix the snapshot actually carries (stopping at the
+      // first position it does not hold), and each observed message keeps its own
+      // fact on its restore-only row below. `validateSnapshot` already proved the
+      // direction of every fact.
+      const peerRead = new Map<string, number>();
+      const positions = new Map<string, Map<number, SnapshotMessage>>();
+      for (const message of incoming.messages) {
+        if (message.readByPeer) {
+          peerRead.set(message.conversationId,
+            Math.max(peerRead.get(message.conversationId) ?? 0, message.serverSequence));
+        }
+        let bySequence = positions.get(message.conversationId);
+        if (!bySequence) positions.set(message.conversationId, bySequence = new Map());
+        bySequence.set(message.serverSequence, message);
+      }
+      const observed = new Map<string, number>();
+      for (const [conversationId, bySequence] of positions) {
+        // One pass, not a spread: a long conversation must not overflow the argument limit.
+        let limit = 0;
+        for (const sequence of bySequence.keys()) if (sequence > limit) limit = sequence;
+        let through = 0;
+        for (let sequence = 1; sequence <= limit; sequence += 1) {
+          const message = bySequence.get(sequence);
+          if (!message) break;
+          // An own message occupies the sequence but is not what bit 4 describes.
+          if (message.recipientId !== scope.accountId) { through = sequence; continue; }
+          if (!message.receiptObserved) break;
+          through = sequence;
+        }
+        if (through > 0) observed.set(conversationId, through);
+      }
+      for (const [conversationId, sequence] of peerRead) {
+        await driver.run(S.mergeMetaMax, [PEER_READ_THROUGH_PREFIX + conversationId, String(sequence)]);
+      }
+      for (const [conversationId, sequence] of observed) {
+        await driver.run(S.mergeMetaMax, [RECEIPT_OBSERVED_THROUGH_PREFIX + conversationId, String(sequence)]);
+      }
+
       for (const message of incoming.messages) {
         const localTombstone = await tombstoneRow(message.id);
         if (localTombstone) {
@@ -1631,7 +1692,7 @@ export async function openSqliteMessagingHistory(
         // that never carried the time adopts it rather than leaving the two rows
         // describing different events.
         const unsentAt = message.unsentAt ?? localTombstone?.unsentAt ?? null;
-        const existing = (await driver.all<MessageRow & { createdAt: number }>(
+        const existing = (await driver.all<Omit<MessageRow, "readFacts"> & { createdAt: number }>(
           S.getSnapshotMessage, [message.id],
         ))[0];
         const createdAt = message.createdAt ?? 0;
@@ -1686,7 +1747,14 @@ export async function openSqliteMessagingHistory(
             message.location?.accuracy ?? null,
           ]);
         }
-        await mergeMessageReadFacts(message.id, readFactsMask(message));
+        // A restored message keeps the facts a prefix watermark cannot restate:
+        // its own local read and its own observation. Both are true-only, bound
+        // to this exact message, and written only by a restore.
+        const restoredFacts = readFactsMask({
+          ...(message.readLocally ? { readLocally: true as const } : {}),
+          ...(message.receiptObserved ? { receiptObserved: true as const } : {}),
+        });
+        if (restoredFacts) await driver.run(S.mergeSnapshotReadFact, [message.id, String(restoredFacts)]);
         report.messages += 1;
       }
 
@@ -2090,7 +2158,9 @@ export async function openSqliteMessagingHistory(
     listMessages: serial(listMessages), listOutbox: serial(listOutbox),
     listConversations: serial(listConversations), getConversationEpoch: serial(getConversationEpoch),
     cacheConversation: serial(cacheConversation),
-    markConversationRead: serial(markConversationRead), saveMessageReadFact: serial(saveMessageReadFact),
+    markConversationRead: serial(markConversationRead),
+    markPeerReadThrough: serial(markPeerReadThrough),
+    markReceiptObservedThrough: serial(markReceiptObservedThrough),
     getStateCursor: serial(getStateCursor), applyStateChange: serial(applyStateChange),
     getUnsentHold: serial(getUnsentHold), listUnsentHolds: serial(listUnsentHolds),
     deleteUnsentHold: serial(deleteUnsentHold), purgeUnsentHolds: serial(purgeUnsentHolds),

@@ -14,7 +14,7 @@ import {
 } from "./conversationIndex";
 import { copyStateEnvelope, statePeer, type MessageStateChange, type StateChangeEnvelope, type StateCursor } from "./stateChanges";
 import { BackupError, normaliseSnapshot, validateSnapshot } from "./backup";
-import { assertReadFact } from "./readFacts";
+import { assertReadFact, mergeReadFacts } from "./readFacts";
 import { copyConversationHead, copyConversationProgress, copyConversationUnavailable, validateCheckpointCommit, type ConversationHead, type ConversationProgress, type ConversationUnavailable } from "./conversationHead";
 import { erasureMatches, exportPortable, mergePortable, type PortableConversation, type PortableErasure,
   type PortableMessage, type PortableView } from "./indexedDbBackup";
@@ -156,7 +156,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
   function updateConversation(
     tx: IDBTransaction, guard: (callback: () => void) => () => void,
     conversationId: string, peerId: string,
-    change: (state: LocalConversationState) => LocalConversationState,
+    change: (state: PortableConversation) => PortableConversation,
   ) {
     if (peerId === scope.accountId) throw new Error("Conversation peer scope mismatch");
     const store = tx.objectStore("conversations");
@@ -213,6 +213,53 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
         }));
     });
     deletions.onsuccess = complete; clears.onsuccess = complete;
+  }
+
+  /**
+   * Facts are derived, never written per message: a conversation keeps three
+   * watermarks and each message inherits them. A stored flag is unioned in
+   * (true-only), so a row written by a build that materialised facts, or restored
+   * by a snapshot, never retracts a tick.
+   *
+   * `peerFloor` is the highest peer-authored sequence the caller already loaded
+   * for this conversation: an earlier reply proves own messages seen, which keeps
+   * the derivation true for history stored before the watermark existed and
+   * matches the native adapter's reply query without another read.
+   */
+  function withReadFacts(message: StoredHumanMessage, state: PortableConversation | undefined,
+    peerFloor = 0): StoredHumanMessage {
+    const sequence = message.server?.sequence;
+    if (state === undefined || sequence === undefined) return message;
+    return { ...message, ...mergeReadFacts(message, {
+      ...(message.authorId === scope.accountId && sequence <= Math.max(state.peerReadThrough ?? 0, peerFloor)
+        ? { readByPeer: true } : {}),
+      ...(message.recipientId === scope.accountId && sequence <= state.readThrough
+        ? { readLocally: true } : {}),
+      ...(message.recipientId === scope.accountId && sequence <= (state.receiptObservedThrough ?? 0)
+        ? { receiptObserved: true } : {}),
+    }) };
+  }
+
+  /** Highest positioned message the peer authored, per conversation. */
+  function peerFloors(messages: StoredHumanMessage[]): Map<string, number> {
+    const floors = new Map<string, number>();
+    for (const message of messages) {
+      if (message.authorId === scope.accountId || !message.server) continue;
+      floors.set(message.conversationId,
+        Math.max(floors.get(message.conversationId) ?? 0, message.server.sequence));
+    }
+    return floors;
+  }
+
+  /**
+   * The shared participant rule as a predicate: an id that fails it (another
+   * direction, another conversation, unsent) is skipped by a batch rather than
+   * aborting it. Visibility was already applied by `visibleMessages`.
+   */
+  function peerReadProof(conversationId: string, message: StoredHumanMessage | undefined):
+    message is StoredHumanMessage {
+    try { assertReadFact(scope, conversationId, message ?? null, "readByPeer"); return true; }
+    catch { return false; }
   }
 
   /** Never resolve a durable operation from request success; only tx complete. */
@@ -315,7 +362,24 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
     return transaction("readonly", (tx, result, guard) => {
       const request = tx.objectStore("messages").get(id);
       request.onsuccess = guard(() => visibleMessages(tx, guard,
-        request.result ? [request.result as StoredHumanMessage] : [], (messages) => result(messages[0] ?? null)));
+        request.result ? [request.result as StoredHumanMessage] : [], (messages) => {
+          const message = messages[0];
+          if (!message) { result(null); return; }
+          const state = tx.objectStore("conversations").get(message.conversationId);
+          state.onsuccess = guard(() => {
+            const conversation = state.result as PortableConversation | undefined;
+            // A record written before the peer watermark existed carries no floor
+            // of its own. A single read must still agree with listMessages, so the
+            // reply rule is applied from the thread once; the next inbound write
+            // stores the floor, so this scan does not recur for that conversation.
+            if (conversation === undefined || conversation.peerReadThrough !== undefined) {
+              result(withReadFacts(message, conversation)); return;
+            }
+            const thread = tx.objectStore("messages").index("conversation").getAll(message.conversationId);
+            thread.onsuccess = guard(() => result(withReadFacts(message, conversation,
+              peerFloors(thread.result as StoredHumanMessage[]).get(message.conversationId) ?? 0)));
+          });
+        }));
     });
   }
 
@@ -405,7 +469,14 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
           .filter((message) => message.server !== undefined || message.unsentAt === undefined);
         // Pending messages have no server order. UUID tie-breaker, never timestamp inference.
         messages.sort((a, b) => (a.server?.sequence ?? Infinity) - (b.server?.sequence ?? Infinity) || pendingOrder(a, b));
-        visibleMessages(tx, guard, messages, result);
+        visibleMessages(tx, guard, messages, (visible) => {
+          const state = tx.objectStore("conversations").get(conversationId);
+          state.onsuccess = guard(() => {
+            const conversation = state.result as PortableConversation | undefined;
+            const floor = peerFloors(messages).get(conversationId) ?? 0;
+            result(visible.map((message) => withReadFacts(message, conversation, floor)));
+          });
+        });
       });
     });
   }
@@ -438,9 +509,17 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
       const outbox = tx.objectStore("outbox").getAll();
       let remaining = 3;
       const done = guard(() => {
-        if (--remaining === 0) visibleMessages(tx, guard, messages.result as StoredHumanMessage[], (visible) =>
-          result(summarizeConversations(scope, (states.result as PortableConversation[])
-            .filter((state): state is LocalConversationState => !!state.peerId), visible, outbox.result as OutboxEntry[])));
+        if (--remaining === 0) {
+          const conversations = states.result as PortableConversation[];
+          const byId = new Map(conversations.map((state) => [state.conversationId, state]));
+          const floors = peerFloors(messages.result as StoredHumanMessage[]);
+          visibleMessages(tx, guard, messages.result as StoredHumanMessage[], (visible) =>
+            result(summarizeConversations(scope,
+              conversations.filter((state): state is LocalConversationState => !!state.peerId),
+              visible.map((message) => withReadFacts(message, byId.get(message.conversationId),
+                floors.get(message.conversationId) ?? 0)),
+              outbox.result as OutboxEntry[])));
+        }
       });
       states.onsuccess = done; messages.onsuccess = done; outbox.onsuccess = done;
     });
@@ -498,11 +577,8 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
         const messages = request.result as StoredHumanMessage[];
         const highest = messages.reduce((maximum, message) => Math.max(maximum, message.server?.sequence ?? 0), 0);
         if (through > highest) throw new Error("Cannot read beyond local history");
-        for (const message of messages) {
-          if (message.recipientId === scope.accountId && message.server && message.server.sequence <= through && !message.readLocally) {
-            tx.objectStore("messages").put({ ...message, readLocally: true });
-          }
-        }
+        // One cursor write: local reading is derived from `readThrough`, so no
+        // message row is rewritten per read.
         const first = messages[0];
         if (first) updateConversation(tx, guard, id, conversationPeer(scope, first),
           (state) => ({ ...state, readThrough: Math.max(state.readThrough, through) }));
@@ -511,22 +587,60 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
     });
   }
 
-  async function saveMessageReadFact(conversationId: string, messageIds: string[], fact: "readByPeer" | "receiptObserved"): Promise<void> {
-    assertOpen(); uuid(conversationId); messageIds.forEach(uuid);
-    if (fact !== "readByPeer" && fact !== "receiptObserved") throw new Error("Invalid message read fact");
+  /**
+   * The peer-read watermark for one receipt round: one conversation record for
+   * the whole batch. Each id is checked as this account's own visible accepted
+   * message; an id that no longer qualifies is skipped rather than discarding the
+   * rest, and only a batch with no valid id at all is refused.
+   */
+  async function markPeerReadThrough(conversationId: string, messageIds: readonly string[]): Promise<void> {
+    assertOpen(); const id = uuid(conversationId);
+    const wanted = [...new Set(messageIds.map(uuid))];
+    if (wanted.length === 0) return;
     return transaction("readwrite", (tx, result, guard) => {
-      const store = tx.objectStore("messages");
-      for (const id of messageIds) {
-        const request = store.get(id);
-        request.onsuccess = guard(() => {
-          visibleMessages(tx, guard, request.result ? [request.result as StoredHumanMessage] : [], messages => {
-            const message = messages[0] ?? null;
-            assertReadFact(scope, conversationId, message, fact);
-            if (!message[fact]) store.put({ ...message, [fact]: true });
-          });
-        });
-      }
-      result(undefined);
+      const request = tx.objectStore("messages").index("conversation").getAll(id);
+      request.onsuccess = guard(() => visibleMessages(tx, guard, request.result as StoredHumanMessage[], (messages) => {
+        const byId = new Map(messages.map((message) => [message.id, message]));
+        const first = messages[0];
+        if (!first) throw new Error("Invalid message read fact");
+        let through = 0, covered = 0;
+        for (const messageId of wanted) {
+          const message = byId.get(messageId);
+          // A batch partly invalidated by another device still proves the ids it
+          // still holds; only a batch with no valid id at all is refused.
+          if (!peerReadProof(id, message)) continue;
+          covered += 1;
+          through = Math.max(through, message.server!.sequence);
+        }
+        if (covered === 0) throw new Error("Invalid message read fact");
+        updateConversation(tx, guard, id, conversationPeer(scope, first),
+          (state) => ({ ...state, peerReadThrough: Math.max(state.peerReadThrough ?? 0, through) }));
+        result(undefined);
+      }));
+    });
+  }
+
+  /**
+   * The observed inbound position: one conversation write, never one per
+   * message. A position this device's history does not contain is refused, so a
+   * watermark can never claim messages that were never stored here.
+   */
+  async function markReceiptObservedThrough(conversationId: string, throughSequence: number): Promise<void> {
+    assertOpen(); const id = uuid(conversationId), through = nonnegativeSequence(throughSequence);
+    // Zero means "nothing observed": a successful no-op on both platforms, and
+    // it never invents a conversation record for a thread this device lacks.
+    if (through === 0) return;
+    return transaction("readwrite", (tx, result, guard) => {
+      const request = tx.objectStore("messages").index("conversation").getAll(id);
+      request.onsuccess = guard(() => {
+        const messages = request.result as StoredHumanMessage[];
+        const highest = messages.reduce((maximum, message) => Math.max(maximum, message.server?.sequence ?? 0), 0);
+        const first = messages[0];
+        if (!first || through > highest) throw new Error("Cannot read beyond local history");
+        updateConversation(tx, guard, id, conversationPeer(scope, first),
+          (state) => ({ ...state, receiptObservedThrough: Math.max(state.receiptObservedThrough ?? 0, through) }));
+        result(undefined);
+      });
     });
   }
 
@@ -867,7 +981,12 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
             if (!existing) messages.add(stored);
             else if (!existing.server || tombstone || suppressed || (!existing.messageType && message.messageType)) messages.put(stored);
             if (!existing?.server) updateConversation(tx, guard, message.conversationId,
-              conversationPeer(scope, message), (state) => ({ ...state, updatedAt: Date.now() }));
+              conversationPeer(scope, message), (state) => ({ ...state, updatedAt: Date.now(),
+                // A peer message first landing at this position proves this
+                // account's earlier messages were seen: one record write, the
+                // same derivation the native adapter gets from its reply query.
+                ...(message.authorId === scope.accountId ? {}
+                  : { peerReadThrough: Math.max(state.peerReadThrough ?? 0, sequence) }) }));
             if (!existingMailbox) mailbox.add(receipt);
             // Only this participant-authorized durable echo can confirm server success.
             if (message.authorId === scope.accountId) tx.objectStore("outbox").delete(message.id);
@@ -1523,7 +1642,9 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
     deleteUnsentHold: serial(deleteUnsentHold), purgeUnsentHolds: serial(purgeUnsentHolds),
     listConversations: serial(listConversations), getConversationEpoch: serial(getConversationEpoch),
     cacheConversation: serial(cacheConversation),
-    markConversationRead: serial(markConversationRead), saveMessageReadFact: serial(saveMessageReadFact), getStateCursor: serial(getStateCursor),
+    markConversationRead: serial(markConversationRead),
+    markPeerReadThrough: serial(markPeerReadThrough),
+    markReceiptObservedThrough: serial(markReceiptObservedThrough), getStateCursor: serial(getStateCursor),
     getConversationCheckpoint: serial(getConversationCheckpoint), commitConversationCheckpoint: serial(commitConversationCheckpoint),
     recordConversationUnavailable: serial(recordConversationUnavailable), listConversationUnavailable: serial(listConversationUnavailable),
     applyStateChange: serial(applyStateChange), listOutbox: serial(listOutbox), claimNextOutgoing: serial(claimNextOutgoing),

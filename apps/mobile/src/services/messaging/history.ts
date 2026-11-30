@@ -44,7 +44,13 @@ export interface HumanMessage {
   createdAt?: number;
 }
 
-/** Monotonic historical knowledge, never live permission or receipt context. */
+/**
+ * Monotonic historical knowledge, never live permission or receipt context.
+ *
+ * Adapters derive these from conversation watermarks rather than storing a fact
+ * per message: a peer's later reply proves earlier own messages seen, a receipt
+ * RPC and an observation each advance one position per conversation.
+ */
 export interface MessageReadFacts {
   readByPeer?: boolean;
   readLocally?: boolean;
@@ -292,8 +298,22 @@ export interface ImportReport {
 
 /** Canonical account/device-local history on SQLite or IndexedDB. */
 export interface MessagingHistory {
-  /** Accepted messages only; checks participant direction and conversation. */
-  saveMessageReadFact(conversationId: string, messageIds: string[], fact: "readByPeer" | "receiptObserved"): Promise<void>;
+  /**
+   * A receipt RPC reported these own messages read. One conversation-level
+   * watermark is written, never a fact per message, so a receipt round costs one
+   * write however many ids it returned. Ids that are not this account's own
+   * visible accepted message in the conversation are skipped, so an id erased by
+   * another device during the round trip cannot discard the rest; a batch with no
+   * valid id at all is refused.
+   */
+  markPeerReadThrough(conversationId: string, messageIds: readonly string[]): Promise<void>;
+  /**
+   * This device observed the conversation through `throughSequence`. One
+   * watermark write replaces the per-message observation fan-out; a position the
+   * local history does not contain is refused, and zero is a no-op on both
+   * adapters.
+   */
+  markReceiptObservedThrough(conversationId: string, throughSequence: number): Promise<void>;
   /** `expectedEpoch` is the cached relationship boundary the caller observed;
    * the server refuses a new send that no longer matches it. */
   enqueueOutgoing(message: HumanMessage, expectedEpoch?: string): Promise<void>;
