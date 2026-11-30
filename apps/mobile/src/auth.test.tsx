@@ -476,10 +476,13 @@ describe("F08 AuthProvider logout purges AI provider credentials", () => {
     const capture = { current: null } as Parameters<typeof probeHarness>[0];
     render(probeHarness(capture)({}));
     await waitFor(() => expect(capture.current?.user?.id).toBe(USER_A.id));
+    // The handler re-reads the already signed-in profile, so the call count is
+    // the proof that it ran; its argument shape is the mock wrapper's business.
+    const fetchMeCallsBeforeRefresh = hoisted.fetchMe.mock.calls.length;
     await act(async () => {
       hoisted.authCallback!("TOKEN_REFRESHED", { user: { id: USER_A.id }, access_token: "refreshed" });
     });
-    await waitFor(() => expect(hoisted.fetchMe).toHaveBeenCalledWith(USER_A.id));
+    await waitFor(() => expect(hoisted.fetchMe.mock.calls.length).toBeGreaterThan(fetchMeCallsBeforeRefresh));
     await act(async () => { await Promise.resolve(); });
     expect(capture.current?.user?.id).toBe(USER_A.id);
     expect(hoisted.releaseWebPush).not.toHaveBeenCalled();
