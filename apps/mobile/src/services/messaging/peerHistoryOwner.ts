@@ -202,7 +202,25 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
    * often a conversation is actually opened and read.
    */
   const REPAIR_FLOOR_MS=20_000;
+  /**
+   * Minimum interval between attempts for one conversation whose look could not
+   * start. `"blocked"` is not evidence — the look never issued its discovery —
+   * so its floor is released and the request is retained. Without a second
+   * bound that retention was itself the spin: the retained request was drained
+   * straight from the blocked look's `finally`, so a still-blocked look started
+   * another content-free `PENDING` read as fast as the transport answered
+   * (tens to hundreds of milliseconds apart, in `PENDING`→`DISCOVER` pairs).
+   *
+   * The retry is deliberate rather than paced by the transport: above the
+   * 180–247 ms round trip measured on the slowest device, so a blocked look
+   * cannot set its own cadence, and well under both the 4 s tick and
+   * `REPAIR_FLOOR_MS`, so a slot that frees is still picked up by the very next
+   * tick instead of waiting out a whole floor.
+   */
+  const BLOCKED_RETRY_MS=1_500;
   const repairAt=new Map<string,number>();
+  /** When each conversation's retained look last failed to start. */
+  const blockedAt=new Map<string,number>();
   /** The last automatic session this conversation started, whichever path asked. */
   const launchAt=new Map<string,number>();
   /**
@@ -233,11 +251,18 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
   function drainQueued(){
     if(repairing || !canLook())return;
     // Drain one admitted conversation per look, in admission order, and only
-    // while a look can actually issue its reads.
-    const next=queued.values().next();
-    if(next.done)return;
-    queued.delete(next.value);
-    void runRepair(next.value,false);
+    // while a look can actually issue its reads. A conversation whose last look
+    // could not start keeps its place but waits out its own retry interval, so
+    // the conversations behind it are not held up by it and it does not re-ask
+    // at the cadence of whatever drained the queue.
+    const now=Date.now();
+    for(const [id,at] of blockedAt)if(now-at>=BLOCKED_RETRY_MS)blockedAt.delete(id);
+    for(const id of queued){
+      if(blockedAt.has(id))continue;
+      queued.delete(id);
+      void runRepair(id,false);
+      return;
+    }
   }
   function runRepair(id:string,follow:boolean):Promise<void>{
     if(!canLook()){queued.add(id);return Promise.resolve();}
@@ -246,13 +271,16 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
     // that waits for the running look must not lose its window before its own
     // read begins, and one that never starts must not consume it at all.
     repairAt.set(id,Date.now());
+    // The look starts, so any retained retry interval is spent.
+    blockedAt.delete(id);
     const work=(async()=>{
       const looked=await repairNow(id,true,true);
       if(looked==="blocked"){
         // Inactive or every session slot was taken before discovery: this is
         // not the look the evidence bought. Release the window and retain the
-        // request so the next eligible tick or slot runs it.
-        repairAt.delete(id);queued.add(id);return;
+        // request so the next eligible tick or slot runs it — but behind its own
+        // retry interval, so retaining it cannot become the spin it used to be.
+        repairAt.delete(id);blockedAt.set(id,Date.now());queued.add(id);return;
       }
       if(looked==="failed"){
         // The read was attempted and did not complete. The window stays
@@ -276,6 +304,14 @@ export function createPeerHistoryOwner(scope: MessagingScope, history: Messaging
     // still inside their own window.
     for(const [key,at] of repairAt)if(now-at>=REPAIR_FLOOR_MS)repairAt.delete(key);
     if(repairAt.has(id))return false;
+    // Inside the retry interval after a look that could not start: retain the
+    // need behind the queue instead of issuing another `PENDING` at the cadence
+    // the wakes arrive.
+    const blocked=blockedAt.get(id);
+    if(blocked!==undefined){
+      if(now-blocked<BLOCKED_RETRY_MS){queued.add(id);return true;}
+      blockedAt.delete(id);
+    }
     // Admitted now or queued behind the running look / a full session cap; the
     // owner retains it and the poll/resume path drains it when eligible.
     if(repairing || !canLook()){queued.add(id);return true;}

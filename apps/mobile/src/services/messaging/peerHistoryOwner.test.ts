@@ -11,6 +11,37 @@ describe("one foreground peer discovery owner",()=>{
   for(let attempt=0;attempt<2_000 && !ready();attempt++) await new Promise<void>(resolve=>setImmediate(resolve));
   expect(ready()).toBe(true);
  }
+ /**
+  * A look that cannot start: every `PENDING` answers with two fresh offers for
+  * the offered conversation, so the look itself fills both session slots and
+  * its own discovery is refused. The two adopted sessions park in their first
+  * `READ`, so the slots stay taken until the test releases them. Fresh target
+  * devices per attempt keep the owner's 20 s `retryAfter` from masking a retry.
+  */
+ function blockedLook(){
+  const calls:Array<{action:string;conversationId?:string;at:number}>=[];
+  const held:Array<()=>void>=[];
+  let offers=0,offering:string|null=null;
+  const rpc=async(action:string,args:Record<string,unknown>)=>{
+   calls.push({action,conversationId:args.conversationId as string|undefined,at:Date.now()});
+   if(action==="PENDING"){
+    if(!offering)return [];
+    const conversationId=offering;offers++;
+    return [1,2].map(n=>({peerAccountId:id(1),targetDeviceId:id(500+offers*2+n),
+      conversationId,epoch:"a".repeat(64),sessionId:id(700+offers*2+n)}));
+   }
+   // Adopted sessions park here, holding their slot until released.
+   if(action==="READ")return new Promise<never>((_,reject)=>{held.push(()=>reject(new Error("no peer")));});
+   return [];
+  };
+  const flush=async()=>{for(let turn=0;turn<4;turn++)await new Promise<void>(resolve=>setImmediate(resolve));};
+  return {calls,flush,rpc,
+   offer:(conversationId:string|null)=>{offering=conversationId;},
+   release:()=>{for(const reject of held.splice(0))reject();},
+   pending:()=>calls.filter(call=>call.action==="PENDING").length,
+   discovers:(conversationId?:string)=>calls.filter(call=>call.action==="DISCOVER"
+     && (conversationId===undefined || call.conversationId===conversationId))};
+ }
  it("coalesces incoming polls and cancels account-switch work before discovery",async()=>{
   const history=await openWebMessagingHistory({accountId:id(1),deviceId:id(2)},{indexedDB:new IDBFactory()});
   const controller=new AbortController();let pendingResolve!:(v:unknown)=>void;const calls:string[]=[];
@@ -262,6 +293,129 @@ describe("one foreground peer discovery owner",()=>{
      owner.close();
      await vi.advanceTimersByTimeAsync(8_000);
      expect(sessions()).toBe(2);
+    }finally{owner.close();}
+   }finally{vi.useRealTimers();}
+  });
+  /**
+   * The measured defect: a look that could not get a slot deleted its own floor
+   * and re-queued, and the blocked look's `finally` drained the queue again, so
+   * a still-blocked conversation issued another `PENDING` as fast as the
+   * transport answered — eight `PENDING` and five `DISCOVER` around a single
+   * inbound message on the phone.
+   */
+  it("retries a persistently blocked look on a bounded interval, not per wake",async()=>{
+   vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date"]});
+   try{
+    vi.setSystemTime(4_000_000);
+    const controller=new AbortController();
+    const transport=blockedLook();
+    // `repair` only touches the transport; the poll that reads conversations is
+    // never started here, so a stub keeps this test off storage timers.
+    const owner=createPeerHistoryOwner({accountId:id(1),deviceId:id(2)},
+     {listConversations:async()=>[]} as unknown as MessagingHistory,
+     {signal:controller.signal,backendUrl:"https://peer.example.test",active:()=>true,rpc:transport.rpc,
+      authority:async()=>[],signPeer:async()=>{throw new Error("must not sign");},beforeImport:async()=>{},onImport:()=>{}});
+    try{
+     transport.offer(id(9));
+     // One wake every 100 ms for twenty seconds. Each look fills both slots and
+     // is refused; releasing the two adopted sessions frees them again.
+     for(let wake=0;wake<200;wake++){
+      owner.repair(id(9));
+      await transport.flush();
+      transport.release();
+      await transport.flush();
+      await vi.advanceTimersByTimeAsync(100);
+     }
+     // Two hundred wakes: at most one attempt per retry interval, never one per
+     // wake, and a refused look never reaches discovery.
+     expect(transport.pending()).toBeGreaterThan(0);
+     expect(transport.pending()).toBeLessThanOrEqual(15);
+     // The interval itself, not only the total: issuing every attempt in one
+     // burst and then stopping would still satisfy a count-only bound, which is
+     // the defect's own shape.
+     const starts=transport.calls.filter(call=>call.action==="PENDING");
+     for(let n=1;n<starts.length;n++)
+      expect(starts[n]!.at-starts[n-1]!.at).toBeGreaterThanOrEqual(1_500);
+     expect(transport.discovers()).toHaveLength(0);
+    }finally{owner.close();}
+   }finally{vi.useRealTimers();}
+  });
+  it("serves a retained blocked look on the next tick after a slot frees",async()=>{
+   vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date"]});
+   try{
+    vi.setSystemTime(5_000_000);
+    const controller=new AbortController();
+    const transport=blockedLook();
+    const owner=createPeerHistoryOwner({accountId:id(1),deviceId:id(2)},
+     {listConversations:async()=>[]} as unknown as MessagingHistory,
+     {signal:controller.signal,backendUrl:"https://peer.example.test",active:()=>true,rpc:transport.rpc,
+      authority:async()=>[],signPeer:async()=>{throw new Error("must not sign");},beforeImport:async()=>{},onImport:()=>{}});
+    try{
+     owner.start();
+     await transport.flush();
+     // The open thread's wake cannot start: the look's own offers take both slots.
+     transport.offer(id(9));
+     const blockedAt=Date.now();
+     owner.repair(id(9));
+     await transport.flush();
+     expect(transport.discovers(id(9))).toHaveLength(0);
+     // The slots are what free, not new offers.
+     transport.offer(null);
+     transport.release();
+     await transport.flush();
+     // Inside the retry interval a free slot and a fresh wake buy nothing.
+     await vi.advanceTimersByTimeAsync(1_400);
+     owner.repair(id(9));
+     await transport.flush();
+     expect(transport.discovers(id(9))).toHaveLength(0);
+     // The ordinary four-second tick serves the retained request: not a later
+     // floor, and not only a new wake.
+     await vi.advanceTimersByTimeAsync(2_600);
+     await settle(()=>transport.discovers(id(9)).length===1);
+     expect(transport.discovers(id(9))).toHaveLength(1);
+     expect(transport.discovers(id(9))[0]!.at-blockedAt).toBeLessThanOrEqual(4_000);
+    }finally{owner.close();}
+   }finally{vi.useRealTimers();}
+  });
+  it("does not starve one blocked conversation behind another",async()=>{
+   vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date"]});
+   try{
+    vi.setSystemTime(6_000_000);
+    const controller=new AbortController();
+    const transport=blockedLook();
+    const owner=createPeerHistoryOwner({accountId:id(1),deviceId:id(2)},
+     {listConversations:async()=>[]} as unknown as MessagingHistory,
+     {signal:controller.signal,backendUrl:"https://peer.example.test",active:()=>true,rpc:transport.rpc,
+      authority:async()=>[],signPeer:async()=>{throw new Error("must not sign");},beforeImport:async()=>{},onImport:()=>{}});
+    try{
+     // Two conversations retained while every slot is taken.
+     transport.offer(id(9));
+     owner.repair(id(9));
+     await transport.flush();
+     transport.release();
+     await transport.flush();
+     transport.offer(id(8));
+     owner.repair(id(8));
+     await transport.flush();
+     transport.release();
+     await transport.flush();
+     expect(transport.discovers()).toHaveLength(0);
+     // The first is still blocked and re-asks on its own interval, so it is both
+     // ahead of the second in the queue and inside a fresh interval.
+     transport.offer(id(9));
+     await vi.advanceTimersByTimeAsync(1_500);
+     owner.repair(id(9));
+     await transport.flush();
+     expect(transport.discovers(id(9))).toHaveLength(0);
+     transport.offer(null);
+     transport.release();
+     await transport.flush();
+     // A drain skips the still-blocked conversation instead of re-asking for it
+     // and starving the one behind it.
+     await owner.poll();
+     await settle(()=>transport.discovers(id(8)).length===1);
+     expect(transport.discovers(id(8))).toHaveLength(1);
+     expect(transport.discovers(id(9))).toHaveLength(0);
     }finally{owner.close();}
    }finally{vi.useRealTimers();}
   });
