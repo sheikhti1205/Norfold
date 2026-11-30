@@ -119,6 +119,13 @@ interface Owner {
   historyRevision: number;
   threadCache: Map<string, { revision: number; value?: MessagingThreadState; pending?: Promise<MessagingThreadState> }>;
   restorations: Map<symbol, { source: "backup" | "history"; missing: number }>;
+  /**
+   * The one restore hold the sheet shows. The mailbox drain that recovers what
+   * arrived while this device was not running and the open thread's gate that
+   * names the prefix replay announce the same restore and overlap, so one hold
+   * spans both instead of the sheet dropping between them.
+   */
+  restoreHold: { finish: () => void; drain: boolean; gate: boolean; pending: boolean } | null;
   handle: PlatformMessagingHandle;
   session: Session;
   generation: number;
@@ -346,6 +353,108 @@ function beginRestoration(owner: Owner, source: "backup" | "history", missing: n
 }
 
 /**
+ * Raise or extend the one restore hold a pass can show.
+ *
+ * Both directions of the same restore are recorded as reasons on one lease: the
+ * drain reason while bounded mailbox pages keep arriving, and the gate reason
+ * while the open thread's prefix has been announced but not committed. The hold
+ * opens with the earlier reason and closes only once no reason is left, so the
+ * reader never sees the sheet disappear between the two halves.
+ */
+function holdRestoration(owner: Owner, reason: "drain" | "gate", missing: number): void {
+  if (missing <= 10) return;
+  const hold = owner.restoreHold;
+  if (hold) {
+    hold[reason] = true;
+    // The gate this pass was waiting for has arrived, so it owns the hold now;
+    // the handover no longer needs to keep it alive on its own.
+    if (reason === "gate") hold.pending = false;
+    return;
+  }
+  owner.restoreHold = {
+    finish: beginRestoration(owner, "history", missing),
+    drain: reason === "drain", gate: reason === "gate", pending: false,
+  };
+}
+
+/** End the hold only when no reason still needs it. */
+function releaseRestorationIfIdle(owner: Owner): void {
+  const hold = owner.restoreHold;
+  if (!hold || hold.drain || hold.gate || hold.pending) return;
+  owner.restoreHold = null;
+  hold.finish();
+}
+
+/** Drop the hold entirely: a replaced owner or a closed thread cannot wait. */
+function releaseRestoration(owner: Owner): void {
+  const hold = owner.restoreHold;
+  if (!hold) return;
+  owner.restoreHold = null;
+  hold.finish();
+}
+
+/**
+ * The open thread's gate released its reason: the prefix commit landed, or the
+ * reconcile failed and the sheet must not outlive the read that would have
+ * finished it. A gate that arrived for a drain handover is settled here too.
+ */
+function endRestoreGate(owner: Owner): void {
+  const hold = owner.restoreHold;
+  if (!hold) return;
+  hold.gate = false;
+  hold.pending = false;
+  releaseRestorationIfIdle(owner);
+}
+
+/**
+ * The mailbox drain ended, but this pass still owes the open thread's read.
+ *
+ * The drain reason stops holding the lease and the gate reason takes over
+ * without deciding it here. The gate published *before* this pass's read may be
+ * the steady-state `ready`; reading it would close the lease only for the read's
+ * own `blocking` gate to raise it again inside the same pass. The lease stays up
+ * until that read's callbacks settle it: its `blocking` gate takes the reason,
+ * its commit calls `endRestoreGate`, and a read that never publishes the gate is
+ * answered by the pass tail or the error path.
+ */
+function handRestoreToGate(owner: Owner): void {
+  const hold = owner.restoreHold;
+  if (!hold) return;
+  hold.drain = false;
+  hold.pending = owner.activeThread !== null;
+  releaseRestorationIfIdle(owner);
+}
+
+/**
+ * End the drain reason at a point where this pass's own thread read is already
+ * behind us: the shared `finally` (both modes) and the fast pass's tail.
+ *
+ * No handover is pending here — the full pass handed over mid-pass and its read
+ * has since run — so any leftover `pending` is cleared rather than left for a
+ * pass that is not coming. The gate reason is then recomputed from the *current*
+ * gate: a blocking/checking gate for the open thread still owes its own ready
+ * callback, while a `ready`/`error` gate or a closed thread has nothing left to
+ * wait for and the hold is released.
+ */
+function endRestoreDrain(owner: Owner): void {
+  const hold = owner.restoreHold;
+  if (!hold) return;
+  hold.drain = false;
+  // The pass tail runs after the read this pass owed, so a handover that no
+  // callback claimed is settled here rather than left for a pass that is not
+  // coming. The recompute below then sees this pass's own past-the-read gate.
+  hold.pending = false;
+  const open = owner.activeThread?.conversationId ?? null, gate = current === owner ? snapshot.threadSync : null;
+  // A gate for the open thread that is neither committed nor failed is still to
+  // come, so the hold waits for it. Anything else means this pass is no longer
+  // waiting on one, and a stale reason would keep the sheet up for a gate that
+  // was already published or will never arrive.
+  hold.gate = open !== null && gate !== null && gate.conversationId === open
+    && gate.mode !== "ready" && gate.mode !== "error";
+  releaseRestorationIfIdle(owner);
+}
+
+/**
  * Materialise the account-wide conversation list and publish it under
  * `revision`.
  *
@@ -505,6 +614,10 @@ function invalidateAuthority(owner: Owner, options?: { keepDisplay?: boolean }) 
  * that started before this gate may not overwrite it with its own failure. */
 function publishThreadGate(owner: Owner, gate: MessagingThreadSync | null) {
   owner.threadGateVersion++;
+  // A failed reconcile ends the restore its gate announced: the sheet must not
+  // outlive the read that would have finished it. The retry publishes its own
+  // gate, which raises a fresh hold.
+  if (gate !== null && gate.mode === "error") endRestoreGate(owner);
   if (current === owner) publish({ ...snapshot, threadSync: gate });
 }
 
@@ -678,7 +791,16 @@ async function receiveOnce(owner: Owner, request: ReceiveRequest): Promise<Recei
     // conversation's own erasure/block/end state entries travel in its prefix,
     // so no authoritative change is skipped either way.
     const reconciled = await owner.session.reconcileConversation(conversationId, (gate) => {
-      if (live() && thread && gate.mode !== "ready") publishThreadGate(owner, {
+      // A gate speaks only for the thread it is about. `live()` already requires
+      // this read's lease to be the open one, and the explicit conversation check
+      // keeps that true if this callback ever runs for a thread the reader left:
+      // a restore announced for one conversation must never hold another.
+      if (!live() || !thread || conversationId !== owner.activeThread?.conversationId) return;
+      if (gate.mode === "blocking" && (gate.missing ?? 0) > 10) holdRestoration(owner, "gate", gate.missing ?? 0);
+      // The ready callback is the checkpoint commit that finishes the replay, so
+      // it closes the hold before the frame that carries the rows is published.
+      else if (gate.mode === "ready" && gate.missing === 0) endRestoreGate(owner);
+      if (gate.mode !== "ready") publishThreadGate(owner, {
         conversationId, mode: gate.mode, missing: gate.missing,
         ...(gate.mode === "blocking" ? { reason: gate.reason } : {}),
       });
@@ -989,12 +1111,16 @@ async function waitForRetainedReceive(owner: Owner): Promise<boolean> {
  * Network work stays in the ordinary serialized refresh owner, never a UI lane. */
 export function watchMessagingThread(accountId: string, conversationId: string): () => void {
   const owner = ownerFor(accountId), thread = { conversationId: uuid(conversationId) };
+  // The previous thread's gate can never commit now, so its reason is dropped;
+  // an account-wide drain is not the thread's and stays.
+  endRestoreGate(owner);
   owner.activeThread = thread;
   publishThreadGate(owner, { ...thread, mode: "checking", missing: null });
   void requestRefresh(owner, "full");
   return () => {
     if (owner.activeThread !== thread) return;
     owner.activeThread = null;
+    endRestoreGate(owner);
     if (current === owner) publish({ ...snapshot, threadSync: null });
   };
 }
@@ -1016,6 +1142,7 @@ function closeOwner(owner: Owner): Promise<void> {
   // here instead of waiting for a follow-up that its drain will refuse. A parked
   // summary would only scan a closed handle.
   abandonReceiveWaiters(owner);
+  releaseRestoration(owner);
   owner.pendingSummary = null;
   owner.peers?.close();
   if (owner.retryTimer !== null) clearTimeout(owner.retryTimer);
@@ -1151,10 +1278,11 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
   // that fails or is superseded leaves the sample unmeasured (latency.ts drops
   // it) instead of reporting a duration that never reached the reader.
   const work = async () => {
-    let finishRestore: (() => void) | undefined;
-    const onRestore = (missing: number) => {
-      if (missing > 10 && !finishRestore) finishRestore = beginRestoration(owner, "history", missing);
-    };
+    const onRestore = (missing: number) => holdRestoration(owner, "drain", missing);
+    // Set when a bounded mailbox re-arm means the drain is still in progress:
+    // the hold then spans the follow-up pass instead of closing in `finally`
+    // and re-opening on the next page.
+    let drainContinues = false;
     const authorityVersion = owner.authorityVersion;
     // A gate published after this point belongs to a newer attempt than this
     // pass. The catch below must not turn that result into this pass's failure.
@@ -1195,6 +1323,24 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
         // projections would leave the composer unable to judge eligibility.
         owner.started = true;
         owner.peers?.start();
+        // Recover what arrived while this device was not running before the
+        // open thread is read: the frame that read publishes already carries
+        // these rows, so its first paint is the complete thread instead of one
+        // that silently gains a late increment. Fetch is bounded to 100 per
+        // page; drain ordinary replay rather than treating one batch as
+        // complete history. A tenth full page means more is waiting: rearm a
+        // bounded follow-up and carry the open hold into it instead of closing
+        // the sheet between the two pages.
+        let more = false;
+        for (let page = 0; page < 10; page++) {
+          assertOwner(owner);
+          more = await owner.session.sync(onRestore) >= 100;
+          if (!more) break;
+        }
+        if (more) {
+          drainContinues = true;
+          owner.pendingRefresh = mergeRefresh(owner.pendingRefresh, ticketFor("full"));
+        } else handRestoreToGate(owner);
       } else if (target === undefined) {
         // A content-free wake is the only notification a pin, mute or request
         // change produces. Refetching views here keeps the open conversation's
@@ -1305,31 +1451,27 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
         if (await reconcileActiveThread(owner)) historyPublished = true;
       }
       assertOwner(owner);
-      if (run === "full") {
-        // Fetch is bounded to 100. Drain ordinary replay rather than treating
-        // one batch as complete history. Limit work per wake. A tenth full page
-        // means more is waiting: rearm a bounded follow-up instead of silently
-        // reporting a complete history because the loop ran out of budget.
-        let more = false;
-        for (let page = 0; page < 10; page++) {
-          assertOwner(owner);
-          more = await owner.session.sync(onRestore) >= 100;
-          if (!more) break;
-        }
-        if (more) owner.pendingRefresh = mergeRefresh(owner.pendingRefresh, ticketFor("full"));
-      } else if (flushSync === null) {
-        // Nothing was queued, so this pass still owes the mailbox read: it drains
-        // the newest authorized page (persist + ACK). A non-empty page means more
-        // is waiting: ask for one bounded follow-up pass rather than looping here
-        // and holding the hint open. The follow-up stays scoped to the same
-        // conversation when this pass was.
-        if (await owner.session.sync(onRestore) > 0) {
-          summaryChanged = true;
+      // The full pass drained the mailbox before the thread's first paint; a
+      // fast pass still owes its own page read here, after the frame it paints.
+      if (run !== "full") {
+        if (flushSync === null) {
+          // Nothing was queued, so this pass still owes the mailbox read: it drains
+          // the newest authorized page (persist + ACK). A non-empty page means more
+          // is waiting: ask for one bounded follow-up pass rather than looping here
+          // and holding the hint open. The follow-up stays scoped to the same
+          // conversation when this pass was. Only a full page leaves the drain
+          // still running, so only then does the open hold carry into the follow-up.
+          const drained = await owner.session.sync(onRestore);
+          if (drained > 0) {
+            summaryChanged = true;
+            if (drained >= 100) drainContinues = true;
+            owner.pendingRefresh = mergeRefresh(owner.pendingRefresh, ticketFor("fast", target));
+          }
+        } else if (flushSync >= 100) {
+          // Flush's own read settled this page; only a full one leaves more waiting.
+          drainContinues = true;
           owner.pendingRefresh = mergeRefresh(owner.pendingRefresh, ticketFor("fast", target));
         }
-      } else if (flushSync >= 100) {
-        // Flush's own read settled this page; only a full one leaves more waiting.
-        owner.pendingRefresh = mergeRefresh(owner.pendingRefresh, ticketFor("fast", target));
       }
       // A committed incoming MEDIA parent is durable now, but the fast path
       // does not discover/download bytes. Publish catch-up promptly, then
@@ -1412,6 +1554,8 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
         const gate = snapshot.threadSync;
         const newerGate = owner.threadGateVersion !== gateAtStart && gate !== null
           && owner.activeThread !== null && gate.conversationId === owner.activeThread.conversationId;
+        // This pass ended without a gate that finishes the restore it announced.
+        if (!newerGate && owner.activeThread !== null) endRestoreGate(owner);
         publish({ ...snapshot, status: "offline", currentProjections: null,
           displayProjections: null,
           threadSync: newerGate ? gate
@@ -1419,7 +1563,7 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
           error: "Chat could not sync. Try again." });
       }
       retryRefresh(owner);
-    } finally { finishRestore?.(); }
+    } finally { if (!drainContinues) endRestoreDrain(owner); }
   };
   // Observe the existing promise, without adding an async settlement tick:
   // callers may request the next pass as soon as the ready/offline state emits.
@@ -1475,7 +1619,7 @@ export function setMessagingAccount(accountId: string | null, sessionId?: string
         authorityVersion: 0, activeThread: null, repairEvidence: new Map(), receiving: null, pendingReceive: null,
         leaseReceive: null, receiveWaiters: [], receiveSeq: 0, summaryWork: null, pendingSummary: null,
         threadGateVersion: 0,
-        deferredAcks: [], restorations: new Map(), historyRevision: 0, threadCache: new Map(), retryTimer: null, retryAttempts: 0, detach: () => undefined };
+        deferredAcks: [], restorations: new Map(), restoreHold: null, historyRevision: 0, threadCache: new Map(), retryTimer: null, retryAttempts: 0, detach: () => undefined };
       current = owner;
       // Scope belongs to this canonical owner. Native/browser signers remain in
       // its Supabase session; account switch closes peer jobs before storage.

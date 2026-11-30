@@ -28,3 +28,24 @@ it("does not interrupt a routine ten-message update", () => {
   state.threadSync = { mode: "soft", missing: 10 };
   render(<MessagingRestoration />); expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+it("does not open for a thread gate: only the runtime's restore lease raises the sheet", () => {
+  // The sheet used to open on a blocking gate by itself. That let a gate for any
+  // thread speak for the whole app; the runtime now owns one lease instead, and
+  // a gate without one must paint nothing.
+  state.threadSync = { mode: "blocking", missing: 500, reason: "gap" };
+  render(<MessagingRestoration />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.querySelector("[data-restore-source]")).toBeNull();
+});
+
+it("labels the sheet with the lease that raised it", async () => {
+  state.restoration = { source: "history", missing: 42 };
+  const root = render(<MessagingRestoration />);
+  const layer = document.querySelector("[data-restore-source]")!;
+  expect(layer.getAttribute("data-restore-source")).toBe("history");
+  expect(layer.getAttribute("data-restore-missing")).toBe("42");
+  state.restoration = null;
+  await act(async () => root.rerender(<MessagingRestoration />));
+  expect(document.querySelector("[data-restore-source]")).toBeNull();
+});

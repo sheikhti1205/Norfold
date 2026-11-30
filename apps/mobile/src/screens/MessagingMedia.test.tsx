@@ -21,6 +21,7 @@ const m = vi.hoisted(() => {
   const view = { mode: "CONNECTED", request: "OUTGOING", ownBlocked: false, ownMuted: false, epoch: "relationship-a", revision: 1, pinnedMessageIds: [] as string[] };
   return { view, watch: vi.fn(), chat: { accountId: "account", status: "ready", revision: 1,
     threadSync: { conversationId: "chat", mode: "ready", missing: 0 } as MessagingThreadSync | null,
+    restoration: null as { source: "backup" | "history"; missing: number } | null,
     conversations: [{ conversationId: "chat", peerId: "peer", cachedProjection: view }], currentProjections: { chat: view },
     displayProjections: undefined as Record<string, ConversationProjection | typeof view> | null | undefined },
     messages: [] as unknown[], media: [] as unknown[], outbox: [] as unknown[], cached: null as null | { messages: unknown[]; media: unknown[]; outbox: unknown[] }, threadRead: vi.fn(),
@@ -59,7 +60,7 @@ vi.mock("../services/messaging/backupRuntime", () => ({
   startDriveBackup: () => () => undefined,
   clearDriveBackup: () => undefined,
 }));
-beforeEach(() => { vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() })); m.view.mode = "CONNECTED"; m.view.ownBlocked = false; m.chat.revision = 1; m.messages = []; m.media = []; m.outbox = []; m.prepare.mockReset(); m.send.mockReset(); m.read.mockReset().mockResolvedValue(null); m.download.mockReset().mockResolvedValue(undefined); m.remove.mockReset().mockResolvedValue(undefined); m.recover.mockReset().mockResolvedValue(undefined); m.receipt.mockReset().mockResolvedValue({ context: "authority", readIds: [] }); m.observe.mockReset().mockResolvedValue(true); m.refresh.mockReset().mockResolvedValue(undefined);
+beforeEach(() => { vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() })); m.view.mode = "CONNECTED"; m.view.ownBlocked = false; m.chat.revision = 1; m.chat.restoration = null; m.messages = []; m.media = []; m.outbox = []; m.prepare.mockReset(); m.send.mockReset(); m.read.mockReset().mockResolvedValue(null); m.download.mockReset().mockResolvedValue(undefined); m.remove.mockReset().mockResolvedValue(undefined); m.recover.mockReset().mockResolvedValue(undefined); m.receipt.mockReset().mockResolvedValue({ context: "authority", readIds: [] }); m.observe.mockReset().mockResolvedValue(true); m.refresh.mockReset().mockResolvedValue(undefined);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, top: 0, left: 0, bottom: 200, right: 200, width: 200, height: 200, toJSON: () => ({}) });
   m.choose.mockReset(); m.import.mockReset(); m.file.mockReset();
   m.retry.mockReset().mockResolvedValue(undefined);
@@ -655,7 +656,11 @@ it("holds the screen on a blurred restore pop-up while a large gap fills in", as
   sentText(); const rendered = await open();
   const field = screen.getByRole("textbox", { name: "Message" });
   fireEvent.change(field, { target: { value: "Keep this draft" } });
-  m.chat.threadSync = { conversationId: "chat", mode: "blocking", missing: 11, reason: "gap" }; rendered.rerender(thread());
+  // The sheet's open condition is the runtime's restore lease now, not the gate
+  // itself: a blocking gate raises that lease at the same publication, so the
+  // test drives the lease the runtime would have published alongside it.
+  m.chat.threadSync = { conversationId: "chat", mode: "blocking", missing: 11, reason: "gap" };
+  m.chat.restoration = { source: "history", missing: 11 }; rendered.rerender(thread());
   // More than ten missing messages is a restore, not
   // a status line. The reader is held on a non-dismissible pop-up, with the page
   // blurred behind it, until reconciliation publishes its durable result.
@@ -663,8 +668,11 @@ it("holds the screen on a blurred restore pop-up while a large gap fills in", as
   expect(within(dialog).getByRole("status").textContent).toContain("up to date");
   expect(dialog.closest(".fixed")?.querySelector("[data-testid='bottom-sheet-backdrop']")?.className)
     .toContain("backdrop-blur");
+  expect(dialog.closest("[data-restore-source]")?.getAttribute("data-restore-source")).toBe("history");
+  expect(dialog.closest("[data-restore-missing]")?.getAttribute("data-restore-missing")).toBe("11");
   expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
-  m.chat.threadSync = { conversationId: "chat", mode: "ready", missing: 0 }; rendered.rerender(thread());
+  m.chat.threadSync = { conversationId: "chat", mode: "ready", missing: 0 }; m.chat.restoration = null;
+  rendered.rerender(thread());
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.getByRole("textbox", { name: "Message" })).toHaveProperty("value", "Keep this draft");
 });

@@ -595,7 +595,102 @@ describe("active conversation canonical catch-up", () => {
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState(s => s.threadSync?.mode === "blocking");
     expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({ missing: 11, reason: "unknown" });
-    rangeGate.resolve(); await waitForState(s => s.threadSync?.mode === "ready"); detach();
+    // The gate raises the runtime's one restore lease, so the sheet is up for
+    // this replay; the prefix commit clears it, not the later ready frame.
+    expect(runtime.getMessagingRuntimeSnapshot().restoration).toMatchObject({ source: "history", missing: 11 });
+    rangeGate.resolve(); await waitForState(s => s.threadSync?.mode === "ready");
+    expect(runtime.getMessagingRuntimeSnapshot().restoration).toBeNull();
+    detach();
+  });
+  it("drains the mailbox before the open thread's first head read", async () => {
+    runtime.setMessagingAccount(A); await waitForState(s => s.status === "ready");
+    // Let the mount pass retire, so only the pass below is measured.
+    await runtime.refreshMessaging(A);
+    // Twenty bodies that arrived while this device was not running. They are in
+    // the mailbox, not in the conversation prefix the reconcile pages.
+    for (let position = 1; position <= 20; position++) mail.push({
+      accountId: A, deviceId: DEVICE, mailboxId: id(600 + position), position,
+      event: { kind: "TEXT", eventId: id(1600 + position), sequence: position,
+        message: { id: id(1600 + position), conversationId: CONV, authorId: B, recipientId: A, body: `missed ${position}` } },
+    });
+    mailPosition = 20;
+    // The server's head moved with those publications, so the open thread's own
+    // reconcile is a twenty-position replay that the drained rows already cover.
+    headPosition = 20;
+    requestLog.length = 0;
+    const restored: string[] = [];
+    const stop = runtime.subscribeMessagingRuntime(() => {
+      const restoration = runtime.getMessagingRuntimeSnapshot().restoration;
+      if (restoration) restored.push(`${restoration.source}:${restoration.missing}`);
+    });
+    const detach = runtime.watchMessagingThread(A, CONV);
+    try {
+      await waitForState(s => s.threadSync?.mode === "ready");
+      // The drain runs before the head the open thread's reconcile reads, so the
+      // frame the reader gets already carries those bodies.
+      const drain = requestLog.indexOf("SYNC"), head = requestLog.indexOf("HEAD");
+      expect(drain).toBeGreaterThanOrEqual(0);
+      expect(drain).toBeLessThan(head);
+      expect(restored).toContain("history:20");
+      expect(runtime.getMessagingRuntimeSnapshot().restoration).toBeNull();
+      // The drain made the row durable before that first head, not after it.
+      expect(await boundary.handles.at(-1)!.history.getMessage(id(1620))).not.toBeNull();
+    } finally { stop(); detach(); }
+  });
+  /**
+   * The steady state is a ready gate. A mailbox drain on that state used to end
+   * its lease by reading that pre-reconcile ready gate, then the reconcile's own
+   * blocking gate raised it again in the same pass: the sheet closed and
+   * reopened. The drain now hands the lease to the read this pass still owes.
+   */
+  it("keeps one restore lease across a mid-pass drain and the same pass's blocking prefix", async () => {
+    runtime.setMessagingAccount(A); await waitForState(s => s.status === "ready");
+    requestLog.length = 0;
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState(s => s.threadSync?.mode === "ready");
+    // Let the opening pass retire; its delivery probe is its last request.
+    await vi.waitFor(() => expect(requestLog).toContain("delivery"), { timeout: 3000 });
+    await waitForState(s => s.status === "ready" && !!s.currentProjections);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The defect's precondition: the open thread already published a ready gate.
+    expect(runtime.getMessagingRuntimeSnapshot().threadSync).toMatchObject({ conversationId: CONV, mode: "ready" });
+    // Move both the mailbox and the head by twenty, so the drain has work and the
+    // read this same pass owes is a real blocking replay.
+    for (let position = 1; position <= 20; position++) mail.push({
+      accountId: A, deviceId: DEVICE, mailboxId: id(700 + position), position,
+      event: { kind: "TEXT", eventId: id(1700 + position), sequence: position,
+        message: { id: id(1700 + position), conversationId: CONV, authorId: B, recipientId: A, body: `late ${position}` } },
+    });
+    mailPosition = 20; headPosition = 20;
+    // Record every distinct restoration value the store publishes in the window.
+    const transitions: Array<{ source: string; missing: number } | null> = [];
+    let last: string | null = null;
+    const stop = runtime.subscribeMessagingRuntime(() => {
+      const restoration = runtime.getMessagingRuntimeSnapshot().restoration ?? null;
+      const key = restoration ? `${restoration.source}:${restoration.missing}` : null;
+      if (key !== last) { last = key; transitions.push(restoration); }
+    });
+    try {
+      await runtime.refreshMessaging(A);
+      // If this refresh joined a pass that was still settling, its full follow-up
+      // is the one that drains and commits. Wait for that commit so the window is
+      // measured whole, not only up to the first half of it.
+      await vi.waitFor(async () =>
+        expect((await boundary.handles.at(-1)!.history.getConversationCheckpoint(CONV))?.position).toBe(20),
+        { timeout: 3000 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // One raise and one clear, and the clear comes last: no null between two
+      // raises inside this pass.
+      expect(transitions.filter((value) => value !== null)).toHaveLength(1);
+      expect(transitions.filter((value) => value === null)).toHaveLength(1);
+      expect(transitions.slice(0, -1)).not.toContain(null);
+      expect(transitions[0]).toMatchObject({ source: "history", missing: 20 });
+      expect(transitions.at(-1)).toBeNull();
+      // The lease is gone only because the pass settled the replay, not because
+      // it dropped the sheet before the blocking gate.
+      expect(runtime.getMessagingRuntimeSnapshot().restoration).toBeNull();
+      expect(runtime.getMessagingRuntimeSnapshot().threadSync?.mode).toBe("ready");
+    } finally { stop(); detach(); }
   });
   it.each([[10, "soft"], [11, "blocking"]] as const)("checks an open thread then gates %i unseen events on reconnect as %s", async (gap, mode) => {
     runtime.setMessagingAccount(A); await waitForState(s => s.status === "ready");
