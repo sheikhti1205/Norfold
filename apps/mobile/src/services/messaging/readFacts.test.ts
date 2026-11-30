@@ -260,7 +260,9 @@ describe("Android watermark storage", () => {
       // ...and the chunks still reduce to the maximum covered position, in one write.
       const writes = emitted.filter(entry => entry.sql.includes("insert into messaging_meta"));
       expect(writes).toHaveLength(1);
-      expect(writes[0]?.params).toEqual([`peer_read_through:${C}`, "100"]);
+      // The adapter binds the bare id: `mergePeerReadThrough` composes the key
+      // prefix in SQL (`'peer_read_through:' || ?`), so the bind is not the key.
+      expect(writes[0]?.params).toEqual([C, "100"]);
       const watermark = db.prepare("select value from messaging_meta where key = ?")
         .all(`peer_read_through:${C}`) as Array<{ value: string }>;
       expect(watermark[0]?.value).toBe("100");
