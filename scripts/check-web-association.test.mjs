@@ -56,7 +56,11 @@ test("checkAssetLinks rejects missing relation, package, or pins", () => {
   // One generic contract message covers relation, package and pin failures.
   const wrongRelation = checkAssetLinks(assetLinks([PIN_A], { relation: ["delegate_permission/common.get_signin_url"] }));
   assert.match(String(wrongRelation), /well-formed certificate pin/);
-  assert.match(String(checkAssetLinks(assetLinks([PIN_A], { pkg: "com.evil.app" }))), /com\.findback\.app/);
+  const wrongPackage = checkAssetLinks(assetLinks([PIN_A], { pkg: "com.evil.app" }));
+  assert.match(
+    String(wrongPackage),
+    new RegExp(APP_PACKAGE.replaceAll(".", "\\.")),
+  );
   assert.match(String(checkAssetLinks(assetLinks([]))), /well-formed certificate pin/);
   assert.match(String(checkAssetLinks(assetLinks(["nope"]))), /well-formed certificate pin/);
   assert.match(String(checkAssetLinks("nope")), /not an array/);
