@@ -1337,6 +1337,54 @@ describe("foreground fast path", () => {
       expect((await runtime.readMessagingThreadState(A, CONV)).outbox).toEqual([]), { timeout: 3000 });
     detach();
   });
+  /**
+   * The submit's own frame is what stops "Sending…". The account-wide summary
+   * read belongs to the conversation list, so it must not stand between an
+   * accepted send and the row that shows it: the revision publishes first, and
+   * the list follows as its own later frame.
+   */
+  it("publishes the sender's settled frame before the account-wide summary scan returns", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready" && !!state.currentProjections);
+    // Retire the pass the watch started (and anything it queued) so the submit is
+    // the only turn that can publish below.
+    await runtime.refreshMessaging(A);
+    for (let i = 0; i < 50; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    const history = boundary.handles.at(-1)!.history;
+    const scans = vi.spyOn(history, "listConversations");
+    scans.mockClear();
+    const before = runtime.getMessagingRuntimeSnapshot();
+    const frames: Array<ReturnType<typeof runtime.getMessagingRuntimeSnapshot>> = [];
+    const stop = runtime.subscribeMessagingRuntime(() => frames.push(runtime.getMessagingRuntimeSnapshot()));
+    try {
+      const messageId = id(721);
+      await expect(runtime.sendMessagingText(A, CONV, B, "frame before the scan", undefined, undefined, messageId))
+        .resolves.toEqual(expect.any(String));
+      // The first publication after the accepted row carries no freshly read
+      // conversation list, only the revision: the row's frame went out first and
+      // the scan that produces the list is a later frame, or none when nothing
+      // moved. A submit that publishes only once that scan returns fails here.
+      const frame = frames.find((entry) => entry.revision > before.revision);
+      expect(frame).toBeDefined();
+      expect(frame!.conversations).toBe(before.conversations);
+      expect(sent.map((fields) => fields.body)).toEqual(["frame before the scan"]);
+      // The scan still ran on this submit: publishing the frame first did not
+      // drop the list the conversation rail is built from.
+      expect(scans).toHaveBeenCalled();
+      // And the ordinary pass still settles the same identity exactly as before.
+      await vi.waitFor(async () =>
+        expect((await runtime.readMessagingThreadState(A, CONV)).outbox).toEqual([]), { timeout: 3000 });
+      const settled = (await runtime.readMessagingThreadState(A, CONV)).messages
+        .find((message) => message.id === messageId);
+      expect(settled?.body).toBe("frame before the scan");
+      expect(settled?.server).toBeDefined();
+    } finally {
+      stop();
+      detach();
+    }
+  });
   it("dispatches a submit while a refresh pass is still running", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);

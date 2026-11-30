@@ -1758,7 +1758,14 @@ export async function sendMessagingText(accountId: string, conversationId: strin
     // acknowledgement. "Sending…" must not outlast that acceptance while a pass —
     // which can be superseded, parked behind another one, or abandoned — decides
     // when to reload.
-    await reload(owner);
+    //
+    // The frame is published before the account-wide summary scan, exactly as a
+    // receive that writes rows publishes its own: the row is durable and this
+    // revision is the whole of what the composer re-reads it under, so scanning
+    // every conversation must not sit between an accepted send and the row that
+    // shows it. The scan is still awaited here — its failure is what reports the
+    // view as stale below — it simply no longer precedes the frame.
+    await reload(owner, undefined, false, true);
   } catch {
     // The row is durable either way; a lane that could not send it still owes the
     // retry this submit would have armed below.
