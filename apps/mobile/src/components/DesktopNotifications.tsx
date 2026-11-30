@@ -1,10 +1,11 @@
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../auth";
 import { onRealtime } from "../services/realtime";
 import { fetchNotifications, type NotificationItem } from "../services/notifications";
 import { closeDesktopNotifications, desktopNotificationsEnabled, showDesktopNotification } from "../services/desktopNotifications";
 import { fetchNotificationPreferences, type NotificationPreferences } from "../services/notificationPreferences";
+import { reconcileWebPush } from "../services/webPush";
 import { notificationRoute, typeLabel } from "../screens/Notifications";
 
 /** One sentence for the OS notification; the inbox row stays the full record. */
@@ -49,6 +50,15 @@ export function DesktopNotifications() {
   // from a live session; a still-valid subscription never 404s, so the sender
   // will not prune it.
   const accountId = user?.id ?? null;
+  // A server row can be lost while the browser keeps a live subscription (an
+  // older release on load, the five-browser cap, a failed release). The switch
+  // reads the local opt-in, so without this the account would stay "on" and
+  // deliver nothing. One reconcile per account — not per render, refresh or
+  // route change — and it never prompts or creates a subscription.
+  useEffect(() => {
+    if (!accountId) return;
+    void reconcileWebPush(accountId);
+  }, [accountId]);
   useLayoutEffect(() => {
     if (!accountId) return;
     let cancelled = false;

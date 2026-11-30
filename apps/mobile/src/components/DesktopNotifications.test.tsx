@@ -4,13 +4,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { DesktopNotifications } from './DesktopNotifications';
 import type { NotificationItem } from '../services/notifications';
-const m=vi.hoisted(()=>({user:{id:'a'},listen:vi.fn(),fetch:vi.fn(),prefs:vi.fn(),show:vi.fn(),close:vi.fn(),enabled:vi.fn(),release:vi.fn()}));
+const m=vi.hoisted(()=>({user:{id:'a'},listen:vi.fn(),fetch:vi.fn(),prefs:vi.fn(),show:vi.fn(),close:vi.fn(),enabled:vi.fn(),release:vi.fn(),reconcile:vi.fn()}));
 vi.mock('../auth',()=>({useAuth:()=>({user:m.user})}));
 vi.mock('../services/realtime',()=>({onRealtime:m.listen}));
 vi.mock('../services/notifications',()=>({fetchNotifications:m.fetch}));
 vi.mock('../services/notificationPreferences',()=>({fetchNotificationPreferences:m.prefs}));
 vi.mock('../services/desktopNotifications',()=>({desktopNotificationsEnabled:m.enabled,showDesktopNotification:m.show,closeDesktopNotifications:m.close}));
-vi.mock('../services/webPush',()=>({releaseWebPush:m.release}));
+vi.mock('../services/webPush',()=>({releaseWebPush:m.release,reconcileWebPush:m.reconcile}));
 vi.mock('../screens/Notifications',()=>({typeLabel:()=> 'commented',notificationRoute:()=>'/notifications'}));
 let signal:()=>void;
 function item(extra:Partial<NotificationItem>={}):NotificationItem {return {id:'new',type:'COMMENT',preview:'private comment',read:false,createdAt:new Date(Date.now()+1000).toISOString(),actorId:'p',actorUsername:'peer',postId:'post',postTitle:'title',commentId:'c',reactionKind:null,...extra};}
@@ -52,4 +52,15 @@ it('keeps the browser push endpoint through a same-account token refresh',()=>{
   expect(m.listen).toHaveBeenCalledTimes(1);
   expect(m.close).not.toHaveBeenCalled();
   expect(m.release).not.toHaveBeenCalled();
+});
+it('reconciles the server push row once per account and again only when the account changes',()=>{
+  const view=render(<MemoryRouter><DesktopNotifications/></MemoryRouter>);
+  expect(m.reconcile).toHaveBeenCalledTimes(1);
+  expect(m.reconcile).toHaveBeenCalledWith('a');
+  // Same account, new user object (a token refresh): one reconcile per load.
+  m.user={id:'a'};view.rerender(<MemoryRouter><DesktopNotifications/></MemoryRouter>);
+  expect(m.reconcile).toHaveBeenCalledTimes(1);
+  m.user={id:'b'};view.rerender(<MemoryRouter><DesktopNotifications/></MemoryRouter>);
+  expect(m.reconcile).toHaveBeenCalledTimes(2);
+  expect(m.reconcile).toHaveBeenLastCalledWith('b');
 });

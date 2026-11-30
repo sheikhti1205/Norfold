@@ -162,6 +162,32 @@ export async function disableWebPush(accountId: string): Promise<void> {
 }
 
 /**
+ * Re-create this browser's server row when the local switch already says "on".
+ *
+ * A row can disappear while the browser keeps a valid subscription — an older
+ * release that released on load, the five-browser cap, a failed release — and
+ * the settings switch reads the LOCAL opt-in, so nothing else would ever put it
+ * back. Boot reconciles once per account instead of leaving a silent "on, and
+ * nothing is delivered".
+ *
+ * Deliberately cannot create the channel: `webPushEnabled` requires the stored
+ * opt-in plus a granted permission, and `liveSubscription` only reads an
+ * existing subscription. No permission prompt and no `subscribe()` here — the
+ * explicit toggle remains the only path to either. Any failure is swallowed, so
+ * a push problem can never surface during boot.
+ */
+export async function reconcileWebPush(accountId: string): Promise<void> {
+  if (!webPushEnabled(accountId)) return;
+  try {
+    const json = (await liveSubscription())?.toJSON();
+    if (!json?.endpoint) return;
+    await registerWebPushSubscription({ endpoint: json.endpoint, keys: json.keys });
+  } catch {
+    // The switch keeps reporting the local opt-in; the next load retries.
+  }
+}
+
+/**
  * Release this browser's endpoint on sign-out or account switch without
  * changing the local opt-in flag: the account may sign back in on the same
  * browser.
