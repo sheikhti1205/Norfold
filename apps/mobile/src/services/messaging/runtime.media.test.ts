@@ -1892,6 +1892,41 @@ describe("foreground fast path", () => {
         .toContain("Recovered by peer");
     } finally { releaseRepair.resolve(); detach(); }
   });
+  /**
+   * The look is not a write of this pass, but it is the one step that can import
+   * a body after the receive already painted its rows and scanned the summaries.
+   * A pass that engaged it must not treat that earlier scan as settled. Nothing
+   * is imported here, so only the scan count shows the pass read the list again.
+   */
+  it("re-reads the summaries when the peer look was engaged, though the receive already published", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    // Retire the full pass the watch started so only the hinted pass is measured.
+    await runtime.refreshMessaging(A);
+    headPosition = 2; headRevision = 2;
+    rangeMail.set(2, prefixBody(2, "Carried by the mailbox"));
+    const history = boundary.handles.at(-1)!.history;
+    const scans = vi.spyOn(history, "listConversations");
+    const before = runtime.getMessagingRuntimeSnapshot();
+    scans.mockClear();
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7922) });
+      await vi.waitFor(() => expect(runtime.getMessagingRuntimeSnapshot().revision).toBeGreaterThan(before.revision),
+        { timeout: 3000 });
+      // Position 1 is a body this mailbox never carried, so the pass asks the
+      // peer layer once the rows are painted and its terminal scan follows.
+      expect((await history.listConversationUnavailable(CONV)).length).toBeGreaterThan(0);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(scans).toHaveBeenCalledTimes(2);
+      // The look yielded nothing: the count above is the only evidence, and the
+      // list the pass published still carries the one body it had.
+      expect(runtime.getMessagingRuntimeSnapshot().conversations
+        .find((row) => row.conversationId === CONV)?.unreadCount).toBe(1);
+    } finally { detach(); }
+  });
   it("paints a hinted conversation before the pass's outbox and media work when it is not the open thread", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);

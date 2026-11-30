@@ -486,10 +486,15 @@ async function reconcileActiveThread(owner: Owner): Promise<boolean> {
  * changed (its size or newest position), or the conversation head advanced.
  * `peers.repair` keeps its own per-conversation floor on top of that, so even a
  * burst that keeps producing evidence cannot look more than once per window.
+ *
+ * Reports whether this pass engaged the peer layer for the open thread: an
+ * engaged look means an import this pass cannot see can land behind whatever
+ * summary read already painted its rows, so the caller cannot treat that read as
+ * settled. Nothing to repair reports false and costs nothing.
  */
-async function repairMissingPeerContent(owner: Owner): Promise<void> {
+async function repairMissingPeerContent(owner: Owner): Promise<boolean> {
   const peers = owner.peers, thread = owner.activeThread;
-  if (!peers || !thread) return;
+  if (!peers || !thread) return false;
   const conversationId = thread.conversationId;
   // A missing-body record is only a reason to ask the peer layer; a local read
   // failure must not turn a working pass into an outage, so it simply skips.
@@ -502,7 +507,7 @@ async function repairMissingPeerContent(owner: Owner): Promise<void> {
     // Absent is its own evidence: a later record is a change even when it lands
     // on the same positions as one this device already saw.
     owner.repairEvidence.delete(conversationId);
-    return;
+    return false;
   }
   let newest = 0;
   for (const record of missing) if (record.position > newest) newest = record.position;
@@ -513,7 +518,7 @@ async function repairMissingPeerContent(owner: Owner): Promise<void> {
   const evidence = `${missing.length}:${newest}:${head
     ? `${head.streamId}:${head.revision}:${head.position}:${head.messageHead}:${head.stateHead}`
     : "-"}`;
-  if (owner.repairEvidence.get(conversationId) === evidence) return;
+  if (owner.repairEvidence.get(conversationId) === evidence) return true;
   // Only a look the peer layer actually admitted is remembered: a request the
   // floor refuses leaves this evidence unclaimed, so the next pass can still
   // buy the look once the window opens. An owner that retains an inactive or
@@ -521,6 +526,7 @@ async function repairMissingPeerContent(owner: Owner): Promise<void> {
   // Keyed by conversation so two threads with missing bodies cannot evict each
   // other's gate and re-buy their looks.
   if (peers.repair(conversationId)) owner.repairEvidence.set(conversationId, evidence);
+  return true;
 }
 
 /**
@@ -1052,6 +1058,10 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
       // awaits, the settle no longer covers the thread that is open now.
       let settledEarly = false;
       let settledLease: { conversationId: string } | null = null;
+      // Set when this pass engaged the peer layer for the open thread. Its
+      // import is durable but lands after the summary read that painted this
+      // pass's rows, so the conversation list that read returned is not settled.
+      let peerLooked = false;
       if (run === "full") {
         await owner.session.start(owner.handle.platform);
         // Resolve own end/block before considering cached media send eligibility.
@@ -1108,7 +1118,7 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
           // look; a look an earlier pass left in flight cannot hold this frame
           // either. A body this look imports still reaches the reader through
           // `onImport` and through this pass's own reload below.
-          if (early === owner.activeThread?.conversationId) await repairMissingPeerContent(owner);
+          if (early === owner.activeThread?.conversationId) peerLooked = await repairMissingPeerContent(owner);
           // The receipts the paint no longer waits for still go out now, before
           // this pass's unrelated flush, sync and media work.
           await drainDeferredAcks(owner);
@@ -1136,7 +1146,7 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
       // Untargeted fast wake: the reconcile above may have named bodies this
       // device's mailbox did not carry, so ask the peer layer for the open
       // thread once more. A targeted pass repaired its own conversation already.
-      if (run === "fast" && target === undefined) await repairMissingPeerContent(owner);
+      if (run === "fast" && target === undefined) peerLooked = await repairMissingPeerContent(owner);
       assertOwner(owner);
       let sendFailed = false, sendInFlight = false;
       let flushSync: number | null = null;
@@ -1222,7 +1232,11 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
       // paying it again was the duplicate reload this pass used to run. A full
       // pass republishes projections and drains the mailbox afresh, so it always
       // reads the summaries; only its publication is skipped when nothing moved.
-      const summarySettled = historyPublished && run === "fast" && !sendFailed && !summaryChanged;
+      // A peer look is not a write of this pass, but the import it can yield
+      // lands behind the summary read that painted these rows, so the list that
+      // read saw is not settled either.
+      const summarySettled = historyPublished && run === "fast" && !sendFailed
+        && !summaryChanged && !peerLooked;
       const finalReload = summarySettled
         ? { superseded: false, changed: false }
         : await reload(owner, undefined, historyPublished);
