@@ -346,8 +346,11 @@ const MESSAGE_COLUMNS = `${MESSAGE_FIELDS}, ${MESSAGE_FACTS}`;
  * authored the message, it is accepted, and it is still visible here. The
  * validation query and the watermark write interpolate the same expression, so
  * the position written is always computed over exactly the ids that validated.
+ * The marker is the adapter's established substitution marker (the outbox
+ * statement uses it too): the fixture exporter strips it, while the native
+ * transport rejects any comment that actually reaches it.
  */
-const PEER_READ_SCOPE = `m.conversation_id = ? and m.id in (/*ids*/) and m.author_id = ?
+const PEER_READ_SCOPE = `m.conversation_id = ? and m.id in (/*exclude*/) and m.author_id = ?
       and m.server_sequence is not null and m.unsent_at is null
       and not exists (select 1 from deleted_for_me d where d.message_id = m.id)
       and m.server_sequence > coalesce((select c.through_sequence from conversation_cleared c

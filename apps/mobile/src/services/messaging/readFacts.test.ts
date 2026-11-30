@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
 import { openWebMessagingHistory } from "./indexedDbHistory";
-import { openSqliteMessagingHistory, type SqliteDriver } from "./sqliteHistory";
+import { openSqliteMessagingHistory, type SqliteDriver, type SqliteValue } from "./sqliteHistory";
 import { createBackup, decodeBackup, encodeBackup } from "./backup";
 import type { MessagingHistory, StoredHumanMessage } from "./history";
 
@@ -228,6 +228,42 @@ describe("Android watermark storage", () => {
         where key like 'peer_read_through:%' or key like 'read_facts:%'`).all() as Array<{ key: string }>;
       // Eight messages proved read, one row written, and no per-message fact row.
       expect(readState.map((row) => row.key)).toEqual([`peer_read_through:${C}`]);
+      expect((await handle.listMessages(C)).every((message) => message.readByPeer === true)).toBe(true);
+    } finally { await handle.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("keeps every validation call inside the native 64-parameter cap", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chat-read-batch-"));
+    const db = new DatabaseSync(join(dir, "batch"));
+    // The native transport refuses a call that binds more than 64 parameters, so
+    // this driver records exactly what the adapter sends for one receipt round.
+    const emitted: Array<{ sql: string; params: readonly SqliteValue[] }> = [];
+    const driver: SqliteDriver = {
+      exec: sql => { db.exec(sql); },
+      all: (sql, params = []) => { emitted.push({ sql, params }); return db.prepare(sql).all(...params) as never; },
+      run: (sql, params = []) => { emitted.push({ sql, params }); return Number(db.prepare(sql).run(...params).changes); },
+      close: () => db.close() };
+    const handle = await openSqliteMessagingHistory(driver, scope);
+    try {
+      // A receipt page is bounded at 100 positions, so this is the real burst.
+      const own = Array.from({ length: 100 }, (_, index) => uid(0x200 + index));
+      for (const [index, id] of own.entries()) await receive(handle, id, A, B, index + 1);
+      emitted.length = 0;
+      await handle.markPeerReadThrough(C, own);
+      // One unbounded query would bind 102 parameters (100 ids + conversation +
+      // account) and the transport would reject the whole round.
+      expect(emitted.filter(entry => entry.params.length > 64)).toEqual([]);
+      // The validation is chunked, not truncated: all 100 ids are still checked.
+      const scopes = emitted.filter(entry => entry.sql.includes("count(*) as covered"));
+      expect(scopes).toHaveLength(2);
+      expect(scopes.map(entry => entry.params.length)).toEqual([62, 42]);
+      // ...and the chunks still reduce to the maximum covered position, in one write.
+      const writes = emitted.filter(entry => entry.sql.includes("insert into messaging_meta"));
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.params).toEqual([`peer_read_through:${C}`, "100"]);
+      const watermark = db.prepare("select value from messaging_meta where key = ?")
+        .all(`peer_read_through:${C}`) as Array<{ value: string }>;
+      expect(watermark[0]?.value).toBe("100");
       expect((await handle.listMessages(C)).every((message) => message.readByPeer === true)).toBe(true);
     } finally { await handle.close(); rmSync(dir, { recursive: true, force: true }); }
   });

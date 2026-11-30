@@ -235,6 +235,13 @@ function positiveTimestamp(value: unknown): number {
 }
 
 /**
+ * The native transport refuses a call that binds more than 64 parameters. The
+ * peer-read validation binds the conversation and the account besides the ids,
+ * so 60 ids per query leaves four parameters of headroom.
+ */
+const PEER_READ_BATCH = 60;
+
+/**
  * The SQLite adapter's own surface: the portable history contract plus the
  * local-only erasure operations and a close that releases the driver.
  */
@@ -886,18 +893,29 @@ export async function openSqliteMessagingHistory(
    * batch, so an id another device erased during the round trip no longer
    * discards the ids that are still valid; only a batch with no valid id at all
    * is refused, exactly as the per-message write refused a wrong-direction one.
+   *
+   * The validation runs in `PEER_READ_BATCH` chunks because the native transport
+   * caps one call at 64 bound parameters; the two fixed binds leave 62 for ids.
+   * Coverage is unioned and the position is the maximum across chunks, so the
+   * result matches one unbounded read and still ends in the same single write.
    */
   async function markPeerReadThrough(conversationId: string, messageIds: readonly string[]): Promise<void> {
     await assertOpen();
     const id = uuid(conversationId);
     const ids = [...new Set(messageIds.map(uuid))];
     if (ids.length === 0) return;
-    const placeholders = ids.map(() => "?").join(",");
     await transaction(async () => {
-      const covered = (await driver.all<{ covered: number; through: number }>(
-        S.peerReadScope.replace("/*ids*/", placeholders), [id, ...ids, scope.accountId]))[0];
-      if (!covered || covered.covered === 0) throw new Error("Invalid message read fact");
-      await driver.run(S.mergePeerReadThrough, [id, String(covered.through)]);
+      let covered = 0, through = 0;
+      for (let start = 0; start < ids.length; start += PEER_READ_BATCH) {
+        const chunk = ids.slice(start, start + PEER_READ_BATCH);
+        const placeholders = chunk.map(() => "?").join(",");
+        const row = (await driver.all<{ covered: number; through: number }>(
+          S.peerReadScope.replace("/*exclude*/", placeholders), [id, ...chunk, scope.accountId]))[0];
+        covered += row?.covered ?? 0;
+        through = Math.max(through, row?.through ?? 0);
+      }
+      if (covered === 0) throw new Error("Invalid message read fact");
+      await driver.run(S.mergePeerReadThrough, [id, String(through)]);
     });
   }
 
