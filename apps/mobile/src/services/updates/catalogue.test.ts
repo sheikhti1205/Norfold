@@ -19,7 +19,7 @@ function artifact(overrides: Partial<AndroidArtifact> = {}): AndroidArtifact {
     url: "https://github.com/sheikhti1205/Norfold/releases/download/v0.15.0-beta.1/Norfold-arm64-v8a.apk",
     bytes: 80_000_000,
     sha256: "1".repeat(64),
-    packageName: "com.findback.app",
+    packageName: "com.norfold.app",
     signingChannel: "synthetic-beta",
     signerSha256: SIGNER,
     abis: ["arm64-v8a"],
@@ -51,7 +51,7 @@ function catalogue(...releases: AndroidRelease[]): AndroidCatalogue {
 
 function installation(overrides: Partial<Installation> = {}): Installation {
   return {
-    packageName: "com.findback.app",
+    packageName: "com.norfold.app",
     versionCode: 14001,
     signingChannel: "synthetic-beta",
     abi: "arm64-v8a",
@@ -106,7 +106,7 @@ describe("catalogue validation", () => {
   it("rejects a wrong package or channel", () => {
     expect(() =>
       parseAndroidCatalogue(catalogue(release({ artifacts: [artifact({ packageName: "com.evil.app" })] }))),
-    ).toThrow(/must be com\.findback\.app/);
+    ).toThrow(/must be com\.norfold\.app/);
     expect(() =>
       parseAndroidCatalogue(catalogue(release({ artifacts: [artifact({ signingChannel: "" })] }))),
     ).toThrow(/signingChannel/);
@@ -488,7 +488,7 @@ describe("release from a verified manifest", () => {
       tag: "v0.9.0-beta.1",
       minSdk: 24,
       targetSdk: 36,
-      packageName: "com.findback.app",
+      packageName: "com.norfold.app",
       signingChannel: "beta",
       artifacts: [
         {
@@ -496,7 +496,7 @@ describe("release from a verified manifest", () => {
           sha256: "5c095ef6789abc56c7ee4a8689ba86f11b3b7107fde714fe90a6357a3bf22a60",
           bytes: 79_357_214,
           kind: "apk",
-          packageName: "com.findback.app",
+          packageName: "com.norfold.app",
           signingChannel: "beta",
           signerSha256: SIGNER,
           abis: ["arm64-v8a"],

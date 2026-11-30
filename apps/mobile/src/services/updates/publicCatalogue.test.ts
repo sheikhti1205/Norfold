@@ -16,7 +16,7 @@ describe("curated public update catalogue", () => {
     expect(catalogue.history?.map(record => record.id)).toEqual(["v0.10.0-beta.1", "v0.9.0-beta.1", "v0.14.0-beta.1", "v0.15.0-beta.1"]);
     expect(catalogue.releases).toEqual([]);
     expect(selectInstallableRelease(catalogue, {
-      packageName: "com.findback.app", versionCode: 1, signingChannel: "beta", abi: "arm64-v8a", sdk: 36,
+      packageName: "com.norfold.app", versionCode: 1, signingChannel: "beta", abi: "arm64-v8a", sdk: 36,
     })).toBeNull();
   });
   it("validates historical identities, text and feature destinations rather than silently discarding them", () => {
