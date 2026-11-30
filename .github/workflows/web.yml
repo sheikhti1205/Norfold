@@ -24,6 +24,7 @@ jobs:
       VITE_PUBLIC_SHARE_ORIGIN: ${{ vars.VITE_PUBLIC_SHARE_ORIGIN }}
       VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
       VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      VITE_WEB_PUSH_PUBLIC_KEY: ${{ vars.VITE_WEB_PUSH_PUBLIC_KEY }}
       # Public Web/server OAuth audience, also used by Android's Google bridge.
       VITE_GOOGLE_DRIVE_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
       VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
