@@ -178,14 +178,17 @@ it("stages an inserted GIF and sends it only on Send, reusing its identity on re
   expect(firstBody).toContain("Look at this");
   const identity = m.text.mock.calls[0]?.[6];
   await waitFor(() => expect(screen.getByText(/could not all be saved/i)).toBeTruthy());
-  // The refused send removed the object it uploaded; the attachment is still here.
-  expect(m.removeFile).toHaveBeenCalledOnce();
+  // The refused send keeps the object it uploaded, and the attachment is still
+  // here: the retry resends those bytes as the same message.
+  expect(m.removeFile).not.toHaveBeenCalled();
   expect(screen.getByText(/1 attachment ready/i)).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
   expect(m.text.mock.calls[1]?.[6]).toBe(identity);
   expect(String(m.text.mock.calls[1]?.[3])).toContain("Look at this");
+  // One upload for both attempts: the retry reuses the kept object.
+  expect(m.upload).toHaveBeenCalledOnce();
 });
 
 it("stages an inserted still through the photo lane and never through the file lane", async () => {

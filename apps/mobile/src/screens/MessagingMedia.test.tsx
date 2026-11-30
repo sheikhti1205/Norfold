@@ -14,6 +14,8 @@ import { Blob as NodeBlob } from "node:buffer";
 import { webcrypto } from "node:crypto";
 import { sha256Hex } from "../services/messaging/media";
 import { EXPRESSION_RECENTS_KEY } from "../services/expressionRecents";
+import { buildGif, buildPng } from "../services/media/__fixtures__/synthetic";
+import { sniffImage } from "../services/media/importImage";
 
 const m = vi.hoisted(() => {
   const view = { mode: "CONNECTED", request: "OUTGOING", ownBlocked: false, ownMuted: false, epoch: "relationship-a", revision: 1, pinnedMessageIds: [] as string[] };
@@ -358,6 +360,63 @@ it("keeps each voice bubble on its own clock while another note plays", async ()
   await act(async () => {});
   expect(voiceClock(first)).toEqual({ elapsed: "0:02", left: "0:01 left" });
   expect(voiceClock(second)).toEqual({ elapsed: "0:00", left: "0:04 left" });
+});
+
+/**
+ * jsdom has no IntersectionObserver, so the transcript's gates read at once.
+ * This stub keeps the observer and its options so a test drives the entry
+ * itself, the way a real viewport would.
+ */
+function captureIntersections() {
+  class CapturingObserver {
+    static instances: CapturingObserver[] = [];
+    readonly options: IntersectionObserverInit | undefined;
+    constructor(readonly callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      this.options = options;
+      CapturingObserver.instances.push(this);
+    }
+    observe() { /* the test decides when it intersects */ }
+    unobserve() { /* nothing is scoped in these cases */ }
+    disconnect() { /* the gate disconnects itself once it fires */ }
+    takeRecords(): IntersectionObserverEntry[] { return []; }
+  }
+  vi.stubGlobal("IntersectionObserver", CapturingObserver);
+  return CapturingObserver;
+}
+
+it("does not read a voice note's bytes until it is near the viewport", async () => {
+  m.messages = [voiceRow("message-a", 1)];
+  m.media = [voiceAttachment("message-a", 3_000)];
+  m.read.mockResolvedValue(new ArrayBuffer(1));
+  const Observer = captureIntersections();
+  await open();
+  // The row mounts its single gate with the shared photo threshold.
+  await screen.findByRole("button", { name: "Play voice message" });
+  const gate = Observer.instances.find((instance) => instance.options?.rootMargin === "600px 0px");
+  expect(gate).toBeTruthy();
+  expect(m.read).not.toHaveBeenCalled();
+  // Nothing is being read, so the bubble never says it is loading.
+  expect(screen.queryByText("Voice loading…")).toBeNull();
+  await act(async () => {
+    gate!.callback([{ isIntersecting: true } as IntersectionObserverEntry], gate as unknown as IntersectionObserver);
+  });
+  await waitFor(() => expect(m.read).toHaveBeenCalledTimes(1));
+});
+it("reads and starts a voice note below the viewport on one press", async () => {
+  m.messages = [voiceRow("message-a", 1)];
+  m.media = [voiceAttachment("message-a", 3_000)];
+  m.read.mockResolvedValue(new ArrayBuffer(1));
+  fakeVoiceAudio();
+  captureIntersections();
+  await open();
+  // The gate has not fired, so the player must still be pressable: the press is
+  // what asks for the bytes, and the note starts without a second tap.
+  const play = await screen.findByRole("button", { name: "Play voice message" });
+  expect(m.read).not.toHaveBeenCalled();
+  expect((play as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(play);
+  await waitFor(() => expect(m.read).toHaveBeenCalledTimes(1));
+  await screen.findByRole("button", { name: "Pause voice message" });
 });
 
 it("keeps the review clock after a paused preview instead of zeroing the take", async () => {
@@ -1617,6 +1676,60 @@ it("stages a mixed photo and video pick and sends each through its own lane", as
   expect(body).not.toContain("Both");
   expect(m.send.mock.calls[0]?.[4]).toMatchObject({ width: 2 });
 });
+it("sends a picked animated GIF as the GIF instead of flattening it into a still", async () => {
+  m.prepare.mockResolvedValue({ bytes: new Uint8Array(buildPng(32, 16)).buffer, sha256: "a".repeat(64),
+    mime: "image/png", byteSize: buildPng(32, 16).length, width: 32, height: 16 });
+  m.upload.mockResolvedValue({ key: "files/account/chat/party.gif", name: "party.gif", mime: "image/gif", byteSize: 33, kind: "document" });
+  await open();
+  fireEvent.change(screen.getByLabelText("Photo file input"), { target: { files: [
+    new File([new Uint8Array(buildGif(32, 16, { animated: true }))], "party.gif", { type: "image/gif" }),
+  ] } });
+  await screen.findByText("1 attachment ready. Tap one to review.");
+  // The still codec never sees an animated source: it returns one frame.
+  expect(m.prepare).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(m.text).toHaveBeenCalledTimes(1));
+  expect(m.send).not.toHaveBeenCalled();
+  expect(m.upload).toHaveBeenCalledTimes(1);
+  const sent = m.upload.mock.calls[0]?.[0] as File;
+  expect(sent.type).toBe("image/gif");
+  // The frames survive the private file lane's sanitizer.
+  expect(sniffImage(new Uint8Array(await sent.arrayBuffer()))).toBe("gif-animated");
+});
+it("keeps a picked still on the photo lane, animated or not", async () => {
+  m.prepare.mockResolvedValue({ bytes: new Uint8Array(buildPng(32, 16)).buffer, sha256: "a".repeat(64),
+    mime: "image/png", byteSize: buildPng(32, 16).length, width: 32, height: 16 });
+  await open();
+  fireEvent.change(screen.getByLabelText("Photo file input"), { target: { files: [
+    new File([new Uint8Array(buildPng(32, 16))], "p.png", { type: "image/png" }),
+  ] } });
+  await screen.findByText("1 photo ready. Tap one to review.");
+  expect(m.prepare).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(m.send).toHaveBeenCalledTimes(1));
+  expect(m.upload).not.toHaveBeenCalled();
+});
+it("keeps a refused document and its stored object for a retry instead of dropping the file", async () => {
+  m.upload.mockResolvedValue({ key: "files/account/chat/notes.pdf", name: "notes.pdf", mime: "application/pdf", byteSize: 3, kind: "pdf" });
+  m.text.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce("saved");
+  await open();
+  fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["pdf"], "notes.pdf", { type: "application/pdf" })] } });
+  await screen.findByText("That file was not sent. Tap Send to try again.");
+  // The row and the stored object survive the refusal; nothing is deleted
+  // before the retry the reader is offered.
+  expect(await screen.findByText("1 attachment ready. Tap Send to share.")).toBeTruthy();
+  expect(m.removeFile).not.toHaveBeenCalled();
+  const identity = m.text.mock.calls[0]?.[6];
+  const instant = m.text.mock.calls[0]?.[8];
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
+  // Same message and same object: no second upload, no re-pick.
+  expect(m.text.mock.calls[1]?.[6]).toBe(identity);
+  expect(m.text.mock.calls[1]?.[8]).toBe(instant);
+  expect(String(m.text.mock.calls[1]?.[3])).toBe(String(m.text.mock.calls[0]?.[3]));
+  expect(m.upload).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(screen.queryByText(/attachment ready/i)).toBeNull());
+});
 it("keeps a staged video's identity and composition instant across a retry", async () => {
   m.upload.mockResolvedValue({ key: "files/account/chat/clip.mp4", name: "clip.mp4", mime: "video/mp4", byteSize: 12, kind: "video" });
   m.text.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce("saved");
@@ -1630,8 +1743,10 @@ it("keeps a staged video's identity and composition instant across a retry", asy
   const instant = m.text.mock.calls[0]?.[8];
   expect(typeof identity).toBe("string");
   expect(typeof instant).toBe("number");
-  // A refused send removes the object it uploaded; the item stays for retry.
-  expect(m.removeFile).toHaveBeenCalledTimes(1);
+  // A refused send keeps the object it stored: the item stays for retry and
+  // resends those bytes instead of re-uploading a file the picker may no
+  // longer reach.
+  expect(m.removeFile).not.toHaveBeenCalled();
   await screen.findByText("1 attachment ready. Tap Send to share.");
   // Text typed after the failure is newer intent: the retry still sends the
   // caption its first attempt stored, and the newer words stay in the field.
@@ -1641,6 +1756,8 @@ it("keeps a staged video's identity and composition instant across a retry", asy
   expect(m.text.mock.calls[1]?.[6]).toBe(identity);
   expect(m.text.mock.calls[1]?.[8]).toBe(instant);
   expect(m.text.mock.calls[1]?.[3]).toBe(m.text.mock.calls[0]?.[3]);
+  // One upload for both attempts: the retry reuses the stored object.
+  expect(m.upload).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText("Message")).toHaveProperty("value", "Edited after failure");
 });
 it("does not stage a non-photo, non-video file chosen through the attachment picker", async () => {

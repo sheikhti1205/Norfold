@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { createPortal } from "react-dom";
 import { motion, type PanInfo } from "framer-motion";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
-import { Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, ExternalLink, Film, Flag, ImageOff, Images, Info, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftClose, PanelLeftOpen, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
+import { Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, ExternalLink, FileText, Film, Flag, ImageOff, Images, Info, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftClose, PanelLeftOpen, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
 import { Button, Dialog, DialogTrigger } from "react-aria-components";
 import { Capacitor } from "@capacitor/core";
 import type { PostItem } from "@norfold/shared";
@@ -24,6 +24,7 @@ import { klipyMessageBody, klipyMessageKind, klipyMessageUrl } from "../services
 import type { KlipyItem } from "../services/klipy";
 import {
   chatFileBody, chatFileCaption, chatFilePreview, parseChatFileMarker, removeChatFile, uploadChatFile, validateChatFile,
+  type ChatFileMeta,
 } from "../services/messaging/files";
 import { ChatFile, isDocumentChatFile } from "../components/ChatFile";
 import { ChatMessageText } from "../components/ChatMessageText";
@@ -75,7 +76,7 @@ import type { ConversationProjection } from "../services/messaging/conversationI
 import { prepareMessagingPhoto, type PreparedMessagingPhoto } from "../services/messaging/preparePhoto";
 import { buildMediaRuns, splitSmallMediaRuns } from "../services/messaging/mediaRuns";
 import {
-  classifyClipboardImage, createKeyboardMediaSession, readClipboardAnimation,
+  classifyClipboardImage, createKeyboardMediaSession, KEYBOARD_MEDIA_REJECTED, readClipboardAnimation,
   type KeyboardMediaSession, type VerifiedKeyboardMedia,
 } from "../services/messaging/keyboardMedia";
 import { sha256Hex, VOICE_SENTINEL_EDGE, type MediaMetadata, type MediaMime } from "../services/messaging/media";
@@ -443,6 +444,30 @@ function chatPhotoRatio(attachment: { width: number; height: number }): number {
   return attachment.width > 0 && attachment.height > 0 && Number.isFinite(ratio) ? ratio : 4 / 3;
 }
 
+/**
+ * Reading and verifying stored bytes is the expensive part, not painting the
+ * bitmap. A long thread must not read every attachment on open, so the read
+ * starts when the cell approaches the viewport. Photos and voice notes share
+ * this one threshold and mechanism. Without an observer (jsdom), read at once.
+ */
+const NEAR_VIEWPORT_MARGIN = "600px 0px";
+
+function useNearViewport<T extends HTMLElement>() {
+  const host = useRef<T | null>(null);
+  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (near) return;
+    const element = host.current;
+    if (!element) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) { setNear(true); observer.disconnect(); }
+    }, { rootMargin: NEAR_VIEWPORT_MARGIN });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [near]);
+  return [host, near] as const;
+}
+
 function ChatPhoto({ accountId, conversationId, attachment, onOpen, onReady, overflowCount }: {
   accountId: string; conversationId: string; attachment: MediaAttachment;
   onOpen: (id: string, bytes: ArrayBuffer, mime: string) => void;
@@ -454,22 +479,7 @@ function ChatPhoto({ accountId, conversationId, attachment, onOpen, onReady, ove
   const [state, setState] = useState<"loading" | "missing" | "failed" | "unavailable">("loading");
   const [version, setVersion] = useState(0);
   const [loaded, setLoaded] = useState(false);
-  const host = useRef<HTMLDivElement | null>(null);
-  // Reading and verifying the stored bytes is the expensive part, not painting
-  // the bitmap. A long thread must not read every photo on open, so the read
-  // starts when the cell approaches the viewport. Without an observer (jsdom),
-  // read immediately.
-  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
-  useEffect(() => {
-    if (near) return;
-    const element = host.current;
-    if (!element) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) { setNear(true); observer.disconnect(); }
-    }, { rootMargin: "600px 0px" });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [near]);
+  const [host, near] = useNearViewport<HTMLDivElement>();
   const canDownload = attachment.expiresAt !== null && attachment.expiresAt !== undefined
     && attachment.expiresAt > Date.now()
     && (attachment.direction === "IN" || ["READY", "EVICTED", "AWAITING_ACK"].includes(attachment.state));
@@ -545,11 +555,21 @@ function ChatVoice({ accountId, conversationId, attachment, playback, snapshot, 
   const [state, setState] = useState<"loading" | "ready" | "missing" | "failed" | "unavailable">("loading");
   const [version, setVersion] = useState(0);
   const [rate, setRate] = useState(1);
+  // A press that arrives before the gate has read this note is a real request
+  // to play: the bytes are read then, and playback starts when they land, so a
+  // note below the viewport never costs two taps.
+  const [tapped, setTapped] = useState(false);
+  const tapWanted = useRef(false);
+  const latestRate = useRef(rate);
+  latestRate.current = rate;
+  const [host, near] = useNearViewport<HTMLDivElement>();
+  const wantsBytes = near || tapped;
   const durationMs = attachment.durationMs ?? 0;
   const canDownload = attachment.expiresAt !== null && attachment.expiresAt !== undefined
     && attachment.expiresAt > Date.now()
     && (attachment.direction === "IN" || ["READY", "EVICTED", "AWAITING_ACK"].includes(attachment.state));
   useEffect(() => {
+    if (!wantsBytes) return;
     let cancelled = false, made: string | null = null;
     setUrl(null);
     if (attachment.state === "EVICTED") {
@@ -565,9 +585,17 @@ function ChatVoice({ accountId, conversationId, attachment, playback, snapshot, 
       // The player loads metadata on demand; the stored duration is what the
       // clock shows, so no decode is required to call it ready.
       setState("ready");
+      if (tapWanted.current && playback.load(attachment.id, made, durationMs)) {
+        // The press has been honoured; do not autoplay again if this effect
+        // re-runs later for an unrelated readiness change.
+        tapWanted.current = false;
+        playback.setRate(latestRate.current);
+        void playback.play();
+      }
     }).catch(() => { if (!cancelled) setState("failed"); });
     return () => { cancelled = true; if (made) URL.revokeObjectURL(made); setUrl(null); };
-  }, [accountId, attachment.id, attachment.mime, attachment.state, attachment.expiresAt, version]);
+  }, [wantsBytes, accountId, attachment.id, attachment.mime, attachment.state, attachment.expiresAt, version,
+    playback, durationMs]);
   async function download() {
     setState("loading");
     try { await downloadMessagingMedia(accountId, conversationId, attachment.id); setVersion((value) => value + 1); }
@@ -580,20 +608,30 @@ function ChatVoice({ accountId, conversationId, attachment, playback, snapshot, 
   const ownsPosition = (snapshot.currentId ?? snapshot.playingId) === attachment.id;
   const position = ownsPosition ? Math.min(snapshot.positionMs, durationMs) : undefined;
   async function toggle() {
-    if (!url) return;
     if (playing) { playback.pause(); return; }
+    if (!url) {
+      // Nothing has been read yet: this press asks for the bytes and starts the
+      // note as soon as they arrive instead of asking the reader to press again.
+      tapWanted.current = true;
+      setTapped(true);
+      return;
+    }
     if (!playback.load(attachment.id, url, durationMs)) return;
     playback.setRate(rate);
     await playback.play();
   }
-  return <div data-receipt-message={state === "ready" && attachment.state === "READY" ? attachment.messageId : undefined}>
-    <VoiceMessagePlayer playing={playing} ready={!!url} durationMs={durationMs} positionMs={position}
+  return <div ref={host} data-receipt-message={state === "ready" && attachment.state === "READY" ? attachment.messageId : undefined}>
+    {/* A note whose bytes have not been read yet is still playable: the control
+        asks for them on the press. Only a known-bad state disables it, which is
+        what the bubble did before the gate existed. */}
+    <VoiceMessagePlayer playing={playing} ready={!!url || state === "loading"} durationMs={durationMs} positionMs={position}
       avatar={<UserAvatar username={authorName} avatarUrl={avatarUrl} size={40} />}
       onToggle={() => void toggle()} rate={rate} onRate={() => {
         const next = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1;
         setRate(next); playback.setRate(next);
       }} />
-    {state !== "ready" && <span className="fb-chat-voice-state" role="status">
+    {/* Before the gate fires nothing is being read, so "loading" is not said. */}
+    {state !== "ready" && (wantsBytes || state !== "loading") && <span className="fb-chat-voice-state" role="status">
       {state === "loading" ? "Voice loading…" : state === "failed" ? "Could not load voice." : state === "unavailable" ? "Voice unavailable" : "Voice not on this device"}
       {canDownload && (state === "missing" || state === "failed") && <button type="button" onClick={() => void download()}>Download again</button>}
     </span>}
@@ -942,8 +980,10 @@ interface StagedChatPhoto {
   key: string;
   /** `photo` uses the canonical still media lane; `animation` keeps its bytes
    *  for the existing private file lane so frames/alpha are not flattened;
-   *  `video` travels that same file lane and gets no invented poster. */
-  kind?: "photo" | "animation" | "video";
+   *  `video` travels that same file lane and gets no invented poster; `file` is
+   *  a document or audio file the file lane refused to send, kept here so the
+   *  retry the reader is offered resends it. */
+  kind?: "photo" | "animation" | "video" | "file";
   source?: File;
   prepared?: PreparedMessagingPhoto;
   /** File bytes for the private file lane (an animation or a video). */
@@ -1514,6 +1554,11 @@ export function ThreadSession({
   // survive an uncertain send, so a retry of the same staged animation or video
   // is never a second message and never picks up text typed after the failure.
   const fileAdmissions = useRef(new Map<string, { messageId: string; createdAt: number; caption: string }>());
+  // The object a staged file already stored. A refused send keeps it, so the
+  // retry in the tray resends those exact bytes instead of asking for a picker
+  // grant that may already be gone. Cleared when the item leaves the tray or
+  // its message lands.
+  const fileUploads = useRef(new Map<string, ChatFileMeta>());
   const [composerFocused, setComposerFocused] = useState(false);
   // A press on the composer is an earlier signal than its focus event, so the
   // native flag can be set while the IME is still opening. It only widens WHEN
@@ -1575,7 +1620,8 @@ export function ThreadSession({
   const voiceAtRisk = voiceActive && voiceSendPhase !== "sending";
   const hasUnsentWork = photos.length > 0 || voiceAtRisk;
   const stagedVideos = photos.some((item) => item.kind === "video");
-  const stagedAttachments = stagedVideos || photos.some((item) => item.kind === "animation");
+  const stagedAttachments = stagedVideos
+    || photos.some((item) => item.kind === "animation" || item.kind === "file");
   // Only a prepared still or animation has a frame to review; a video has no
   // poster, so the shared viewer counts and pages through the frames that
   // actually exist instead of inventing one.
@@ -1944,6 +1990,10 @@ export function ThreadSession({
       fileAdmissions.current.delete(key);
       return list.filter((entry) => entry.key !== key);
     });
+    // Removing the row removes the only thing that could resend its object:
+    // release the stored bytes instead of leaving an object no message names.
+    const stored = fileUploads.current.get(key);
+    if (stored) { fileUploads.current.delete(key); void removeChatFile(stored.key); }
     setAdmissionFailed(false);
     setError(null);
   }
@@ -1970,7 +2020,52 @@ export function ThreadSession({
     photoAdmissions.current.delete(item.key);
     fileAdmissions.current.delete(item.key);
     setPhotos((list) => list.map((entry) => entry.key === item.key ? { ...entry, preparing: true, error: false } : entry));
-    await prepareStaged(item, item.source);
+    await stageImage(item, item.source);
+  }
+  /**
+   * One picked image. An animated container (GIF, APNG, animated WebP) keeps its
+   * frames on the existing private file lane instead of being flattened into a
+   * still; every other image goes through the canonical photo codec unchanged.
+   * Only a container that can animate costs the extra header read.
+   */
+  async function stageImage(slot: StagedChatPhoto, source: File) {
+    const declared = source.type.toLowerCase();
+    const animatable = declared === "" || declared === "image/gif"
+      || declared === "image/png" || declared === "image/apng" || declared === "image/webp";
+    const kind = animatable ? await classifyClipboardImage(source).catch(() => null) : null;
+    if (kind !== "animation") { await prepareStaged(slot, source); return; }
+    // The file lane carries those frames verbatim, so its ceiling applies before
+    // the first byte is read: an oversized animation says why instead of being
+    // quietly flattened into one frame.
+    const problem = validateChatFile(source);
+    const markFailed = () => {
+      if (!alive.current) return;
+      setPhotos((items) => items.map((entry) => entry.key === slot.key
+        ? { ...entry, source, preparing: false, error: true } : entry));
+    };
+    if (problem) { if (alive.current) setError(problem); markFailed(); return; }
+    try {
+      // Sanitized so comments and metadata never travel, with frames, delays,
+      // loop count and transparency intact.
+      // APNG is sniffed as PNG, so the verifier's MIME check needs that type.
+      const readable = declared === "image/apng"
+        ? new File([source], source.name, { type: "image/png" })
+        : source;
+      const media = await readClipboardAnimation(readable);
+      if (!alive.current || !photoAuthority.current) return;
+      const extension = media.mime === "image/webp" ? "webp" : media.mime === "image/png" ? "png" : "gif";
+      const bytes = media.bytes.slice();
+      const file = new File([bytes], source.name || `norfold-sticker.${extension}`, { type: media.mime });
+      const url = URL.createObjectURL(new Blob([bytes], { type: media.mime }));
+      stagedUrls.current.add(url);
+      setPhotos((list) => list.map((entry) => entry.key === slot.key ? {
+        ...entry, kind: "animation", source, file, url, animated: true,
+        width: media.width, height: media.height, preparing: false, error: false,
+      } : entry));
+    } catch {
+      if (alive.current) setError(KEYBOARD_MEDIA_REJECTED);
+      markFailed();
+    }
   }
   /**
    * One admission path for keyboard/provider arrivals and pasted animations.
@@ -2116,6 +2211,18 @@ export function ThreadSession({
       : entry));
   }
   /**
+   * A file whose bytes were stored but whose message was refused. Its row, its
+   * message identity and the caption it first carried stay in the review tray,
+   * and the stored object rides with them, so Send retries the same message
+   * instead of sending a second one from a picker the device may have closed.
+   */
+  function stageFailedFile(file: File, meta: ChatFileMeta, messageId: string, createdAt: number, caption: string) {
+    const key = `staged-${crypto.randomUUID()}`;
+    fileUploads.current.set(key, meta);
+    fileAdmissions.current.set(key, { messageId, createdAt, caption });
+    setPhotos((list) => [...list, { key, kind: "file", file, name: file.name, preparing: false }]);
+  }
+  /**
    * Web/browser pick: one selection may mix photos and videos. A still goes
    * through the canonical codec and its retry identity; a video skips decoding
    * and is staged with the same admission rules the tray already applies.
@@ -2159,7 +2266,7 @@ export function ThreadSession({
       if (!alive.current || conversationOwner.current.accountId !== owner.accountId
         || conversationOwner.current.conversationId !== owner.conversationId) return;
       if (stagedKindOf(file) === "video") stageVideo(slot, file);
-      else await prepareStaged(slot, file);
+      else await stageImage(slot, file);
     }
     if (!refusal && accepted.length < usable.length) setError(`Only ${MAX_STAGED_PHOTOS} attachments can be reviewed at once. The first ${accepted.length} were added.`);
   }
@@ -2840,16 +2947,26 @@ export function ThreadSession({
             };
             fileAdmissions.current.set(admissionKey, fileAdmission);
             sentCaption = fileAdmission.caption;
-            const meta = await uploadChatFile(item.file, { userId: accountId, conversationId });
+            // A refusal keeps the object it already stored: the retry resends
+            // these bytes instead of re-uploading a file the picker may no
+            // longer reach.
+            const meta = fileUploads.current.get(admissionKey)
+              ?? await uploadChatFile(item.file, { userId: accountId, conversationId });
+            fileUploads.current.set(admissionKey, meta);
             try {
               await sendMessagingText(accountId, conversationId, entry.recipientId,
                 chatFileBody(meta, sentCaption), undefined, replyTargetId, fileAdmission.messageId, undefined, fileAdmission.createdAt);
             } catch (error) {
-              // A refusal removes the object it uploaded, so retry never leaves
-              // bytes the transcript cannot name.
-              await removeChatFile(meta.key);
+              // The kept object only has a retry surface while this screen still
+              // owns the tray. Without one, keep the old guarantee: release the
+              // bytes instead of leaving an object no message can name.
+              if (!alive.current || !stillOwner()) {
+                fileUploads.current.delete(admissionKey);
+                void removeChatFile(meta.key);
+              }
               throw error;
             }
+            fileUploads.current.delete(admissionKey);
             fileAdmissions.current.delete(admissionKey);
           } else {
             // The readiness guard above makes this unreachable; never send a
@@ -2976,9 +3093,10 @@ export function ThreadSession({
 
   /**
    * A document, video, audio file or archive. Uploaded to the private file
-   * bucket first, then sent as a text message carrying the marker. A failed
-   * send removes the object it uploaded, so a refusal never leaves bytes the
-   * transcript cannot name.
+   * bucket first, then sent as a text message carrying the marker. A refused
+   * send keeps the object it uploaded and hands the file to the review tray, so
+   * the retry the reader is offered resends those bytes instead of asking for a
+   * picker grant that may already be gone.
    */
   async function sendFiles(picked: File[]) {
     if (!runtimeOpen || !row || admissionLatch.current || filesSending || photoSending) return;
@@ -3005,6 +3123,7 @@ export function ThreadSession({
     const splitPreviewLink = isStandalonePreviewBody(body);
     let caption = splitPreviewLink ? "" : draft.trim();
     let leaving = false;
+    let stagedFailure = false;
     let ownedLinkRevision: number | null = null;
     setError(null); setSendStatus(null); setFilesSending(true);
     try {
@@ -3019,7 +3138,13 @@ export function ThreadSession({
           await sendMessagingText(accountId, conversationId, row.peerId, chatFileBody(meta, caption),
             undefined, replyTargetId, messageId, undefined, batchCreatedAt);
         } catch (error) {
-          await removeChatFile(meta.key);
+          // The bytes are already stored. Keep them, and keep the file, its
+          // message identity and the caption it first carried in the tray: the
+          // retry resends this object as the same message. With no screen left
+          // to retry from, keep the old guarantee instead: no orphan object.
+          if (alive.current) stageFailedFile(file, meta, messageId, batchCreatedAt, caption);
+          else void removeChatFile(meta.key);
+          stagedFailure = true;
           throw error;
         }
         leaving = true;
@@ -3062,7 +3187,9 @@ export function ThreadSession({
         setReplyTo(previous => previous?.id === replyTargetId ? null : previous);
       }
     } catch {
-      if (alive.current) setError("That file was not sent. Try again.");
+      if (alive.current) setError(stagedFailure
+        ? "That file was not sent. Tap Send to try again."
+        : "That file was not sent. Try again.");
     } finally {
       if (ownedLinkRevision !== null) textInFlight.current.delete(ownedLinkRevision);
       releaseAdmission();
@@ -3576,10 +3703,10 @@ export function ThreadSession({
         {photos.map((item, index) => {
           const reviewIndex = reviewablePhotos.findIndex((entry) => entry.key === item.key);
           return <li key={item.key} className="fb-chat-photo-slot">
-          {item.kind === "video"
+          {item.kind === "video" || item.kind === "file"
             ? <span className="fb-chat-photo-open fb-chat-photo-video">
-                <Film size={20} aria-hidden="true" />
-                <span className="fb-chat-photo-video-name">{item.name || "Video"}</span>
+                {item.kind === "video" ? <Film size={20} aria-hidden="true" /> : <FileText size={20} aria-hidden="true" />}
+                <span className="fb-chat-photo-video-name">{item.name || (item.kind === "video" ? "Video" : "File")}</span>
               </span>
             : item.url && (item.prepared || item.file)
             ? (photoAllowed
