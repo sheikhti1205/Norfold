@@ -26,6 +26,7 @@ const hoisted = vi.hoisted(() => ({
   beginAccountSwitch: vi.fn(),
   stopPush: vi.fn(async () => {}),
   startPush: vi.fn(async (_owner: { accountId: string; sessionId: string | null; isCurrent: () => boolean; prepare: () => Promise<void> }) => {}),
+  releaseWebPush: vi.fn(async () => {}),
   fetchMe: vi.fn(() => new Promise(() => {})),
   authCallback: null as ((event: string, session: unknown) => void) | null,
   storedSession: false,
@@ -88,6 +89,10 @@ vi.mock("./services/pushRuntime", () => ({
   stopPushNotifications: () => hoisted.stopPush(),
 }));
 
+vi.mock("./services/webPush", () => ({
+  releaseWebPush: () => hoisted.releaseWebPush(),
+}));
+
 vi.mock("./services/userScopedState", () => ({
   clearUserScopedLocalState: vi.fn(),
 }));
@@ -100,7 +105,9 @@ import { RequireAuth } from "./components/Guards";
 import { storage } from "./services/storage";
 import { ApiError } from "./services/session";
 import { clearSessionExpired, sessionExpiredPending } from "./services/sessionExpiry";
-import { readRememberedAccounts, rememberAccount, removeRememberedAccount } from "./services/rememberedAccounts";
+import { clearAccountSessions } from "./services/accountSessions";
+import { detachSupabaseAccount } from "./services/supabaseClient";
+import { readRememberedAccounts, rememberAccount, removeRememberedAccount, type RememberedAccount } from "./services/rememberedAccounts";
 
 const USER_A: PublicUser = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -144,6 +151,7 @@ beforeEach(() => {
   clearSessionExpired();
   storage.removeItem("findback.auth.deletedAccountCleanup");
   hoisted.stopPush.mockResolvedValue(undefined);
+  hoisted.releaseWebPush.mockClear();
   hoisted.apiLogout.mockResolvedValue(undefined);
   hoisted.restoreSession.mockResolvedValue({ ...USER_A });
   hoisted.readHasAccountPassword.mockReset();
@@ -448,6 +456,56 @@ describe("F08 AuthProvider logout purges AI provider credentials", () => {
     expect(hoisted.beginAccountSwitch).toHaveBeenCalledTimes(1);
     expect(clearUserScopedLocalState).toHaveBeenCalled();
     expect(capture.current!.user).toBeNull();
+  });
+
+  it("releases the browser push endpoint on explicit sign-out", async () => {
+    const capture = { current: null } as Parameters<typeof probeHarness>[0];
+    render(probeHarness(capture)({}));
+    await waitFor(() => expect(capture.current?.user?.id).toBe(USER_A.id));
+    await act(async () => { await capture.current!.logout(); });
+    expect(hoisted.releaseWebPush).toHaveBeenCalledTimes(1);
+    // The delete must be authenticated as this account, so it has to precede
+    // the session teardown (apiLogout). A later move would leak the row on
+    // every sign-out while this test still passed.
+    expect(hoisted.releaseWebPush.mock.invocationCallOrder.at(-1)!)
+      .toBeLessThan(hoisted.apiLogout.mock.invocationCallOrder.at(-1)!);
+  });
+
+  it("does not release the browser push endpoint on a same-account token refresh", async () => {
+    hoisted.fetchMe.mockResolvedValueOnce({ ...USER_A });
+    const capture = { current: null } as Parameters<typeof probeHarness>[0];
+    render(probeHarness(capture)({}));
+    await waitFor(() => expect(capture.current?.user?.id).toBe(USER_A.id));
+    await act(async () => {
+      hoisted.authCallback!("TOKEN_REFRESHED", { user: { id: USER_A.id }, access_token: "refreshed" });
+    });
+    await waitFor(() => expect(hoisted.fetchMe).toHaveBeenCalledWith(USER_A.id));
+    await act(async () => { await Promise.resolve(); });
+    expect(capture.current?.user?.id).toBe(USER_A.id);
+    expect(hoisted.releaseWebPush).not.toHaveBeenCalled();
+  });
+
+  it("releases the browser push endpoint before a local-only switch teardown", async () => {
+    clearAccountSessions();
+    try {
+      const capture: { current: AuthState | null } = { current: null };
+      render(probeHarness(capture)({}));
+      await waitFor(() => expect(capture.current?.user?.id).toBe(USER_A.id));
+      const target: RememberedAccount = {
+        id: USER_B_ID, username: "bob", displayName: "Bob",
+        maskedEmail: "b…@example.com", loginEmail: "bob@example.com", lastUsedAt: Date.now(),
+      };
+      await act(async () => {
+        await expect(capture.current!.switchAccount(target)).resolves.toEqual({ status: "needs-sign-in" });
+      });
+      expect(hoisted.releaseWebPush).toHaveBeenCalledTimes(1);
+      // The local-only branch tears the session down through
+      // detachSupabaseAccount; the authenticated delete must precede it.
+      expect(hoisted.releaseWebPush.mock.invocationCallOrder.at(-1)!)
+        .toBeLessThan(vi.mocked(detachSupabaseAccount).mock.invocationCallOrder.at(-1)!);
+    } finally {
+      clearAccountSessions();
+    }
   });
 
   it("keeps failed deletion cleanup visible through the real route guard and retries the captured account", async () => {

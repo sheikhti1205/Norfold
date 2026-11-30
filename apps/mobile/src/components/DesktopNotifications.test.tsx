@@ -4,12 +4,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { DesktopNotifications } from './DesktopNotifications';
 import type { NotificationItem } from '../services/notifications';
-const m=vi.hoisted(()=>({user:{id:'a'},listen:vi.fn(),fetch:vi.fn(),prefs:vi.fn(),show:vi.fn(),close:vi.fn(),enabled:vi.fn()}));
+const m=vi.hoisted(()=>({user:{id:'a'},listen:vi.fn(),fetch:vi.fn(),prefs:vi.fn(),show:vi.fn(),close:vi.fn(),enabled:vi.fn(),release:vi.fn()}));
 vi.mock('../auth',()=>({useAuth:()=>({user:m.user})}));
 vi.mock('../services/realtime',()=>({onRealtime:m.listen}));
 vi.mock('../services/notifications',()=>({fetchNotifications:m.fetch}));
 vi.mock('../services/notificationPreferences',()=>({fetchNotificationPreferences:m.prefs}));
 vi.mock('../services/desktopNotifications',()=>({desktopNotificationsEnabled:m.enabled,showDesktopNotification:m.show,closeDesktopNotifications:m.close}));
+vi.mock('../services/webPush',()=>({releaseWebPush:m.release}));
 vi.mock('../screens/Notifications',()=>({typeLabel:()=> 'commented',notificationRoute:()=>'/notifications'}));
 let signal:()=>void;
 function item(extra:Partial<NotificationItem>={}):NotificationItem {return {id:'new',type:'COMMENT',preview:'private comment',read:false,createdAt:new Date(Date.now()+1000).toISOString(),actorId:'p',actorUsername:'peer',postId:'post',postTitle:'title',commentId:'c',reactionKind:null,...extra};}
@@ -41,4 +42,14 @@ it('drops a late account-A result after account B replaces it',async()=>{
   const view=render(<MemoryRouter><DesktopNotifications/></MemoryRouter>);signal();
   m.user={id:'b'};view.rerender(<MemoryRouter><DesktopNotifications/></MemoryRouter>);
   await act(async()=>{finish([item()]);});expect(m.show).not.toHaveBeenCalled();expect(m.close).toHaveBeenCalledWith('a');
+});
+it('keeps the browser push endpoint through a same-account token refresh',()=>{
+  const view=render(<MemoryRouter><DesktopNotifications/></MemoryRouter>);
+  // A token refresh re-publishes the same account as a new object; the effect
+  // must not tear down (so it must not close live notifications either) and
+  // must never release the server-side endpoint.
+  m.user={id:'a'};view.rerender(<MemoryRouter><DesktopNotifications/></MemoryRouter>);
+  expect(m.listen).toHaveBeenCalledTimes(1);
+  expect(m.close).not.toHaveBeenCalled();
+  expect(m.release).not.toHaveBeenCalled();
 });

@@ -50,6 +50,7 @@ import {
 } from "./native/googleAuth";
 import { recordOperation } from "./services/monitoring/operations";
 import { startPushNotifications, stopPushNotifications } from "./services/pushRuntime";
+import { releaseWebPush } from "./services/webPush";
 import { clearUserScopedLocalState } from "./services/userScopedState";
 import { aiCredentials } from "./services/aiCredentials";
 import { purgeMessagingAccount } from "./services/messaging/runtime";
@@ -638,6 +639,15 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
       }
     }
     if (mounted.current && !switched()) {
+      // Release while this account still owns the session: the unregister is
+      // scoped to auth.uid(), so it must precede apiLogout/detachSupabaseAccount
+      // and must never run once a replacement account owns the slot. Nothing
+      // awaits between the guard above and this call, so a concurrent switch
+      // cannot slip in and turn it into a delete of the new account's row.
+      // A failed release leaves the row until this account signs out
+      // successfully again: a live endpoint never returns 404/410, so the
+      // sender will not prune it.
+      try { await releaseWebPush(); } catch { /* Row stays until a successful sign-out. */ }
       try { await stopPushNotifications(); } catch { /* Push teardown cannot block auth cleanup. */ }
     }
     // A switch must never clear or sign out the account that replaced A, but a
@@ -737,6 +747,11 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
     }
     await aiCredentials.removeAccountCredentials(current.id);
     await stopPushNotifications();
+    // Release A's browser endpoint before the SDK slot moves to B: the
+    // unregister must be authenticated as A, so it can never delete B's row.
+    // A failed release leaves A's row until A next signs out successfully; a
+    // live endpoint never returns 404/410, so the sender will not prune it.
+    try { await releaseWebPush(); } catch { /* A's row stays until a successful sign-out. */ }
     const detachFailedSwitch = async () => {
       const active = await sdk.auth.getSession();
       const owner = active.data.session?.user.id;

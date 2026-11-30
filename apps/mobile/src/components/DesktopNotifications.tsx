@@ -6,7 +6,6 @@ import { fetchNotifications, type NotificationItem } from "../services/notificat
 import { closeDesktopNotifications, desktopNotificationsEnabled, showDesktopNotification } from "../services/desktopNotifications";
 import { fetchNotificationPreferences, type NotificationPreferences } from "../services/notificationPreferences";
 import { notificationRoute, typeLabel } from "../screens/Notifications";
-import { releaseWebPush } from "../services/webPush";
 
 /** One sentence for the OS notification; the inbox row stays the full record. */
 function describe(item: NotificationItem): { title: string; body: string } {
@@ -40,9 +39,18 @@ function enabled(item: NotificationItem, prefs: NotificationPreferences): boolea
 export function DesktopNotifications() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  // Scope the effect to the account, not the user object: a token refresh
+  // re-publishes a new PublicUser for the same account, and React must not tear
+  // the subscription down for that. A render, refresh, realtime reconnect or
+  // route change must not release it; that belongs to a client-initiated
+  // sign-out or account switch (auth.tsx). An SDK-driven SIGNED_OUT (revoked
+  // or expired session, boot 401, cross-tab sign-out) cannot issue the
+  // authenticated delete, so that row survives until the user next signs out
+  // from a live session; a still-valid subscription never 404s, so the sender
+  // will not prune it.
+  const accountId = user?.id ?? null;
   useLayoutEffect(() => {
-    if (!user) return;
-    const accountId = user.id;
+    if (!accountId) return;
     let cancelled = false;
     const startedAt = Date.now();
     const off = onRealtime("notification:added", () => {
@@ -64,10 +72,7 @@ export function DesktopNotifications() {
       cancelled = true;
       off();
       closeDesktopNotifications(accountId);
-      // A browser endpoint belongs to the account that registered it. Sign-out
-      // or an account switch releases it; the next opt-in re-registers.
-      void releaseWebPush();
     };
-  }, [user, navigate]);
+  }, [accountId, navigate]);
   return null;
 }

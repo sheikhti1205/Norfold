@@ -11,7 +11,12 @@
  * - The service worker is registered only after that action, so simply visiting
  *   the site leaves no background worker behind.
  * - The subscription is stored server-side for the signed-in account and
- *   released on sign-out or when the user turns the switch off.
+ *   released when the user turns the switch off, or on a client-initiated
+ *   sign-out or account switch. An SDK-driven SIGNED_OUT (revoked or expired
+ *   session, boot 401, cross-tab sign-out) cannot issue the authenticated
+ *   delete, so that row survives until the user next signs out from a live
+ *   session; a still-valid subscription never 404s, so the sender will not
+ *   prune it either.
  * - Nothing here is required for the app to work: an unsupported browser, a
  *   missing VAPID key or a denied permission all degrade to a plain "off" state
  *   that the settings screen can report truthfully.
@@ -157,8 +162,9 @@ export async function disableWebPush(accountId: string): Promise<void> {
 }
 
 /**
- * Release this browser's endpoint at sign-out without changing the local
- * opt-in flag: the account may sign back in on the same browser.
+ * Release this browser's endpoint on sign-out or account switch without
+ * changing the local opt-in flag: the account may sign back in on the same
+ * browser.
  */
 export async function releaseWebPush(): Promise<void> {
   const subscription = await liveSubscription();
@@ -166,6 +172,7 @@ export async function releaseWebPush(): Promise<void> {
   try {
     await unregisterWebPushSubscription(subscription.endpoint);
   } catch {
-    // Signed-out calls may fail; the service-role pruner is the backstop.
+    // A failed release leaves the row until this account signs out successfully
+    // again; the sender prunes only endpoints the browser reports gone (404/410).
   }
 }
