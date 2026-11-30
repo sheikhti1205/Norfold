@@ -696,16 +696,28 @@ async function receiveOnce(owner: Owner, request: ReceiveRequest): Promise<Recei
     // is what made a hinted row wait behind every conversation in the account.
     const outcome = await reload(owner, live, !applied, applied, applied);
     if (outcome.superseded || !live()) return receiveResult(request);
+    // Only a newly visible result counts as the hint's paint. The paint is the
+    // frame, not the list: the row is on screen when this revision publishes, so
+    // the mark must not wait on the handed-off scan or depend on another turn's
+    // gate — that is the latency this lane exists to measure.
+    if (outcome.changed || applied) markConversationPainted(conversationId);
+    // The ready gate still follows the summary read: `appliedRevision` names the
+    // revision whose rows and list have landed, which is what consumers unblock
+    // on. The fence is captured here, synchronously at the frame, because a gate
+    // published between now and the scan's end means a newer turn already
+    // described this thread.
+    const gateVersion = owner.threadGateVersion;
     const settle = () => {
       if (!live()) return;
+      // A gate published after this one means a newer turn already described this
+      // thread. This read's `ready` would overwrite it — including a `soft` or
+      // `error` gate the reader must still see — so it publishes nothing. `live()`
+      // cannot fence this: it compares the lease object, which does not move for
+      // another turn's gate.
+      if (owner.threadGateVersion !== gateVersion) return;
       if (thread) publishThreadGate(owner, {
         conversationId, mode: "ready", missing: 0, appliedRevision: snapshot.revision,
       });
-      // Only a newly visible result counts as the hint's paint. A read that found
-      // the frame already published must not consume a waiting hint's sample; a
-      // read whose rows this frame now carries is exactly that paint — the frame
-      // is what put them on screen, not the list that follows it.
-      if (outcome.changed || applied) markConversationPainted(conversationId);
     };
     if (outcome.settled !== undefined) {
       // The list this read still owes lands as its own later frame, so the gate
@@ -1225,10 +1237,14 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
             // let this pass finish, then ask for the authoritative full pass.
             owner.pendingRefresh = ticketFor("full");
           }
-          // The list this read handed off lands before the look, and not on the
-          // lane: an import the look yields arrives after whatever list is
-          // painted, so letting the look go first would paint a list the import
-          // never saw. Only this pass waits here — the rows are on screen.
+          // Wait out the summary read this receive handed off before asking the
+          // peer layer. A receive that parked returned the running run's promise,
+          // not its own, so this does not prove this read's list landed first.
+          // What actually protects the import is `summarySettled` below requiring
+          // `!peerLooked`, plus the revision fence in `materialiseSummaries`: a
+          // pass that looked never takes the settled shortcut, and a scan that
+          // began before a newer frame publishes nothing. The rows are already on
+          // screen; only this pass waits here.
           if (received.settled) await received.settled;
           // Only now, with the rows and the ready gate that covers them already
           // published, is the peer layer asked. The hint is the first evidence

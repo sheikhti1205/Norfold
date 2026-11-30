@@ -2326,6 +2326,10 @@ describe("foreground fast path", () => {
       releaseScan.resolve();
       await vi.waitFor(() => expect(runtime.getMessagingRuntimeSnapshot().conversations
         .find((row) => row.conversationId === CONV)?.unreadCount).toBe(3), { timeout: 3000 });
+      // Replacement pays exactly one scan after the release: the run already in
+      // flight finishes and the single parked slot runs once. A queue would pay
+      // one per parked request — two here — and read `scanBase + 2`.
+      expect(scans).toBe(scanBase + 1);
     } finally {
       releaseScan.resolve();
       detach();
