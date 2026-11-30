@@ -301,8 +301,12 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
     const fixture = await mediaFixture(id(201), message().id);
     await client.sendMedia(message(), fixture.metadata, fixture.bytes);
     await client.close(); history = await open(); client = session(history);
-    await client.flushMedia(); expect(uploads).toEqual([]); // no echo yet
-    await client.flush(); await client.flushMedia();
+    // No echo yet: nothing is claimable, so this wake must report no write.
+    await expect(client.flushMedia()).resolves.toEqual({ wrote: false });
+    expect(uploads).toEqual([]); // no echo yet
+    await client.flush();
+    // The admitted echo makes the queued attachment claimable: this wake wrote.
+    await expect(client.flushMedia()).resolves.toEqual({ wrote: true });
     expect((await history.listMedia(CONV))[0]).toMatchObject({ state: "AWAITING_ACK", expiresAt: null });
     expect(acks).toEqual([]);
     await client.syncMedia();
@@ -418,7 +422,9 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
     downloadStatus = 404;
     await expect(client.syncMedia()).rejects.toThrow("Photo could not sync");
     expect(downloads).toEqual([fixture.metadata.id]);
-    await expect(client.syncMedia()).resolves.toBeUndefined();
+    // The retry is parked by cooldown: this sweep attempted no receive, so it
+    // reports no write (the shape gained `wrote`, so the assertion follows it).
+    await expect(client.syncMedia()).resolves.toEqual({ wrote: false });
     expect(downloads).toEqual([fixture.metadata.id]);
     // Asking again is a person's decision, not a scheduled retry.
     client.clearMediaRetry();
@@ -439,8 +445,9 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
     downloadStatus = 404;
     await expect(client.syncMedia()).rejects.toThrow();
     // The retry is parked by cooldown: this sweep did not discover the offered
-    // attachment, so the fast path must still be able to escalate later.
-    await expect(client.syncMedia()).resolves.toBeUndefined();
+    // attachment, so the fast path must still be able to escalate later. It also
+    // attempted no receive, which is what the empty write report says.
+    await expect(client.syncMedia()).resolves.toEqual({ wrote: false });
     expect(client.needsMediaDiscovery()).toBe(true);
     client.clearMediaRetry();
     downloadStatus = null;

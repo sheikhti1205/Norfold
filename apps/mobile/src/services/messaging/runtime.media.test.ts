@@ -2067,6 +2067,120 @@ describe("foreground fast path", () => {
     }
   });
   /**
+   * The hint named a row, and that row is the frame. The account-wide summary
+   * read belongs to the conversation list, so it must not stand between the
+   * named row and its bubble, and the receive that publishes that list itself
+   * leaves the pass's terminal reload nothing to read a second time.
+   */
+  it("publishes a hinted row's frame before the pass's single inbox scan", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    // Retire the full pass the watch started (and anything it queued) so the only
+    // pass under measurement is the one the hint starts below.
+    await runtime.refreshMessaging(A);
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "Frame before the scan"));
+    const history = boundary.handles.at(-1)!.history;
+    const scans = vi.spyOn(history, "listConversations");
+    const before = runtime.getMessagingRuntimeSnapshot();
+    scans.mockClear();
+    const frames: Array<{ revision: number; unread: number; gate: string | undefined }> = [];
+    const stop = runtime.subscribeMessagingRuntime(() => {
+      const state = runtime.getMessagingRuntimeSnapshot();
+      frames.push({
+        revision: state.revision,
+        unread: state.conversations.find((row) => row.conversationId === CONV)?.unreadCount ?? 0,
+        gate: state.threadSync?.conversationId === CONV ? state.threadSync.mode : undefined,
+      });
+    });
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7920) });
+      await vi.waitFor(() => expect(frames.some((frame) => frame.revision > before.revision
+        && frame.unread === 1 && frame.gate === "ready")).toBe(true), { timeout: 3000 });
+      // The first publication after the hint carries the durable row's revision
+      // while the conversation list still shows the count from before it: the
+      // summary scan runs after the frame, never in front of it.
+      const frame = frames.find((entry) => entry.revision > before.revision)!;
+      expect(frame.unread).toBe(0);
+      expect((await runtime.readMessagingThreadState(A, CONV)).messages.map((message) => message.body))
+        .toContain("Frame before the scan");
+      // The list the frame did not carry was published by the same receive, so
+      // the pass's terminal reload reads the inbox once, not twice.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(scans).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+      detach();
+    }
+  });
+  /**
+   * Media work is a write lane, so a pass that claimed an upload has not settled
+   * the summaries: the receive's own scan ran before the upload. Only a pass
+   * that re-reads them afterwards can publish what the media write made visible.
+   */
+  it("re-reads the summaries when media work wrote, though the receive already published", async () => {
+    runtime.setMessagingAccount(A);
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const detach = runtime.watchMessagingThread(A, CONV);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    const history = boundary.handles.at(-1)!.history;
+    const attachment = await mediaFixture(id(201), id(101));
+    // The state a settled send leaves behind: the photo is admitted (its echo is
+    // durable and the outbox row is gone) while the attachment is still queued.
+    // Seeded after the watch's pass, so no pass has attempted this upload.
+    await history.enqueueOutgoingWithMedia({ id: id(101), conversationId: CONV,
+      authorId: A, recipientId: B, body: "", messageType: "MEDIA" },
+      attachment.metadata, attachment.bytes);
+    await history.persistInbound({ accountId: A, deviceId: DEVICE, mailboxId: id(451),
+      event: { kind: "TEXT", eventId: id(1501), sequence: 1, message: { id: id(101), conversationId: CONV,
+        authorId: A, recipientId: B, body: "", messageType: "MEDIA" } } });
+    // Read the adapter, not the revision-keyed thread cache: nothing has bumped
+    // the revision since this row was written.
+    expect(await history.listOutbox()).toEqual([]);
+    expect((await history.listMedia(CONV)).map((row) => row.state)).toEqual(["QUEUED"]);
+    headPosition = 1; headRevision = 2;
+    rangeMail.set(1, prefixBody(2, "Hinted row"));
+    // A durable row lands while the upload settles, i.e. after the receive's own
+    // summary scan. Only a pass that reads the summaries again can publish it.
+    const complete = history.completeMediaUpload.bind(history);
+    vi.spyOn(history, "completeMediaUpload").mockImplementation(async (attempt) => {
+      await history.persistInbound(prefixBody(9, "Arrived while the upload settled"));
+      return complete(attempt);
+    });
+    const list = history.listConversations.bind(history);
+    vi.spyOn(history, "listConversations").mockImplementation(() => {
+      requestLog.push("SUMMARY_SCAN"); return list();
+    });
+    requestLog.length = 0;
+    const frames: Array<{ revision: number; unread: number }> = [];
+    const stop = runtime.subscribeMessagingRuntime(() => {
+      const state = runtime.getMessagingRuntimeSnapshot();
+      frames.push({ revision: state.revision,
+        unread: state.conversations.find((row) => row.conversationId === CONV)?.unreadCount ?? 0 });
+    });
+    try {
+      await emitChatHint({ accountId: A, invalidate: true, conversationId: CONV, messageId: id(7921) });
+      await vi.waitFor(() => expect(frames.some((frame) => frame.unread === 2)).toBe(true), { timeout: 3000 });
+      // The queued attachment was uploaded by the pass this hint started.
+      expect(requestLog).toContain(`POST:${id(201)}`);
+      // The summary read follows the media write instead of being skipped as
+      // settled, and the row it saw is published on a later revision than the
+      // one the receive's own summary frame used.
+      const post = requestLog.indexOf(`POST:${id(201)}`);
+      expect(requestLog.slice(post)).toContain("SUMMARY_SCAN");
+      expect(frames.find((frame) => frame.unread === 2)!.revision)
+        .toBeGreaterThan(frames.find((frame) => frame.unread === 1)!.revision);
+      expect((await history.listMedia(CONV)).map((row) => row.state)).toEqual(["AWAITING_ACK"]);
+    } finally {
+      stop();
+      detach();
+    }
+  });
+  /**
    * A parked request is answered only by a read that covers it, and a retired
    * owner starts no read: its drain refuses at the ownership guard. Closing the
    * account must therefore answer what is parked, or the pass awaiting it never

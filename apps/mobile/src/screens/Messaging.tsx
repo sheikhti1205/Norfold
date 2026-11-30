@@ -68,6 +68,7 @@ import {
   fetchMessagingReceiptView, observeMessagingReceipt, readMessagingMedia, downloadMessagingMedia, recoverMessagingText,
   retryMessagingMessage, setMessagingMuted, pinMessagingMessage, watchMessagingThread,
   readMessagingUnsentHold, readMessagingUnsentHoldIds, purgeMessagingUnsentHold,
+  type MessagingRuntimeSnapshot,
 } from "../services/messaging/runtime";
 import type { MediaAttachment, OutboxEntry, StaticLocation, StoredHumanMessage } from "../services/messaging/history";
 import type { ConversationProjection } from "../services/messaging/conversationIndex";
@@ -753,10 +754,34 @@ export function ChatRail({ rows, labels, identities, selectedId, onExpand, headi
   </section>;
 }
 
+/**
+ * The conversation rail paints its rows from the conversation list and the
+ * projections behind them. It never reads the active thread's gate or the
+ * revision, yet a plain snapshot subscription rebuilt the whole rail for every
+ * one of those publications. Selecting only the fields it uses keeps those
+ * publications from reaching it; a changed list or projection set still does.
+ */
+type ChatRailState = Pick<MessagingRuntimeSnapshot,
+  "accountId" | "status" | "localReady" | "error" | "conversations" | "currentProjections" | "displayProjections">;
+
+function selectChatRail(snapshot: MessagingRuntimeSnapshot): ChatRailState {
+  return {
+    accountId: snapshot.accountId, status: snapshot.status, localReady: snapshot.localReady,
+    error: snapshot.error, conversations: snapshot.conversations,
+    currentProjections: snapshot.currentProjections, displayProjections: snapshot.displayProjections,
+  };
+}
+
+function sameChatRail(a: ChatRailState, b: ChatRailState): boolean {
+  return a.accountId === b.accountId && a.status === b.status && a.localReady === b.localReady
+    && a.error === b.error && a.conversations === b.conversations
+    && a.currentProjections === b.currentProjections && a.displayProjections === b.displayProjections;
+}
+
 function ConnectionsSession({ accountId, selectedId, pane }: {
   accountId: string; selectedId?: string; pane?: SplitPaneState;
 }) {
-  const chat = useMessaging();
+  const chat = useMessaging(selectChatRail, sameChatRail);
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
@@ -1064,6 +1089,10 @@ const IDLE_PLAYBACK: VoicePlaybackSnapshot = { playingId: null, currentId: null,
 /** The same empty list for every row that has nothing to remove, so the row's
  *  "is anything pending?" input is one identity rather than a new array. */
 const NO_REMOVABLE_MEMBERS: readonly string[] = [];
+
+/** The same empty pin list for every thread without pins. A fresh `[]` here
+ *  would give the transcript memo a new dependency on every render. */
+const NO_PINNED_IDS: readonly string[] = [];
 
 interface ChatTranscriptRowProps {
   accountId: string;
@@ -1745,6 +1774,10 @@ export function ThreadSession({
   // A capture started when the app resumes, kept across the render that follows
   // so the read it must precede can wait for it.
   const resumeCapture = useRef<{ key: string; promise: Promise<void> } | null>(null);
+  // The conversation whose entry capture has been armed. It is a ref, not state,
+  // because arming must not render. The key changes with the conversation, so a
+  // reused instance arms the next thread instead of inheriting this one.
+  const entryCapture = useRef<string | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -2202,7 +2235,7 @@ export function ThreadSession({
       .filter((message) => message.messageType !== "TEXT" || message.body.trim() !== "");
   }, [messages, row?.peerId]);
   // Do not draw a dead chip for a message this device cannot see.
-  const pinnedIds = view?.pinnedMessageIds ?? [];
+  const pinnedIds = view?.pinnedMessageIds ?? NO_PINNED_IDS;
   const pinnedRows = pinnedIds.flatMap((id) => {
     const message = messages.find(entry => entry.id === id);
     return message && message.unsentAt === undefined ? [{ id, message }] : [];
@@ -2251,13 +2284,17 @@ export function ThreadSession({
     // Resuming is the last moment a wake received while the app was suspended
     // can be measured from the state before the read it triggers. Capture its
     // position here; checkRead holds that read until the capture resolves, so a
-    // read can never anchor the wake past the advance it needs.
+    // read can never anchor the wake past the advance it needs. Entering the
+    // thread is the same moment for a wake already listed - the read that opens
+    // it runs before the report can look - so the entry below arms this too, and
+    // the return value says whether these conditions allowed it to.
     const beginResumeCapture = () => {
-      if (document.visibilityState !== "visible" || !activeRef.current) return;
+      if (document.visibilityState !== "visible" || !activeRef.current) return false;
       resumeCapture.current = {
         key: captureKey,
         promise: captureChatWakeFloorsOnResume(accountId, conversationId),
       };
+      return true;
     };
     const checkRead = () => {
       const distance = area.scrollHeight - area.scrollTop - area.clientHeight;
@@ -2291,6 +2328,18 @@ export function ThreadSession({
         });
       }).catch(() => { lastMarked.current = 0; });
     };
+    // Entering is the other moment a wake can be measured before this reader's
+    // read: the account layer commits that read before the report that follows
+    // it looks, so a position taken inside the report is already the read's own
+    // and can never prove the advance. Arm the same capture here, before the
+    // first checkRead, and let checkRead hold the read on it exactly as a resume
+    // does. One arm per conversation: `highest` moves on every arrival while
+    // this conversation stays open, and re-arming would only repeat native
+    // round trips for positions captureChatWakeFloors keeps first-observation-
+    // wins anyway. The guard records an arm that actually happened, so a mount
+    // while the app is hidden or this surface is inactive still arms when this
+    // effect next runs with the reader able to read.
+    if (entryCapture.current !== captureKey && beginResumeCapture()) entryCapture.current = captureKey;
     checkRead();
     area.addEventListener("scroll", checkRead, { passive: true });
     document.addEventListener("visibilitychange", beginResumeCapture);
@@ -2348,8 +2397,12 @@ export function ThreadSession({
           }
           if (context !== batchContext) lastObserved = null;
           context = batchContext;
-          for (const id of readIds) confirmedReads.current.add(id);
-          if (readIds.size) setReadIds(new Set(confirmedReads.current));
+          let addedRead = false;
+          for (const id of readIds) {
+            if (!confirmedReads.current.has(id)) addedRead = true;
+            confirmedReads.current.add(id);
+          }
+          if (addedRead) setReadIds(new Set(confirmedReads.current));
           checkVisible();
           if (ticket !== version) continue;
           return;
@@ -3214,10 +3267,41 @@ export function ThreadSession({
     && !view.ownDeclined && !view.ownHidden;
   const canCompose = !!row && !view?.ownBlocked
     && (view?.mode === "CONNECTED" || incomingOpen || (view?.mode === "REQUEST" && view.request !== "INCOMING"));
+  // One row is looked up many times per render - once as a run member, again as
+  // a quoted reply, again from the media sheet - and the row used to repeat that
+  // scan for every member of every run, so a long thread was quadratic in its own
+  // length on every keystroke and every playback tick. These maps are built once
+  // per stored change, and each lookup is first-wins exactly like the `find` it
+  // replaces.
+  const mediaByMessage = useMemo(() => {
+    const map = new Map<string, MediaAttachment>();
+    for (const item of media) if (!map.has(item.messageId)) map.set(item.messageId, item);
+    return map;
+  }, [media]);
+  const outboxByMessage = useMemo(() => {
+    const map = new Map<string, OutboxEntry>();
+    for (const entry of outbox) if (!map.has(entry.messageId)) map.set(entry.messageId, entry);
+    return map;
+  }, [outbox]);
+  const messagesById = useMemo(() => {
+    const map = new Map<string, StoredHumanMessage>();
+    for (const message of messages) if (!map.has(message.id)) map.set(message.id, message);
+    return map;
+  }, [messages]);
+  const storedMessageIds = useMemo(() => new Set(storedMessages.map((message) => message.id)), [storedMessages]);
+  const failedEchoIds = useMemo(() => new Set(localEchoes.filter((entry) => entry.failed)
+    .map((entry) => entry.message.id)), [localEchoes]);
+  const reviewIds = useMemo(() => new Set(outbox.filter((entry) => entry.status === "NEEDS_REVIEW")
+    .map((entry) => entry.messageId)), [outbox]);
+  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
   const searchTerm = messageQuery.trim().toLowerCase();
-  const searchMatches = searchTerm ? messages.filter(message => message.unsentAt === undefined && message.body.toLowerCase().includes(searchTerm)) : [];
-  const gallery = photoAllowed ? messages.filter(message => message.messageType === "MEDIA" && message.unsentAt === undefined)
-    .flatMap(message => { const attachment = media.find(item => item.messageId === message.id); return attachment ? [attachment] : []; }) : [];
+  const searchMatches = useMemo(() => searchTerm
+    ? messages.filter(message => message.unsentAt === undefined && message.body.toLowerCase().includes(searchTerm))
+    : [], [messages, searchTerm]);
+  const gallery = useMemo(() => photoAllowed
+    ? messages.filter(message => message.messageType === "MEDIA" && message.unsentAt === undefined)
+      .flatMap(message => { const attachment = mediaByMessage.get(message.id); return attachment ? [attachment] : []; })
+    : [], [messages, mediaByMessage, photoAllowed]);
   const confirming = sheet === "end" || sheet === "delete" || sheet === "unsend" || sheet === "clear";
   // One ordered partition of the transcript: a lone message is its own row, and
   // consecutive photos/videos inside the rolling window form one bound media
@@ -3228,7 +3312,102 @@ export function ThreadSession({
   // separate - each item is its own message row with its own bubble, time,
   // receipt, swipe and menu - and only four or more collapse into the album.
   const renderRuns = useMemo(() => splitSmallMediaRuns(mediaRuns, MEDIA_RUN_VISIBLE_LIMIT), [mediaRuns]);
-  const messageIndexes = useMemo(() => new Map(messages.map((message, index) => [message.id, index] as const)), [messages]);
+  const messageIndexes = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [index, message] of messages.entries()) if (!map.has(message.id)) map.set(message.id, index);
+    return map;
+  }, [messages]);
+  // Everything the transcript paints, derived once per stored change instead of
+  // once per render: a keystroke, a playback tick or an unrelated publication now
+  // rebuilds elements only. The transcript stays keyed by the first member, so
+  // the same row element is reused when this list is recomputed for a real
+  // change, exactly as before.
+  const transcriptRuns = useMemo(() => renderRuns.map((run) => {
+    const first = run.messages[0]!;
+    const grouped = run.kind === "group";
+    const firstIndex = messageIndexes.get(first.id) ?? 0;
+    // One day chip per calendar day keeps a long thread readable without making
+    // every bubble carry a date. A run never spans a local day, so its first
+    // message is the only member that can open one.
+    const day = first.createdAt ? formatChatDay(first.createdAt) : "";
+    const before = firstIndex > 0 ? messages[firstIndex - 1] : undefined;
+    const opensDay = !!day && day !== (before?.createdAt ? formatChatDay(before.createdAt) : "");
+    // A grouped album paints at most four members. The album's own label and the
+    // durable run keep the true total; the extra members stay in the transcript
+    // (and the viewer) and are counted on the last cell.
+    const visibleMembers = grouped ? run.messages.slice(0, MEDIA_RUN_VISIBLE_LIMIT) : run.messages;
+    const overflowCount = grouped ? run.messages.length - visibleMembers.length : 0;
+    // A grouped album always paints its four visible cells, so it stays a plain
+    // 2x2 grid and never opens with a wide cell. An album that carries anything
+    // wider than a picture stacks in one column: a caption, quote or report card
+    // needs it to stay readable and attached to its own item. A bare grouped clip
+    // is the exception: it renders as a compact album tile, so it neither needs
+    // nor forces the full width.
+    const stacked = grouped && visibleMembers.some((message) => {
+      const marker = parseChatFileMarker(message.body);
+      if (marker?.kind === "video") {
+        const bareVideo = !message.replyToId && !message.contextReportId
+          && chatFileCaption(message.body).trim() === "";
+        return !bareVideo;
+      }
+      const caption = marker ? chatFileCaption(message.body) : message.body;
+      return caption.trim() !== "" || !!message.replyToId || !!message.contextReportId;
+    });
+    const wideFirst = grouped && !stacked && visibleMembers.length % 2 === 1;
+    const ownRun = first.authorId === accountId;
+    const lastTime = run.messages[run.messages.length - 1]!;
+    return {
+      key: first.id, first, grouped, day, opensDay, overflowCount, wideFirst, ownRun,
+      ariaLabel: grouped ? mediaRunLabel(run.messages) : undefined,
+      runMemberIds: grouped ? run.messages.map((message) => message.id).join(" ") : undefined,
+      className: grouped ? `fb-chat-run${stacked ? " fb-chat-run-stack" : ""}${ownRun ? " fb-chat-run-own" : ""}`
+        : ownRun ? "fb-chat-line fb-chat-line-own" : "fb-chat-line",
+      members: visibleMembers.map((message, member) => {
+        const own = message.authorId === accountId;
+        const attachment = mediaByMessage.get(message.id);
+        const statusPending = outboxByMessage.get(message.id);
+        const localFailed = !storedMessageIds.has(message.id) && failedEchoIds.has(message.id);
+        const reviewMember = reviewIds.has(message.id);
+        const failedMember = attachment?.state === "FAILED"
+          || (!message.server && statusPending?.status === "FAILED");
+        const removableMembers = (message.messageType === "MEDIA" || message.messageType === "VOICE")
+          && !!attachment && !message.server ? [message.id] : NO_REMOVABLE_MEMBERS;
+        // The own-status line is resolved here, once, so the row only paints it.
+        // It is the same chain it always was: the first fact that is true wins,
+        // and the ticks are a read state rather than a sentence. A received row
+        // never paints this line, so it is not resolved for one: a peer's row
+        // must not wake up because a read receipt moved.
+        let statusText: string | null = null;
+        let statusTicksRead: boolean | null = null;
+        if (own) {
+          if (localFailed) statusText = "Not sent";
+          else if (reviewMember) statusText = "Needs review";
+          else if (failedMember) statusText = message.messageType === "VOICE" ? "Voice saved"
+            : message.messageType === "MEDIA" ? "Photo saved" : "Message saved";
+          else if (message.messageType === "MEDIA" && !attachment) statusText = "Photo pending";
+          else if (message.messageType === "VOICE" && !attachment) statusText = "Voice pending";
+          else if (attachment && !["READY", "EVICTED"].includes(attachment.state)) {
+            statusText = attachment.state === "FAILED"
+              ? (message.messageType === "VOICE" ? "Voice saved" : "Photo saved") : "Sending…";
+          }
+          else if (message.server) statusTicksRead = !!(message.readByPeer || readIds.has(message.id));
+          // The server accepted this id; only its echo is outstanding, so one
+          // tick is already true and "Sending…" would be a lie.
+          else if (statusPending?.accepted) statusTicksRead = false;
+          else statusText = statusPending?.status === "FAILED" ? "Message saved" : "Sending…";
+        }
+        const quoted = message.replyToId ? messagesById.get(message.replyToId) : undefined;
+        const quotedAttachment = quoted?.messageType === "MEDIA" && quoted.unsentAt === undefined
+          ? mediaByMessage.get(quoted.id) : undefined;
+        const lastVisible = member === visibleMembers.length - 1;
+        return { index: member, message, own, attachment, statusText, statusTicksRead, localFailed,
+          reviewMember, failedMember, removableMembers, quoted, quotedAttachment, lastVisible,
+          showTime: !grouped || lastVisible, timeAt: (grouped ? lastTime : message).createdAt,
+          rowOverflow: lastVisible && overflowCount > 0, pinned: pinnedSet.has(message.id) };
+      }),
+    };
+  }), [renderRuns, messageIndexes, messages, accountId, mediaByMessage, outboxByMessage,
+    storedMessageIds, failedEchoIds, reviewIds, pinnedSet, readIds]);
   const confirmationTitle = sheet === "end" ? "Remove friend?" : sheet === "unsend" ? "Unsend message?" : sheet === "clear" ? "Clear chat for me?" : "Delete for me?";
   // One action list, rendered in the wide third pane and in the compact sheet.
   const conversationInfo = <div className="fb-chat-sheet">
@@ -3343,41 +3522,8 @@ export function ThreadSession({
         </div>}
       </div>}
       <ol className="fb-chat-transcript" aria-label="Messages">
-        {renderRuns.map((run) => {
-          const first = run.messages[0]!;
-          const grouped = run.kind === "group";
-          const firstIndex = messageIndexes.get(first.id) ?? 0;
-          // One day chip per calendar day keeps a long thread readable without
-          // making every bubble carry a date. A run never spans a local day, so
-          // its first message is the only member that can open one.
-          const day = first.createdAt ? formatChatDay(first.createdAt) : "";
-          const before = firstIndex > 0 ? messages[firstIndex - 1] : undefined;
-          const opensDay = !!day && day !== (before?.createdAt ? formatChatDay(before.createdAt) : "");
-          // A grouped album paints at most four members. The album's own label
-          // and the durable run keep the true total; the extra members stay in
-          // the transcript (and the viewer) and are counted on the last cell.
-          const visibleMembers = grouped ? run.messages.slice(0, MEDIA_RUN_VISIBLE_LIMIT) : run.messages;
-          const overflowCount = grouped ? run.messages.length - visibleMembers.length : 0;
-          // A grouped album always paints its four visible cells, so it stays a
-          // plain 2x2 grid and never opens with a wide cell. An album that
-          // carries anything wider than a picture stacks in one column: a caption,
-          // quote or report card needs it to stay readable and attached to its
-          // own item. A bare grouped clip is the exception: it renders as a
-          // compact album tile, so it neither needs nor forces the full width.
-          const stacked = grouped && visibleMembers.some((message) => {
-            const marker = parseChatFileMarker(message.body);
-            if (marker?.kind === "video") {
-              const bareVideo = !message.replyToId && !message.contextReportId
-                && chatFileCaption(message.body).trim() === "";
-              return !bareVideo;
-            }
-            const caption = marker ? chatFileCaption(message.body) : message.body;
-            return caption.trim() !== "" || !!message.replyToId || !!message.contextReportId;
-          });
-          const wideFirst = grouped && !stacked && visibleMembers.length % 2 === 1;
-          const ownRun = first.authorId === accountId;
-          return <Fragment key={first.id}>
-            {opensDay && <li className="fb-chat-day" role="presentation"><span>{day}</span></li>}
+        {transcriptRuns.map((item) => <Fragment key={item.key}>
+            {item.opensDay && <li className="fb-chat-day" role="presentation"><span>{item.day}</span></li>}
             {/* Four or more consecutive media inside one rolling window is one
                 bounded album; a lone message, or a run of one to three, is the
                 ordinary line. The album stays a
@@ -3387,80 +3533,32 @@ export function ThreadSession({
                 picture, its player or its scroll anchor. The swipe is a
                 single-message gesture: inside an album the long-press and the
                 corner menu carry the same actions. */}
-            <motion.li aria-label={grouped ? mediaRunLabel(run.messages) : undefined}
-              data-chat-run-members={grouped ? run.messages.map((message) => message.id).join(" ") : undefined}
-              tabIndex={grouped ? -1 : undefined}
-              drag={!grouped && canCompose && first.unsentAt === undefined ? "x" : false}
+            <motion.li aria-label={item.ariaLabel} data-chat-run-members={item.runMemberIds}
+              tabIndex={item.grouped ? -1 : undefined}
+              drag={!item.grouped && canCompose && item.first.unsentAt === undefined ? "x" : false}
               dragDirectionLock dragConstraints={{ left: 0, right: 0 }} dragElastic={0.18}
               onDragEnd={(_event, info: PanInfo) => {
-                if (grouped || first.unsentAt !== undefined || !canCompose) return;
-                if (replySwipeFor(info.offset.x, ownRun)) startReply(first);
+                if (item.grouped || item.first.unsentAt !== undefined || !canCompose) return;
+                if (replySwipeFor(info.offset.x, item.ownRun)) startReply(item.first);
               }}
-              className={grouped ? `fb-chat-run${stacked ? " fb-chat-run-stack" : ""}${ownRun ? " fb-chat-run-own" : ""}`
-                : ownRun ? "fb-chat-line fb-chat-line-own" : "fb-chat-line"}>
-            {visibleMembers.map((message, member) => {
-          const own = message.authorId === accountId;
-          const attachment = media.find((entry) => entry.messageId === message.id);
-          const statusMessage = message;
-          const timeMessage = grouped ? run.messages[run.messages.length - 1]! : message;
-          const statusPending = outbox.find((entry) => entry.messageId === statusMessage.id);
-          const localFailed = !storedMessages.some(entry => entry.id === message.id)
-            && localEchoes.some(entry => entry.message.id === message.id && entry.failed);
-          const reviewMember = outbox.some((entry) => entry.messageId === message.id && entry.status === "NEEDS_REVIEW");
-          const failedMember = attachment?.state === "FAILED"
-            || (!message.server && statusPending?.status === "FAILED");
-          const removableMembers = (message.messageType === "MEDIA" || message.messageType === "VOICE")
-            && !!attachment && !message.server ? [message.id] : NO_REMOVABLE_MEMBERS;
-          // The own-status line is resolved here, once, so the row only paints
-          // it. It is the same chain it always was: the first fact that is true
-          // wins, and the ticks are a read state rather than a sentence. A
-          // received row never paints this line, so it is not resolved for one:
-          // a peer's row must not wake up because a read receipt moved.
-          let statusText: string | null = null;
-          let statusTicksRead: boolean | null = null;
-          if (own) {
-            if (localFailed) statusText = "Not sent";
-            else if (reviewMember) statusText = "Needs review";
-            else if (failedMember) statusText = message.messageType === "VOICE" ? "Voice saved"
-              : message.messageType === "MEDIA" ? "Photo saved" : "Message saved";
-            else if (message.messageType === "MEDIA" && !attachment) statusText = "Photo pending";
-            else if (message.messageType === "VOICE" && !attachment) statusText = "Voice pending";
-            else if (attachment && !["READY", "EVICTED"].includes(attachment.state)) {
-              statusText = attachment.state === "FAILED"
-                ? (message.messageType === "VOICE" ? "Voice saved" : "Photo saved") : "Sending…";
-            }
-            else if (message.server) statusTicksRead = !!(message.readByPeer || readIds.has(message.id));
-            // The server accepted this id; only its echo is outstanding, so
-            // one tick is already true and "Sending…" would be a lie.
-            else if (statusPending?.accepted) statusTicksRead = false;
-            else statusText = statusPending?.status === "FAILED" ? "Message saved" : "Sending…";
-          }
-          const quoted = message.replyToId ? messages.find((entry) => entry.id === message.replyToId) : undefined;
-          const quotedAttachment = quoted?.messageType === "MEDIA" && quoted.unsentAt === undefined
-            ? media.find((entry) => entry.messageId === quoted.id) : undefined;
-          const lastVisible = member === visibleMembers.length - 1;
-          // The message list proves the count even before media bytes arrive.
-          // Keep the badge outside the photo so it survives every loading state.
-          const rowOverflow = lastVisible && overflowCount > 0;
-          return <ChatTranscriptRow key={message.id} accountId={accountId} conversationId={conversationId}
-            name={name} message={message} own={own} grouped={grouped}
-            wideFirst={wideFirst && member === 0} overflowCount={overflowCount} rowOverflow={rowOverflow}
-            attachment={attachment} statusText={statusText} statusTicksRead={statusTicksRead}
-            localFailed={localFailed} reviewMember={reviewMember} failedMember={failedMember}
-            removableMembers={removableMembers} quoted={quoted} quotedAttachment={quotedAttachment}
+              className={item.className}>
+            {item.members.map((member) => <ChatTranscriptRow key={member.message.id} accountId={accountId} conversationId={conversationId}
+            name={name} message={member.message} own={member.own} grouped={item.grouped}
+            wideFirst={item.wideFirst && member.index === 0} overflowCount={item.overflowCount} rowOverflow={member.rowOverflow}
+            attachment={member.attachment} statusText={member.statusText} statusTicksRead={member.statusTicksRead}
+            localFailed={member.localFailed} reviewMember={member.reviewMember} failedMember={member.failedMember}
+            removableMembers={member.removableMembers} quoted={member.quoted} quotedAttachment={member.quotedAttachment}
             photoAllowed={photoAllowed} busy={busy} reportSafetyKey={view?.ownBlocked ? "blocked" : "clear"}
-            flashClass={flash?.id === message.id ? ` fb-chat-flash-${flash.nonce % 2 ? "a" : "b"}` : ""}
-            showTime={!grouped || lastVisible} timeAt={timeMessage.createdAt} playback={voice.player}
-            voiceSnapshot={message.messageType === "VOICE" && attachment ? playbackSnapshot : null}
-            voiceName={own ? user?.displayName || user?.username : name}
-            voiceAvatarUrl={own ? user?.avatarUrl : person?.avatarUrl}
-            pinned={pinnedIds.includes(message.id)}
+            flashClass={flash?.id === member.message.id ? ` fb-chat-flash-${flash.nonce % 2 ? "a" : "b"}` : ""}
+            showTime={member.showTime} timeAt={member.timeAt} playback={voice.player}
+            voiceSnapshot={member.message.messageType === "VOICE" && member.attachment ? playbackSnapshot : null}
+            voiceName={member.own ? user?.displayName || user?.username : name}
+            voiceAvatarUrl={member.own ? user?.avatarUrl : person?.avatarUrl}
+            pinned={member.pinned}
             pinSlotsFull={pinnedIds.length >= 3}
-            actions={rowActionHandlers} />;
-            })}
+            actions={rowActionHandlers} />)}
             </motion.li>
-          </Fragment>;
-        })}
+          </Fragment>)}
       </ol>
       {view?.ownBlocked && <p className="fb-chat-secondary">You’ve blocked this account. Manage blocked accounts in Privacy settings.</p>}
     </div>

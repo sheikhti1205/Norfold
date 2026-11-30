@@ -332,26 +332,50 @@ function beginRestoration(owner: Owner, source: "backup" | "history", missing: n
  * `shouldPublish` is re-evaluated at the publication point, so a caller can
  * refuse a frame whose authority changed during these reads.
  *
- * `skipUnchanged` names the case where this pass already published the current
- * conversation set through a receive: re-emitting the identical list only bumps
- * the revision, makes every consumer re-read, and used to let a second latency
- * mark consume a hint whose row had not changed. `changed` is still reported so
- * a caller can decide whether a paint is newly visible.
+ * `skipUnchanged` names the case where this read wrote no row and the frame this
+ * pass already published cannot have changed: an identical summary list is not
+ * published again, because a revision bump would make every consumer re-read the
+ * same rows and would let a second latency mark consume a hint whose row had not
+ * changed. `changed` is still reported so a caller can decide whether a paint is
+ * newly visible.
+ *
+ * `publishFrameFirst` names the read that wrote rows: that frame is visible
+ * without the conversation list, so its revision is published before the
+ * account-wide scan and the list follows as a later frame. `changed` still
+ * reports whether a paint is newly visible.
  */
 async function reload(owner: Owner, shouldPublish: () => boolean = () => true,
-  skipUnchanged = false): Promise<{ superseded: boolean; changed: boolean }> {
+  skipUnchanged = false, publishFrameFirst = false): Promise<{ superseded: boolean; changed: boolean }> {
   const revision = ++owner.historyRevision;
+  assertOwner(owner);
+  // The rows are already durable and a revision is all a consumer needs to
+  // re-read the thread, so publish that frame now. The summary read below scans
+  // every conversation with bodies; the row a hint named must not wait on it.
+  let frame = false;
+  if (publishFrameFirst) {
+    if (revision !== owner.historyRevision || !shouldPublish()) return { superseded: true, changed: false };
+    // Only the revision moves: `localReady` still means "the conversation list
+    // has been read", so the first inbound row must not make an unread list look
+    // like an empty one.
+    publish({ ...snapshot, revision: snapshot.revision + 1 });
+    frame = true;
+  }
   const conversations = await owner.handle.history.listConversations();
   assertOwner(owner);
   // Refresh previously opened threads before publishing the revision, avoiding
   // blank/stale frames on navigation. The cache never holds live authority.
   await Promise.all([...owner.threadCache.keys()].map(id => readMessagingThreadState(owner.handle.scope.accountId, id)));
   assertOwner(owner);
-  if (revision !== owner.historyRevision || !shouldPublish()) return { superseded: true, changed: false };
+  if (revision !== owner.historyRevision || !shouldPublish()) return { superseded: true, changed: frame };
   const changed = !snapshot.localReady || JSON.stringify(conversations) !== JSON.stringify(snapshot.conversations);
+  // The read wrote nothing and the set is already published: an identical frame
+  // would only move the revision. A frame-first read has likewise invalidated its
+  // consumers, so an identical summary list needs no second frame. Every other
+  // read publishes even when the list is identical: a row that was imported or
+  // republished is re-read on the new revision, and that is the point of it.
   if (skipUnchanged && !changed) return { superseded: false, changed: false };
-  publish({ ...snapshot, localReady: true, conversations, revision: snapshot.revision + 1 });
-  return { superseded: false, changed };
+  if (changed || !frame) publish({ ...snapshot, localReady: true, conversations, revision: snapshot.revision + 1 });
+  return { superseded: false, changed: changed || frame };
 }
 
 /**
@@ -561,11 +585,12 @@ async function receiveOnce(owner: Owner, request: ReceiveRequest): Promise<Recei
     // refuses when a newer revision or a changed authority superseded it. A read
     // that wrote no row leaves an unchanged frame unpublished — the gate below
     // already covers it, and a second identical publication would make every
-    // consumer re-read. A read that wrote rows publishes its frame even when the
-    // summary list is identical: the screen re-reads the thread on a new
-    // revision, and skipping that publish is what made a hinted row wait for the
-    // next pass (and the gate claim a revision without it).
-    const outcome = await reload(owner, live, !applied);
+    // consumer re-read. A read that wrote rows publishes its frame before the
+    // account-wide summary read: the screen re-reads the thread on a new
+    // revision, and waiting for that scan is what made a hinted row wait behind
+    // every conversation in the account (and the gate claim a revision without
+    // it). The summary then lands as its own later frame.
+    const outcome = await reload(owner, live, !applied, applied);
     if (outcome.superseded || !live()) return receiveResult(request);
     if (thread) publishThreadGate(owner, {
       conversationId, mode: "ready", missing: 0, appliedRevision: snapshot.revision,
@@ -1115,10 +1140,18 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
       assertOwner(owner);
       let sendFailed = false, sendInFlight = false;
       let flushSync: number | null = null;
+      // Set when this pass's own flush, mailbox read or media work may have moved
+      // a message or outbox row, which is exactly what the conversation summaries
+      // are built from.
+      let summaryChanged = false;
       try {
         const flushed = await owner.session.flush();
         flushSync = flushed.sync;
         sendInFlight = flushed.inFlight;
+        // Flush reports whether it had a queued row at all: a settled echo can
+        // finish with no mailbox count, so `sync` alone cannot say whether this
+        // pass moved a message row the summaries are built from.
+        if (flushed.wrote) summaryChanged = true;
       } catch { sendFailed = true; }
       assertOwner(owner);
       // A pass that left the open thread to flush still owns a failed pass's gate:
@@ -1147,6 +1180,7 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
         // and holding the hint open. The follow-up stays scoped to the same
         // conversation when this pass was.
         if (await owner.session.sync(onRestore) > 0) {
+          summaryChanged = true;
           owner.pendingRefresh = mergeRefresh(owner.pendingRefresh, ticketFor("fast", target));
         }
       } else if (flushSync >= 100) {
@@ -1160,13 +1194,21 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
       let mediaFailed = false;
       // Uploading already-admitted photos is bounded (10 per pass) and is a no-op
       // when nothing is queued: a photo must never wait for the next full sweep.
-      // The download/ACK sweep stays with the full pass.
-      try { await owner.session.flushMedia(); } catch (error) { mediaFailed = true; reportMediaFailure("upload", error); }
+      // The download/ACK sweep stays with the full pass. A pass that claimed an
+      // upload wrote something the summaries are built from, so it must not take
+      // the settled-summary shortcut below.
+      try {
+        const uploads = await owner.session.flushMedia();
+        if (uploads.wrote) summaryChanged = true;
+      } catch (error) { mediaFailed = true; reportMediaFailure("upload", error); }
       assertOwner(owner);
       if (run === "full") {
         // An outgoing failure must never starve independently authorized incoming
         // deliveries or lost-ACK settlement. Each session pass is bounded.
-        try { await owner.session.syncMedia(); } catch (error) { mediaFailed = true; reportMediaFailure("download", error); }
+        try {
+          const downloads = await owner.session.syncMedia();
+          if (downloads.wrote) summaryChanged = true;
+        } catch (error) { mediaFailed = true; reportMediaFailure("download", error); }
       }
       // A hint that landed while this pass was parked in outbox, mailbox or
       // media work is serviced here, before the frame that ends the pass. The
@@ -1174,10 +1216,16 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
       // starts once this one retires. Bounded: a stalled exchange never holds
       // this frame.
       if (await waitForRetainedReceive(owner)) historyPublished = true;
-      // When a receive already published this conversation set, an identical
-      // terminal frame is not published again: it would bump the revision and
-      // make every consumer re-read rows that did not change.
-      const finalReload = await reload(owner, undefined, historyPublished);
+      // A receive this pass waited for already reloaded the conversation set, and
+      // `summaryChanged` covers every summary-affecting write after it. A fast
+      // pass therefore has nothing left for the account-wide summary read:
+      // paying it again was the duplicate reload this pass used to run. A full
+      // pass republishes projections and drains the mailbox afresh, so it always
+      // reads the summaries; only its publication is skipped when nothing moved.
+      const summarySettled = historyPublished && run === "fast" && !sendFailed && !summaryChanged;
+      const finalReload = summarySettled
+        ? { superseded: false, changed: false }
+        : await reload(owner, undefined, historyPublished);
       assertOwner(owner);
       const projectionsNow = projections && authorityVersion === owner.authorityVersion
         ? Object.fromEntries(projections.map((projection) => [projection.conversationId, projection]))

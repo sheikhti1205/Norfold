@@ -587,7 +587,10 @@ describe("human messaging session delivery",()=>{
    // can end the wait, exactly as in the stalled-exchange tests above.
    for(let i=0;i<20;i++) await new Promise<void>((resolve)=>setImmediate(resolve));
    await vi.advanceTimersByTimeAsync(MESSAGING_SEND_DEADLINE_MS+100);
-   await expect(flushing).resolves.toEqual({sync:null,inFlight:true});
+   // `wrote` reports that this pass had a durable row to move — the row is still
+   // QUEUED below — so the shape gained it. The runtime needs that distinction
+   // because a settled echo can finish with `sync: null` too.
+   await expect(flushing).resolves.toEqual({sync:null,inFlight:true,wrote:true});
   }finally{ release(); await holding; }
   // Nothing was claimed or sent, so the row is exactly as the submit left it.
   expect(sends).toEqual([]);
@@ -1055,7 +1058,10 @@ describe("human messaging session delivery",()=>{
    vi.setSystemTime(leaseUntil!+1);
    await recovered.start("web");
    await recovered.refreshConversations();
-   expect(await recovered.flush()).toEqual({sync:1,inFlight:false});
+   // `wrote: true`: the recovered pass entered the outbox and settled the accepted
+   // row. The field is the "this pass moved a durable row" signal the runtime now
+   // uses in place of the settled-count it cannot trust on its own.
+   expect(await recovered.flush()).toEqual({sync:1,inFlight:false,wrote:true});
    for(let page=0;page<10;page++) if(await recovered.sync()<100) break;
   } finally { vi.useRealTimers(); }
   // Wire evidence independent of how a duplicate error would be surfaced: the

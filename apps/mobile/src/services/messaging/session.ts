@@ -174,7 +174,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
   mediaFactory?: MediaTransportFactory, admission?: (signal: AbortSignal) => Promise<void>) {
   const scope = Object.freeze({ accountId: uuid(identity.accountId), deviceId: uuid(identity.deviceId) });
   const controller = new AbortController();
-  let flushing: Promise<{ sync: number | null; inFlight: boolean }> | null = null;
+  let flushing: Promise<{ sync: number | null; inFlight: boolean; wrote: boolean }> | null = null;
   let stateTail: Promise<unknown> = Promise.resolve();
   /**
    * The state one flush pass settled. Steps inside that same pass — the reconcile
@@ -266,7 +266,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
   let mediaEpoch = 0, mediaMutationEpoch = 0, mediaPaused = false;
   let mediaController = new AbortController();
   let mediaTransport: ReturnType<typeof createMediaTransport> | undefined;
-  let mediaFlushing: Promise<void> | null = null, mediaSyncing: Promise<void> | null = null;
+  let mediaFlushing: Promise<{ wrote: boolean }> | null = null, mediaSyncing: Promise<{ wrote: boolean }> | null = null;
   let mediaDiscoveryRevision = 0, discoveredMediaRevision = 0;
   function mediaContext() {
     assertOpen();
@@ -928,8 +928,13 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
    * `inFlight` says a row was left to a lane that is still attempting it. That is
    * not this pass's failure, but the caller still has to keep its retry armed in
    * case that attempt dies before its claim lease lapses.
+   *
+   * `wrote` says this pass entered the outbox at all. A settled echo can finish
+   * with no mailbox count, so `sync` alone cannot tell a caller whether a message
+   * or outbox row may have moved; this is a conservative upper bound, never a
+   * claim that a row definitely did.
    */
-  const flush = (): Promise<{ sync: number | null; inFlight: boolean }> => {
+  const flush = (): Promise<{ sync: number | null; inFlight: boolean; wrote: boolean }> => {
     if (flushing) return flushing;
     const run = async () => {
       assertOpen();
@@ -937,7 +942,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       // the outbox and persist its echoes, so the caller's mailbox read is this
       // pass's state read: repeating it here was two round trips that always
       // returned the same unchanged page.
-      if (!(await history.listOutbox()).length) return { sync: null, inFlight: false };
+      if (!(await history.listOutbox()).length) return { sync: null, inFlight: false, wrote: false };
       statePass = { synced: false };
       let settled: number | null = null;
       await syncState();
@@ -991,7 +996,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
         // turn already accepted is settled by the caller's own read, which a
         // `null` count asks it to perform.
         if (!(error instanceof SendLaneExpired)) throw error;
-        return { sync: settled, inFlight: true };
+        return { sync: settled, inFlight: true, wrote: true };
       }
       // Echo persistence, not the HTTP result, removes the durable outbox entry.
       // Every turn is dispatched before this pass reads its echoes, so a burst of
@@ -1014,7 +1019,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       // publishing a send that is on the wire as a send that failed.
       const after = remaining.length > 0 ? await history.listOutbox() : remaining;
       if (after.some(outgoingNeedsWake)) throw new Error("Some messages could not send. Try again.");
-      return { sync: settled, inFlight: after.some(outgoingInFlight) };
+      return { sync: settled, inFlight: after.some(outgoingInFlight), wrote: true };
     };
     // The pass's state scope ends with it, on success or failure. `flushing`
     // stays set until here, so no second pass can own it.
@@ -1084,16 +1089,29 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
     return "done";
   };
 
-  const flushMedia = (): Promise<void> => {
+  /**
+   * Moves queued attachment uploads, bounded to ten per wake.
+   *
+   * `wrote` is a conservative upper bound: `false` only when the queue offered
+   * no claimable attachment at all, so this call cannot have moved a message row
+   * or a conversation preview. Claiming an upload reports `true` before it
+   * settles — a settle can move the message it belongs to — while the ordinary
+   * wake with nothing queued must stay free of a summary re-read.
+   */
+  const flushMedia = (): Promise<{ wrote: boolean }> => {
     if (mediaFlushing) return mediaFlushing;
-    const run = async () => {
+    const run = async (): Promise<{ wrote: boolean }> => {
       const context = mediaContext();
       // Failed work returns to its durable queue, but never spins on the same
       // failed claim in one wake. Existing runtime signals provide retries.
+      let wrote = false;
       for (let item = 0; item < 10; item++) {
         context.live();
         const attempt = await history.claimNextMediaUpload();
-        if (!attempt) return;
+        if (!attempt) return { wrote };
+        // The claim itself is a write: the attachment now carries this wake's
+        // lease, and its settle can change the message row the summaries read.
+        wrote = true;
         try {
           context.live();
           const parent = await history.getMessage(attempt.messageId);
@@ -1114,6 +1132,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
           throw error;
         }
       }
+      return { wrote };
     };
     mediaFlushing = run().finally(() => { mediaFlushing = null; });
     return mediaFlushing;
@@ -1153,9 +1172,18 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
    */
   const clearMediaRetry = () => { mediaRetryAt.clear(); };
 
-  const syncMedia = (): Promise<void> => {
+  /**
+   * Downloads and acknowledges offered attachments, bounded per sweep.
+   *
+   * `wrote` is a conservative upper bound: `false` only when no receive was
+   * attempted at all (nothing offered, an absent parent, or a cooldown-parked
+   * attachment), so no attachment or message row can have moved. A receive
+   * reports `true` before it settles, because its bytes, its ACK and its READY
+   * state can each change what the conversation list previews.
+   */
+  const syncMedia = (): Promise<{ wrote: boolean }> => {
     if (mediaSyncing) return mediaSyncing;
-    const run = async () => {
+    const run = async (): Promise<{ wrote: boolean }> => {
       const context = mediaContext(), attempted = new Set<string>();
       const discoveryRevision = mediaDiscoveryRevision;
       let failed = false;
@@ -1163,10 +1191,14 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       // revision open so the next pass re-enters the full media sweep instead
       // of silently waiting for an unrelated event.
       let parked = false;
+      let wrote = false;
       const receive = async (metadata: MediaMetadata) => {
         const retryAt = mediaRetryAt.get(metadata.id);
         if (retryAt !== undefined && retryAt > Date.now()) { parked = true; return false; }
         attempted.add(metadata.id);
+        // An attempted receive may persist bytes, ACK the delivery and move the
+        // attachment to READY; all three are writes the summaries can reflect.
+        wrote = true;
         try { await receiveMedia(metadata, context); mediaRetryAt.delete(metadata.id); return true; }
         catch (error) {
           context.live(); failed = true;
@@ -1211,6 +1243,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       // Only a sweep with nothing parked has actually discovered every offered
       // delivery; otherwise the fast path must be able to escalate again.
       if (!parked) discoveredMediaRevision = discoveryRevision;
+      return { wrote };
     };
     mediaSyncing = run().finally(() => { mediaSyncing = null; });
     return mediaSyncing;
