@@ -47,7 +47,7 @@ object AppUpdatePolicy {
         if (!releaseId(spec.releaseId) || spec.bytes !in 1..MAX_BYTES || !digest.matches(spec.sha256) ||
             !digest.matches(spec.signerSha256) || spec.versionName.isBlank() || spec.versionName.length > 80)
             throw UpdateRejected("metadata")
-        if (spec.packageName != installed.packageName || spec.packageName != "com.findback.app" ||
+        if (spec.packageName != installed.packageName || spec.packageName != "com.norfold.app" ||
             spec.channel != installed.channel || installed.signers.isEmpty() || !installed.signers.all { digest.matches(it) })
             throw UpdateRejected("identity")
         if (spec.versionCode <= installed.versionCode || spec.versionCode > 2_100_000_000) throw UpdateRejected("version")

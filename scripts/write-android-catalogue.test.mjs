@@ -19,7 +19,7 @@ function fact(abi, extra = {}) {
   return {
     abi,
     abis: [abi],
-    packageName: "com.findback.app",
+    packageName: "com.norfold.app",
     versionName: "0.14.0-beta.1",
     versionCode: 100123,
     minSdk: 24,
@@ -64,7 +64,7 @@ test("describes every single-ABI APK with the bytes it really staged", () => {
     assert.match(artifact.sha256, /^[0-9a-f]{64}$/);
     assert.ok(artifact.bytes > 0);
     assert.equal(artifact.signingChannel, "beta");
-    assert.equal(artifact.packageName, "com.findback.app");
+    assert.equal(artifact.packageName, "com.norfold.app");
   }
   const arm64 = release.artifacts[0];
   assert.equal(arm64.sha256, createHash("sha256").update(Buffer.from("arm64 bytes")).digest("hex"));

@@ -101,7 +101,7 @@ export const SENTRY_CLI_PIN = "@sentry/cli@3.8.0";
 
 /** Firebase Android client expectations (mirrors materialize-google-services.mjs). */
 export const GOOGLE_FIREBASE_PROJECT = "findback-mobile-app";
-export const GOOGLE_CLIENT_PACKAGE = "com.findback.app";
+export const GOOGLE_CLIENT_PACKAGE = "com.norfold.app";
 
 /** Upload credential NAMES only — values are never read here beyond presence. */
 export const SENTRY_UPLOAD_ENV_NAMES = [

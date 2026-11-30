@@ -86,7 +86,7 @@ function fact(abi, overrides = {}) {
   return {
     abi,
     abis: [abi],
-    packageName: "com.findback.app",
+    packageName: "com.norfold.app",
     versionName: RELEASE_VERSION,
     versionCode: RELEASE_CODE,
     minSdk: 24,
@@ -102,7 +102,7 @@ function artifact(overrides = {}) {
     url: `https://github.com/example/Norfold/releases/download/v${RELEASE_VERSION}/Norfold-v${RELEASE_VERSION}-arm64-v8a.apk`,
     bytes: 2048,
     sha256: "d".repeat(64),
-    packageName: "com.findback.app",
+    packageName: "com.norfold.app",
     signingChannel: "beta",
     signerSha256: SIGNER,
     abis: ["arm64-v8a"],

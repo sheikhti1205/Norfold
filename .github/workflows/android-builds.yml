@@ -267,7 +267,7 @@ jobs:
           fi
         env:
           ANDROID_SIGNING_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
-          EXPECTED_APP_ID: com.findback.app
+          EXPECTED_APP_ID: com.norfold.app
 
       - name: Audit 16 KiB alignment of 64-bit native libraries (informational)
         # Read-only evidence for Play's future 16 KiB page requirement: prints

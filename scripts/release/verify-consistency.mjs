@@ -92,7 +92,7 @@ import {
 import { compare } from "./semver.mjs";
 import { MAX_VERSION_CODE } from "./state.mjs";
 
-export const PACKAGE_NAME = "com.findback.app";
+export const PACKAGE_NAME = "com.norfold.app";
 export const CATALOGUE_SCHEMA_VERSION = 1;
 export const SENTRY_NAMESPACE = "findback-mobile";
 

@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import {
   CANONICAL_RELEASE_SHA1,
+  GOOGLE_ANDROID_NAMESPACE,
   GOOGLE_ANDROID_PACKAGE,
   checkAndroidPackageAlignment,
   checkGoogleBuildWiring,
@@ -119,13 +120,16 @@ test("checkGoogleBuildWiring proves the env→BuildConfig→bridge seam", () => 
   assert.match(checkGoogleBuildWiring({ read: hardcoded }).errors.join(";"), /hard-codes/);
 });
 
-test("checkAndroidPackageAlignment pins the canonical package", () => {
-  assert.equal(GOOGLE_ANDROID_PACKAGE, "com.findback.app");
+test("checkAndroidPackageAlignment pins the store identity and the Java namespace", () => {
+  assert.equal(GOOGLE_ANDROID_PACKAGE, "com.norfold.app");
+  assert.equal(GOOGLE_ANDROID_NAMESPACE, "com.findback.app");
   assert.match(CANONICAL_RELEASE_SHA1, /^([0-9A-F]{2}:){19}[0-9A-F]{2}$/);
-  const read = () => 'namespace = "com.findback.app"\napplicationId "com.findback.app"';
+  const read = () => 'namespace = "com.findback.app"\napplicationId "com.norfold.app"';
   assert.equal(checkAndroidPackageAlignment({ read }).ok, true);
   const wrong = () => 'namespace = "com.example.other"\napplicationId "com.example.other"';
   assert.equal(checkAndroidPackageAlignment({ read: wrong }).ok, false);
+  const oldIdentity = () => 'namespace = "com.findback.app"\napplicationId "com.findback.app"';
+  assert.equal(checkAndroidPackageAlignment({ read: oldIdentity }).ok, false);
 });
 
 test("verifyApkGoogleBake fails closed on every misconfiguration", () => {

@@ -33,11 +33,11 @@
  *     packaged proof for any signed candidate outside release.yml.
  *
  * REMAINING MANUAL ACTION (single item — no console access from source):
- * from the canonical release-signed APK (package `com.findback.app`, signer
+ * from the canonical release-signed APK (package `com.norfold.app`, signer
  * SHA-1 `61:E9:32:D5:14:A0:28:7B:7B:6E:49:F1:90:70:2C:F4:F7:CF:D1:8A`), tap
  * Google and capture `adb logcat | grep GoogleAuth`. The `exceptionClass=`
  * token names the ONE console fix (provider-configuration → Google Cloud
- * console Android OAuth client for `com.findback.app` must list the release
+ * console Android OAuth client for `com.norfold.app` must list the release
  * SHA-1 above, consent test-users must cover the account, Supabase Auth →
  * Google must be enabled with this same Web client id). Everything provable
  * from source (shape, wiring, package alignment, baked bytes, signer match)
@@ -55,7 +55,13 @@ const WEB_CLIENT_ID = /^[0-9]{6,}-[a-z0-9_-]{6,}\.apps\.googleusercontent\.com$/
 const SECRET_SHAPED = /(^GOCSPX-)|secret|ya29\.|[{}]|\s/i;
 
 /** Canonical Android applicationId (non-secret; must match the Cloud console client). */
-export const GOOGLE_ANDROID_PACKAGE = "com.findback.app";
+export const GOOGLE_ANDROID_PACKAGE = "com.norfold.app";
+/**
+ * Java/Kotlin package namespace. Deliberately different from the store
+ * identity: the source tree lives under com/findback/app, and no user-visible
+ * field depends on it. Only `applicationId` is the Play identity.
+ */
+export const GOOGLE_ANDROID_NAMESPACE = "com.findback.app";
 /** Canonical release signer SHA-1 (fingerprint, not a secret). */
 export const CANONICAL_RELEASE_SHA1 = "61:E9:32:D5:14:A0:28:7B:7B:6E:49:F1:90:70:2C:F4:F7:CF:D1:8A";
 
@@ -157,8 +163,8 @@ export function checkAndroidPackageAlignment({ read = readFileSync } = {}) {
     const gradle = read(BUILD_GRADLE_PATH, "utf8");
     const namespace = /namespace\s*=\s*"([^"]+)"/.exec(gradle)?.[1];
     const applicationId = /applicationId\s+"([^"]+)"/.exec(gradle)?.[1];
-    if (namespace && namespace !== GOOGLE_ANDROID_PACKAGE) {
-      errors.push(`namespace ${namespace} is not ${GOOGLE_ANDROID_PACKAGE}`);
+    if (namespace && namespace !== GOOGLE_ANDROID_NAMESPACE) {
+      errors.push(`namespace ${namespace} is not ${GOOGLE_ANDROID_NAMESPACE}`);
     }
     if (applicationId && applicationId !== GOOGLE_ANDROID_PACKAGE) {
       errors.push(`applicationId ${applicationId} is not ${GOOGLE_ANDROID_PACKAGE}`);

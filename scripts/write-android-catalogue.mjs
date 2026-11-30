@@ -28,7 +28,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
-const PACKAGE_NAME = "com.findback.app";
+const PACKAGE_NAME = "com.norfold.app";
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/i;
 const COMMIT_SHA = /^[0-9a-f]{40}$/i;

@@ -8,10 +8,10 @@ import java.nio.file.Files
 class AppUpdatePolicyTest {
     private val signer = "ab".repeat(32)
     private val nextSigner = "cd".repeat(32)
-    private fun installed() = InstalledApp("com.findback.app", 100, "beta", "arm64-v8a", 36, setOf(signer))
+    private fun installed() = InstalledApp("com.norfold.app", 100, "beta", "arm64-v8a", 36, setOf(signer))
     private fun spec() = UpdateSpec("release-101", "https://github.com/sheikhti1205/Norfold/releases/download/v1/app.apk", 20,
-        "12".repeat(32), "com.findback.app", "beta", signer, setOf("arm64-v8a"), 24, 36, 101, "1.0.1")
-    private fun apk() = VerifiedApk("com.findback.app", 101, "1.0.1", 24, 36, setOf("arm64-v8a"), setOf(signer), listOf(signer), true)
+        "12".repeat(32), "com.norfold.app", "beta", signer, setOf("arm64-v8a"), 24, 36, 101, "1.0.1")
+    private fun apk() = VerifiedApk("com.norfold.app", 101, "1.0.1", 24, 36, setOf("arm64-v8a"), setOf(signer), listOf(signer), true)
     private fun rejects(block: () -> Unit) { try { block(); fail("accepted unsafe update") } catch (_: UpdateRejected) {} }
 
     @Test fun acceptsExactHigherPackageAndVerifiedBytes() {

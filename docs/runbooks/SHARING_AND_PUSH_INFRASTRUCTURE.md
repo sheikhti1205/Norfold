@@ -7,7 +7,7 @@
 - Azure Static Web Apps: `findback-web`, `findback-rg`, East Asia, Free SKU.
 - Supabase project: `nfjhpigbsyyoaaktfaev` (existing Auth, Data API, Realtime and Storage).
 - Firebase project: `findback-mobile-app`, number `847111479023`.
-- Android package: `com.findback.app`.
+- Android package: `com.norfold.app`.
 - Dedicated FCM sender: `findback-push@findback-mobile-app.iam.gserviceaccount.com`,
   with `roles/firebasecloudmessaging.admin`; FCM HTTP v1 enabled.
 

@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const APP_PACKAGE = "com.findback.app";
+export const APP_PACKAGE = "com.norfold.app";
 export const HANDLE_ALL_URLS = "delegate_permission/common.handle_all_urls";
 
 /** Lowercase hex without `:` separators; not validated. */

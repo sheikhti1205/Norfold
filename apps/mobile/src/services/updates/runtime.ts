@@ -88,7 +88,7 @@ export function updateController(): UpdateController {
       url: UPDATE_CATALOGUE_URL,
       cache: localStorageCatalogueCache(),
       fallback: parseAndroidCatalogue(bundledCatalogue),
-      policy: { packageName: "com.findback.app", trustedHosts: [...DEFAULT_TRUSTED_HOSTS, "findbackapp.social"] },
+      policy: { packageName: "com.norfold.app", trustedHosts: [...DEFAULT_TRUSTED_HOSTS, "findbackapp.social"] },
     }),
     installation: readInstalledIdentity,
     initialIdle: false,

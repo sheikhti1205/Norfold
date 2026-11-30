@@ -124,7 +124,7 @@ const SIGNER = "ab".repeat(32);
 
 function verifiedFacts() {
   const base = {
-    packageName: "com.findback.app",
+    packageName: "com.norfold.app",
     versionName: BASE.versionName,
     versionCode: BASE.versionCode,
     minSdk: 24,
@@ -150,7 +150,7 @@ describe("buildManifest with verified APK facts", () => {
     const byName = Object.fromEntries(m.artifacts.map((a) => [a.file, a]));
     const armArtifact = byName["Norfold-v0.1.0-beta.1-arm64-v8a.apk"];
     assert.equal(armArtifact.kind, "apk");
-    assert.equal(armArtifact.packageName, "com.findback.app");
+    assert.equal(armArtifact.packageName, "com.norfold.app");
     assert.equal(armArtifact.signingChannel, "beta");
     assert.equal(armArtifact.signerSha256, SIGNER);
     assert.deepEqual(armArtifact.abis, ["arm64-v8a"]);
@@ -162,7 +162,7 @@ describe("buildManifest with verified APK facts", () => {
     ]);
     assert.equal(byName["Norfold-v0.1.0-beta.1.aab"].kind, "bundle");
     assert.equal(byName["Norfold-v0.1.0-beta.1.aab"].packageName, undefined);
-    assert.equal(m.packageName, "com.findback.app");
+    assert.equal(m.packageName, "com.norfold.app");
     assert.equal(m.signingChannel, "beta");
   });
 
@@ -306,7 +306,7 @@ describe("buildManifest with verified APK facts", () => {
     const apks = m.artifacts.filter((a) => a.kind === "apk");
     assert.equal(apks.length, 2);
     for (const apk of apks) {
-      assert.equal(apk.packageName, "com.findback.app");
+      assert.equal(apk.packageName, "com.norfold.app");
       assert.equal(apk.signingChannel, "beta");
       assert.equal(apk.signerSha256, SIGNER);
     }

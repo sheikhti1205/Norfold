@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
 const config: CapacitorConfig = {
-  appId: "com.findback.app",
+  appId: "com.norfold.app",
   appName: "Norfold",
   webDir: "dist",
   // Bridge logging is OFF in every packaged build.

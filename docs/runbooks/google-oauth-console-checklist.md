@@ -69,7 +69,7 @@ logcat tag `GoogleAuthPlugin` via the Credential Manager exception type.
 
 ## 1. Google Auth Platform (Google Cloud console)
 
-Project with the Android app package `com.findback.app`:
+Project with the Android app package `com.norfold.app`:
 
 - [ ] **Web OAuth client exists** (APIs & Services → Credentials → OAuth 2.0
       Client IDs → type **Web application**). Its client ID ends with
@@ -81,7 +81,7 @@ Project with the Android app package `com.findback.app`:
       only the local development origins actually used (origin only, no path).
       **Confirmed present 2026-11-03** — its absence was the last blocker;
       see "Resolution" above. Keep it in place for any new Web client.
-- [ ] **Android OAuth client exists** for package `com.findback.app` with the
+- [ ] **Android OAuth client exists** for package `com.norfold.app` with the
       **release SHA-1** `61:E9:32:D5:14:A0:28:7B:7B:6E:49:F1:90:70:2C:F4:F7:CF:D1:8A`.
       (A debug SHA-1 only covers local debug builds, never the signed
       device/release build.)
@@ -156,7 +156,7 @@ a WebView. Neither path needs a client secret in the app.
 
 Console checks, none of which can be performed without console access:
 
-1. The **Android OAuth client** for package `com.findback.app` with the signing
+1. The **Android OAuth client** for package `com.norfold.app` with the signing
    SHA-1 must exist in the same Google Cloud project and be the one Play services
    resolves. Native Credential Manager sign-in is reported working, which implies
    it exists — so **inspect, do not recreate**.

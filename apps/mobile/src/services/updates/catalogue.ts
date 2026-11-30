@@ -49,7 +49,7 @@ export interface CataloguePolicy {
 }
 
 export const DEFAULT_CATALOGUE_POLICY: CataloguePolicy = {
-  packageName: "com.findback.app",
+  packageName: "com.norfold.app",
   trustedHosts: DEFAULT_TRUSTED_HOSTS,
 };
 

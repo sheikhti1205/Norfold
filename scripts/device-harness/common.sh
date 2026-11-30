@@ -6,7 +6,7 @@
 set -euo pipefail
 
 # Package under test — single canonical value (see app/build.gradle applicationId).
-FINDBACK_PACKAGE="${FINDBACK_PACKAGE:-com.findback.app}"
+FINDBACK_PACKAGE="${FINDBACK_PACKAGE:-com.norfold.app}"
 # Emulator used for lab proofs.
 FINDBACK_AVD="${FINDBACK_AVD:-Norfolk_API36}"
 FINDBACK_SERIAL="${FINDBACK_SERIAL:-emulator-5554}"

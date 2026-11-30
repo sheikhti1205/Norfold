@@ -57,7 +57,7 @@ node scripts/device-harness/apk-provenance.mjs --apk <file.apk> --out /tmp/prov
 cat /tmp/prov/provenance.json
 ```
 
-Records: git SHA (+dirty), package (`com.findback.app`), versionName/
+Records: git SHA (+dirty), package (`com.norfold.app`), versionName/
 versionCode, APK SHA256, signer fingerprint(s), Supabase host presence, Google
 Web client PRESENT/MISSING, Maps PRESENT/ABSENT (MapLibre expected PRESENT,
 Google markers must read ABSENT), Sentry PRESENT/MISSING. Names/presence/
@@ -109,7 +109,7 @@ node scripts/device-harness/write-manifest.mjs --dir <evidence-dir>  # re-run af
 
 `ANDROID_SERIAL`, `FINDBACK_SERIAL` (default `emulator-5554`),
 `FINDBACK_AVD` (default `Norfolk_API36`), `FINDBACK_PACKAGE` (default
-`com.findback.app`), and `HARNESS_OUT` (default `/tmp/findback-device-harness`)
+`com.norfold.app`), and `HARNESS_OUT` (default `/tmp/findback-device-harness`)
 override defaults. `captures.sh` stubs print the manual matrix steps, run the
 automatable captures, and point at `NOTES.md` — fill those tables on device
 day. Record retained Needle extraction, USE matching and cloud Chat timings

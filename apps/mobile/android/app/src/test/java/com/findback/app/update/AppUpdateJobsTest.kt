@@ -6,7 +6,7 @@ import java.nio.file.Files
 
 class AppUpdateJobsTest {
     private fun spec()=UpdateSpec("release-101","https://github.com/sheikhti1205/Norfold/releases/download/v1/app.apk",20,
-        "12".repeat(32),"com.findback.app","beta","ab".repeat(32),setOf("arm64-v8a"),24,36,101,"1.0.1")
+        "12".repeat(32),"com.norfold.app","beta","ab".repeat(32),setOf("arm64-v8a"),24,36,101,"1.0.1")
     @Test fun durableJobIsBoundToArtifactAndSessionCallbackNotCallerPaths() {
         val root=Files.createTempDirectory("update-jobs").toFile()
         try {

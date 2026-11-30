@@ -9,7 +9,7 @@ import org.junit.Test
 class AppUpdateTransferTest {
     private val bytes="synthetic APK bytes".toByteArray()
     private fun spec()=UpdateSpec("test-101","https://github.com/sheikhti1205/Norfold/releases/download/v1/a.apk",bytes.size.toLong(),
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)},"com.findback.app","beta","ab".repeat(32),setOf("arm64-v8a"),24,36,101,"1.0.1")
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)},"com.norfold.app","beta","ab".repeat(32),setOf("arm64-v8a"),24,36,101,"1.0.1")
     @Test fun exactBoundedStreamIsSyncedAndReportsProgress() {
         val dir=Files.createTempDirectory("transfer").toFile()
         try {

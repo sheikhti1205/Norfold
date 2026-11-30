@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">Norfold</string>
     <string name="title_activity_main">Norfold</string>
-    <string name="package_name">com.findback.app</string>
-    <string name="custom_url_scheme">com.findback.app</string>
+    <string name="package_name">com.norfold.app</string>
+    <string name="custom_url_scheme">com.norfold.app</string>
     <string name="findback_channel_name">Norfold updates</string>
     <string name="findback_channel_description">Likes, comments, mentions and status changes on your reports.</string>
     <string name="findback_channel_group">Norfold</string>

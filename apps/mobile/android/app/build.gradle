@@ -193,7 +193,9 @@ android {
     namespace = "com.findback.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.findback.app"
+        // Store identity. The Java namespace stays com.findback.app so no
+        // source package has to move; only what Play and the OS see changes.
+        applicationId "com.norfold.app"
         // Pinned NDK + CMake for the retained Needle engine (libfindback_needle.so)
         // and the MediaPipe embedding JNI. Pinned exact in variables.gradle —
         // never floating.

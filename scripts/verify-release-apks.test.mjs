@@ -187,7 +187,7 @@ describe("required expected versionCode", () => {
     const env = {
       ...process.env,
       ANDROID_SIGNING_CERT_SHA256: "ab".repeat(32),
-      EXPECTED_APP_ID: "com.findback.app",
+      EXPECTED_APP_ID: "com.norfold.app",
       EXPECTED_VERSION_NAME: "0.16.0-beta.3",
     };
     delete env.EXPECTED_VERSION_CODE;
@@ -215,7 +215,7 @@ describe("verified APK facts", () => {
     assert.deepEqual(row, {
       abi: "arm64-v8a",
       abis: ["arm64-v8a"],
-      packageName: "com.findback.app",
+      packageName: "com.norfold.app",
       versionName: "0.9.0-beta.1",
       versionCode: 100471,
       minSdk: 24,

@@ -47,7 +47,7 @@ function writeStagedAssets(dir) {
       relation: ["delegate_permission/common.handle_all_urls"],
       target: {
         namespace: "android_app",
-        package_name: "com.findback.app",
+        package_name: "com.norfold.app",
         sha256_cert_fingerprints: [PIN],
       },
     },
@@ -158,7 +158,7 @@ test("signeddev gate fails closed on a stale or tampered association", () => {
     }));
     const tampered = run(["--assets", dir]);
     assert.notEqual(tampered.status, 0);
-    assert.match(tampered.stderr, /com\.findback\.app/);
+    assert.match(tampered.stderr, /com\.norfold\.app/);
 
     // Stale: association served as the HTML fallback.
     writeFileSync(join(dir, ".well-known", "assetlinks.json"), JSON.stringify([
@@ -166,7 +166,7 @@ test("signeddev gate fails closed on a stale or tampered association", () => {
         relation: ["delegate_permission/common.handle_all_urls"],
         target: {
           namespace: "android_app",
-          package_name: "com.findback.app",
+          package_name: "com.norfold.app",
           sha256_cert_fingerprints: [PIN],
         },
       },
@@ -367,7 +367,7 @@ test("provenance report carries exactly the mandated fields, never values", () =
       gitSha: () => "abc123def456",
       versionCode: () => 100042,
       appVersion: () => "1.0.0",
-      appPackage: () => "com.findback.app",
+      appPackage: () => "com.norfold.app",
       sha256File: () => "0".repeat(64),
       signerFingerprint: () => "AB".repeat(32),
       supabase: () => ({ host: "sampleproject.supabase.co", key: "PRESENT" }),
@@ -379,7 +379,7 @@ test("provenance report carries exactly the mandated fields, never values", () =
   assert.deepEqual(Object.keys(report).sort(), [...PROVENANCE_FIELDS].sort());
   assert.deepEqual(report, {
     gitSha: "abc123def456",
-    package: "com.findback.app",
+    package: "com.norfold.app",
     version: "1.0.0",
     versionCode: 100042,
     apkSha256: "0".repeat(64),
@@ -405,7 +405,7 @@ test("provenance CLI reports a synthetic APK with the mandated fields only", () 
     assert.equal(result.status, 0, result.stderr);
     const report = JSON.parse(result.stdout);
     assert.deepEqual(Object.keys(report).sort(), [...PROVENANCE_FIELDS].sort());
-    assert.equal(report.package, "com.findback.app");
+    assert.equal(report.package, "com.norfold.app");
     assert.match(report.apkSha256, /^[0-9a-f]{64}$/);
     // No SDK here: fingerprint degrades honestly instead of inventing one.
     assert.ok(report.signerFingerprint === "UNAVAILABLE" || /^[0-9A-F]{64}$/.test(report.signerFingerprint));

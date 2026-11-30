@@ -52,4 +52,4 @@ interrupted mid-upload.
 
 The Firebase client config is a write-only secret. Its source of truth is the
 Firebase console for project `findback-mobile-app`, Android app
-`com.findback.app`. It cannot be read back from GitHub, only replaced.
+`com.norfold.app`. It cannot be read back from GitHub, only replaced.
