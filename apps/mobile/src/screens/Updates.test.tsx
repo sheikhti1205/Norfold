@@ -131,7 +131,7 @@ describe("updates screen", () => {
     runtime.native = true;
     runtime.snapshot = snapshot({
       installed: {
-        packageName: "com.findback.app",
+        packageName: "com.norfold.app",
         versionCode: 14001,
         signingChannel: "beta",
         abi: "arm64-v8a",
@@ -168,7 +168,7 @@ describe("updates screen", () => {
     runtime.native = true;
     runtime.snapshot = snapshot({
       installed: {
-        packageName: "com.findback.app",
+        packageName: "com.norfold.app",
         versionCode: 15001,
         signingChannel: "beta",
         abi: "arm64-v8a",
@@ -195,7 +195,7 @@ describe("updates screen", () => {
               url: "https://github.com/sheikhti1205/Norfold/releases/download/v0.9.0-beta.1/x.apk",
               bytes: 1,
               sha256: "1".repeat(64),
-              packageName: "com.findback.app",
+              packageName: "com.norfold.app",
               signingChannel: "beta",
               signerSha256: "ab".repeat(32),
               abis: ["arm64-v8a"],

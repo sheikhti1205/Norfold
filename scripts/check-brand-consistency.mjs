@@ -55,7 +55,7 @@ export function checkBrandConsistency({read=path=>readFileSync(resolve(root,path
  assert.ok(android.includes('android:icon="@mipmap/ic_launcher"'));
  assert.ok(android.includes('android:roundIcon="@mipmap/ic_launcher_round"'));
  assert.match(android,/com.google.firebase.messaging.default_notification_icon[\s\S]*?@drawable\/ic_stat_findback/);
- const presenter=text('apps/mobile/android/app/src/main/java/com/findback/app/push/NotificationPresenter.kt');
+ const presenter=text('apps/mobile/android/app/src/main/java/com/norfold/app/push/NotificationPresenter.kt');
  // Every notification path must carry the canonical status icon. The count of
  // channels is allowed to grow; a divergent icon is not.
  const icons=presenter.match(/setSmallIcon\([^)]*\)/g)??[];

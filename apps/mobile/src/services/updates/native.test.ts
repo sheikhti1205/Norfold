@@ -3,9 +3,9 @@ import { createNativeUpdates, parseUpdateState } from "./native";
 import type { NativeUpdatePort } from "./native";
 import type { AndroidRelease, Installation } from "./types";
 
-const installed: Installation = { packageName:"com.findback.app",versionCode:100,signingChannel:"beta",abi:"arm64-v8a",sdk:36 };
+const installed: Installation = { packageName:"com.norfold.app",versionCode:100,signingChannel:"beta",abi:"arm64-v8a",sdk:36 };
 const release: AndroidRelease = { id:"test-101",platform:"android",versionName:"1.0.1",versionCode:101,gitSha:"a".repeat(40),tag:"v1.0.1",publishedAt:"2026-11-05T00:00:00Z",summary:"Synthetic",accepted:true,
-  artifacts:[{url:"https://github.com/sheikhti1205/Norfold/releases/download/v1/app.apk",bytes:20,sha256:"12".repeat(32),signerSha256:"ab".repeat(32),packageName:"com.findback.app",signingChannel:"beta",abis:["arm64-v8a"],minSdk:24,targetSdk:36}] };
+  artifacts:[{url:"https://github.com/sheikhti1205/Norfold/releases/download/v1/app.apk",bytes:20,sha256:"12".repeat(32),signerSha256:"ab".repeat(32),packageName:"com.norfold.app",signingChannel:"beta",abis:["arm64-v8a"],minSdk:24,targetSdk:36}] };
 function fixture(android=true) {
   const calls: string[]=[];
   let state: unknown={kind:"idle",revision:0};

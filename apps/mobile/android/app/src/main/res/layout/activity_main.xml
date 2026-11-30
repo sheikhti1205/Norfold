@@ -14,7 +14,7 @@
     android:layout_height="match_parent"
     tools:context=".MainActivity">
 
-    <com.findback.app.KeyboardMediaWebView
+    <com.norfold.app.KeyboardMediaWebView
         android:id="@+id/webview"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />

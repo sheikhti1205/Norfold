@@ -174,7 +174,7 @@ describe("speechInput permission paths", () => {
   it("maps a permission rejection to permission_denied without the raw platform text", async () => {
     bridge.requestPermission.mockRejectedValue({
       code: "permission_denied",
-      message: "com.findback.app internal denial detail",
+      message: "com.norfold.app internal denial detail",
     });
 
     const error = await speechInput.requestPermission().catch((reason: unknown) => reason);

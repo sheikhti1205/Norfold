@@ -57,18 +57,18 @@ const SECRET_SHAPED = /(^GOCSPX-)|secret|ya29\.|[{}]|\s/i;
 /** Canonical Android applicationId (non-secret; must match the Cloud console client). */
 export const GOOGLE_ANDROID_PACKAGE = "com.norfold.app";
 /**
- * Java/Kotlin package namespace. Deliberately different from the store
- * identity: the source tree lives under com/findback/app, and no user-visible
- * field depends on it. Only `applicationId` is the Play identity.
+ * Java/Kotlin package namespace. One identity with the store id: the source
+ * tree lives under com/norfold/app and `applicationId` carries the same value,
+ * so no old package name survives anywhere in the build.
  */
-export const GOOGLE_ANDROID_NAMESPACE = "com.findback.app";
+export const GOOGLE_ANDROID_NAMESPACE = "com.norfold.app";
 /** Canonical release signer SHA-1 (fingerprint, not a secret). */
 export const CANONICAL_RELEASE_SHA1 = "61:E9:32:D5:14:A0:28:7B:7B:6E:49:F1:90:70:2C:F4:F7:CF:D1:8A";
 
 const BUILD_GRADLE_PATH = resolve(root, "apps/mobile/android/app/build.gradle");
 const GOOGLE_AUTH_PLUGIN_PATH = resolve(
   root,
-  "apps/mobile/android/app/src/main/java/com/findback/app/GoogleAuthPlugin.java",
+  "apps/mobile/android/app/src/main/java/com/norfold/app/GoogleAuthPlugin.java",
 );
 const ANDROID_MANIFEST_PATH = resolve(
   root,

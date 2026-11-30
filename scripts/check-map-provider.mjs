@@ -63,7 +63,7 @@ const DEPENDENCY_FILES = [
 const SOURCE_FILES = [
   "apps/mobile/android/app/build.gradle",
   "apps/mobile/android/app/src/main/AndroidManifest.xml",
-  "apps/mobile/android/app/src/main/java/com/findback/app/MainActivity.java",
+  "apps/mobile/android/app/src/main/java/com/norfold/app/MainActivity.java",
   "apps/mobile/vite.config.ts",
   ".env.example",
 ];
@@ -208,7 +208,7 @@ export function checkMapLibrePin(read = readFileSync) {
     variables = read(resolve(root, "apps/mobile/android/variables.gradle"), "utf8");
     buildGradle = read(resolve(root, "apps/mobile/android/app/build.gradle"), "utf8");
     plugin = read(
-      resolve(root, "apps/mobile/android/app/src/main/java/com/findback/app/map/FindbackMapPlugin.kt"),
+      resolve(root, "apps/mobile/android/app/src/main/java/com/norfold/app/map/FindbackMapPlugin.kt"),
       "utf8",
     );
   } catch {

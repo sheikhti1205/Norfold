@@ -190,11 +190,12 @@ def chatFileStorageOrigin() {
 }
 
 android {
-    namespace = "com.findback.app"
+    namespace = "com.norfold.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        // Store identity. The Java namespace stays com.findback.app so no
-        // source package has to move; only what Play and the OS see changes.
+        // One identity: the Java namespace, the source tree and the store id
+        // are all com.norfold.app. Nothing may drift back to an older id —
+        // the update policy rejects a catalogue whose package differs.
         applicationId "com.norfold.app"
         // Pinned NDK + CMake for the retained Needle engine (libfindback_needle.so)
         // and the MediaPipe embedding JNI. Pinned exact in variables.gradle —

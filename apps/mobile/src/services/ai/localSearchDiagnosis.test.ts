@@ -57,10 +57,10 @@ describe("local search stage receipts", () => {
   });
 
   it("never claims more than a stage and an allowlisted token", () => {
-    const receipt = localSearchFailureOf(new Error("private /data/user/0/com.findback.app/models needle-cact"));
+    const receipt = localSearchFailureOf(new Error("private /data/user/0/com.norfold.app/models needle-cact"));
     expect(Object.keys(receipt).sort()).toEqual(["code", "stage"]);
     expect(receipt).toEqual({ stage: "runtime", code: "UNKNOWN" });
-    expect(JSON.stringify(receipt)).not.toMatch(/private|com\.findback|needle-cact/);
+    expect(JSON.stringify(receipt)).not.toMatch(/private|com\.norfold|needle-cact/);
   });
 
   it("recognises cancellation instead of turning it into a failure receipt", () => {

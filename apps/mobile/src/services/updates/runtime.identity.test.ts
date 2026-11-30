@@ -8,15 +8,15 @@ import { readInstalledIdentity } from "./runtime";
 beforeEach(()=>{platform.identity={};platform.native=true;});
 describe("canonical updater identity",()=>{
   it("uses the dedicated Norfold bridge and never guesses missing native version facts",async()=>{
-    platform.identity={packageName:"com.findback.app",signingChannel:"beta",abi:"arm64-v8a",sdk:36};
+    platform.identity={packageName:"com.norfold.app",signingChannel:"beta",abi:"arm64-v8a",sdk:36};
     expect(await readInstalledIdentity()).toBeNull();
     expect(platform.names).toContain("NorfoldAppUpdate");
     expect(platform.names).not.toContain("FindBackUpdateIdentity");
   });
   it("requires a numeric integer and retains only complete installed identity",async()=>{
-    platform.identity={packageName:"com.findback.app",versionCode:"123junk",signingChannel:"beta",abi:"arm64-v8a",sdk:36};
+    platform.identity={packageName:"com.norfold.app",versionCode:"123junk",signingChannel:"beta",abi:"arm64-v8a",sdk:36};
     expect(await readInstalledIdentity()).toBeNull();
-    platform.identity={packageName:"com.findback.app",versionCode:123,signingChannel:"beta",abi:"arm64-v8a",sdk:36};
+    platform.identity={packageName:"com.norfold.app",versionCode:123,signingChannel:"beta",abi:"arm64-v8a",sdk:36};
     expect(await readInstalledIdentity()).toEqual(platform.identity);
     platform.native=false;expect(await readInstalledIdentity()).toBeNull();
   });

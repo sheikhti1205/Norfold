@@ -11,7 +11,7 @@ function artifact(overrides: Partial<AndroidArtifact> = {}): AndroidArtifact {
     url: "https://github.com/sheikhti1205/Norfold/releases/download/v0.15.0-beta.1/Norfold-arm64-v8a.apk",
     bytes: 80_000_000,
     sha256: "1".repeat(64),
-    packageName: "com.findback.app",
+    packageName: "com.norfold.app",
     signingChannel: "beta",
     signerSha256: SIGNER,
     abis: ["arm64-v8a"],
@@ -43,7 +43,7 @@ function catalogue(...releases: AndroidRelease[]): AndroidCatalogue {
 
 function installation(overrides: Partial<Installation> = {}): Installation {
   return {
-    packageName: "com.findback.app",
+    packageName: "com.norfold.app",
     versionCode: 14001,
     signingChannel: "beta",
     abi: "arm64-v8a",

@@ -8,7 +8,7 @@ import { ACCEPTED_STILL_FORMATS_LABEL, ACCEPTED_STILL_MIME_TYPES, MAX_EDGE, MAX_
 
 /**
  * FBX-004: ONE semantic source cap across the JS intake path and the Android
- * native processor (com.findback.app.media.MediaPolicy.MAX_SOURCE_BYTES).
+ * native processor (com.norfold.app.media.MediaPolicy.MAX_SOURCE_BYTES).
  * 99 MiB reaches preparation; 100 MiB + 1 is refused before any decode or
  * source-sized allocation. Derivative caps are separate and never inherit
  * from the source cap. The JVM half of this contract is

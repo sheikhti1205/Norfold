@@ -148,7 +148,7 @@ test("signeddev gate fails closed on a stale or tampered association", () => {
         relation: ["delegate_permission/common.handle_all_urls"],
         target: {
           namespace: "android_app",
-          package_name: "com.not.findback.app",
+          package_name: "com.example.other",
           sha256_cert_fingerprints: [PIN],
         },
       },

@@ -16,12 +16,12 @@ test("retained native live source/build checker passes", () => {
 
 test("app native source has no rejected engines, but keeps embeddings and diagnostics", () => {
   for (const file of ["ai/QwenTextPlugin.kt", "vlm/SmolVlmPlugin.kt", "llama/FindbackLlama.kt", "vlm/RuntimeTimingRunner.kt", "vlm/DeviceProbe.kt", "vlm/NativeProbe.kt"]) {
-    assert.equal(existsSync(resolve(root, native, "java/com/findback/app", file)), false, file);
+    assert.equal(existsSync(resolve(root, native, "java/com/norfold/app", file)), false, file);
   }
   for (const file of ["EmbeddingPlugin.kt", "UniversalSentenceEmbedder.kt", "Diag.kt"]) {
-    assert.ok(existsSync(resolve(root, native, "java/com/findback/app/vlm", file)), file);
+    assert.ok(existsSync(resolve(root, native, "java/com/norfold/app/vlm", file)), file);
   }
-  assert.match(read(native + "java/com/findback/app/download/ModelDownloadPlugin.kt"), /fun supportedAbis\([\s\S]*?Build\.SUPPORTED_ABIS/);
+  assert.match(read(native + "java/com/norfold/app/download/ModelDownloadPlugin.kt"), /fun supportedAbis\([\s\S]*?Build\.SUPPORTED_ABIS/);
 });
 
 test("native build removes rejected acquisition/dependencies without removing Needle or USE", () => {
@@ -133,13 +133,13 @@ function scanSyntheticApk(files) {
 
 test("the real scanner rejects retired owners in shaded DEX, not only classes*.dex", () => {
   const payloads = [
-    ["assets/legacy/runtime.dex", "Lcom/findback/app/vlm/LiteRtBackend;"],
+    ["assets/legacy/runtime.dex", "Lcom/norfold/app/vlm/LiteRtBackend;"],
     ["res/raw/runtime.dex", "Lcom/google/ai/edge/litertlm/Engine;"],
-    ["CLASSES2.DEX", "Lcom/findback/app/llama/LlamaBridge;"],
-    ["lib/arm64-v8a/payload.dex", "Lcom/findback/app/vlm/SmolVlmPlugin;"],
-    ["assets/legacy/runtime.dex", "Lcom/findback/app/vlm/GpuProbePassRecord;"],
-    ["assets/legacy/runtime.dex", "Lcom/findback/app/vlm/VisionLanguageSplit;"],
-    ["assets/legacy/runtime.dex", "Lcom/findback/app/vlm/LiteRtBackendKt;"],
+    ["CLASSES2.DEX", "Lcom/norfold/app/llama/LlamaBridge;"],
+    ["lib/arm64-v8a/payload.dex", "Lcom/norfold/app/vlm/SmolVlmPlugin;"],
+    ["assets/legacy/runtime.dex", "Lcom/norfold/app/vlm/GpuProbePassRecord;"],
+    ["assets/legacy/runtime.dex", "Lcom/norfold/app/vlm/VisionLanguageSplit;"],
+    ["assets/legacy/runtime.dex", "Lcom/norfold/app/vlm/LiteRtBackendKt;"],
   ];
   for (const [entry, descriptor] of payloads) {
     const result = scanSyntheticApk([[entry, `dex\n035\0${descriptor}`]]);
@@ -149,6 +149,6 @@ test("the real scanner rejects retired owners in shaded DEX, not only classes*.d
 });
 
 test("the same scanner path does not flag a DEX with no retired owner", () => {
-  const result = scanSyntheticApk([["assets/legacy/runtime.dex", "dex\n035\0Lcom/findback/app/vlm/EmbeddingPlugin;"]]);
+  const result = scanSyntheticApk([["assets/legacy/runtime.dex", "dex\n035\0Lcom/norfold/app/vlm/EmbeddingPlugin;"]]);
   assert.doesNotMatch(result.output, /retired runtime class ownership/);
 });

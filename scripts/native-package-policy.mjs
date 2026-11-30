@@ -51,23 +51,23 @@ export function retiredDexOwners(bytes) {
   // Diag) is retained, so a package-wide prefix rejection would be wrong.
   return [
     "Lcom/google/ai/edge/litertlm/",
-    "Lcom/findback/app/llama/",
-    "Lcom/findback/app/ai/QwenTextPlugin;",
-    "Lcom/findback/app/ai/QwenTextPolicy;",
-    "Lcom/findback/app/ai/LiteRtArtifactPolicy;",
-    "Lcom/findback/app/ai/ThoughtEnvelope;",
-    "Lcom/findback/app/vlm/SmolVlmPlugin;",
-    "Lcom/findback/app/vlm/NativeProbe;",
-    "Lcom/findback/app/vlm/DeviceProbe;",
-    "Lcom/findback/app/vlm/LiteRtBackend;",
+    "Lcom/norfold/app/llama/",
+    "Lcom/norfold/app/ai/QwenTextPlugin;",
+    "Lcom/norfold/app/ai/QwenTextPolicy;",
+    "Lcom/norfold/app/ai/LiteRtArtifactPolicy;",
+    "Lcom/norfold/app/ai/ThoughtEnvelope;",
+    "Lcom/norfold/app/vlm/SmolVlmPlugin;",
+    "Lcom/norfold/app/vlm/NativeProbe;",
+    "Lcom/norfold/app/vlm/DeviceProbe;",
+    "Lcom/norfold/app/vlm/LiteRtBackend;",
     // Top-level types declared in the deleted LiteRtBackend.kt. They have no live
     // Kotlin referent, so a DEX containing only one of them is stale payload.
-    "Lcom/findback/app/vlm/LiteRtComputeBackend;",
-    "Lcom/findback/app/vlm/VisionLanguageSplit;",
-    "Lcom/findback/app/vlm/GpuProbePassRecord;",
+    "Lcom/norfold/app/vlm/LiteRtComputeBackend;",
+    "Lcom/norfold/app/vlm/VisionLanguageSplit;",
+    "Lcom/norfold/app/vlm/GpuProbePassRecord;",
     // Compiler-generated facade for that file's top-level declarations.
-    "Lcom/findback/app/vlm/LiteRtBackendKt;",
-    "Lcom/findback/app/vlm/RuntimeOperationGate;",
-    "Lcom/findback/app/vlm/RuntimeTimingRunner;",
+    "Lcom/norfold/app/vlm/LiteRtBackendKt;",
+    "Lcom/norfold/app/vlm/RuntimeOperationGate;",
+    "Lcom/norfold/app/vlm/RuntimeTimingRunner;",
   ].filter((owner) => text.includes(owner));
 }

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 test('Drive legacy activity results are registered with the installed Capacitor router', () => {
-  const source = readFileSync(new URL('../apps/mobile/android/app/src/main/java/com/findback/app/DriveAuthPlugin.java', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../apps/mobile/android/app/src/main/java/com/norfold/app/DriveAuthPlugin.java', import.meta.url), 'utf8');
   const router = readFileSync(new URL('../node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java', import.meta.url), 'utf8');
   assert.match(router, /getPluginWithRequestCode\(requestCode\)/);
   const annotation = source.match(/@CapacitorPlugin\(([^)]*)\)/)?.[1] ?? '';

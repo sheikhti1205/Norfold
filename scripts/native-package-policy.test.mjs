@@ -27,7 +27,7 @@ test("strict mode never accepts a missing USE asset or all-empty native ABI set"
 });
 test("DEX descriptor rejection includes secondary DEX and does not reject old-file cleanup labels", () => {
   assert.deepEqual(retiredDexOwners(Buffer.from("qwen3-smol-llama cleanup identity")), []);
-  for (const descriptor of ["Lcom/google/ai/edge/litertlm/Engine;", "Lcom/findback/app/llama/LlamaBridge;", "Lcom/findback/app/ai/QwenTextPlugin;", "Lcom/findback/app/vlm/SmolVlmPlugin;"]) {
+  for (const descriptor of ["Lcom/google/ai/edge/litertlm/Engine;", "Lcom/norfold/app/llama/LlamaBridge;", "Lcom/norfold/app/ai/QwenTextPlugin;", "Lcom/norfold/app/vlm/SmolVlmPlugin;"]) {
     assert.equal(retiredDexOwners(Buffer.from(descriptor)).length, 1);
   }
 });
@@ -41,23 +41,23 @@ test("rejects the retired probe library in strict and non-strict modes", () => {
 
 test("rejects every exact retired helper descriptor but keeps retained vlm owners", () => {
   const retired = [
-    "Lcom/findback/app/ai/QwenTextPolicy;",
-    "Lcom/findback/app/ai/LiteRtArtifactPolicy;",
-    "Lcom/findback/app/ai/ThoughtEnvelope;",
-    "Lcom/findback/app/vlm/NativeProbe;",
-    "Lcom/findback/app/vlm/DeviceProbe;",
-    "Lcom/findback/app/vlm/LiteRtBackend;",
-    "Lcom/findback/app/vlm/LiteRtComputeBackend;",
-    "Lcom/findback/app/vlm/VisionLanguageSplit;",
-    "Lcom/findback/app/vlm/GpuProbePassRecord;",
-    "Lcom/findback/app/vlm/RuntimeOperationGate;",
-    "Lcom/findback/app/vlm/RuntimeTimingRunner;",
-    "Lcom/findback/app/vlm/LiteRtBackendKt;",
+    "Lcom/norfold/app/ai/QwenTextPolicy;",
+    "Lcom/norfold/app/ai/LiteRtArtifactPolicy;",
+    "Lcom/norfold/app/ai/ThoughtEnvelope;",
+    "Lcom/norfold/app/vlm/NativeProbe;",
+    "Lcom/norfold/app/vlm/DeviceProbe;",
+    "Lcom/norfold/app/vlm/LiteRtBackend;",
+    "Lcom/norfold/app/vlm/LiteRtComputeBackend;",
+    "Lcom/norfold/app/vlm/VisionLanguageSplit;",
+    "Lcom/norfold/app/vlm/GpuProbePassRecord;",
+    "Lcom/norfold/app/vlm/RuntimeOperationGate;",
+    "Lcom/norfold/app/vlm/RuntimeTimingRunner;",
+    "Lcom/norfold/app/vlm/LiteRtBackendKt;",
   ];
   for (const descriptor of retired) {
     assert.equal(retiredDexOwners(Buffer.from(descriptor)).length, 1, descriptor);
   }
-  for (const retained of ["Lcom/findback/app/vlm/EmbeddingPlugin;", "Lcom/findback/app/vlm/FindBackDiagPlugin;", "Lcom/findback/app/download/ModelDownloadPlugin;"]) {
+  for (const retained of ["Lcom/norfold/app/vlm/EmbeddingPlugin;", "Lcom/norfold/app/vlm/FindBackDiagPlugin;", "Lcom/norfold/app/download/ModelDownloadPlugin;"]) {
     assert.deepEqual(retiredDexOwners(Buffer.from(retained)), [], retained);
   }
 });

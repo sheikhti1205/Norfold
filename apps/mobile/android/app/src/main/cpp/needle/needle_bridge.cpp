@@ -37,7 +37,7 @@ jstring to_jstring(JNIEnv *env, const char *text) {
 }
 
 void throw_native(JNIEnv *env, const char *code, const char *detail) {
-    jclass klass = env->FindClass("com/findback/app/needle/NativeNeedleException");
+    jclass klass = env->FindClass("com/norfold/app/needle/NativeNeedleException");
     if (klass == nullptr) return;
     jmethodID ctor =
         env->GetMethodID(klass, "<init>", "(Ljava/lang/String;Ljava/lang/String;)V");
@@ -88,7 +88,7 @@ extern "C" {
 
 /* Loads the .cact at path; throws NativeNeedleException on failure. */
 JNIEXPORT void JNICALL
-Java_com_findback_app_needle_NeedleBridge_nativeLoad(JNIEnv *env, jobject /*thiz*/,
+Java_com_norfold_app_needle_NeedleBridge_nativeLoad(JNIEnv *env, jobject /*thiz*/,
                                                      jstring jpath) {
     if (g_model_bytes != nullptr) return; /* already resident: idempotent */
     const char *path = env->GetStringUTFChars(jpath, nullptr);
@@ -125,14 +125,14 @@ Java_com_findback_app_needle_NeedleBridge_nativeLoad(JNIEnv *env, jobject /*thiz
 
 /* Bitmask of loaded model kinds (NEEDLE_TEXT=1, NEEDLE_SPEECH=2). */
 JNIEXPORT jint JNICALL
-Java_com_findback_app_needle_NeedleBridge_nativeModels(JNIEnv *env, jobject /*thiz*/) {
+Java_com_norfold_app_needle_NeedleBridge_nativeModels(JNIEnv *env, jobject /*thiz*/) {
     (void)env;
     return needle_models();
 }
 
 /* Embedding dimension via the null-output probe (no compute). */
 JNIEXPORT jint JNICALL
-Java_com_findback_app_needle_NeedleBridge_nativeEmbedDim(JNIEnv *env, jobject /*thiz*/) {
+Java_com_norfold_app_needle_NeedleBridge_nativeEmbedDim(JNIEnv *env, jobject /*thiz*/) {
     int dim = needle_embed("probe", nullptr, 0, nullptr, 0);
     if (dim <= 0) {
         throw_native(env, "embed_failed", last_error_or("dimension probe failed"));
@@ -143,7 +143,7 @@ Java_com_findback_app_needle_NeedleBridge_nativeEmbedDim(JNIEnv *env, jobject /*
 
 /* Embeds one text; returns the float row. Throws on failure. */
 JNIEXPORT jfloatArray JNICALL
-Java_com_findback_app_needle_NeedleBridge_nativeEmbed(JNIEnv *env, jobject /*thiz*/,
+Java_com_norfold_app_needle_NeedleBridge_nativeEmbed(JNIEnv *env, jobject /*thiz*/,
                                                       jstring jtext, jint dim) {
     const char *text = env->GetStringUTFChars(jtext, nullptr);
     if (text == nullptr || dim <= 0 || dim > 8192) {
@@ -180,7 +180,7 @@ Java_com_findback_app_needle_NeedleBridge_nativeEmbed(JNIEnv *env, jobject /*thi
 /* Runs one text completion (extraction prompts go through here; the tools
    envelope is configured via nativeInitTools). Returns the raw output. */
 JNIEXPORT jstring JNICALL
-Java_com_findback_app_needle_NeedleBridge_nativeComplete(JNIEnv *env, jobject /*thiz*/,
+Java_com_norfold_app_needle_NeedleBridge_nativeComplete(JNIEnv *env, jobject /*thiz*/,
                                                          jstring jinput,
                                                          jint max_new_tokens) {
     const char *input = env->GetStringUTFChars(jinput, nullptr);
@@ -214,7 +214,7 @@ Java_com_findback_app_needle_NeedleBridge_nativeComplete(JNIEnv *env, jobject /*
 
 /* Configures the system prompt + single-record tool schema envelope. */
 JNIEXPORT void JNICALL
-Java_com_findback_app_needle_NeedleBridge_nativeInitTools(JNIEnv *env, jobject /*thiz*/,
+Java_com_norfold_app_needle_NeedleBridge_nativeInitTools(JNIEnv *env, jobject /*thiz*/,
                                                           jstring jsystem,
                                                           jstring jtools) {
     const char *system = jsystem != nullptr ? env->GetStringUTFChars(jsystem, nullptr) : nullptr;
@@ -228,13 +228,13 @@ Java_com_findback_app_needle_NeedleBridge_nativeInitTools(JNIEnv *env, jobject /
 }
 
 JNIEXPORT void JNICALL
-Java_com_findback_app_needle_NeedleBridge_nativeReset(JNIEnv * /*env*/, jobject /*thiz*/) {
+Java_com_norfold_app_needle_NeedleBridge_nativeReset(JNIEnv * /*env*/, jobject /*thiz*/) {
     needle_reset();
 }
 
 /* Releases the engine state and the resident weights. Idempotent. */
 JNIEXPORT void JNICALL
-Java_com_findback_app_needle_NeedleBridge_nativeUnload(JNIEnv * /*env*/, jobject /*thiz*/) {
+Java_com_norfold_app_needle_NeedleBridge_nativeUnload(JNIEnv * /*env*/, jobject /*thiz*/) {
     needle_reset();
     if (g_model_bytes != nullptr) {
         free(g_model_bytes);

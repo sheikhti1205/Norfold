@@ -10,7 +10,7 @@ export function checkNativeRetirement(root = resolve(import.meta.dirname, ".."))
   const base = "apps/mobile/android/app/src/main";
   const gradle = read("apps/mobile/android/app/build.gradle");
   const cmake = read(`${base}/cpp/CMakeLists.txt`);
-  const main = read(`${base}/java/com/findback/app/MainActivity.java`);
+  const main = read(`${base}/java/com/norfold/app/MainActivity.java`);
   if (/litertlm-android|fetchLlamaCpp|fetch-llama-cpp|implementation[^\n]*kotlinx-coroutines-android/.test(gradle)) errors.push("rejected app dependency or fetch owner remains");
   if (/findback_llama|findback_probe|third_party\/llama\.cpp/.test(cmake)) errors.push("rejected native CMake target remains");
   for (const name of ["FindbackNeedle", "EmbeddingPlugin", "FindBackDiagPlugin", "ModelDownloadPlugin"]) {
@@ -27,7 +27,7 @@ export function checkNativeRetirement(root = resolve(import.meta.dirname, ".."))
       if (entry.isDirectory()) { if (entry.name !== "third_party") walk(path); continue; }
       if (!/\.(?:java|kt|cpp|c)$/.test(entry.name)) continue;
       const text = read(path);
-      if (/com\.google\.ai\.edge\.litertlm|System\.loadLibrary\("findback_(?:llama|probe)"\)|Java_com_findback_app_(?:llama_LlamaBridge|vlm_NativeProbe)_|class\s+(?:QwenTextPlugin|SmolVlmPlugin)\b/.test(text)) errors.push(`retired engine owner in ${path}`);
+      if (/com\.google\.ai\.edge\.litertlm|System\.loadLibrary\("findback_(?:llama|probe)"\)|Java_com_norfold_app_(?:llama_LlamaBridge|vlm_NativeProbe)_|class\s+(?:QwenTextPlugin|SmolVlmPlugin)\b/.test(text)) errors.push(`retired engine owner in ${path}`);
     }
   }
   walk(base);

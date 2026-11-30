@@ -6,7 +6,7 @@
 
 # Capacitor invokes @PluginMethod methods via reflection. The plugin class is
 # registered by Class reference (kept automatically) but its methods are not.
--keep public class com.findback.app.vlm.EmbeddingPlugin {
+-keep public class com.norfold.app.vlm.EmbeddingPlugin {
   @com.getcapacitor.PluginMethod <methods>;
 }
 -keep @interface com.getcapacitor.PluginMethod

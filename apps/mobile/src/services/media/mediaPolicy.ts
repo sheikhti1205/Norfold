@@ -2,7 +2,7 @@
  * Single semantic source-acceptance policy for every Norfold photo path.
  *
  * The JS intake path (`photo.ts`, `importImage.ts`) and the Android native
- * processor (`com.findback.app.media.MediaPolicy`) enforce the SAME source
+ * processor (`com.norfold.app.media.MediaPolicy`) enforce the SAME source
  * cap and the SAME user-facing copy. Derivative caps are separate concerns:
  * they are applied AFTER preparation and never inherit from the source cap.
  *
