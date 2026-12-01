@@ -1213,8 +1213,12 @@ describe("Shell adaptive navigation", () => {
   it("keeps the bar live while the compact settings window is open, and toggles it from Settings", async () => {
     setWidth(390);
     storeNavLayout("bottom");
-    // A route that scrolls in <main> itself, so the lock is observable.
-    renderShell("/my");
+    // Notifications has no route-owned scroller (its content grows past the
+    // viewport), so <main> itself scrolls: the lock below is observable as a
+    // change from the route's resting scroller class.
+    renderShell("/notifications");
+    const main = screen.getByRole("main");
+    expect(main.className).toContain("overflow-y-auto");
     const nav = screen.getByRole("navigation", { name: "Primary" });
     fireEvent.click(within(nav).getByRole("link", { name: "Settings" }));
     await waitFor(() => expect(screen.getByTestId("settings-window")).toBeTruthy());
@@ -1226,7 +1230,6 @@ describe("Shell adaptive navigation", () => {
     expect(nav.closest("[inert]")).toBeNull();
 
     // Only the routed page host is inert, and its scroll is locked on <main>.
-    const main = screen.getByRole("main");
     const host = main.firstElementChild as HTMLElement;
     expect(host.hasAttribute("inert")).toBe(true);
     expect(host.getAttribute("aria-hidden")).toBe("true");
@@ -1243,7 +1246,7 @@ describe("Shell adaptive navigation", () => {
     expect(host.hasAttribute("inert")).toBe(false);
     expect(main.className).toContain("overflow-y-auto");
     expect(viewport.hasAttribute("data-settings-open")).toBe(false);
-    expect(screen.getByText("My Reports screen")).toBeTruthy();
+    expect(screen.getByText("Notifications screen")).toBeTruthy();
   });
 
   it("closes the compact window when a bar destination moves the app location", async () => {
