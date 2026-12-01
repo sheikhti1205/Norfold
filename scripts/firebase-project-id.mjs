@@ -14,4 +14,6 @@
  * This is a public identifier (it ships inside google-services.json), NOT a
  * secret.
  */
-export const NORFOLD_FIREBASE_PROJECT_ID = "norfold-mobile-app";
+// Firebase project ids are immutable and cannot be renamed; this project was
+// created as findback-mobile-app and hosts the com.norfold.app Android package.
+export const NORFOLD_FIREBASE_PROJECT_ID = "findback-mobile-app";

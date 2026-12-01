@@ -6,7 +6,7 @@
   `https://ambitious-wave-0f1b6c500.3.azurestaticapps.net` remains the default host).
 - Azure Static Web Apps: `norfold-web`, `norfold-rg`, East Asia, Free SKU.
 - Supabase project: `nfjhpigbsyyoaaktfaev` (existing Auth, Data API, Realtime and Storage).
-- Firebase project: `norfold-mobile-app`, number `847111479023`.
+- Firebase project: `findback-mobile-app`, number `847111479023`.
 - Android package: `com.norfold.app`.
 - Dedicated FCM sender: `norfold-push@findback-mobile-app.iam.gserviceaccount.com`,
   with `roles/firebasecloudmessaging.admin`; FCM HTTP v1 enabled.

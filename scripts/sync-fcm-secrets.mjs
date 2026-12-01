@@ -10,7 +10,7 @@ import { validateShareOrigin } from "./check-share-config.mjs";
 export function fcmSecretValues(env) {
   if (!/^[a-z]{20}$/.test(env.SUPABASE_PROJECT_REF || "")) throw new Error("invalid Supabase project reference");
   const sender = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON || "null");
-  if (sender?.type !== "service_account" || sender.project_id !== "norfold-mobile-app"
+  if (sender?.type !== "service_account" || sender.project_id !== "findback-mobile-app"
       || sender.client_email !== "norfold-push@findback-mobile-app.iam.gserviceaccount.com") {
     throw new Error("invalid dedicated FCM sender");
   }
