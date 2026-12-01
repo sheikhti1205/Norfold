@@ -19,14 +19,14 @@
  * .env is NOT embedded — root .env only feeds the Supabase `define`s.
  *
  * Release identity (SYNC-3/10/11): every local build derives
- *   VITE_SENTRY_RELEASE=findback-mobile@<version>+<short12>
+ *   VITE_SENTRY_RELEASE=norfold-mobile@<version>+<short12>
  * (version from apps/mobile/package.json, SHA from `git rev-parse --short=12
  * HEAD`) plus a deliberate per-variant environment
  * (local-debug/local-signeddev/local-release via VITE_SENTRY_ENVIRONMENT), and
  * the built bundle is verified to contain the Sentry DSN host AND the release
  * identity (presence only — values are never printed).
  *
- * Symbol upload (FINDBACK_SENTRY_UPLOAD=true): requires SENTRY_AUTH_TOKEN /
+ * Symbol upload (NORFOLD_SENTRY_UPLOAD=true): requires SENTRY_AUTH_TOKEN /
  * SENTRY_ORG / SENTRY_PROJECT (fail closed listing missing NAMES only), builds
  * with hidden sourcemaps, uploads with the EXACT same release the bundle
  * carries, verifies the upload, deletes every *.map, proves none remain, and
@@ -94,13 +94,13 @@ export const DIST_FOR_VARIANT = {
 
 /** Same release-identity shape CI mints (release.yml "Compute Sentry release identity"). */
 export const SENTRY_RELEASE_RE =
-  /^findback-mobile@\d+\.\d+\.\d+[-+0-9A-Za-z.]*\+[0-9a-f]{12}$/i;
+  /^norfold-mobile@\d+\.\d+\.\d+[-+0-9A-Za-z.]*\+[0-9a-f]{12}$/i;
 
 /** Exact sentry-cli pin used for symbol upload (matches release.yml M5). */
 export const SENTRY_CLI_PIN = "@sentry/cli@3.8.0";
 
 /** Firebase Android client expectations (mirrors materialize-google-services.mjs). */
-export const GOOGLE_FIREBASE_PROJECT = "findback-mobile-app";
+export const GOOGLE_FIREBASE_PROJECT = "norfold-mobile-app";
 export const GOOGLE_CLIENT_PACKAGE = "com.norfold.app";
 
 /** Upload credential NAMES only — values are never read here beyond presence. */
@@ -141,7 +141,7 @@ export function buildSentryRelease(version, sha) {
   if (!/^[0-9a-f]{12}$/i.test(s)) {
     throw new Error("build-apk: refusing to build — git SHA is not a 12-char short SHA");
   }
-  const release = `findback-mobile@${v}+${s}`;
+  const release = `norfold-mobile@${v}+${s}`;
   if (!SENTRY_RELEASE_RE.test(release)) {
     throw new Error("build-apk: refusing to build — Sentry release identity failed its shape check");
   }
@@ -197,11 +197,11 @@ export function environmentForVariant(variant) {
 }
 
 /**
- * Upload plan for FINDBACK_SENTRY_UPLOAD=true. Returns { enabled, missing }.
+ * Upload plan for NORFOLD_SENTRY_UPLOAD=true. Returns { enabled, missing }.
  * missing lists credential NAMES only — values never appear in any message.
  */
 export function sentryUploadPlan(env = process.env) {
-  const enabled = (env.FINDBACK_SENTRY_UPLOAD ?? "") === "true";
+  const enabled = (env.NORFOLD_SENTRY_UPLOAD ?? "") === "true";
   if (!enabled) return { enabled: false, missing: [] };
   const missing = SENTRY_UPLOAD_ENV_NAMES.filter((n) => !(env[n] ?? "").trim());
   return { enabled: true, missing };
@@ -453,7 +453,7 @@ function main() {
     fail(String(error.message ?? error));
   }
 
-  // signeddev must carry the canonical findbackRelease signer (FBX-025). The
+  // signeddev must carry the canonical norfoldRelease signer (FBX-025). The
   // four ANDROID_KEYSTORE_* names are the existing release contract: presence
   // and non-blankness only, values are never printed. Gradle refuses to package
   // signeddev without them too, so a direct `assembleSigneddev` cannot bypass
@@ -514,10 +514,10 @@ function main() {
     process.env.SENTRY_UPLOAD_SOURCEMAPS = "true";
   } else {
     if ((process.env.SENTRY_UPLOAD_SOURCEMAPS ?? "") === "true") {
-      fail("build-apk: refusing to build — SENTRY_UPLOAD_SOURCEMAPS=true without FINDBACK_SENTRY_UPLOAD=true would ship maps unuploaded. Unset it or opt into upload mode.");
+      fail("build-apk: refusing to build — SENTRY_UPLOAD_SOURCEMAPS=true without NORFOLD_SENTRY_UPLOAD=true would ship maps unuploaded. Unset it or opt into upload mode.");
     }
     delete process.env.SENTRY_UPLOAD_SOURCEMAPS;
-    console.log(`build-apk: ${symbolicationLine({ uploaded: false })} (no FINDBACK_SENTRY_UPLOAD opt-in; no .map files emitted)`);
+    console.log(`build-apk: ${symbolicationLine({ uploaded: false })} (no NORFOLD_SENTRY_UPLOAD opt-in; no .map files emitted)`);
   }
 
   const npm = (args) => {

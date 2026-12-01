@@ -19,7 +19,7 @@ source "$SCRIPT_DIR/common.sh"
 
 cmd="${1:-}"
 shift || true
-SERIAL="${ANDROID_SERIAL:-$FINDBACK_SERIAL}"
+SERIAL="${ANDROID_SERIAL:-$NORFOLD_SERIAL}"
 OUT="$HARNESS_OUT"
 NAME="probe"
 while (($#)); do
@@ -40,11 +40,11 @@ TS="$(date -u +%Y%m%dT%H%M%SZ)"
 do_mem() {
   local f="$PERF/${TS}_${NAME}_meminfo.txt"
   {
-    echo "# dumpsys meminfo $FINDBACK_PACKAGE @ $TS"
-    adb shell dumpsys meminfo "$FINDBACK_PACKAGE"
+    echo "# dumpsys meminfo $NORFOLD_PACKAGE @ $TS"
+    adb shell dumpsys meminfo "$NORFOLD_PACKAGE"
     echo
     echo "# procstatus"
-    adb shell cat "/proc/$(adb shell pidof "$FINDBACK_PACKAGE" | tr -d '\r' | awk '{print $1}')/status" 2>/dev/null | grep -E "VmRSS|VmHWM" || echo "(procstatus unavailable)"
+    adb shell cat "/proc/$(adb shell pidof "$NORFOLD_PACKAGE" | tr -d '\r' | awk '{print $1}')/status" 2>/dev/null | grep -E "VmRSS|VmHWM" || echo "(procstatus unavailable)"
   } >"$f" 2>&1
   scrub_file "$f"
   grep -E "TOTAL" "$f" | head -3 >"$PERF/${TS}_${NAME}_pss.txt" || true
@@ -54,8 +54,8 @@ do_mem() {
 do_gfx() {
   local f="$PERF/${TS}_${NAME}_gfxinfo.txt"
   {
-    echo "# dumpsys gfxinfo $FINDBACK_PACKAGE framestats @ $TS"
-    adb shell dumpsys gfxinfo "$FINDBACK_PACKAGE" framestats
+    echo "# dumpsys gfxinfo $NORFOLD_PACKAGE framestats @ $TS"
+    adb shell dumpsys gfxinfo "$NORFOLD_PACKAGE" framestats
   } >"$f" 2>&1
   scrub_file "$f"
   harness_log "gfxinfo -> $f"
@@ -68,9 +68,9 @@ do_state() {
     echo "== top activity =="
     adb shell dumpsys activity activities | grep -E "mResumedActivity|ResumedActivity" | head -3
     echo "== process =="
-    adb shell ps -A | grep "$FINDBACK_PACKAGE" || echo "(process not running)"
+    adb shell ps -A | grep "$NORFOLD_PACKAGE" || echo "(process not running)"
     echo "== package =="
-    adb shell dumpsys package "$FINDBACK_PACKAGE" | grep -E "versionName|versionCode|lastUpdateTime|firstInstallTime" | head -5
+    adb shell dumpsys package "$NORFOLD_PACKAGE" | grep -E "versionName|versionCode|lastUpdateTime|firstInstallTime" | head -5
     echo "== thermal/battery =="
     adb shell dumpsys battery | grep -E "level|temperature|status" | head -5
     for z in /sys/class/thermal/thermal_zone0/temp /sys/class/thermal/thermal_zone1/temp; do

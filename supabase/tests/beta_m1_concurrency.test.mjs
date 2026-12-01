@@ -68,10 +68,10 @@ function pair(lane,{handover=false,owners=[A,B]}={}) {
   sql(`insert into public.item_posts(id,user_id,type,title,description,category,status,event_date,moderation_visibility,created_at,updated_at)
     values('m1c-${lane}-l',${quote(lostOwner)},'LOST','Wallet','Wallet test','Other','OPEN',current_date,'PUBLISHED',now(),now()),
           ('m1c-${lane}-f',${quote(foundOwner)},'FOUND','Wallet','Wallet test','Other','OPEN',current_date,'PUBLISHED',now(),now());`);
-  const mid=sql(owner(lostOwner,`select public.findback_propose_match('m1c-${lane}-l','m1c-${lane}-f')`)).split('\n').at(-1);
+  const mid=sql(owner(lostOwner,`select public.norfold_propose_match('m1c-${lane}-l','m1c-${lane}-f')`)).split('\n').at(-1);
   if(handover){
-    sql(owner(foundOwner,`select public.findback_confirm_match(${quote(mid)})`));
-    sql(owner(lostOwner,`select public.findback_handover_match(${quote(mid)})`));
+    sql(owner(foundOwner,`select public.norfold_confirm_match(${quote(mid)})`));
+    sql(owner(lostOwner,`select public.norfold_handover_match(${quote(mid)})`));
   }
   return mid;
 }
@@ -82,15 +82,15 @@ sql(`insert into public.users(id,username,email,phone,email_verified,created_at,
 
 test('negative control: legacy unlocked status overwrites a concurrent confirmed pair',async()=>{
   const legacy=splitSql(readFileSync('supabase/migrations/20261025020000_cf050_linked_recovery.sql','utf8'))
-    .find((s)=>/^create or replace function public.findback_change_post_status_client\(/i.test(s));
+    .find((s)=>/^create or replace function public.norfold_change_post_status_client\(/i.test(s));
   const current=splitSql(readFileSync('supabase/migrations/20261029040000_beta_m1_lifecycle.sql','utf8'))
-    .find((s)=>/^create or replace function public.findback_change_post_status_client\(/i.test(s));
+    .find((s)=>/^create or replace function public.norfold_change_post_status_client\(/i.test(s));
   assert.ok(legacy&&current);
   runPsql(`${legacy};`);
   try {
     const mid=pair('negative');
-    const follower=await race(B,`select public.findback_confirm_match(${quote(mid)})`,A,
-      "select public.findback_change_post_status_client('m1c-negative-l','CLOSED')");
+    const follower=await race(B,`select public.norfold_confirm_match(${quote(mid)})`,A,
+      "select public.norfold_change_post_status_client('m1c-negative-l','CLOSED')");
     assert.equal(follower.code,0,follower.err);
     assert.equal(sql("select status from public.item_posts where id='m1c-negative-l'"),'CLOSED');
     assert.equal(sql(`select status from public.report_matches where id=${quote(mid)}`),'CONFIRMED');
@@ -102,8 +102,8 @@ test('negative control: legacy unlocked status overwrites a concurrent confirmed
 
 test('locked status sees committed confirmation and refuses overwrite',async()=>{
   const mid=pair('status');
-  const follower=await race(B,`select public.findback_confirm_match(${quote(mid)})`,A,
-    "select public.findback_change_post_status_client('m1c-status-l','CLOSED')");
+  const follower=await race(B,`select public.norfold_confirm_match(${quote(mid)})`,A,
+    "select public.norfold_change_post_status_client('m1c-status-l','CLOSED')");
   assert.equal(follower.code,3,follower.err);
   assert.match(follower.err,/part of a match/);
   assert.equal(sql("select count(*) from public.item_posts where id in ('m1c-status-l','m1c-status-f') and status='MATCHED'"),'2');
@@ -111,9 +111,9 @@ test('locked status sees committed confirmation and refuses overwrite',async()=>
 
 test('opposing participant deletes preserve cancelled history without deadlock',async()=>{
   const mid=pair('opposing');
-  sql(owner(B,`select public.findback_confirm_match(${quote(mid)})`));
-  const follower=await race(A,"select public.findback_delete_post_client('m1c-opposing-l')",B,
-    "select public.findback_delete_post_client('m1c-opposing-f')");
+  sql(owner(B,`select public.norfold_confirm_match(${quote(mid)})`));
+  const follower=await race(A,"select public.norfold_delete_post_client('m1c-opposing-l')",B,
+    "select public.norfold_delete_post_client('m1c-opposing-f')");
   assert.equal(follower.code,0,follower.err);
   assert.equal(sql(`select status from public.report_matches where id=${quote(mid)}`),'CANCELLED');
   assert.equal(sql(`select count(*) from public.report_match_occupancy where match_id=${quote(mid)}`),'0');
@@ -122,8 +122,8 @@ test('opposing participant deletes preserve cancelled history without deadlock',
 
 test('confirm then delete reopens only surviving matched report',async()=>{
   const mid=pair('confirmdelete');
-  const follower=await race(B,`select public.findback_confirm_match(${quote(mid)})`,A,
-    "select public.findback_delete_post_client('m1c-confirmdelete-l')");
+  const follower=await race(B,`select public.norfold_confirm_match(${quote(mid)})`,A,
+    "select public.norfold_delete_post_client('m1c-confirmdelete-l')");
   assert.equal(follower.code,0,follower.err);
   assert.equal(sql("select status from public.item_posts where id='m1c-confirmdelete-f'"),'OPEN');
   assert.equal(sql(`select cancel_reason from public.report_matches where id=${quote(mid)}`),'REPORT_DELETED');
@@ -131,16 +131,16 @@ test('confirm then delete reopens only surviving matched report',async()=>{
 
 test('delete then confirm refuses stale consent without resurrecting report',async()=>{
   const mid=pair('deleteconfirm');
-  const follower=await race(A,"select public.findback_delete_post_client('m1c-deleteconfirm-l')",B,
-    `select public.findback_confirm_match(${quote(mid)})`);
+  const follower=await race(A,"select public.norfold_delete_post_client('m1c-deleteconfirm-l')",B,
+    `select public.norfold_confirm_match(${quote(mid)})`);
   assert.equal(follower.code,3,follower.err); assert.match(follower.err,/Match unavailable/);
   assert.equal(sql("select status from public.item_posts where id='m1c-deleteconfirm-f'"),'OPEN');
 });
 
 test('completed handover then delete preserves one return and recovered survivor',async()=>{
   const mid=pair('handoverdelete',{handover:true});
-  const follower=await race(B,`select public.findback_handover_match(${quote(mid)})`,A,
-    "select public.findback_delete_post_client('m1c-handoverdelete-l')");
+  const follower=await race(B,`select public.norfold_handover_match(${quote(mid)})`,A,
+    "select public.norfold_delete_post_client('m1c-handoverdelete-l')");
   assert.equal(follower.code,0,follower.err);
   assert.equal(sql("select status from public.item_posts where id='m1c-handoverdelete-f'"),'RECOVERED');
   assert.equal(sql("select count(*) from public.successful_returns where found_post_id='m1c-handoverdelete-f'"),'1');
@@ -148,8 +148,8 @@ test('completed handover then delete preserves one return and recovered survivor
 
 test('delete then handover refuses completion and preserves no false return',async()=>{
   const mid=pair('deletehandover',{handover:true});
-  const follower=await race(A,"select public.findback_delete_post_client('m1c-deletehandover-l')",B,
-    `select public.findback_handover_match(${quote(mid)})`);
+  const follower=await race(A,"select public.norfold_delete_post_client('m1c-deletehandover-l')",B,
+    `select public.norfold_handover_match(${quote(mid)})`);
   assert.equal(follower.code,3,follower.err); assert.match(follower.err,/Match unavailable/);
   assert.equal(sql("select status from public.item_posts where id='m1c-deletehandover-f'"),'OPEN');
   assert.equal(sql("select count(*) from public.successful_returns where found_post_id='m1c-deletehandover-f'"),'0');
@@ -160,7 +160,7 @@ test('account deletion wins against final handover with no false return or stale
   const d='00000000-0000-4000-9863-000000000004';
   const mid=pair('account',{handover:true,owners:[c,d]});
   const follower=await race(null,`delete from public.users where id=${quote(c)}`,d,
-    `select public.findback_handover_match(${quote(mid)})`);
+    `select public.norfold_handover_match(${quote(mid)})`);
   assert.equal(follower.code,3,follower.err);assert.match(follower.err,/Match unavailable/);
   assert.equal(sql("select status from public.item_posts where id='m1c-account-f'"),'OPEN');
   assert.equal(sql("select count(*) from public.successful_returns where found_post_id='m1c-account-f'"),'0');
@@ -172,7 +172,7 @@ test('opposing account deletions retain relationship and acknowledgements withou
   const e='00000000-0000-4000-9863-000000000005';
   const f='00000000-0000-4000-9863-000000000006';
   const mid=pair('accounts',{owners:[e,f]});
-  sql(owner(f,`select public.findback_confirm_match(${quote(mid)})`));
+  sql(owner(f,`select public.norfold_confirm_match(${quote(mid)})`));
   const follower=await race(null,`delete from public.users where id=${quote(e)}`,null,
     `delete from public.users where id=${quote(f)}`);
   assert.equal(follower.code,0,follower.err);

@@ -7,14 +7,14 @@ or creates outgoing messages.
 
 ## Authenticated RPC surface
 
-- `findback_history_peer(action, args)` admits discovery and signaling for one
+- `norfold_history_peer(action, args)` admits discovery and signaling for one
   conversation. Both endpoints must remain enrolled, unrevoked, in the current
   conversation epoch. Different accounts additionally require an unblocked,
   connected relationship. Signals carry bounded RTC negotiation, never messages.
-- `findback_peer_history_authority(session_id, candidates)` checks both endpoint
+- `norfold_peer_history_authority(session_id, candidates)` checks both endpoint
   generations and message authority atomically. Production export and import
   use this RPC for each page (at most 64 exact message-ID/payload-identity pairs).
-- `findback_chat_history_authority(conversation_id, epoch, target, candidates)`
+- `norfold_chat_history_authority(conversation_id, epoch, target, candidates)`
   is the admitted, body-free authority primitive. It requires caller device
   admission, participant membership, current epoch, and publication to caller
   and target. It returns only server-derived immutable identity/order/time.

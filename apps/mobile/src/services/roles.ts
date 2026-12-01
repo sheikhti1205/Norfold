@@ -3,7 +3,7 @@
  * account do".
  *
  * THE SERVER IS THE AUTHORITY. The role is read from the server
- * (`findback_my_role()`), never from a client-side boolean, a stored flag or a
+ * (`norfold_my_role()`), never from a client-side boolean, a stored flag or a
  * JWT claim: a revoked moderator loses power immediately, because the server
  * re-checks the role and the capability on every privileged call. The UI may
  * hide what the role does not allow, but the refusal is the server's.
@@ -110,7 +110,7 @@ const OFFER_TOKEN = /^(?:bootstrap:[0-9a-f-]{36}|[0-9a-f-]{36}:[0-9a-f]{32})$/i;
 /** Discovery is not consent and cannot mutate authority. */
 export async function fetchMyRoleOffer(): Promise<RoleOffer | null> {
   try {
-    const { data, error } = await getSupabase().rpc("findback_my_role_offer", {});
+    const { data, error } = await getSupabase().rpc("norfold_my_role_offer", {});
     if (error) throw error;
     if (data === null) return null;
     const row = data as Partial<RoleOffer>;
@@ -132,7 +132,7 @@ export async function fetchMyRoleOffer(): Promise<RoleOffer | null> {
 export async function acceptRoleOffer(token: string): Promise<void> {
   try {
     if (!OFFER_TOKEN.test(token)) throw new Error("Invalid offer");
-    const { data, error } = await getSupabase().rpc("findback_accept_role_offer", { p_token: token });
+    const { data, error } = await getSupabase().rpc("norfold_accept_role_offer", { p_token: token });
     if (error || data !== true) throw new Error("Unconfirmed acceptance");
     // Existing staff discovery must refresh even when acceptance occurs in Settings.
     if (typeof window !== "undefined") window.dispatchEvent(new Event("norfold:role-changed"));
@@ -254,7 +254,7 @@ function knownRole(value: unknown): AdminRole | null {
  * shown a failure.
  */
 export async function fetchMyRole(): Promise<MyRole> {
-  const { data, error } = await getSupabase().rpc("findback_my_role", {});
+  const { data, error } = await getSupabase().rpc("norfold_my_role", {});
   if (error) throw roleError(error.message, error.code);
   const row = (data ?? {}) as {
     role?: unknown;
@@ -272,7 +272,7 @@ export async function fetchMyRole(): Promise<MyRole> {
 
 /** Every role assignment on the team (admin only). */
 export async function listRoleAssignments(): Promise<RoleAssignment[]> {
-  const { data, error } = await getSupabase().rpc("findback_role_assignments", {});
+  const { data, error } = await getSupabase().rpc("norfold_role_assignments", {});
   if (error) throw roleError(error.message, error.code);
   return ((data ?? []) as Record<string, unknown>[])
     .map((row) => {
@@ -292,7 +292,7 @@ export async function listRoleAssignments(): Promise<RoleAssignment[]> {
 
 /** Every email invitation (admin only). */
 export async function listRoleInvitations(): Promise<RoleInvitation[]> {
-  const { data, error } = await getSupabase().rpc("findback_role_invitations", {});
+  const { data, error } = await getSupabase().rpc("norfold_role_invitations", {});
   if (error) throw roleError(error.message, error.code);
   return ((data ?? []) as Record<string, unknown>[])
     .map((row) => {
@@ -323,7 +323,7 @@ export async function grantRole(
   role: AdminRole,
   capabilities: readonly string[] = [],
 ): Promise<GrantOutcome> {
-  const { data, error } = await getSupabase().rpc("findback_role_grant", {
+  const { data, error } = await getSupabase().rpc("norfold_role_grant", {
     p_email: email,
     p_role: role,
     p_capabilities: [...capabilities],
@@ -354,7 +354,7 @@ export async function setRoleCapabilities(
   email: string,
   capabilities: readonly string[],
 ): Promise<CapabilityChangeOutcome> {
-  const { data, error } = await getSupabase().rpc("findback_role_set_capabilities", {
+  const { data, error } = await getSupabase().rpc("norfold_role_set_capabilities", {
     p_email: email,
     p_capabilities: [...capabilities],
   });
@@ -372,7 +372,7 @@ export async function setRoleCapabilities(
 
 /** Revoke a role or cancel a pending invitation (admin only). */
 export async function revokeRole(email: string): Promise<void> {
-  const { error } = await getSupabase().rpc("findback_role_revoke", { p_email: email });
+  const { error } = await getSupabase().rpc("norfold_role_revoke", { p_email: email });
   if (error) throw roleError(error.message, error.code);
 }
 
@@ -390,7 +390,7 @@ export async function revokeRole(email: string): Promise<void> {
  * errors; database diagnostics never do.
  */
 export async function bootstrapAdmin(): Promise<void> {
-  const { data, error } = await getSupabase().rpc("findback_bootstrap_admin", {});
+  const { data, error } = await getSupabase().rpc("norfold_bootstrap_admin", {});
   if (error) throw roleError(serverSentence(error), error.code);
   if (data !== true) throw new ApiError("The claim was not confirmed.", 500, "UNEXPECTED_SHAPE");
 }
@@ -436,7 +436,7 @@ function serverSentence(error: {
  * the claim to somebody the server would refuse.
  */
 export async function fetchBootstrapClaimStatus(): Promise<BootstrapClaimStatus> {
-  const { data, error } = await getSupabase().rpc("findback_bootstrap_claim_status", {});
+  const { data, error } = await getSupabase().rpc("norfold_bootstrap_claim_status", {});
   if (error) throw roleError(serverSentence(error), error.code);
   const row = (data ?? {}) as {
     can_claim?: unknown;
@@ -457,7 +457,7 @@ export async function fetchBootstrapClaimStatus(): Promise<BootstrapClaimStatus>
 
 /** The append-only activity log (needs the audit_read capability). */
 export async function readAuditLog(limit = 100): Promise<AuditEntry[]> {
-  const { data, error } = await getSupabase().rpc("findback_audit_log", { p_limit: limit });
+  const { data, error } = await getSupabase().rpc("norfold_audit_log", { p_limit: limit });
   if (error) throw roleError(error.message, error.code);
   return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
     id: String(row.id ?? ""),

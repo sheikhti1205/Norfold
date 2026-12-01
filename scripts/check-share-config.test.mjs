@@ -6,7 +6,7 @@ test("accepts a bare production HTTPS origin", () => {
   assert.equal(validateShareOrigin("https://findbackapp.social"), "https://findbackapp.social");
 });
 test("rejects local, non-HTTPS, credentials, paths, placeholders, and IP origins", () => {
-  for (const origin of ["", "http://norfold.test", "https://localhost", "https://foo.localhost", "https://127.0.0.1", "https://[::1]", "https://10.0.0.1", "file:///tmp", "capacitor://localhost", "https://u:p@norfold.test", "https://norfold.test/r", "https://norfold.test?x=1", "https://norfold.test#x", "https://example.com", "https://findback.local"]) {
+  for (const origin of ["", "http://norfold.test", "https://localhost", "https://foo.localhost", "https://127.0.0.1", "https://[::1]", "https://10.0.0.1", "file:///tmp", "capacitor://localhost", "https://u:p@norfold.test", "https://norfold.test/r", "https://norfold.test?x=1", "https://norfold.test#x", "https://example.com", "https://norfold.local"]) {
     assert.throws(() => validateShareOrigin(origin), /share config/i, origin);
   }
 });

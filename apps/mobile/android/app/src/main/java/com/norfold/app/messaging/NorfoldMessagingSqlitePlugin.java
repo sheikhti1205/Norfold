@@ -64,7 +64,7 @@ import java.util.regex.Pattern;
 @CapacitorPlugin(name = "NorfoldMessagingSqlite")
 public class NorfoldMessagingSqlitePlugin extends Plugin {
 
-    static final String PREFERENCES = "findback_messaging_native";
+    static final String PREFERENCES = "norfold_messaging_native";
     static final String INSTALLATION_KEY = "installation_id";
     static final String DATABASE_DIRECTORY = "messaging";
     static final String DATABASE_PREFIX = "messaging-v1-";
@@ -142,7 +142,7 @@ public class NorfoldMessagingSqlitePlugin extends Plugin {
 
     /** One lane: transactions, close and open are strictly ordered. */
     private final ExecutorService lane = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "findback-messaging-sqlite");
+        Thread thread = new Thread(runnable, "norfold-messaging-sqlite");
         thread.setDaemon(true);
         return thread;
     });

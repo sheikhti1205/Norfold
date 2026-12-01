@@ -135,7 +135,7 @@ function seedDescription(description: string): void {
   );
 }
 
-const DRAFT_KEY = "findback:reportDraft:v1:u1";
+const DRAFT_KEY = "norfold:reportDraft:v1:u1";
 
 /**
  * Write a cold legacy payload straight into localStorage — the shape a previous

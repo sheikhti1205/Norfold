@@ -22,17 +22,17 @@ select
 from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public'
-  and p.proname = 'findback_safe_eligible_at';
+  and p.proname = 'norfold_safe_eligible_at';
 -- EXPECT: 1 row, volatility 'i', anon_exec false, auth_exec false.
 
 -- 1b. Garbage parses to NULL (eligible), canonical form parses (gate).
-select public.findback_safe_eligible_at('not-a-date') is null as garbage_is_null;
+select public.norfold_safe_eligible_at('not-a-date') is null as garbage_is_null;
 -- EXPECT: true.
-select public.findback_safe_eligible_at(null) is null as null_is_null;
+select public.norfold_safe_eligible_at(null) is null as null_is_null;
 -- EXPECT: true.
-select public.findback_safe_eligible_at('') is null as empty_is_null;
+select public.norfold_safe_eligible_at('') is null as empty_is_null;
 -- EXPECT: true.
-select public.findback_safe_eligible_at('2030-01-01T00:00:00.000Z') is not null as canonical_parses;
+select public.norfold_safe_eligible_at('2030-01-01T00:00:00.000Z') is not null as canonical_parses;
 -- EXPECT: true.
 
 -- 1c. Client grants preserved exactly: authenticated may EXECUTE both RPCs,
@@ -44,7 +44,7 @@ from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public'
   and p.proname in ('phone_change_eligibility', 'request_phone_change',
-                    'maintain_phone_change_cooldown', 'findback_safe_eligible_at')
+                    'maintain_phone_change_cooldown', 'norfold_safe_eligible_at')
 order by 1;
 -- EXPECT: eligibility + request_phone_change auth true / anon false;
 --         maintain_* + safe_* both false.

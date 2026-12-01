@@ -59,7 +59,7 @@ const WITHHELD_KEY =
 /** Fixed label for the synthetic monitoring self-test signal (device proof). */
 export const MONITORING_TEST_SIGNAL_MESSAGE =
   "Norfold monitoring test signal (synthetic self-test)";
-export const MONITORING_TEST_SIGNAL_TAG_VALUE = "findback-monitoring-self-test";
+export const MONITORING_TEST_SIGNAL_TAG_VALUE = "norfold-monitoring-self-test";
 
 /**
  * Sentry Logs switch (maximum logging). Spread as `enableLogs` into
@@ -764,7 +764,7 @@ export function initMonitoring(): void {
         {
           dsn,
           environment,
-          // Release identity (S3): same findback-mobile@version+sha string the
+          // Release identity (S3): same norfold-mobile@version+sha string the
           // release workflow passes to the sourcemap upload, so Sentry can
           // symbolicate. Undefined when not baked (dev/test) — SDK default.
           release: resolveSentryRelease({ VITE_SENTRY_RELEASE: readEnv("VITE_SENTRY_RELEASE") }) ?? undefined,

@@ -59,8 +59,8 @@ scripts/              Build, verification and release tooling
   `trust-maintenance`. `_shared` contains shared edge-runtime code.
 - Applied migrations are immutable. Changes are additive, timestamped and verified
   against the hosted migration head before and after deployment.
-- `findback-report-media` and `findback-comment-media` are private; access uses
-  signed URLs scoped to the caller. `findback-images` remains public for
+- `norfold-report-media` and `norfold-comment-media` are private; access uses
+  signed URLs scoped to the caller. `norfold-images` remains public for
   profile-public avatars. A public avatar URL is unguessable-by-obscurity at
   best and must be treated as public. Legacy report-photo URLs may also be public.
 

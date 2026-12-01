@@ -143,7 +143,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
   const scope = { accountId: uuid(identity?.accountId), deviceId: uuid(identity?.deviceId) };
   const factory = options.indexedDB ?? globalThis.indexedDB;
   if (!factory) throw new Error("IndexedDB messaging storage unavailable");
-  const db = await connect(factory, `findback-human-history-v1:${scope.accountId}:${scope.deviceId}`);
+  const db = await connect(factory, `norfold-human-history-v1:${scope.accountId}:${scope.deviceId}`);
   let closed = false;
   const active = new Set<IDBTransaction>();
   const lockLifetime = new AbortController();

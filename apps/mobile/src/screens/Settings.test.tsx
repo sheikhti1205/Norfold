@@ -363,7 +363,7 @@ describe("Settings home", () => {
   });
 
   it("states the feed layout in the row once the reader picks one", () => {
-    localStorage.setItem("findback.feedLayout.v1", JSON.stringify("compact"));
+    localStorage.setItem("norfold.feedLayout.v1", JSON.stringify("compact"));
     renderSettings();
     expect(screen.getByRole("link", { name: /Feed layout/ }).textContent).toMatch(/Compact/);
   });

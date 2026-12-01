@@ -68,9 +68,9 @@ Deno.test("revoked wake caller is denied through USER device admission before th
   Deno.env.get=(name)=>name==="FCM_PROJECT_ID"?"synthetic-project":name==="FIREBASE_SERVICE_ACCOUNT_JSON"?"{}":undefined;
   globalThis.fetch=(input,init)=>{
     const req=new Request(input,init),path=new URL(req.url).pathname;
-    if(path.endsWith("findback_device_admission")) { admissions++; assert.equal(req.headers.get("authorization"),`Bearer ${token}`);
+    if(path.endsWith("norfold_device_admission")) { admissions++; assert.equal(req.headers.get("authorization"),`Bearer ${token}`);
       return Promise.resolve(Response.json({code:"42501",message:"Device unavailable"},{status:403})); }
-    if(path.endsWith("findback_claim_chat_external_wakes_for_message")) { claims++; return Promise.resolve(Response.json([])); }
+    if(path.endsWith("norfold_claim_chat_external_wakes_for_message")) { claims++; return Promise.resolve(Response.json([])); }
     throw Error("Unexpected synthetic route");
   };
   try {
@@ -129,8 +129,8 @@ Deno.test("a message with nothing left to wake answers zero counts", async () =>
   const id = "00000000-0000-4000-8000-000000000010";
   let claims = 0;
   const response = await wakeRequest(id, (path) => {
-    if (path.endsWith("findback_device_admission")) return Promise.resolve(Response.json({ accountId: id }));
-    if (path.endsWith("findback_claim_chat_external_wakes_for_message")) {
+    if (path.endsWith("norfold_device_admission")) return Promise.resolve(Response.json({ accountId: id }));
+    if (path.endsWith("norfold_claim_chat_external_wakes_for_message")) {
       claims += 1;
       return Promise.resolve(Response.json([]));
     }
@@ -146,8 +146,8 @@ Deno.test("a message with nothing left to wake answers zero counts", async () =>
 Deno.test("a claim failure answers 503 instead of a zero-count success", async () => {
   const id = "00000000-0000-4000-8000-000000000011";
   const response = await wakeRequest(id, (path) => {
-    if (path.endsWith("findback_device_admission")) return Promise.resolve(Response.json({ accountId: id }));
-    if (path.endsWith("findback_claim_chat_external_wakes_for_message")) {
+    if (path.endsWith("norfold_device_admission")) return Promise.resolve(Response.json({ accountId: id }));
+    if (path.endsWith("norfold_claim_chat_external_wakes_for_message")) {
       return Promise.resolve(Response.json({ message: "claim unavailable" }, { status: 503 }));
     }
     throw Error(`Unexpected synthetic route ${path}`);

@@ -137,9 +137,9 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-const DELETION_CLEANUP_KEY = "findback.auth.deletedAccountCleanup";
-const PENDING_DEADLINE_KEY = "findback.auth.pendingEmailDeadline";
-const PASSWORD_DISMISS_KEY = "findback.auth.passwordPromptDismissed";
+const DELETION_CLEANUP_KEY = "norfold.auth.deletedAccountCleanup";
+const PENDING_DEADLINE_KEY = "norfold.auth.pendingEmailDeadline";
+const PASSWORD_DISMISS_KEY = "norfold.auth.passwordPromptDismissed";
 
 function passwordDismissKey(accountId: string): string {
   return `${PASSWORD_DISMISS_KEY}:${accountId}`;

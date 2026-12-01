@@ -52,10 +52,10 @@ describe("multi-image report migration (static, no live DB)", () => {
   it("defines a NEW versioned RPC and never redefines the old single-key one", () => {
     const sql = readMigration(MULTI_FILE);
     expect(sql).toMatch(
-      /create or replace function public\.findback_create_post_client_multi/i,
+      /create or replace function public\.norfold_create_post_client_multi/i,
     );
     expect(sql).not.toMatch(
-      /function public\.findback_create_post_client\s*\(/i,
+      /function public\.norfold_create_post_client\s*\(/i,
     );
   });
 
@@ -63,9 +63,9 @@ describe("multi-image report migration (static, no live DB)", () => {
     const consumeFull = path.join(MIGRATIONS, CONSUME_FILE);
     expect(fs.existsSync(consumeFull)).toBe(true);
     const sql = readMigration(CONSUME_FILE);
-    expect(sql).toMatch(/function public\.findback_create_post_client\s*\(/i);
+    expect(sql).toMatch(/function public\.norfold_create_post_client\s*\(/i);
     expect(sql).toMatch(/p_attachment_key text default null/i);
-    expect(sql).not.toMatch(/findback_create_post_client_multi/i);
+    expect(sql).not.toMatch(/norfold_create_post_client_multi/i);
     expect(sql).not.toMatch(/display_order/i);
   });
 
@@ -116,10 +116,10 @@ describe("multi-image report migration (static, no live DB)", () => {
     expect(sql).toMatch(/security invoker/i);
     expect(sql).toMatch(/set search_path = public, pg_temp/i);
     expect(sql).toMatch(
-      /revoke all on function public\.findback_create_post_client_multi/i,
+      /revoke all on function public\.norfold_create_post_client_multi/i,
     );
     expect(sql).toMatch(
-      /grant execute on function public\.findback_create_post_client_multi/i,
+      /grant execute on function public\.norfold_create_post_client_multi/i,
     );
     expect(sql).not.toMatch(/drop table/i);
     expect(sql).not.toMatch(/delete from storage\.objects/i);

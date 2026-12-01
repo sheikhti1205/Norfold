@@ -4,7 +4,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: findback-auth-diagnostics
+  group: norfold-auth-diagnostics
   cancel-in-progress: false
 jobs:
   diagnose:

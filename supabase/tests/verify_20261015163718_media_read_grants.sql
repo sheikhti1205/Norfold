@@ -140,14 +140,14 @@ select 'P8 the four path functions are unchanged by this migration' as probe
 where (
   select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
-    and p.proname in ('findback_create_post_client', 'findback_create_post_client_multi')
+    and p.proname in ('norfold_create_post_client', 'norfold_create_post_client_multi')
     and p.prosecdef = false and p.provolatile = 'v'
     and obj_description(p.oid, 'pg_proc') is not null
 ) = 2
   and (
     select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public'
-      and p.proname in ('findback_query_posts_client', 'findback_query_posts_nearby_client')
+      and p.proname in ('norfold_query_posts_client', 'norfold_query_posts_nearby_client')
       and p.prosecdef = false and p.provolatile = 's'
       and obj_description(p.oid, 'pg_proc') is not null
   ) = 2;
@@ -188,7 +188,7 @@ rollback;
 -- (a) Dimensions still travel end to end, now on a repo-built backend.
 --   PATCH "$TEST_SUPABASE_URL/rest/v1/uploads?id=eq.<UPLOAD_A_ID>"
 --     -d '{"width":1080,"height":1440}'                       # as TEST_USER_A_JWT
---   POST  "$TEST_SUPABASE_URL/rest/v1/rpc/findback_create_post_client"
+--   POST  "$TEST_SUPABASE_URL/rest/v1/rpc/norfold_create_post_client"
 --     -d '{"p_type":"LOST","p_title":"dims probe","p_description":"",
 --          "p_category":"OTHER","p_event_date":"","p_attachment_key":"<UPLOAD_A_ID>"}'
 --   GET   "$TEST_SUPABASE_URL/rest/v1/attachments?post_id=eq.<NEW_POST_ID>&select=width,height"

@@ -34,7 +34,7 @@ it("uses bounded staff appeal RPC and raw cursor even when filtering malformed r
   const page = await listStaffAppeals({ limit: 500 });
   expect(page.items.map((row) => row.id)).toEqual(["appeal-1"]);
   expect(page.nextCursor).toEqual({ submittedAt: time, id: "bad" });
-  expect(rpc).toHaveBeenCalledWith("findback_staff_appeals", { p_status: null, p_limit: 100, p_before_submitted_at: null, p_before_id: null });
+  expect(rpc).toHaveBeenCalledWith("norfold_staff_appeals", { p_status: null, p_limit: 100, p_before_submitted_at: null, p_before_id: null });
 });
 it("refuses invalid staff cursor locally and propagates revoked capability", async () => {
   await expect(listStaffAppeals({ before: { submittedAt: "invalid", id: "a" } })).rejects.toMatchObject({ status: 400 });
@@ -54,14 +54,14 @@ it("requires a grant/deny reason and maps stale/expired outcomes as conflicts", 
   expect(rpc).not.toHaveBeenCalled();
   rpc.mockResolvedValue({ data: null, error: null });
   await resolveAppeal("appeal-1", "DENIED", " Original decision stands ");
-  expect(rpc).toHaveBeenCalledWith("findback_resolve_appeal", { p_appeal_id: "appeal-1", p_decision: "DENIED", p_reviewer_note: "Original decision stands" });
+  expect(rpc).toHaveBeenCalledWith("norfold_resolve_appeal", { p_appeal_id: "appeal-1", p_decision: "DENIED", p_reviewer_note: "Original decision stands" });
   rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: "APPEAL_ALREADY_RESOLVED" } });
   await expect(resolveAppeal("appeal-1", "DENIED", "Reason")).rejects.toMatchObject({ status: 409, code: "APPEAL_ALREADY_RESOLVED" });
 });
 it("uses bounded feedback queue and strips detail from summaries", async () => {
   rpc.mockResolvedValue({ data: { items: [{ ...summary, message: "not a queue field" }], next_cursor: { created_at: time, id: "feedback-1" } }, error: null });
   expect(await listStaffFeedback({ status: "NEW", limit: 1 })).toEqual({ items: [{ id: "feedback-1", category: "BUG", status: "NEW", createdAt: time, updatedAt: time }], nextCursor: { createdAt: time, id: "feedback-1" } });
-  expect(rpc).toHaveBeenCalledWith("findback_staff_feedback", { p_status: "NEW", p_limit: 1, p_before_created_at: null, p_before_id: null });
+  expect(rpc).toHaveBeenCalledWith("norfold_staff_feedback", { p_status: "NEW", p_limit: 1, p_before_created_at: null, p_before_id: null });
 });
 it("maps only explicit feedback detail fields", async () => {
   rpc.mockResolvedValue({ data: { ...summary, message: "The button is confusing", admin_note: "Triage", technical_context: { platform: "android", screen: "feedback", extra: "discard" }, user_id: "not a detail field" }, error: null });
@@ -74,7 +74,7 @@ it("maps only explicit feedback detail fields", async () => {
 it("feedback writer sends expected status and distinguishes stale data from rate limiting", async () => {
   rpc.mockResolvedValue({ data: null, error: null });
   await reviewFeedback("feedback-1", "REVIEWING", "NEW", " Checking ");
-  expect(rpc).toHaveBeenCalledWith("findback_review_feedback", { p_feedback_id: "feedback-1", p_status: "REVIEWING", p_expected_status: "NEW", p_admin_note: "Checking" });
+  expect(rpc).toHaveBeenCalledWith("norfold_review_feedback", { p_feedback_id: "feedback-1", p_status: "REVIEWING", p_expected_status: "NEW", p_admin_note: "Checking" });
   rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: "FEEDBACK_CHANGED" } });
   await expect(reviewFeedback("feedback-1", "RESOLVED", "NEW")).rejects.toMatchObject({ status: 409, code: "FEEDBACK_CHANGED" });
 });

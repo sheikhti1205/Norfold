@@ -14,10 +14,10 @@
 #                                  CONSUMED by ACCOUNT-DELETION)
 #
 # Optional:
-#   FINDBACK_TEST_POST_ID          scratch post id (owned by B) for write-path
+#   NORFOLD_TEST_POST_ID          scratch post id (owned by B) for write-path
 #                                  REACTIONS/COMMENTS suites; those steps SKIP
 #                                  when absent.
-#   FINDBACK_ALLOW_DESTRUCTIVE_TEST_BACKEND=true
+#   NORFOLD_ALLOW_DESTRUCTIVE_TEST_BACKEND=true
 #                                  REQUIRED for ACCOUNT-DELETION; the runner
 #                                  REFUSES the suite without it, and refuses
 #                                  when A and B are the same account.
@@ -34,7 +34,7 @@
 #                    reaction_notification_feed.live.sh).
 #   COMMENTS         spec 26: atomic create with staged descriptors, ordered
 #                    attachment JSON on list, foreign-key/arbitrary-url/5th
-#                    rejects (inline; needs FINDBACK_TEST_POST_ID).
+#                    rejects (inline; needs NORFOLD_TEST_POST_ID).
 #   PROFILE          avatar object-key binding: owned key accepted, foreign /
 #                    missing / traversal / wrong-uid rejected (inline,
 #                    read-only probes + one self-avatar write + clear).
@@ -85,11 +85,11 @@ want() { case " $WANT " in *" $1 "*) return 0;; *) return 1;; esac; }
 # ---------------------------------------------------------------- REACTIONS
 if want REACTIONS; then
   echo "== suite REACTIONS =="
-  FINDBACK_TEST_URL="$TEST_SUPABASE_URL" \
-  FINDBACK_TEST_ANON_KEY="$TEST_SUPABASE_PUBLISHABLE_KEY" \
-  FINDBACK_TEST_JWT="$TEST_USER_A_JWT" \
-  FINDBACK_TEST_OWNER_JWT="$TEST_USER_B_JWT" \
-  ${FINDBACK_TEST_POST_ID:+FINDBACK_TEST_POST_ID="$FINDBACK_TEST_POST_ID"} \
+  NORFOLD_TEST_URL="$TEST_SUPABASE_URL" \
+  NORFOLD_TEST_ANON_KEY="$TEST_SUPABASE_PUBLISHABLE_KEY" \
+  NORFOLD_TEST_JWT="$TEST_USER_A_JWT" \
+  NORFOLD_TEST_OWNER_JWT="$TEST_USER_B_JWT" \
+  ${NORFOLD_TEST_POST_ID:+NORFOLD_TEST_POST_ID="$NORFOLD_TEST_POST_ID"} \
   bash "$HERE/reaction_notification_feed.live.sh" && ok "REACTIONS script green" \
     || { fail=$((fail + 1)); echo "FAIL: REACTIONS script reported failures"; }
 fi
@@ -97,11 +97,11 @@ fi
 # ---------------------------------------------------------------- COMMENTS
 if want COMMENTS; then
   echo "== suite COMMENTS =="
-  POST_ID="${FINDBACK_TEST_POST_ID:-}"
+  POST_ID="${NORFOLD_TEST_POST_ID:-}"
   if [ -z "$POST_ID" ]; then
-    sk "COMMENTS write-path needs FINDBACK_TEST_POST_ID (scratch post owned by B)"
+    sk "COMMENTS write-path needs NORFOLD_TEST_POST_ID (scratch post owned by B)"
   else
-    body=$(rpc findback_list_comments_client "$TEST_USER_A_JWT" "{\"p_post_id\":\"$POST_ID\"}")
+    body=$(rpc norfold_list_comments_client "$TEST_USER_A_JWT" "{\"p_post_id\":\"$POST_ID\"}")
     if [ "$HTTP_CODE" = "200" ] && pyq "import json,sys; r=json.load(open('$TMP/body')); sys.exit(0)"; then
       if pyq "import json; r=json.load(open('$TMP/body')); sys.exit(0 if all('attachments' in c and isinstance(c['attachments'], list) for c in r) else 1)"; then
         ok "comment list rows carry attachments arrays"
@@ -119,7 +119,7 @@ if want COMMENTS; then
     # 5th-descriptor reject (nothing persisted on failure — verified by the
     # follow-up list showing no new comment from A).
     bad='{"p_post_id":"'"$POST_ID"'","p_body":"parity probe","p_attachments":[{"kind":"photo","display_order":1},{"kind":"photo","display_order":2},{"kind":"photo","display_order":3},{"kind":"photo","display_order":4},{"kind":"photo","display_order":5}]}'
-    body=$(rpc findback_add_comment_with_attachments "$TEST_USER_A_JWT" "$bad")
+    body=$(rpc norfold_add_comment_with_attachments "$TEST_USER_A_JWT" "$bad")
     if [ "$HTTP_CODE" != "200" ] && pyq "import json; e=json.load(open('$TMP/body')); sys.exit(0 if 'message' in e or 'code' in e else 1)"; then
       ok "5th attachment descriptor rejected without persisting"
     else
@@ -127,7 +127,7 @@ if want COMMENTS; then
     fi
     # Foreign staged key reject.
     foreign='{"p_post_id":"'"$POST_ID"'","p_body":"parity probe","p_attachments":[{"kind":"photo","display_order":1,"storage_key":"someone-else/x.jpg","remote_url":"https://example.invalid/x.jpg"}]}'
-    body=$(rpc findback_add_comment_with_attachments "$TEST_USER_A_JWT" "$foreign")
+    body=$(rpc norfold_add_comment_with_attachments "$TEST_USER_A_JWT" "$foreign")
     if [ "$HTTP_CODE" != "200" ]; then
       ok "foreign staged key rejected"
     else
@@ -140,14 +140,14 @@ fi
 if want PROFILE; then
   echo "== suite PROFILE =="
   # Wrong-uid avatar URL must be rejected (22023 -> non-200), nothing stored.
-  body=$(rpc update_my_avatar "$TEST_USER_A_JWT" '{"p_avatar_url":"https://example.invalid/findback-images/avatars/someone-else/av.png"}')
+  body=$(rpc update_my_avatar "$TEST_USER_A_JWT" '{"p_avatar_url":"https://example.invalid/norfold-images/avatars/someone-else/av.png"}')
   if [ "$HTTP_CODE" != "200" ]; then
     ok "foreign-uid avatar URL rejected"
   else
     no "foreign-uid avatar URL accepted (HTTP $HTTP_CODE): $body"
   fi
   # Non-https URL must be rejected.
-  body=$(rpc update_my_avatar "$TEST_USER_A_JWT" '{"p_avatar_url":"http://example.invalid/findback-images/avatars/x/y.png"}')
+  body=$(rpc update_my_avatar "$TEST_USER_A_JWT" '{"p_avatar_url":"http://example.invalid/norfold-images/avatars/x/y.png"}')
   if [ "$HTTP_CODE" != "200" ]; then
     ok "non-https avatar URL rejected"
   else
@@ -172,7 +172,7 @@ fi
 # ---------------------------------------------------------------- POST-PHOTOS
 if want POST-PHOTOS; then
   echo "== suite POST-PHOTOS (read-only) =="
-  body=$(rpc findback_query_posts_client "$TEST_USER_A_JWT" '{"p_limit":5}')
+  body=$(rpc norfold_query_posts_client "$TEST_USER_A_JWT" '{"p_limit":5}')
   if [ "$HTTP_CODE" != "200" ]; then
     no "normal feed (HTTP $HTTP_CODE): $body"
   elif pyq "import json; sys.exit(0 if json.load(open('$TMP/body')) == [] else 1)"; then
@@ -182,7 +182,7 @@ if want POST-PHOTOS; then
   else
     no "feed display_order: $body"
   fi
-  body=$(rpc findback_query_posts_nearby_client "$TEST_USER_A_JWT" '{"p_limit":5}')
+  body=$(rpc norfold_query_posts_nearby_client "$TEST_USER_A_JWT" '{"p_limit":5}')
   if [ "$HTTP_CODE" != "200" ]; then
     sk "nearby feed needs map-pin rows/jwt scope (HTTP $HTTP_CODE)"
   elif pyq "import json; r=json.load(open('$TMP/body')); a=[x for p in r for x in (p.get('attachments') or [])]; sys.exit(0 if all('display_order' in x for x in a) else (0 if not a else 1))"; then
@@ -195,9 +195,9 @@ fi
 # ---------------------------------------------------------------- PERMISSIONS
 if want PERMISSIONS; then
   echo "== suite PERMISSIONS =="
-  FINDBACK_TEST_URL="$TEST_SUPABASE_URL" \
-  FINDBACK_TEST_ANON_KEY="$TEST_SUPABASE_PUBLISHABLE_KEY" \
-  FINDBACK_TEST_JWT="$TEST_USER_A_JWT" \
+  NORFOLD_TEST_URL="$TEST_SUPABASE_URL" \
+  NORFOLD_TEST_ANON_KEY="$TEST_SUPABASE_PUBLISHABLE_KEY" \
+  NORFOLD_TEST_JWT="$TEST_USER_A_JWT" \
   bash "$HERE/least_privilege_notifications.live.sh" && ok "PERMISSIONS script green" \
     || { fail=$((fail + 1)); echo "FAIL: PERMISSIONS script reported failures"; }
 fi
@@ -205,14 +205,14 @@ fi
 # ---------------------------------------------------------------- ACCOUNT-DELETION (destructive, gated)
 if want ACCOUNT-DELETION; then
   echo "== suite ACCOUNT-DELETION =="
-  if [ "${FINDBACK_ALLOW_DESTRUCTIVE_TEST_BACKEND:-}" != "true" ]; then
-    sk "ACCOUNT-DELETION refused: set FINDBACK_ALLOW_DESTRUCTIVE_TEST_BACKEND=true on a disposable backend"
+  if [ "${NORFOLD_ALLOW_DESTRUCTIVE_TEST_BACKEND:-}" != "true" ]; then
+    sk "ACCOUNT-DELETION refused: set NORFOLD_ALLOW_DESTRUCTIVE_TEST_BACKEND=true on a disposable backend"
   elif [ "$TEST_USER_A_JWT" = "$TEST_USER_B_JWT" ]; then
     no "ACCOUNT-DELETION refused: A and B JWTs are identical (B must be a dedicated scratch account)"
   else
-    FINDBACK_TEST_URL="$TEST_SUPABASE_URL" \
-    FINDBACK_TEST_ANON_KEY="$TEST_SUPABASE_PUBLISHABLE_KEY" \
-    FINDBACK_TEST_JWT="$TEST_USER_B_JWT" \
+    NORFOLD_TEST_URL="$TEST_SUPABASE_URL" \
+    NORFOLD_TEST_ANON_KEY="$TEST_SUPABASE_PUBLISHABLE_KEY" \
+    NORFOLD_TEST_JWT="$TEST_USER_B_JWT" \
     bash "$HERE/delete_account_storage.live.sh" && ok "ACCOUNT-DELETION script green (B consumed)" \
       || { fail=$((fail + 1)); echo "FAIL: ACCOUNT-DELETION script reported failures"; }
   fi

@@ -38,7 +38,7 @@ and not exists (
 and not exists (
   select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname='public'
-    and p.proname in ('findback_public_admission_check','findback_public_admission_spend','findback_post_limit_for')
+    and p.proname in ('norfold_public_admission_check','norfold_public_admission_spend','norfold_post_limit_for')
     and (has_function_privilege('authenticated',p.oid,'execute')
       or has_function_privilege('anon',p.oid,'execute'))
 );
@@ -48,21 +48,21 @@ and not exists (
 select 'PB2 the invoker seam derives its own actor' as probe
 where exists (
   select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-  where n.nspname='public' and p.proname='findback_admit_public_action'
+  where n.nspname='public' and p.proname='norfold_admit_public_action'
     and p.pronargs=1
     and has_function_privilege('authenticated',p.oid,'execute')
 )
 and exists (
   select 1 from pg_trigger t join pg_class c on c.oid=t.tgrelid
   where not t.tgisinternal and c.relname in ('item_posts','comments')
-    and t.tgname in ('trg_findback_item_posts_public_admission','trg_findback_comments_public_admission')
+    and t.tgname in ('trg_norfold_item_posts_public_admission','trg_norfold_comments_public_admission')
 );
 
 -- P3. Writer-applied PROBATION gets the server's 30-day default, and the audit
 --     records the SAME persisted instant (no silent trigger rewrite).
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000006',true);
-select public.findback_apply_moderation(
+select public.norfold_apply_moderation(
   'USER','00000000-0000-4000-9200-000000000002','PROBATION','SPAM_OR_DUPLICATE',null) as probation_audit;
 reset role;
 select 'PB3 the default probation expiry is 30 days and audited exactly' as probe
@@ -84,12 +84,12 @@ and (
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000002',true);
 select 'PB4 probation limit is the baseline daily cap plus 30 s spacing' as probe
-where (select l.limit_per_day from public.findback_post_limit() l)=3
-  and (select l.burst_cooldown_seconds from public.findback_post_limit() l)=30
-  and public.findback_standing()='PROBATION';
+where (select l.limit_per_day from public.norfold_post_limit() l)=3
+  and (select l.burst_cooldown_seconds from public.norfold_post_limit() l)=30
+  and public.norfold_standing()='PROBATION';
 
 -- P5. First public write lands and spends exactly one admission.
-select public.findback_create_post_client('LOST','study keys','Description for probation test','Other','2026-10-24') as first_post;
+select public.norfold_create_post_client('LOST','study keys','Description for probation test','Other','2026-10-24') as first_post;
 reset role;
 select 'PB5 a first public write is admitted once' as probe
 where (select count(*) from public.public_action_admissions
@@ -101,7 +101,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000002',true);
 do $$
 begin
-  perform public.findback_create_post_client('LOST','second keys','Description for probation test','Other','2026-10-24');
+  perform public.norfold_create_post_client('LOST','second keys','Description for probation test','Other','2026-10-24');
   raise exception 'PB6 FAILED: a second public write landed inside the 30 s window' using errcode='0A000';
 exception when raise_exception then
   if sqlerrm not like 'POST_COOLDOWN: wait % seconds before posting again' then
@@ -120,7 +120,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000002',true);
 do $$
 begin
-  perform public.findback_add_comment_client('pb-target','close comment');
+  perform public.norfold_add_comment_client('pb-target','close comment');
   raise exception 'PB7 FAILED: a comment landed 30 s after a post' using errcode='0A000';
 exception when raise_exception then
   if sqlerrm not like 'POST_COOLDOWN%' then
@@ -133,10 +133,10 @@ update public.public_action_admissions set admitted_at = admitted_at - interval 
  where user_id='00000000-0000-4000-9200-000000000002';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000002',true);
-select set_config('pb.u2c1',(select id from public.findback_add_comment_client('pb-target','after the window')),true);
+select set_config('pb.u2c1',(select id from public.norfold_add_comment_client('pb-target','after the window')),true);
 do $$
 begin
-  perform public.findback_create_post_client('LOST','after comment','Description for probation test','Other','2026-10-24');
+  perform public.norfold_create_post_client('LOST','after comment','Description for probation test','Other','2026-10-24');
   raise exception 'PB7b FAILED: a post landed 30 s after a comment' using errcode='0A000';
 exception when raise_exception then
   if sqlerrm not like 'POST_COOLDOWN%' then
@@ -154,15 +154,15 @@ update public.public_action_admissions set admitted_at = admitted_at - interval 
  where user_id='00000000-0000-4000-9200-000000000002';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000002',true);
-select public.findback_react_client('pb-target','LIKE') as first_reaction;
+select public.norfold_react_client('pb-target','LIKE') as first_reaction;
 reset role;
 select 'PB8a an added reaction spends one admission' as probe
 where (select count(*) from public.public_action_admissions
         where user_id='00000000-0000-4000-9200-000000000002' and action_kind='POST_REACTION')=1;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000002',true);
-select public.findback_react_client('pb-target','LIKE') as same_kind;
-select public.findback_react_client('pb-target',null) as removed_kind;
+select public.norfold_react_client('pb-target','LIKE') as same_kind;
+select public.norfold_react_client('pb-target',null) as removed_kind;
 reset role;
 select 'PB8b a same-kind no-op and a removal spend nothing' as probe
 where (select count(*) from public.public_action_admissions
@@ -173,7 +173,7 @@ do $$
 begin
   -- The preceding removal means LIKE is a fresh write, not a no-op. New
   -- non-LIKE kinds are invalid, so cannot exercise the admission clock.
-  perform public.findback_react_client('pb-target','LIKE');
+  perform public.norfold_react_client('pb-target','LIKE');
   raise exception 'PB8c FAILED: a changed reaction was admitted inside the window' using errcode='0A000';
 exception when raise_exception then
   if sqlerrm not like 'POST_COOLDOWN%' then
@@ -185,8 +185,8 @@ end $$;
 reset role;
 update public.public_action_admissions set admitted_at = admitted_at - interval '31 seconds'
  where user_id='00000000-0000-4000-9200-000000000002';
-select public.findback_react_comment_client('pb-target-comment','LIKE') as first_comment_reaction;
-select public.findback_react_comment_client('pb-target-comment','LIKE') as same_comment_reaction;
+select public.norfold_react_comment_client('pb-target-comment','LIKE') as first_comment_reaction;
+select public.norfold_react_comment_client('pb-target-comment','LIKE') as same_comment_reaction;
 reset role;
 select 'PB9 a comment reaction is covered once, with no-op exempt' as probe
 where (select count(*) from public.public_action_admissions
@@ -201,7 +201,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000002',true);
 do $$
 begin
-  perform public.findback_rate_return('pb-return',5);
+  perform public.norfold_rate_return('pb-return',5);
   raise exception 'PB10 FAILED: a return rating landed inside the window' using errcode='0A000';
 exception when raise_exception then
   if sqlerrm not like 'POST_COOLDOWN%' then
@@ -213,10 +213,10 @@ update public.public_action_admissions set admitted_at = admitted_at - interval 
  where user_id='00000000-0000-4000-9200-000000000002';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000002',true);
-select public.findback_rate_return('pb-return',5) as return_rating;
+select public.norfold_rate_return('pb-return',5) as return_rating;
 do $$
 begin
-  perform public.findback_rate_return('pb-return',5);
+  perform public.norfold_rate_return('pb-return',5);
   raise exception 'PB10b FAILED: a duplicate rating was accepted' using errcode='0A000';
 exception when others then
   if sqlerrm not like 'You have already rated%' then
@@ -233,12 +233,12 @@ where (select count(*) from public.public_action_admissions
 --      immediately after an admission, and none of them spends one.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000002',true);
-select public.findback_submit_report('POST','pb-target','SPAM_OR_DUPLICATE',null) as report_receipt;
-select public.findback_block_user('00000000-0000-4000-9200-000000000006') as block;
-select public.findback_standing() as standing;
-select public.findback_my_appeals() as appeals;
-select public.findback_my_reports() as reports;
-select public.findback_delete_comment_client(current_setting('pb.u2c1')) as deletion;
+select public.norfold_submit_report('POST','pb-target','SPAM_OR_DUPLICATE',null) as report_receipt;
+select public.norfold_block_user('00000000-0000-4000-9200-000000000006') as block;
+select public.norfold_standing() as standing;
+select public.norfold_my_appeals() as appeals;
+select public.norfold_my_reports() as reports;
+select public.norfold_delete_comment_client(current_setting('pb.u2c1')) as deletion;
 reset role;
 select 'PB11 report/block/standing/appeals/removal bypass the public clock' as probe
 where (select count(*) from public.public_action_admissions
@@ -250,7 +250,7 @@ where (select count(*) from public.public_action_admissions
 -- P12. Restoration must not charge the admitted user's clock for someone else.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000006',true);
-select public.findback_standing() as other_standing;
+select public.norfold_standing() as other_standing;
 reset role;
 select 'PB12 the other participant keeps their own untouched clock' as probe
 where (select count(*) from public.public_action_admissions
@@ -266,19 +266,19 @@ values ('pb-sanc-u4','00000000-0000-4000-9200-000000000004','PROBATION',
         'OTHER',true,to_char(now() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'));
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000004',true);
-select set_config('pb.u4c1',(select id from public.findback_add_comment_client('pb-target','three one')),true);
+select set_config('pb.u4c1',(select id from public.norfold_add_comment_client('pb-target','three one')),true);
 reset role;
 update public.public_action_admissions set admitted_at = admitted_at - interval '31 seconds'
  where user_id='00000000-0000-4000-9200-000000000004';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000004',true);
-select set_config('pb.u4c2',(select id from public.findback_add_comment_client('pb-target','three two')),true);
+select set_config('pb.u4c2',(select id from public.norfold_add_comment_client('pb-target','three two')),true);
 reset role;
 update public.public_action_admissions set admitted_at = admitted_at - interval '31 seconds'
  where user_id='00000000-0000-4000-9200-000000000004';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000004',true);
-select set_config('pb.u4c3',(select id from public.findback_add_comment_client('pb-target','three three')),true);
+select set_config('pb.u4c3',(select id from public.norfold_add_comment_client('pb-target','three three')),true);
 reset role;
 update public.public_action_admissions set admitted_at = admitted_at - interval '31 seconds'
  where user_id='00000000-0000-4000-9200-000000000004';
@@ -286,7 +286,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000004',true);
 do $$
 begin
-  perform public.findback_add_comment_client('pb-target','fourth');
+  perform public.norfold_add_comment_client('pb-target','fourth');
   raise exception 'PB13 FAILED: a fourth same-day comment landed' using errcode='0A000';
 exception when raise_exception then
   if sqlerrm not like 'POST_LIMIT_REACHED%' then
@@ -294,12 +294,12 @@ exception when raise_exception then
   end if;
 end $$;
 -- Deleting the three comments must not restore the fourth slot.
-select public.findback_delete_comment_client(current_setting('pb.u4c1')) as d1;
-select public.findback_delete_comment_client(current_setting('pb.u4c2')) as d2;
-select public.findback_delete_comment_client(current_setting('pb.u4c3')) as d3;
+select public.norfold_delete_comment_client(current_setting('pb.u4c1')) as d1;
+select public.norfold_delete_comment_client(current_setting('pb.u4c2')) as d2;
+select public.norfold_delete_comment_client(current_setting('pb.u4c3')) as d3;
 do $$
 begin
-  perform public.findback_add_comment_client('pb-target','fourth');
+  perform public.norfold_add_comment_client('pb-target','fourth');
   raise exception 'PB13b FAILED: deleting content reset the daily ceiling' using errcode='0A000';
 exception when raise_exception then
   if sqlerrm not like 'POST_LIMIT_REACHED%' then
@@ -318,7 +318,7 @@ update public.public_action_admissions set admitted_at = admitted_at - interval 
  where user_id='00000000-0000-4000-9200-000000000004';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000004',true);
-select public.findback_create_post_client('LOST','spaced post','Description for probation test','Other','2026-10-24') as spaced_post;
+select public.norfold_create_post_client('LOST','spaced post','Description for probation test','Other','2026-10-24') as spaced_post;
 reset role;
 select 'PB13c probation keeps the per-table ceiling, not a pooled one' as probe
 where (select count(*) from public.public_action_admissions
@@ -367,7 +367,7 @@ select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000001'
 do $$
 declare r record;
 begin
-  select * into r from public.findback_react_client('pb-hidden','LIKE');
+  select * into r from public.norfold_react_client('pb-hidden','LIKE');
   raise exception 'PB13e FAILED: a stranger reacted to a hidden post' using errcode='0A000';
 exception when others then
   if sqlerrm like 'PB13e%' then raise; end if;
@@ -378,7 +378,7 @@ end $$;
 do $$
 declare r record;
 begin
-  select * into r from public.findback_react_client('pb-hidden',null);
+  select * into r from public.norfold_react_client('pb-hidden',null);
   perform set_config('pb.hidden_counts',
     coalesce(r.like_count::text,'-')||'|'||coalesce(r.my_reaction,'-')||'|'||coalesce(r.reaction_counts::text,'-'),
     true);
@@ -400,7 +400,7 @@ set local role service_role;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000001',true);
 do $$
 begin
-  perform public.findback_rate_client('pb-hidden', 4);
+  perform public.norfold_rate_client('pb-hidden', 4);
   raise exception 'PB13f FAILED: an unreadable post was rated' using errcode='0A000';
 exception when others then
   if sqlerrm like 'PB13f%' then raise; end if;
@@ -430,9 +430,9 @@ from generate_series(1,5) n;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000002',true);
 select 'PB14 probation keeps the tier ceiling: TRUSTED = 2 x base, 30 s' as probe
-where public.findback_reputation_tier('00000000-0000-4000-9200-000000000002')='TRUSTED'
-  and (select l.limit_per_day from public.findback_post_limit() l)=2*public.findback_base_interaction_limit()
-  and (select l.burst_cooldown_seconds from public.findback_post_limit() l)=30;
+where public.norfold_reputation_tier('00000000-0000-4000-9200-000000000002')='TRUSTED'
+  and (select l.limit_per_day from public.norfold_post_limit() l)=2*public.norfold_base_interaction_limit()
+  and (select l.burst_cooldown_seconds from public.norfold_post_limit() l)=30;
 
 -- P15. A NON-probation account is unchanged: no ledger row, the accepted
 --      NEW ceiling and cooldown, and the same refusal word.
@@ -440,10 +440,10 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000001',true);
 select 'PB15 non-probation limits and clock are unchanged' as probe
-where public.findback_standing()='GOOD'
-  and (select l.limit_per_day from public.findback_post_limit() l)=3
-  and (select l.burst_cooldown_seconds from public.findback_post_limit() l)=120;
-select public.findback_create_post_client('LOST','good standing','Description for probation test','Other','2026-10-24') as good_standing_post;
+where public.norfold_standing()='GOOD'
+  and (select l.limit_per_day from public.norfold_post_limit() l)=3
+  and (select l.burst_cooldown_seconds from public.norfold_post_limit() l)=120;
+select public.norfold_create_post_client('LOST','good standing','Description for probation test','Other','2026-10-24') as good_standing_post;
 reset role;
 select 'PB15b a non-probation write is not recorded as an admission' as probe
 where (select count(*) from public.public_action_admissions
@@ -458,9 +458,9 @@ update public.account_sanctions
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000002',true);
 select 'PB16 expiry stops the probation clock and restores the ordinary one' as probe
-where public.findback_standing()='GOOD'
-  and (select l.burst_cooldown_seconds from public.findback_post_limit() l)=60
-  and (select l.limit_per_day from public.findback_post_limit() l)=2*public.findback_base_interaction_limit();
+where public.norfold_standing()='GOOD'
+  and (select l.burst_cooldown_seconds from public.norfold_post_limit() l)=60
+  and (select l.limit_per_day from public.norfold_post_limit() l)=2*public.norfold_base_interaction_limit();
 reset role;
 
 -- P17. A revocation fact removes only its own sanction: an unrelated serious
@@ -479,8 +479,8 @@ update public.account_sanctions
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000003',true);
 select 'PB17 revoking probation leaves the unrelated restriction intact' as probe
-where public.findback_standing()='RESTRICTED'
-  and (select l.limit_per_day from public.findback_post_limit() l)=0;
+where public.norfold_standing()='RESTRICTED'
+  and (select l.limit_per_day from public.norfold_post_limit() l)=0;
 
 -- P18. The notification-reply path is a covered public action: the row's own
 --      author is charged and spaced even though the insert has no client subject.
@@ -502,7 +502,7 @@ set local role service_role;
 do $$
 declare r record;
 begin
-  select * into r from public.findback_consume_reply_token_and_add_comment(repeat('a',64),'reply one');
+  select * into r from public.norfold_consume_reply_token_and_add_comment(repeat('a',64),'reply one');
   perform set_config('pb.reply1', r.ok::text, true);
   perform set_config('pb.reason1', coalesce(r.reason,'-'), true);
   raise notice 'PB18 first reply ok=% reason=%', r.ok, r.reason;
@@ -512,7 +512,7 @@ do $$
 declare r record;
 begin
   begin
-    select * into r from public.findback_consume_reply_token_and_add_comment(repeat('b',64),'reply two');
+    select * into r from public.norfold_consume_reply_token_and_add_comment(repeat('b',64),'reply two');
     raise notice 'PB18 second reply returned ok=% reason=%', r.ok, r.reason;
     raise exception 'PB18b FAILED: a second notification reply was not refused (%)', r.reason using errcode='0A000';
   exception when no_data_found then
@@ -541,7 +541,7 @@ do $$
 declare r record;
 begin
   begin
-    select * into r from public.findback_consume_reply_token_and_add_comment(repeat('b',64),'reply two');
+    select * into r from public.norfold_consume_reply_token_and_add_comment(repeat('b',64),'reply two');
     perform set_config('pb.reply2', coalesce(r.ok::text,'?'), true);
     perform set_config('pb.reason2', coalesce(r.reason,'-'), true);
     raise notice 'PB18 retry after the wait ok=% reason=%', r.ok, r.reason;
@@ -582,7 +582,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000003',true);
 do $$
 begin
-  perform public.findback_add_comment_client('pb-target','standing test');
+  perform public.norfold_add_comment_client('pb-target','standing test');
   raise exception 'PB19 FAILED: a zero-limit author wrote a comment' using errcode='0A000';
 exception when raise_exception then
   if sqlerrm not like 'POST_NOT_AVAILABLE%' then
@@ -591,7 +591,7 @@ exception when raise_exception then
 end $$;
 reset role;
 select 'PB19 a zero-limit standing refusal is its own reason on the non-probation branch' as probe
-where (select l.limit_per_day from public.findback_post_limit_for('00000000-0000-4000-9200-000000000003') l)=0;
+where (select l.limit_per_day from public.norfold_post_limit_for('00000000-0000-4000-9200-000000000003') l)=0;
 
 -- PB19b. The RESTRICTED-plus-PROBATION author: the other guard branch, same
 --        distinct word (which branch fires depends on the standing precedence, so
@@ -605,7 +605,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9200-000000000004',true);
 do $$
 begin
-  perform public.findback_add_comment_client('pb-target','standing test');
+  perform public.norfold_add_comment_client('pb-target','standing test');
   raise exception 'PB19b FAILED: a restricted author wrote a comment' using errcode='0A000';
 exception when raise_exception then
   if sqlerrm not like 'POST_NOT_AVAILABLE%' then
@@ -614,7 +614,7 @@ exception when raise_exception then
 end $$;
 reset role;
 select 'PB19b a restricted author is refused by standing, not by the day''s quota' as probe
-where public.findback_active_sanction_kind('00000000-0000-4000-9200-000000000004')='RESTRICTED'
-  and (select l.limit_per_day from public.findback_post_limit_for('00000000-0000-4000-9200-000000000004') l)=0;
+where public.norfold_active_sanction_kind('00000000-0000-4000-9200-000000000004')='RESTRICTED'
+  and (select l.limit_per_day from public.norfold_post_limit_for('00000000-0000-4000-9200-000000000004') l)=0;
 
 rollback;

@@ -103,7 +103,7 @@ beforeEach(async () => {
   entered = deferred(); lastGetSignal = null;
   mutationGate = null; mutationEntered = deferred(); connected = true;
     downloadStatus = 200; sent = []; stallSend = null; muted = new Map(); muteFails = false; wakes = [];
-  const items = new Map<string, string>([["findback.messaging.installation.v1", DEVICE]]);
+  const items = new Map<string, string>([["norfold.messaging.installation.v1", DEVICE]]);
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("localStorage", { getItem: (key: string) => items.get(key) ?? null,
     setItem: (key: string, value: string) => { items.set(key, value); } });
@@ -135,19 +135,19 @@ beforeEach(async () => {
     }
     if (request.url.includes("/rpc/")) {
       const args = await request.json() as Record<string, unknown>;
-      if (request.url.endsWith("findback_device_enrollment_challenge")) {
+      if (request.url.endsWith("norfold_device_enrollment_challenge")) {
         expect(args.p_device_id).toBe(DEVICE);
         const c = { challengeId: id(500 + challenges.size), accountId: account, deviceId: DEVICE,
           sessionId: authSession, publicKey: args.p_public_key, nonce: "a".repeat(64), issuedAt: Date.now() - 1, expiresAt: Date.now() + 60_000 };
         challenges.set(c.challengeId, c); enrollmentCalls.push("challenge"); return Response.json(c);
       }
-       if(request.url.endsWith("findback_history_peer")){
+       if(request.url.endsWith("norfold_history_peer")){
          peerCalls.push({action:args.p_action as string,args:args.p_args as Record<string,unknown>});
          return Response.json([]);
        }
        // The cursor names no p_account_id: one call settles every row this
        // device holds at or below the position, the way the server does it.
-       if (request.url.endsWith("findback_chat_ack_conversation")) {
+       if (request.url.endsWith("norfold_chat_ack_conversation")) {
          expect(args.p_device_id).toBe(DEVICE);
          const through = args.p_applied_through as number;
          requestLog.push("ACK_CONVERSATION");
@@ -155,14 +155,14 @@ beforeEach(async () => {
          return Response.json(through);
        }
        expect(args.p_account_id).toBe(account); expect(args.p_device_id).toBe(DEVICE);
-       if (request.url.endsWith("findback_chat_set_muted")) {
+       if (request.url.endsWith("norfold_chat_set_muted")) {
          expect(args.p_conversation_id).toBe(CONV); expect(typeof args.p_muted).toBe("boolean");
          requestLog.push("MUTE"); mutationEntered.resolve();
          if (mutationGate) await mutationGate.promise;
          if (muteFails) return Response.json({ message: "Preference unavailable" }, { status: 503 });
          muted.set(args.p_account_id as string, args.p_muted as boolean); return Response.json(args.p_muted);
        }
-      if (request.url.endsWith("findback_fetch_chat_media_delivery")) {
+      if (request.url.endsWith("norfold_fetch_chat_media_delivery")) {
         requestLog.push("delivery");
         return Response.json([...remote.values()].filter(({ metadata: m }) => !acked.has(m.id)).map(({ metadata: m }) => ({
           version: 1, attachmentId: m.id, messageId: m.messageId, sha256: m.sha256, mime: m.mime,
@@ -170,7 +170,7 @@ beforeEach(async () => {
           expiresAt: new Date(m.expiresAt!).toISOString(),
         })));
       }
-      if (request.url.endsWith("findback_ack_chat_media_delivery")) {
+      if (request.url.endsWith("norfold_ack_chat_media_delivery")) {
         const key = args.p_attachment_id as string;
         requestLog.push(`media-ack:${key}`);
         const owner = [...boundary.handles].reverse().find((handle) => handle.scope.accountId === account)!;
@@ -180,7 +180,7 @@ beforeEach(async () => {
       // Receipt reads have their own RPC, not the exchange's p_action envelope.
       // One read can be parked to prove that a hinted paint does not wait behind
       // the screen's receipt work.
-      if (request.url.endsWith("findback_chat_receipt_view")) {
+      if (request.url.endsWith("norfold_chat_receipt_view")) {
         requestLog.push("RECEIPT_VIEW");
         receiptEntered?.resolve();
         if (receiptGate) await receiptGate.promise;
@@ -190,7 +190,7 @@ beforeEach(async () => {
       requestLog.push(action);
       // The live head, in the shape the server publishes. A follow read captures
       // it when the call starts and pages from it, exactly as
-      // findback_chat_follow_internal reads the head before it builds a page.
+      // norfold_chat_follow_internal reads the head before it builds a page.
       const fixtureHead = (conversationId: unknown) => ({ accountId: account, conversationId,
         streamId: "fixture-stream", epoch: "fixture-epoch", revision: headRevision, position: headPosition,
         messageHead: headState === headPosition && headState > 0 ? headPosition - 1 : headPosition, stateHead: headState, serverTime: 1_000 });
@@ -230,7 +230,7 @@ beforeEach(async () => {
         mode: connected ? "CONNECTED" : "REQUEST", request: "NONE", requestEpoch: null, ownBlocked: false,
          ownHidden: false, ownDeclined: false, ownMuted: muted.get(account) ?? false,
          // END republishes both members as REQUEST/NONE and
-         // findback_chat_publish_member bumps that viewer's revision with the
+         // norfold_chat_publish_member bumps that viewer's revision with the
          // change. A changed projection at an unchanged revision is a real
          // conflict the durable cache must refuse, so the fixture must move the
          // revision with mode the way the server does.
@@ -817,7 +817,7 @@ describe("production messaging media owner", () => {
   async function seedUnknown() {
     const history = boundary.handles[0]!.history;
     await history.enqueueOutgoing({ id: id(101), conversationId: CONV, authorId: A, recipientId: B, body: "Older caption" });
-    const request = indexedDB.open(`findback-human-history-v1:${A}:${DEVICE}`);
+    const request = indexedDB.open(`norfold-human-history-v1:${A}:${DEVICE}`);
     const db = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction("messages", "readwrite"), store = tx.objectStore("messages"), read = store.get(id(101));
@@ -1327,7 +1327,7 @@ describe("foreground fast path", () => {
           pending.delete(path);
           return Response.json({ id: A });
         }
-        if (holdPeer && path === "/rest/v1/rpc/findback_history_peer") {
+        if (holdPeer && path === "/rest/v1/rpc/norfold_history_peer") {
           pending.add(path);
           await releaseReads.promise;
           pending.delete(path);
@@ -1350,7 +1350,7 @@ describe("foreground fast path", () => {
       holdPeer = true;
       await runtime.refreshMessaging(A);
       await vi.waitFor(() => expect([...pending].sort()).toEqual([
-        "/auth/v1/user", "/rest/v1/rpc/findback_history_peer", "/rest/v1/users",
+        "/auth/v1/user", "/rest/v1/rpc/norfold_history_peer", "/rest/v1/users",
       ]));
       wire.length = 0;
       requestLog.length = 0;
@@ -1359,7 +1359,7 @@ describe("foreground fast path", () => {
       const sending = runtime.sendMessagingText(A, CONV, B, "cached session", undefined, undefined, messageId);
       try {
         for (let i = 0; i < 5_000 && !requestLog.length; i++) await new Promise<void>(resolve => setImmediate(resolve));
-        expect(wire[0]).toEqual({ path: "/rest/v1/rpc/findback_chat_exchange", authorization: `Bearer ${token}` });
+        expect(wire[0]).toEqual({ path: "/rest/v1/rpc/norfold_chat_exchange", authorization: `Bearer ${token}` });
         expect(requestLog[0]).toBe("SEND");
         expect(sent[0]).toMatchObject({ messageId, expectedHead: checkpoint });
         expect(pending.size).toBe(3);

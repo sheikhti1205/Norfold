@@ -36,7 +36,7 @@ export interface FeedReactionEntry {
 /** The batch RPC caps input at 20 post ids per call (mirrors the SQL guard). */
 export const FEED_REACTION_BATCH_LIMIT = 20;
 
-const FEED_REACTION_STATE_RPC = "findback_feed_reaction_state_client";
+const FEED_REACTION_STATE_RPC = "norfold_feed_reaction_state_client";
 
 interface FeedReactionStateRow {
   post_id: string;

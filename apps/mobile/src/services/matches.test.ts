@@ -64,7 +64,7 @@ describe("matching client boundary", () => {
       peerReportId: "peer", peerReportType: "FOUND", peerTitle: "Blue wallet", peerAvailable: true,
       proposedByMe: false, myConfirmed: false, myHandover: false, returnId: null,
     }]);
-    expect(calls[0]).toMatchObject({ name: "findback_my_matches", args: {
+    expect(calls[0]).toMatchObject({ name: "norfold_my_matches", args: {
       p_post_id: "mine", p_before_at: row.proposed_at, p_before_id: "previous", p_limit: 20,
     } });
     expect(authListeners.size).toBe(0);
@@ -89,11 +89,11 @@ describe("matching client boundary", () => {
     response = async () => ({ data: null, error: null });
     await expect(cancelMatch("A", "match-9")).resolves.toBeUndefined();
     expect(calls.map(({ name, args }) => ({ name, args }))).toEqual([
-      { name: "findback_propose_match", args: { p_lost_id: "mine", p_found_id: "peer" } },
-      { name: "findback_confirm_match", args: { p_match_id: "match-9" } },
-      { name: "findback_confirm_match", args: { p_match_id: "match-9" } },
-      { name: "findback_handover_match", args: { p_match_id: "match-9" } },
-      { name: "findback_cancel_match", args: { p_match_id: "match-9" } },
+      { name: "norfold_propose_match", args: { p_lost_id: "mine", p_found_id: "peer" } },
+      { name: "norfold_confirm_match", args: { p_match_id: "match-9" } },
+      { name: "norfold_confirm_match", args: { p_match_id: "match-9" } },
+      { name: "norfold_handover_match", args: { p_match_id: "match-9" } },
+      { name: "norfold_cancel_match", args: { p_match_id: "match-9" } },
     ]);
     expect(calls.every((call) => call.headers.Authorization === "Bearer test-only-A")).toBe(true);
   });

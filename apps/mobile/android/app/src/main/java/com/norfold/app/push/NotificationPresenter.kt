@@ -181,7 +181,7 @@ class NotificationPresenter(private val context: Context) {
     private fun chatTapIntent(tap: String): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             action = ChatPushState.ACTION_TAP
-            data = Uri.Builder().scheme("findback-chat").authority("tap").appendPath(tap).build()
+            data = Uri.Builder().scheme("norfold-chat").authority("tap").appendPath(tap).build()
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return PendingIntent.getActivity(context, 0, intent,
@@ -202,7 +202,7 @@ class NotificationPresenter(private val context: Context) {
     ): NotificationCompat.Action {
         val intent = Intent(context, ChatReplyReceiver::class.java).apply {
             action = ChatReplyReceiver.ACTION_REPLY
-            data = Uri.parse("findback://chat-reply/$notificationId")
+            data = Uri.parse("norfold://chat-reply/$notificationId")
             putExtra(ChatReplyReceiver.EXTRA_REPLY_TOKEN, replyToken)
             putExtra(ChatReplyReceiver.EXTRA_NOTIFICATION_ID, notificationId)
             putExtra(ChatReplyReceiver.EXTRA_CONVERSATION_ID, conversationId)
@@ -241,7 +241,7 @@ class NotificationPresenter(private val context: Context) {
     private fun replyAction(push: PushData): NotificationCompat.Action {
         val intent = Intent(context, ReplyReceiver::class.java).apply {
             action = ReplyReceiver.ACTION_REPLY
-            data = Uri.parse("findback://reply/${push.notificationId}")
+            data = Uri.parse("norfold://reply/${push.notificationId}")
             putExtra(ReplyReceiver.EXTRA_REPLY_TOKEN, push.replyToken)
             putExtra(ReplyReceiver.EXTRA_POST_ID, push.postId)
             putExtra(ReplyReceiver.EXTRA_URL, push.url)
@@ -275,14 +275,14 @@ class NotificationPresenter(private val context: Context) {
 
     companion object {
         /** One Norfold stack for every chat message. */
-        const val CHAT_GROUP = "findback.chat"
+        const val CHAT_GROUP = "norfold.chat"
 
         /**
          * Stable identity for the group summary: its own tag and id, so no
          * per-message id can collide with it and `chat:` prefix scans stay
          * about real messages.
          */
-        const val CHAT_SUMMARY_TAG = "findback.chat.summary"
+        const val CHAT_SUMMARY_TAG = "norfold.chat.summary"
         const val CHAT_SUMMARY_ID = 0x43484154
     }
 }

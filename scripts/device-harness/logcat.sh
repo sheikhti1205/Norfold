@@ -17,7 +17,7 @@ source "$SCRIPT_DIR/common.sh"
 
 cmd="${1:-}"
 shift || true
-SERIAL="${ANDROID_SERIAL:-$FINDBACK_SERIAL}"
+SERIAL="${ANDROID_SERIAL:-$NORFOLD_SERIAL}"
 OUT="$HARNESS_OUT"
 LINES=5000
 PID=""
@@ -35,14 +35,14 @@ require_adb
 export ANDROID_SERIAL="$SERIAL"
 ensure_outdir "$OUT" >/dev/null
 
-app_pid() { adb shell pidof "$FINDBACK_PACKAGE" 2>/dev/null | tr -d '\r' | awk '{print $1}'; }
+app_pid() { adb shell pidof "$NORFOLD_PACKAGE" 2>/dev/null | tr -d '\r' | awk '{print $1}'; }
 
 case "$cmd" in
   start)
     adb logcat -c
     P="$(app_pid)"
     [[ -n "$P" ]] || {
-      harness_err "${FINDBACK_PACKAGE} is not running — launch the app first."
+      harness_err "${NORFOLD_PACKAGE} is not running — launch the app first."
       exit 1
     }
     harness_log "capturing logcat for pid $P -> $OUT/logcat-raw.txt"

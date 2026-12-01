@@ -8,9 +8,9 @@ export interface EvidenceJob {
   workToken: string;
   workExpiresAt: string;
   expiresAt: string;
-  sourceBucket: "findback-chat-media";
+  sourceBucket: "norfold-chat-media";
   sourceObjectKey: string;
-  bucket: "findback-chat-moderation-evidence";
+  bucket: "norfold-chat-moderation-evidence";
   objectKey: string;
   sha256: string;
   mime: "image/jpeg" | "image/png" | "image/webp" | "audio/webm" | "audio/mp4";
@@ -25,7 +25,7 @@ export interface EvidenceCopyPorts {
   read(bucket: string, key: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array> | null>;
   /** Must write immutably: upsert:false. Every attempt is read back afterwards. */
   write(job: EvidenceJob, bytes: Uint8Array, signal: AbortSignal): Promise<void>;
-  /** Must use findback_finish_chat_media_evidence_job, never legacy commit. */
+  /** Must use norfold_finish_chat_media_evidence_job, never legacy commit. */
   finish(job: EvidenceJob, signal: AbortSignal): Promise<void>;
 }
 
@@ -40,7 +40,7 @@ function parseJob(value: unknown): EvidenceJob {
   for (const name of ["id", "reportId", "sourceAttachmentId", "generation", "workToken"]) {
     if (typeof v[name] !== "string" || !UUID.test(v[name])) throw new Error("Invalid work");
   }
-  if (v.sourceBucket !== "findback-chat-media" || v.bucket !== "findback-chat-moderation-evidence"
+  if (v.sourceBucket !== "norfold-chat-media" || v.bucket !== "norfold-chat-moderation-evidence"
     || typeof v.sourceObjectKey !== "string" || !v.sourceObjectKey.startsWith("attachments/")
     || !UUID.test(v.sourceObjectKey.slice("attachments/".length))
     || typeof v.objectKey !== "string" || !v.objectKey.startsWith("evidence/")

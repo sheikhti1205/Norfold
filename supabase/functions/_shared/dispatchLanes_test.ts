@@ -27,7 +27,7 @@ Deno.test("a chat failure still runs the report lane to completion", async () =>
   const result = await runDispatchLanes(deps({
     dispatchChat: () => {
       order.push("chat");
-      return Promise.reject(new Error("findback_claim_chat_external_wakes unavailable"));
+      return Promise.reject(new Error("norfold_claim_chat_external_wakes unavailable"));
     },
     dispatchReports: () => {
       order.push("reports");
@@ -37,7 +37,7 @@ Deno.test("a chat failure still runs the report lane to completion", async () =>
 
   assertEquals(order, ["chat", "reports"]);
   assertEquals(result.status, 200);
-  assertEquals(result.body, { ...REPORT_OK.body, chat: { claimed: 0, sent: 0, failed: 0 }, chatError: "findback_claim_chat_external_wakes unavailable", degraded: ["chat"] });
+  assertEquals(result.body, { ...REPORT_OK.body, chat: { claimed: 0, sent: 0, failed: 0 }, chatError: "norfold_claim_chat_external_wakes unavailable", degraded: ["chat"] });
   assertEquals(result.chat, { claimed: 0, sent: 0, failed: 0 });
   assertEquals(result.report.ok, true);
 });

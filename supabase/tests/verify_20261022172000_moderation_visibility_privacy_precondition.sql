@@ -14,13 +14,13 @@
 -- DISPOSABLE PostgreSQL 17 with the whole migration chain applied — never on
 -- production — and wrap it in the transaction that this file ends with ROLLBACK.
 --
---   PGHOST=127.0.0.1 PGPORT=<port> PGUSER=postgres PGDATABASE=findback_sql_test_pre \
+--   PGHOST=127.0.0.1 PGPORT=<port> PGUSER=postgres PGDATABASE=norfold_sql_test_pre \
 --     node scripts/sql-behavior.mjs --apply-chain \
 --       --probe supabase/tests/verify_20261022172000_moderation_visibility_privacy_precondition.sql
 --
 -- The chain MUST include 20261022173000 (the CF-060 B2a/B2b/B2c moderation
 -- migration): Section 2 hides a post with that file's REAL moderation writer
--- (`public.findback_apply_moderation`), because the precondition exists to
+-- (`public.norfold_apply_moderation`), because the precondition exists to
 -- protect against exactly that writer.
 --
 -- EVERY PROBE IS AN ASSERTION. A SELECT probe returns a row only when its
@@ -40,7 +40,7 @@
 --      byte-identical to the reply for an id that never existed (contract
 --      §13.1);
 --   4. the author still reads their own HIDDEN row, on every surface (D10);
---   5. `public.findback_visible_posts` projects exactly the fourteen granted
+--   5. `public.norfold_visible_posts` projects exactly the fourteen granted
 --      columns plus blocked_author, and does NOT project moderation_visibility;
 --   6. `anon` reads nothing at all;
 --   7. the inbox reader (a DEFINER, and therefore not covered by the policy)
@@ -144,7 +144,7 @@ where exists (
     select 1 from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public'
-      and c.relname = 'findback_visible_posts'
+      and c.relname = 'norfold_visible_posts'
       and c.relkind = 'v'
       and regexp_replace(lower(coalesce(array_to_string(c.reloptions, ','), '')), '\s', '', 'g')
             like '%security_invoker=true%'
@@ -154,21 +154,21 @@ where exists (
             'created_at', 'updated_at', 'blocked_author']::text[] = (
     select array_agg(column_name::text order by ordinal_position)
     from information_schema.columns
-    where table_schema = 'public' and table_name = 'findback_visible_posts'
+    where table_schema = 'public' and table_name = 'norfold_visible_posts'
   )
-  and not regexp_replace(lower(pg_get_viewdef('public.findback_visible_posts'::regclass)), '\s', '', 'g')
+  and not regexp_replace(lower(pg_get_viewdef('public.norfold_visible_posts'::regclass)), '\s', '', 'g')
         like '%where%'
-  and not regexp_replace(lower(pg_get_viewdef('public.findback_visible_posts'::regclass)), '\s', '', 'g')
+  and not regexp_replace(lower(pg_get_viewdef('public.norfold_visible_posts'::regclass)), '\s', '', 'g')
         like '%moderation_visibility%'
-  and regexp_replace(lower(pg_get_viewdef('public.findback_visible_posts'::regclass)), '\s', '', 'g')
-        like '%findback_is_blocked_with_me(user_id)asblocked_author%';
+  and regexp_replace(lower(pg_get_viewdef('public.norfold_visible_posts'::regclass)), '\s', '', 'g')
+        like '%norfold_is_blocked_with_me(user_id)asblocked_author%';
 
 -- P5. The view's ACL: `authenticated` may read it, `anon` may not, and PUBLIC
 --     holds nothing on it.
 select 'P5 the visible-posts view is granted to authenticated only' as probe
-where has_table_privilege('authenticated', 'public.findback_visible_posts', 'SELECT')
-  and not has_table_privilege('anon', 'public.findback_visible_posts', 'SELECT')
-  and not has_table_privilege('public', 'public.findback_visible_posts', 'SELECT');
+where has_table_privilege('authenticated', 'public.norfold_visible_posts', 'SELECT')
+  and not has_table_privilege('anon', 'public.norfold_visible_posts', 'SELECT')
+  and not has_table_privilege('public', 'public.norfold_visible_posts', 'SELECT');
 
 -- P6. The inbox reader is a DEFINER, and a definer bypasses the policy — so
 --     its D21 moderation term has to be written out. It evaluates the atom
@@ -178,7 +178,7 @@ where exists (
     select 1 from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public'
-      and p.proname = 'findback_list_notifications_client'
+      and p.proname = 'norfold_list_notifications_client'
       and p.pronargs = 1
       and p.prosecdef = true
       and p.provolatile = 'v'
@@ -187,7 +187,7 @@ where exists (
       and regexp_replace(lower(p.prosrc), '\s', '', 'g')
             like '%exists(select1frompublic.item_postspwherep.id=n.post_idand(p.user_id=v_uidorp.moderation_visibility=''published''))%'
       and regexp_replace(lower(p.prosrc), '\s', '', 'g')
-            not like '%findback_visible_posts%'
+            not like '%norfold_visible_posts%'
   );
 
 -- P7. D11, the chain-wide form: NO client-reachable INVOKER function names
@@ -217,8 +217,8 @@ where 0 = (
 
 -- P8. House style: every object this migration owns is commented.
 select 'P8 the precondition comments every object it owns' as probe
-where obj_description('public.findback_visible_posts'::regclass, 'pg_class') is not null
-  and obj_description('public.findback_list_notifications_client(boolean)'::regprocedure, 'pg_proc') is not null
+where obj_description('public.norfold_visible_posts'::regclass, 'pg_class') is not null
+  and obj_description('public.norfold_list_notifications_client(boolean)'::regprocedure, 'pg_proc') is not null
   and exists (
     select 1
     from pg_description d
@@ -280,7 +280,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f003', true);
 
 select 'B1 the moderation writer really wrote the HIDDEN state' as probe
-where (select public.findback_apply_moderation('POST', 'pre-post-hidden', 'HIDE', 'HARASSMENT', null)) is not null;
+where (select public.norfold_apply_moderation('POST', 'pre-post-hidden', 'HIDE', 'HARASSMENT', null)) is not null;
 
 reset role;
 select set_config('request.jwt.claim.sub', '', true);
@@ -328,19 +328,19 @@ where 0 = (select count(*) from public.item_posts where id = 'pre-post-never-exi
 --     the hidden post is absent from it for the stranger, the published one is
 --     present.
 select 'B5 the view hides the hidden post from the stranger' as probe
-where 0 = (select count(*) from public.findback_visible_posts where id = 'pre-post-hidden')
-  and 1 = (select count(*) from public.findback_visible_posts where id = 'pre-post-pub');
+where 0 = (select count(*) from public.norfold_visible_posts where id = 'pre-post-hidden')
+  and 1 = (select count(*) from public.norfold_visible_posts where id = 'pre-post-pub');
 
 -- B6. The feed reader agrees: a hidden id and an id that never existed return
 --     BYTE-IDENTICAL results (contract §13.1). The comparison is over the full
 --     row payload, not over a count.
 with hidden_reply as (
   select coalesce(jsonb_agg(to_jsonb(t) order by t.id), '[]'::jsonb) as payload
-  from public.findback_query_posts_client(p_post_id => 'pre-post-hidden') t
+  from public.norfold_query_posts_client(p_post_id => 'pre-post-hidden') t
 ),
 missing_reply as (
   select coalesce(jsonb_agg(to_jsonb(t) order by t.id), '[]'::jsonb) as payload
-  from public.findback_query_posts_client(p_post_id => 'pre-post-never-existed') t
+  from public.norfold_query_posts_client(p_post_id => 'pre-post-never-existed') t
 )
 select 'B6 the feed reply for a hidden id is byte-identical to a missing id' as probe
 where (select payload from hidden_reply) = (select payload from missing_reply)
@@ -349,15 +349,15 @@ where (select payload from hidden_reply) = (select payload from missing_reply)
 -- B7. The feed reader still WORKS for the stranger on a published post: the
 --     precondition must not have broken the product.
 select 'B7 the feed reader still returns a published post to the stranger' as probe
-where 1 = (select count(*) from public.findback_query_posts_client(p_post_id => 'pre-post-pub'));
+where 1 = (select count(*) from public.norfold_query_posts_client(p_post_id => 'pre-post-pub'));
 
 -- B8. D21, the moderation half, on the DEFINER inbox reader: a stored row
 --     whose target post is HIDDEN is not rendered for a stranger, while the
 --     row whose target is published is. This is the case that stops filtering
 --     if the atom is moved into the policy and the reader is not updated.
 select 'B8 the inbox reader still filters a hidden target for a stranger' as probe
-where 0 = (select count(*) from public.findback_list_notifications_client(false) n where n.post_id = 'pre-post-hidden')
-  and 1 = (select count(*) from public.findback_list_notifications_client(false) n where n.post_id = 'pre-post-pub');
+where 0 = (select count(*) from public.norfold_list_notifications_client(false) n where n.post_id = 'pre-post-hidden')
+  and 1 = (select count(*) from public.norfold_list_notifications_client(false) n where n.post_id = 'pre-post-pub');
 
 -- B9. anon holds no path at all.
 reset role;
@@ -374,14 +374,14 @@ begin
   end;
 
   begin
-    perform v.id from public.findback_visible_posts v;
+    perform v.id from public.norfold_visible_posts v;
     raise exception 'B9b FAILED: anon read the visible-posts view' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B9b ok: anon is refused the view with 42501';
   end;
 
   begin
-    perform count(*) from public.findback_list_notifications_client(false);
+    perform count(*) from public.norfold_list_notifications_client(false);
     raise exception 'B9c FAILED: anon read the inbox' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B9c ok: anon is refused the inbox reader with 42501';
@@ -403,9 +403,9 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f001
 
 select 'B10 the author still reads their own hidden row on every surface' as probe
 where 1 = (select count(*) from public.item_posts where id = 'pre-post-hidden')
-  and 1 = (select count(*) from public.findback_visible_posts where id = 'pre-post-hidden')
-  and 1 = (select count(*) from public.findback_query_posts_client(p_post_id => 'pre-post-hidden'))
-  and 1 <= (select count(*) from public.findback_list_notifications_client(false) n where n.post_id = 'pre-post-hidden');
+  and 1 = (select count(*) from public.norfold_visible_posts where id = 'pre-post-hidden')
+  and 1 = (select count(*) from public.norfold_query_posts_client(p_post_id => 'pre-post-hidden'))
+  and 1 <= (select count(*) from public.norfold_list_notifications_client(false) n where n.post_id = 'pre-post-hidden');
 
 -- B11. The owner's own row does not become a channel for the column either:
 --      the revoke is unconditional, so the author learns their own state

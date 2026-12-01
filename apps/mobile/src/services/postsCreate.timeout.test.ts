@@ -102,7 +102,7 @@ describe("createPost account-bound RPC (F5)", () => {
     const [name, args] = clientMock.rpc.mock.calls[0]!;
     // The wrapper compares the captured account with the session inside the
     // creating statement, so no client-side check-then-use window remains.
-    expect(name).toBe("findback_create_post_client_bound");
+    expect(name).toBe("norfold_create_post_client_bound");
     expect(args).toMatchObject({ p_expected_account: "u1" });
   });
 });

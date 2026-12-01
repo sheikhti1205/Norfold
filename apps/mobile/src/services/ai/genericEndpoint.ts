@@ -84,7 +84,7 @@ export function validateGenericEndpoint(raw: string): GenericEndpointValidation 
 
 /** Account-scoped storage key for the generic endpoint (URL only, never a key). */
 export function genericEndpointKey(accountId: string): string {
-  return `findback.ai.generic.endpoint.v1.${encodeURIComponent(accountId)}`;
+  return `norfold.ai.generic.endpoint.v1.${encodeURIComponent(accountId)}`;
 }
 
 /** Load the configured endpoint for one account, or null when none is set. */

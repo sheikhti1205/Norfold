@@ -82,9 +82,9 @@ where (
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
     and p.proname in (
-      'findback_save_post_client',
-      'findback_unsave_post_client',
-      'findback_list_saved_posts_client'
+      'norfold_save_post_client',
+      'norfold_unsave_post_client',
+      'norfold_list_saved_posts_client'
     )
     and p.prosecdef
     and p.proconfig @> array['search_path=public, pg_temp']::text[]
@@ -108,9 +108,9 @@ where not exists (
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
     and p.proname in (
-      'findback_save_post_client',
-      'findback_unsave_post_client',
-      'findback_list_saved_posts_client'
+      'norfold_save_post_client',
+      'norfold_unsave_post_client',
+      'norfold_list_saved_posts_client'
     )
     and exists (
       select 1 from unnest(p.proargnames) as arg(name)
@@ -121,12 +121,12 @@ where not exists (
 
 -- P5. The save RPC verifies the report against `public.item_posts` — the
 --     table every other client RPC in this chain checks against
---     (findback_add_comment_client) — instead of inventing a private rule.
+--     (norfold_add_comment_client) — instead of inventing a private rule.
 select 'P5 save verifies the report exists' as probe
 where exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_save_post_client'
+  where n.nspname = 'public' and p.proname = 'norfold_save_post_client'
     and position('item_posts' in pg_get_functiondef(p.oid)) > 0
 );
 -- EXPECT: 1 row.
@@ -153,24 +153,24 @@ where (
 --    (P_A, P_B), and a report id that does not exist.
 -- ---------------------------------------------------------------------------
 
--- (a) AS A: findback_save_post_client(P_A) returns true, and the stored row
+-- (a) AS A: norfold_save_post_client(P_A) returns true, and the stored row
 --     belongs to A.
 -- EXPECT: true; one row in post_saves with post_id = P_A and user_id = A.
 
--- (b) AS A: findback_save_post_client(P_A) a second time returns true and
+-- (b) AS A: norfold_save_post_client(P_A) a second time returns true and
 --     leaves exactly ONE row (the composite primary key prevents duplicates)
 --     and refreshes its server save clock for newer-intent reconciliation.
 -- EXPECT: true; still one row.
 
--- (c) AS B: findback_list_saved_posts_client() does NOT return P_A.
+-- (c) AS B: norfold_list_saved_posts_client() does NOT return P_A.
 -- EXPECT: one complete JSON envelope whose items contain no post_id = P_A.
 -- An otherwise empty account returns {"complete":true,"items":[]}.
 
--- (d) AS B: findback_unsave_post_client(P_A) returns true and A's row
+-- (d) AS B: norfold_unsave_post_client(P_A) returns true and A's row
 --     SURVIVES — the delete is scoped to the caller's own rows.
 -- EXPECT: true; A's row still present.
 
--- (e) AS A: findback_save_post_client('<a report id that does not exist>')
+-- (e) AS A: norfold_save_post_client('<a report id that does not exist>')
 --     raises P0002 and stores nothing.
 -- EXPECT: SQLSTATE P0002; zero new rows.
 
@@ -191,9 +191,9 @@ where (
 -- EXPECT: zero rows for A afterwards.
 
 -- (j) AS A: inspect the scalar snapshot, not an assumed table result:
---     SELECT jsonb_typeof(public.findback_list_saved_posts_client()) = 'object';
---     SELECT public.findback_list_saved_posts_client()->'complete' = 'true'::jsonb;
---     SELECT jsonb_typeof(public.findback_list_saved_posts_client()->'items') = 'array';
+--     SELECT jsonb_typeof(public.norfold_list_saved_posts_client()) = 'object';
+--     SELECT public.norfold_list_saved_posts_client()->'complete' = 'true'::jsonb;
+--     SELECT jsonb_typeof(public.norfold_list_saved_posts_client()->'items') = 'array';
 -- EXPECT: all true. Expand items with jsonb_array_elements to inspect post_id
 -- and saved_at; the item count matches all of A's saved rows, including >200.
 -- An invalid/missing envelope must not be interpreted as an empty complete list.
@@ -260,14 +260,14 @@ from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public'
   and p.proname in (
-    'findback_save_post_client',
-    'findback_unsave_post_client',
-    'findback_list_saved_posts_client'
+    'norfold_save_post_client',
+    'norfold_unsave_post_client',
+    'norfold_list_saved_posts_client'
   )
 order by p.proname;
--- EXPECT: three rows. findback_save_post_client(p_post_id text) returns
--- boolean; findback_unsave_post_client(p_post_id text) returns boolean;
--- findback_list_saved_posts_client() returns jsonb with complete:true and
+-- EXPECT: three rows. norfold_save_post_client(p_post_id text) returns
+-- boolean; norfold_unsave_post_client(p_post_id text) returns boolean;
+-- norfold_list_saved_posts_client() returns jsonb with complete:true and
 -- items:[{post_id,saved_at}]. All three: security_definer = true, function_settings
 -- contains {search_path=public, pg_temp}.
 
@@ -277,9 +277,9 @@ select routine_name, grantee, privilege_type
 from information_schema.routine_privileges
 where specific_schema = 'public'
   and routine_name in (
-    'findback_save_post_client',
-    'findback_unsave_post_client',
-    'findback_list_saved_posts_client'
+    'norfold_save_post_client',
+    'norfold_unsave_post_client',
+    'norfold_list_saved_posts_client'
   )
 order by routine_name, grantee, privilege_type;
 -- EXPECT: only grantee = authenticated with privilege_type = EXECUTE, one
@@ -292,12 +292,12 @@ from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public'
   and p.proname in (
-    'findback_save_post_client',
-    'findback_unsave_post_client',
-    'findback_list_saved_posts_client'
+    'norfold_save_post_client',
+    'norfold_unsave_post_client',
+    'norfold_list_saved_posts_client'
   )
 order by p.proname;
--- EXPECT: findback_save_post_client -> {p_post_id}; the unsave one ->
+-- EXPECT: norfold_save_post_client -> {p_post_id}; the unsave one ->
 -- {p_post_id}; the list one -> NULL (no arguments). No argument name
 -- contains 'user' or 'uid'.
 
@@ -308,9 +308,9 @@ from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public'
   and p.proname in (
-    'findback_save_post_client',
-    'findback_unsave_post_client',
-    'findback_list_saved_posts_client'
+    'norfold_save_post_client',
+    'norfold_unsave_post_client',
+    'norfold_list_saved_posts_client'
   )
 order by p.proname;
 -- EXPECT: every definition contains `auth.uid()::text`; the save one

@@ -80,7 +80,7 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
       try { db.prepare("update messages set message_type=null where id=?").run(messageId); }
       finally { db.close(); }
     } else {
-      const request = factory.open(`findback-human-history-v1:${A}:${DEVICE}`);
+      const request = factory.open(`norfold-human-history-v1:${A}:${DEVICE}`);
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
         request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
       });
@@ -141,7 +141,7 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
       rpc: async ({ name, args, signal }) => {
         expect(signal.aborted).toBe(false);
         expect(args.p_account_id).toBe(A); expect(args.p_device_id).toBe(DEVICE);
-        if (name === "findback_fetch_chat_media_delivery") {
+        if (name === "norfold_fetch_chat_media_delivery") {
           fetches++;
           return [...remote.values()].filter(({ metadata }) => !acknowledged.has(metadata.id)).slice(0, 100)
             .map(({ metadata: m }) => ({ version: 1, attachmentId: m.id, messageId: m.messageId,

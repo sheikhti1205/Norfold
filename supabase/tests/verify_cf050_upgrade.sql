@@ -6,13 +6,13 @@ begin;
 
 select 'CFU1 the upgraded confirmation RPC returns its declared result' as probe
 where (select prorettype from pg_proc
-       where oid='public.findback_confirm_match(text)'::regprocedure)='text'::regtype
+       where oid='public.norfold_confirm_match(text)'::regprocedure)='text'::regtype
   and to_regclass('public.match_confirmations') is not null
-  and to_regprocedure('public.findback_handover_match(text)') is not null;
+  and to_regprocedure('public.norfold_handover_match(text)') is not null;
 
 select 'CFU2 replacement keeps only authenticated RPC execution and no table writes' as probe
-where has_function_privilege('authenticated','public.findback_confirm_match(text)','execute')
-  and not has_function_privilege('anon','public.findback_confirm_match(text)','execute')
+where has_function_privilege('authenticated','public.norfold_confirm_match(text)','execute')
+  and not has_function_privilege('anon','public.norfold_confirm_match(text)','execute')
   and not has_table_privilege('authenticated','public.match_confirmations','insert')
   and not has_table_privilege('authenticated','public.match_confirmations','update');
 
@@ -34,7 +34,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000003',true);
 do $$
 begin
-  perform public.findback_confirm_match('cfu-pending');
+  perform public.norfold_confirm_match('cfu-pending');
   insert into cfu_guard values ('CFU3','accepted');
 exception when others then
   -- A foreign caller must learn nothing: the same generic unavailable answer
@@ -51,7 +51,7 @@ where (select outcome from cfu_guard where label='CFU3')='P0002'
 set local role anon;
 do $$
 begin
-  perform public.findback_confirm_match('cfu-pending');
+  perform public.norfold_confirm_match('cfu-pending');
   raise exception 'CFU4 anonymous execution unexpectedly succeeded' using errcode='XX000';
 exception when insufficient_privilege then null;
 end $$;
@@ -60,9 +60,9 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000001',true);
 select 'CFU5 first owner receives PARTIAL' as probe
-where public.findback_confirm_match('cfu-pending')='PARTIAL';
+where public.norfold_confirm_match('cfu-pending')='PARTIAL';
 select 'CFU6 a first-owner retry remains PARTIAL' as probe
-where public.findback_confirm_match('cfu-pending')='PARTIAL';
+where public.norfold_confirm_match('cfu-pending')='PARTIAL';
 reset role;
 select 'CFU7 one distinct confirmation cannot change either report' as probe
 where (select count(*) from public.match_confirmations where match_id='cfu-pending')=1
@@ -72,7 +72,7 @@ where (select count(*) from public.match_confirmations where match_id='cfu-pendi
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000002',true);
 select 'CFU8 the second distinct owner receives MATCHED' as probe
-where public.findback_confirm_match('cfu-pending')='MATCHED';
+where public.norfold_confirm_match('cfu-pending')='MATCHED';
 reset role;
 select 'CFU9 consent and both MATCHED states persist together, not RECOVERED' as probe
 where (select count(*) from public.match_confirmations where match_id='cfu-pending')=2

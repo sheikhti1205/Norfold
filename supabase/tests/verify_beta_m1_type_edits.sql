@@ -31,22 +31,22 @@ declare lane text; mid text;
 begin
   foreach lane in array array['pending','close','confirmed','recovered'] loop
     perform set_config('request.jwt.claim.sub','00000000-0000-4000-9861-000000000001',true);
-    mid:=public.findback_propose_match('m1e-'||lane||'-l','m1e-'||lane||'-f');
+    mid:=public.norfold_propose_match('m1e-'||lane||'-l','m1e-'||lane||'-f');
     perform set_config('m1e.'||lane,mid,true);
     if lane in ('confirmed','recovered') then
       perform set_config('request.jwt.claim.sub','00000000-0000-4000-9861-000000000002',true);
-      perform public.findback_confirm_match(mid);
+      perform public.norfold_confirm_match(mid);
     end if;
     if lane='recovered' then
-      perform public.findback_handover_match(mid);
+      perform public.norfold_handover_match(mid);
       perform set_config('request.jwt.claim.sub','00000000-0000-4000-9861-000000000001',true);
-      perform public.findback_handover_match(mid);
+      perform public.norfold_handover_match(mid);
     end if;
   end loop;
 end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9861-000000000001',true);
 select pg_temp.m1e_error('confirmed_rpc_type',
-  $$select public.findback_update_post_client('m1e-confirmed-l',p_type=>'FOUND')$$,
+  $$select public.norfold_update_post_client('m1e-confirmed-l',p_type=>'FOUND')$$,
   'Cancel the match before changing this report type');
 select pg_temp.m1e_error('confirmed_direct_type',
   $$update public.item_posts set type='FOUND' where id='m1e-confirmed-l'$$,
@@ -55,9 +55,9 @@ select pg_temp.m1e_error('recovered_direct_type',
   $$update public.item_posts set type='FOUND' where id='m1e-recovered-l'$$,
   'A recovered report cannot change type');
 -- Content-only corrections remain available without changing consent/type.
-select public.findback_update_post_client('m1e-confirmed-l',p_title=>'Blue wallet');
-select public.findback_update_post_client('m1e-pending-l',p_type=>'FOUND');
-select public.findback_change_post_status_client('m1e-close-l','CLOSED');
+select public.norfold_update_post_client('m1e-confirmed-l',p_title=>'Blue wallet');
+select public.norfold_update_post_client('m1e-pending-l',p_type=>'FOUND');
+select public.norfold_change_post_status_client('m1e-close-l','CLOSED');
 reset role;
 do $$
 declare lane text; failures text;

@@ -25,7 +25,7 @@ describe("Telegram RPCs", () => {
     await expect(getTelegramAccount()).resolves.toEqual({ linked: true, phone: "+880123456789", username: "reader" });
     rpc.mockResolvedValueOnce({ data: { state: "linked", phone: "+880123456789" }, error: null });
     await expect(getTelegramLinkState(token)).resolves.toEqual({ state: "linked", phone: "+880123456789" });
-    expect(rpc).toHaveBeenLastCalledWith("findback_telegram_link_state", { p_token: token });
+    expect(rpc).toHaveBeenLastCalledWith("norfold_telegram_link_state", { p_token: token });
     rpc.mockResolvedValueOnce({ data: { unlinked: true }, error: null });
     await expect(unlinkTelegram()).resolves.toBeUndefined();
   });

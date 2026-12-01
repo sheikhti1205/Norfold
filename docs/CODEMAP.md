@@ -172,7 +172,7 @@ can have separate owners. Search callers and migrations before changing one.
 
 - A device's local copy or a backup reference is not permission to fetch.
   `supabase/functions/chat-media/handler.ts` invokes
-  `findback_chat_media_target_client` before downloading an object.
+  `norfold_chat_media_target_client` before downloading an object.
 - Device admission and current server state matter to chat and backup;
   `20261104020000_norfold_backup_authority.sql` gates backup keys through
   device context, while `docs/CHAT_HISTORY_RECOVERY.md` describes history

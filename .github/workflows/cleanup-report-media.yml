@@ -4,7 +4,7 @@
 # orphaned bytes of deleted report photos. It claims a bounded batch from
 # `report_media_cleanup_queue` (lease/ack, see
 # supabase/migrations/20261102120000_p11_authority_closure.sql), removes each
-# object from the private `findback-report-media` bucket, acks only the
+# object from the private `norfold-report-media` bucket, acks only the
 # successes, and purges abandoned staging uploads older than the 24h grace.
 # Failures stay queued for the next stale-lease reclaim, so nothing is lost.
 #
@@ -31,7 +31,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: findback-cleanup-report-media
+  group: norfold-cleanup-report-media
   cancel-in-progress: false
 
 jobs:

@@ -12,7 +12,7 @@ select set_config('request.jwt.claim.sub','00000000-0000-4000-9704-000000000001'
 do $$
 begin
   begin
-    perform public.findback_telegram_create_link_token();
+    perform public.norfold_telegram_create_link_token();
     raise exception 'unverified email accepted';
   exception when sqlstate '28000' then null; end;
 end $$;
@@ -22,7 +22,7 @@ set local role authenticated;
 do $$
 declare result jsonb;
 begin
-  result := public.findback_telegram_create_link_token();
+  result := public.norfold_telegram_create_link_token();
   if result->>'token' !~ '^[0-9a-f]{32}$' then raise exception 'verified email token failed'; end if;
   perform set_config('test.claim_token', result->>'token', true);
   begin
@@ -31,12 +31,12 @@ begin
   exception when insufficient_privilege then null; end;
 end $$;
 set local role service_role;
-select public.findback_telegram_consume(current_setting('test.claim_token'), 970401);
+select public.norfold_telegram_consume(current_setting('test.claim_token'), 970401);
 do $$
 begin
-  if public.findback_telegram_set_phone(970401, '+123456789') <> '{"ok":true}'::jsonb then raise exception 'first claim failed'; end if;
+  if public.norfold_telegram_set_phone(970401, '+123456789') <> '{"ok":true}'::jsonb then raise exception 'first claim failed'; end if;
   for i in 1..4 loop
-    if public.findback_telegram_set_phone(970401, '+123456789') <> '{"ok":true}'::jsonb then raise exception 'reverification failed'; end if;
+    if public.norfold_telegram_set_phone(970401, '+123456789') <> '{"ok":true}'::jsonb then raise exception 'reverification failed'; end if;
   end loop;
 end $$;
 reset role;
@@ -46,15 +46,15 @@ begin
      or (select count(*) from public.phone_claim_events where phone = '+123456789' and action = 'CLAIM') <> 1 then raise exception 'reverification changed claim count'; end if;
 end $$;
 set local role service_role;
-select public.findback_telegram_set_phone(970401, '+123456780');
-select public.findback_telegram_set_phone(970401, '+123456781');
+select public.norfold_telegram_set_phone(970401, '+123456780');
+select public.norfold_telegram_set_phone(970401, '+123456781');
 do $$
 begin
   begin
-    perform public.findback_telegram_set_phone(970401, '+123456782');
+    perform public.norfold_telegram_set_phone(970401, '+123456782');
     raise exception 'fourth distinct claim accepted';
   exception when sqlstate '54000' then null; end;
-  if public.findback_telegram_set_phone(970401, '+123456781') <> '{"ok":true}'::jsonb then raise exception 'reverification blocked by account cap'; end if;
+  if public.norfold_telegram_set_phone(970401, '+123456781') <> '{"ok":true}'::jsonb then raise exception 'reverification blocked by account cap'; end if;
 end $$;
 reset role;
 do $$
@@ -65,7 +65,7 @@ begin
 end $$;
 insert into public.telegram_links(telegram_id,user_id) values (970402,'00000000-0000-4000-9704-000000000002');
 set local role service_role;
-select public.findback_telegram_set_phone(970402, '+123456781');
+select public.norfold_telegram_set_phone(970402, '+123456781');
 reset role;
 do $$
 begin
@@ -80,7 +80,7 @@ set local role service_role;
 do $$
 begin
   begin
-    perform public.findback_telegram_set_phone(970403, '+123456781');
+    perform public.norfold_telegram_set_phone(970403, '+123456781');
     raise exception 'supersede exceeded number limit';
   exception when sqlstate '54000' then
     if sqlerrm <> 'phone claim number limit' then raise; end if;
@@ -109,7 +109,7 @@ select set_config('request.jwt.claim.sub','00000000-0000-4000-9704-000000000002'
 do $$
 begin
   if (select count(*) from public.phone_claims) <> 1 then raise exception 'own claim invisible'; end if;
-  perform public.findback_telegram_unlink();
+  perform public.norfold_telegram_unlink();
   if exists (select 1 from public.phone_claims) then raise exception 'unlink retained claim'; end if;
 end $$;
 reset role;
@@ -120,27 +120,27 @@ select '+123456783', null, 'CLAIM' from generate_series(1,4);
 insert into public.phone_claim_events(phone,user_id,action)
 select '+123456783', null, 'RELEASE' from generate_series(1,5);
 set local role service_role;
-select public.findback_telegram_set_phone(970402, '+123456783');
-select public.findback_telegram_set_phone(970402, '+123456783');
-select public.findback_telegram_unlink_by_telegram(970402);
+select public.norfold_telegram_set_phone(970402, '+123456783');
+select public.norfold_telegram_set_phone(970402, '+123456783');
+select public.norfold_telegram_unlink_by_telegram(970402);
 reset role;
 do $$
 begin
   if exists (select 1 from public.phone_claims where phone = '+123456783') or not exists (select 1 from public.phone_claim_events where phone = '+123456783' and user_id = '00000000-0000-4000-9704-000000000002' and action = 'RELEASE') then raise exception 'bot unlink retained claim'; end if;
 end $$;
 set local role service_role;
-select public.findback_telegram_set_phone(970403, '+123456784');
+select public.norfold_telegram_set_phone(970403, '+123456784');
 reset role;
 insert into public.telegram_login_tokens(token,user_id,expires_at) values ('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','00000000-0000-4000-9704-000000000003',now() + interval '10 minutes');
 set local role service_role;
-select public.findback_telegram_consume('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 970404);
+select public.norfold_telegram_consume('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 970404);
 reset role;
 do $$
 begin
   if exists (select 1 from public.phone_claims where phone = '+123456784') or not exists (select 1 from public.phone_claim_events where phone = '+123456784' and action = 'RELEASE') then raise exception 'relink retained claim'; end if;
 end $$;
 set local role service_role;
-select public.findback_telegram_set_phone(970404, '+123456785');
+select public.norfold_telegram_set_phone(970404, '+123456785');
 reset role;
 delete from public.users where id = '00000000-0000-4000-9704-000000000003';
 do $$

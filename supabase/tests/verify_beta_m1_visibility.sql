@@ -23,12 +23,12 @@ begin
       execute 'set local role authenticated';
       perform set_config('request.jwt.claim.sub',case actor when a then b else a end,true);
       if phase<>'proposal' then
-       m:=public.findback_propose_match('m1visibility-l','m1visibility-f');
+       m:=public.norfold_propose_match('m1visibility-l','m1visibility-f');
        if phase='handover' then
         perform set_config('request.jwt.claim.sub',actor,true);
-        if public.findback_confirm_match(m)<>'MATCHED' then raise exception 'fixture confirm failed'; end if;
+        if public.norfold_confirm_match(m)<>'MATCHED' then raise exception 'fixture confirm failed'; end if;
         perform set_config('request.jwt.claim.sub',case actor when a then b else a end,true);
-        if public.findback_handover_match(m)<>'PARTIAL' then raise exception 'fixture partial handover failed'; end if;
+        if public.norfold_handover_match(m)<>'PARTIAL' then raise exception 'fixture partial handover failed'; end if;
        end if;
       end if;
       execute 'reset role';
@@ -36,9 +36,9 @@ begin
       execute 'set local role authenticated';
       perform set_config('request.jwt.claim.sub',actor,true);
       begin
-       if phase='proposal' then perform public.findback_propose_match('m1visibility-l','m1visibility-f');
-       elsif phase='confirm' then perform public.findback_confirm_match(m);
-       else perform public.findback_handover_match(m); end if;
+       if phase='proposal' then perform public.norfold_propose_match('m1visibility-l','m1visibility-f');
+       elsif phase='confirm' then perform public.norfold_confirm_match(m);
+       else perform public.norfold_handover_match(m); end if;
        errors:=array_append(errors,label||': accepted unpublished relationship');
       exception when others then
        if sqlstate<>'P0002' or sqlerrm<>'Match unavailable' then

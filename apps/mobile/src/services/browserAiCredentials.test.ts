@@ -196,7 +196,7 @@ describe("browser AI-024a slots: backward compat + five new providers", () => {
       provider: "openrouter",
     });
     // Exact legacy record key: previously saved OpenRouter keys stay readable.
-    expect(backend.keys()).toEqual(["findback.ai.openrouter.v1.alice"]);
+    expect(backend.keys()).toEqual(["norfold.ai.openrouter.v1.alice"]);
     const restarted = createBrowserAiCredentials(backend);
     await restarted.unlock("alice", K1_PHRASE, "openrouter");
     expect(await restarted.get("alice", "openrouter")).toBe(fakeKey("openrouter", "legacy1"));
@@ -213,7 +213,7 @@ describe("browser AI-024a slots: backward compat + five new providers", () => {
       });
     }
     expect(backend.keys().sort()).toEqual(
-      NEW_FIVE.map((provider) => `findback.ai.${provider}.v1.alice`).sort(),
+      NEW_FIVE.map((provider) => `norfold.ai.${provider}.v1.alice`).sort(),
     );
     // Cross-slot isolation: no slot leaks another slot's key.
     expect(await keys.get("alice", "mistral")).toBe(fakeKey("mistral", "new1"));

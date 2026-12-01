@@ -59,14 +59,14 @@ function functionBody(source, name) {
 
 /** The sentences the claim raises, in the order it raises them. */
 const claimSentences = [
-  ...functionBody(claimSql, "findback_bootstrap_admin").matchAll(
+  ...functionBody(claimSql, "norfold_bootstrap_admin").matchAll(
     /raise exception '([^']+)'/g,
   ),
 ].map((match) => match[1]);
 
 /** The sentences the eligibility read reports, in the order it reports them. */
 const statusSentences = [
-  ...functionBody(sql, "findback_bootstrap_claim_status").matchAll(
+  ...functionBody(sql, "norfold_bootstrap_claim_status").matchAll(
     /v_reason := '([^']+)'/g,
   ),
 ].map((match) => match[1]);
@@ -101,7 +101,7 @@ describe("the eligibility read is the claim's own answer", () => {
     );
     assert.notEqual(drifted, sql);
     assert.notDeepEqual(
-      [...functionBody(drifted, "findback_bootstrap_claim_status").matchAll(
+      [...functionBody(drifted, "norfold_bootstrap_claim_status").matchAll(
         /v_reason := '([^']+)'/g,
       )].map((match) => match[1]),
       claimSentences.filter((sentence) => sentence !== "Not authenticated"),
@@ -110,7 +110,7 @@ describe("the eligibility read is the claim's own answer", () => {
 });
 
 describe("the read answers only about the caller", () => {
-  const body = strip(functionBody(sql, "findback_bootstrap_claim_status"));
+  const body = strip(functionBody(sql, "norfold_bootstrap_claim_status"));
 
   it("projects exactly the four contract keys", () => {
     const keys = [...body.matchAll(/'([a-z_]+)',/g)].map((match) => match[1]);
@@ -167,13 +167,13 @@ describe("the object is a properly-posed definer function", () => {
     assert.match(sql, /set search_path = public, pg_temp/);
     assert.match(
       sql,
-      /revoke all on function public\.findback_bootstrap_claim_status\(\) from public, anon;/,
+      /revoke all on function public\.norfold_bootstrap_claim_status\(\) from public, anon;/,
     );
     assert.match(
       sql,
-      /grant execute on function public\.findback_bootstrap_claim_status\(\) to authenticated;/,
+      /grant execute on function public\.norfold_bootstrap_claim_status\(\) to authenticated;/,
     );
-    assert.match(sql, /comment on function public\.findback_bootstrap_claim_status\(\) is/);
+    assert.match(sql, /comment on function public\.norfold_bootstrap_claim_status\(\) is/);
   });
 
   it("is wrapped in one transaction", () => {
@@ -197,7 +197,7 @@ describe("the object is a properly-posed definer function", () => {
 
 describe("the client calls the read by its exact name", () => {
   it("uses the RPC name the migration creates", () => {
-    assert.match(service, /findback_bootstrap_claim_status/);
+    assert.match(service, /norfold_bootstrap_claim_status/);
   });
   it("binds the UI-safe refusal list to the claim's exact sentences", () => {
     const list = service.match(/const BOOTSTRAP_REFUSALS = \[([\s\S]*?)\];/);

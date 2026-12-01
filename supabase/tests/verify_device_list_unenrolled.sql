@@ -18,39 +18,39 @@ select set_config('request.jwt.claim.sub','00000000-0000-4000-9907-000000000001'
 select set_config('request.jwt.claims','{"session_id":"00000000-0000-4000-9907-000000000012"}',true);
 set local role authenticated;
 do $$ declare r jsonb; begin
- r:=public.findback_devices('LIST','{}');
+ r:=public.norfold_devices('LIST','{}');
  if jsonb_array_length(r)<>1 or r->0->>'name'<>'Other browser' or (r->0->>'current')::boolean
   or (select count(*) from jsonb_object_keys(r->0))<>5 then raise exception 'unenrolled list missing or private fields leaked'; end if;
- begin perform public.findback_devices('RENAME','{"deviceId":"00000000-0000-4000-9907-000000000101","name":"Unsafe"}');
+ begin perform public.norfold_devices('RENAME','{"deviceId":"00000000-0000-4000-9907-000000000101","name":"Unsafe"}');
   raise exception 'unenrolled mutation admitted'; exception when insufficient_privilege then null; end;
 end $$;
 select set_config('request.jwt.claims','{"session_id":"00000000-0000-4000-9907-000000000011"}',true);
 do $$ begin
- if not (public.findback_devices('LIST','{}')->0->>'current')::boolean then raise exception 'current device lost'; end if;
+ if not (public.norfold_devices('LIST','{}')->0->>'current')::boolean then raise exception 'current device lost'; end if;
 end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9907-000000000002',true);
 select set_config('request.jwt.claims','{"session_id":"00000000-0000-4000-9907-000000000021"}',true);
 do $$ begin
- if public.findback_devices('LIST','{}')<>'[]'::jsonb then raise exception 'other account devices leaked'; end if;
+ if public.norfold_devices('LIST','{}')<>'[]'::jsonb then raise exception 'other account devices leaked'; end if;
 end $$;
 -- Valid user but another account's session cannot read its roster.
 select set_config('request.jwt.claims','{"session_id":"00000000-0000-4000-9907-000000000011"}',true);
 do $$ begin
- begin perform public.findback_devices('LIST','{}'); raise exception 'wrong session admitted'; exception when insufficient_privilege then null; end;
+ begin perform public.norfold_devices('LIST','{}'); raise exception 'wrong session admitted'; exception when insufficient_privilege then null; end;
 end $$;
 reset role;
 update public.chat_device_sessions set revoked_at=now() where session_id='00000000-0000-4000-9907-000000000011';
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9907-000000000001',true);
 set local role authenticated;
 do $$ begin
- begin perform public.findback_devices('LIST','{}'); raise exception 'removed session resurrected'; exception when insufficient_privilege then null; end;
+ begin perform public.norfold_devices('LIST','{}'); raise exception 'removed session resurrected'; exception when insufficient_privilege then null; end;
 end $$;
 reset role;
 delete from auth.sessions where id='00000000-0000-4000-9907-000000000012';
 select set_config('request.jwt.claims','{"session_id":"00000000-0000-4000-9907-000000000012"}',true);
 set local role authenticated;
 do $$ begin
- begin perform public.findback_devices('LIST','{}'); raise exception 'ended session admitted'; exception when insufficient_privilege then null; end;
+ begin perform public.norfold_devices('LIST','{}'); raise exception 'ended session admitted'; exception when insufficient_privilege then null; end;
 end $$;
 reset role;
 select 'PASS device list: unenrolled visibility, current identity, scoped rows, mutation/revocation/session fences' as result;

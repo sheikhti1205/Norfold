@@ -106,7 +106,7 @@ v6 retains portable metadata in existing stores and refuses older v5 code that
 would not honor imported suppression.
 
 ```text
-{ format: "findback.chat.backup", version: 2, accountId, deviceId, exportedAt,
+{ format: "norfold.chat.backup", version: 2, accountId, deviceId, exportedAt,
   snapshot: { conversations, messages, tombstones, deletedForMe, clears }, digest }
 ```
 

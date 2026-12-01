@@ -23,14 +23,14 @@ declare lane integer; mid text; rid text;
 begin
   for lane in 1..10 loop
     perform set_config('request.jwt.claim.sub','00000000-0000-4000-9862-'||lpad((2*lane-1)::text,12,'0'),true);
-    mid:=public.findback_propose_match('m1d-'||lane||'-l','m1d-'||lane||'-f');
+    mid:=public.norfold_propose_match('m1d-'||lane||'-l','m1d-'||lane||'-f');
     perform set_config('m1d.match'||lane,mid,true);
     perform set_config('request.jwt.claim.sub','00000000-0000-4000-9862-'||lpad((2*lane)::text,12,'0'),true);
-    perform public.findback_confirm_match(mid);
+    perform public.norfold_confirm_match(mid);
     if lane in (3,4,7,8) then
-      perform public.findback_handover_match(mid);
+      perform public.norfold_handover_match(mid);
       perform set_config('request.jwt.claim.sub','00000000-0000-4000-9862-'||lpad((2*lane-1)::text,12,'0'),true);
-      perform public.findback_handover_match(mid);
+      perform public.norfold_handover_match(mid);
     end if;
   end loop;
 end $$;
@@ -41,9 +41,9 @@ do $$ declare lane integer; rid text; begin
     select id into rid from public.successful_returns where lost_post_id='m1d-'||lane||'-l';
     perform set_config('m1d.return'||lane,rid,true);
     perform set_config('request.jwt.claim.sub','00000000-0000-4000-9862-'||lpad((2*lane-1)::text,12,'0'),true);
-    perform public.findback_rate_return(rid,5);
+    perform public.norfold_rate_return(rid,5);
     perform set_config('request.jwt.claim.sub','00000000-0000-4000-9862-'||lpad((2*lane)::text,12,'0'),true);
-    perform public.findback_rate_return(rid,4);
+    perform public.norfold_rate_return(rid,4);
   end loop;
 end $$;
 
@@ -67,7 +67,7 @@ do $$ declare lane integer; side text; owner_num integer; begin
           insert into m1d_failures values('direct_delete_acl_'||lane,'client bypass remains granted');
       end;
     end if;
-    perform public.findback_delete_post_client('m1d-'||lane||'-'||side);
+    perform public.norfold_delete_post_client('m1d-'||lane||'-'||side);
   end loop;
 end $$;
 reset role;

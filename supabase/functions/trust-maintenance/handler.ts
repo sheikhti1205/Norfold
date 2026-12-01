@@ -4,8 +4,8 @@ import { rejectNonEmptyBody } from "../_shared/emptyPost.ts";
 type TrustDatabase = { public: {
   Tables: Record<string, never>; Views: Record<string, never>;
   Functions: {
-    findback_expire_stale_appeals: { Args: Record<string, never>; Returns: number };
-    findback_expire_report_evidence: { Args: { p_limit: number }; Returns: number };
+    norfold_expire_stale_appeals: { Args: Record<string, never>; Returns: number };
+    norfold_expire_report_evidence: { Args: { p_limit: number }; Returns: number };
   };
   Enums: Record<string, never>; CompositeTypes: Record<string, never>;
 } };
@@ -30,9 +30,9 @@ export function createTrustMaintenanceEndpoint(env?: Partial<SupabaseEnv>, trans
     const handler = withSupabase<TrustDatabase>({ auth: "secret", cors: false, env,
       errors: { detailed: false }, supabaseOptions: { global: { fetch: boundedFetch } },
     }, async (_req, ctx) => {
-      const appeals = await ctx.supabaseAdmin.rpc("findback_expire_stale_appeals", {}).abortSignal(signal);
+      const appeals = await ctx.supabaseAdmin.rpc("norfold_expire_stale_appeals", {}).abortSignal(signal);
       if (appeals.error || !Number.isInteger(appeals.data) || appeals.data! < 0 || appeals.data! > 100) return respond({ status: "retry" }, 503);
-      const evidence = await ctx.supabaseAdmin.rpc("findback_expire_report_evidence", { p_limit: 100 }).abortSignal(signal);
+      const evidence = await ctx.supabaseAdmin.rpc("norfold_expire_report_evidence", { p_limit: 100 }).abortSignal(signal);
       if (evidence.error || !Number.isInteger(evidence.data) || evidence.data! < 0 || evidence.data! > 100) return respond({ status: "retry" }, 503);
       return respond({ status: "ok", appealsExpired: appeals.data, evidenceErased: evidence.data }, 200);
     });

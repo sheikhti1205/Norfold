@@ -6,10 +6,10 @@ const env = { url: "https://project.example.invalid", secretKeys: { default: ["s
   publishableKeys: { default: "sb_publishable_unit_test_placeholder" }, jwks: { keys: [] } };
 const uuid = (n: number) => `00000000-0000-4000-9855-${String(n).padStart(12, "0")}`;
 const row = (n = 1) => ({
-  bucket_id: "findback-chat-media", media_id: uuid(n), generation: uuid(n + 10), object_key: `attachments/${uuid(n + 20)}`,
+  bucket_id: "norfold-chat-media", media_id: uuid(n), generation: uuid(n + 10), object_key: `attachments/${uuid(n + 20)}`,
 });
 const evidenceRow = () => ({
-  bucket_id: "findback-chat-moderation-evidence", media_id: uuid(40), generation: uuid(41), object_key: `evidence/${uuid(42)}`,
+  bucket_id: "norfold-chat-moderation-evidence", media_id: uuid(40), generation: uuid(41), object_key: `evidence/${uuid(42)}`,
 });
 
 function fixture(batches: unknown[][] = [[row()]]) {
@@ -18,15 +18,15 @@ function fixture(batches: unknown[][] = [[row()]]) {
   const transport: typeof fetch = async (input, init) => {
     const req = new Request(input, init); const path = new URL(req.url).pathname;
     paths.push(`${req.method} ${path}`); ok(req.signal instanceof AbortSignal); req.signal.throwIfAborted();
-    if (path.endsWith("/rpc/findback_chat_media_cleanup_candidates")) {
+    if (path.endsWith("/rpc/norfold_chat_media_cleanup_candidates")) {
       claims.push(await req.json() as { p_limit: number; p_after_bucket: string | null; p_after_key: string | null });
       const batch = batches.shift() ?? [];
       return Response.json(batch);
     }
-    if (path.endsWith("/rpc/findback_chat_media_cleanup_done")) {
+    if (path.endsWith("/rpc/norfold_chat_media_cleanup_done")) {
       confirmed.push(await req.json()); return Response.json(true);
     }
-    if (path.endsWith("/rpc/findback_chat_media_cleanup_recheck")) {
+    if (path.endsWith("/rpc/norfold_chat_media_cleanup_recheck")) {
       rechecked.push(await req.json()); return Response.json(true);
     }
     if (req.method === "DELETE") {
@@ -54,22 +54,22 @@ Deno.test("real SDK removes one object, verifies absence and acknowledges it", a
   equal(await res.json(), {
     status: "ok", claimed: 1, removed: 1, confirmed: 1, deferred: 0, requeued: 0, batches: 1, more: false,
   });
-  equal(f.confirmed, [{ p_bucket_id: "findback-chat-media", p_media_id: uuid(1),
+  equal(f.confirmed, [{ p_bucket_id: "norfold-chat-media", p_media_id: uuid(1),
     p_generation: uuid(11), p_object_key: `attachments/${uuid(21)}` }]);
   equal(f.paths, [
-    "POST /rest/v1/rpc/findback_chat_media_cleanup_candidates",
-    "DELETE /storage/v1/object/findback-chat-media",
-    `HEAD /storage/v1/object/findback-chat-media/attachments/${uuid(21)}`,
-    "POST /rest/v1/rpc/findback_chat_media_cleanup_done",
-    `HEAD /storage/v1/object/findback-chat-media/attachments/${uuid(21)}`,
-    "POST /rest/v1/rpc/findback_chat_media_cleanup_candidates",
+    "POST /rest/v1/rpc/norfold_chat_media_cleanup_candidates",
+    "DELETE /storage/v1/object/norfold-chat-media",
+    `HEAD /storage/v1/object/norfold-chat-media/attachments/${uuid(21)}`,
+    "POST /rest/v1/rpc/norfold_chat_media_cleanup_done",
+    `HEAD /storage/v1/object/norfold-chat-media/attachments/${uuid(21)}`,
+    "POST /rest/v1/rpc/norfold_chat_media_cleanup_candidates",
   ]);
   ok(!f.paths.some((p) => /list|signed|chat_media_cleanup_queue|reserve|commit/.test(p)));
   // The first claim carries no cursor; the follow-up claim continues after the
   // last key already handled, so an undeletable row cannot be re-claimed.
   equal(f.claims, [
     { p_limit: 25, p_after_bucket: null, p_after_key: null },
-    { p_limit: 25, p_after_bucket: "findback-chat-media", p_after_key: `attachments/${uuid(21)}` },
+    { p_limit: 25, p_after_bucket: "norfold-chat-media", p_after_key: `attachments/${uuid(21)}` },
   ]);
 });
 
@@ -78,7 +78,7 @@ Deno.test("a write that lands after acknowledgement re-arms the tombstone", asyn
   let acknowledged = false;
   const transport: typeof fetch = async (input, init) => {
     const req = new Request(input, init); const path = new URL(req.url).pathname;
-    if (path.endsWith("/rpc/findback_chat_media_cleanup_done")) {
+    if (path.endsWith("/rpc/norfold_chat_media_cleanup_done")) {
       acknowledged = true; return await f.transport(input, init);
     }
     if (req.method === "HEAD") {
@@ -126,7 +126,7 @@ Deno.test("method and body cannot turn the sweep into a caller-selected deletion
   const f = fixture(); const endpoint = createChatMediaCleanupEndpoint(env, f.transport);
   equal((await endpoint(new Request("https://edge.example.invalid"))).status, 405);
   equal((await endpoint(new Request("https://edge.example.invalid", { method: "POST",
-    headers: { apikey: env.secretKeys.default }, body: '{"bucket":"findback-chat-media"}' }))).status, 400);
+    headers: { apikey: env.secretKeys.default }, body: '{"bucket":"norfold-chat-media"}' }))).status, 400);
   equal(f.paths, []);
 });
 
@@ -182,7 +182,7 @@ Deno.test("overlapping sweep is rejected before claim and capacity reopens after
   const started = new Promise<void>((r) => { entered = r; });
   const hold = new Promise<void>((r) => { release = r; }); let claims = 0;
   const transport: typeof fetch = async (input, init) => {
-    if (new URL(new Request(input, init).url).pathname.endsWith("/rpc/findback_chat_media_cleanup_candidates")) {
+    if (new URL(new Request(input, init).url).pathname.endsWith("/rpc/norfold_chat_media_cleanup_candidates")) {
       claims += 1; if (claims === 1) { entered(); await hold; }
     }
     return await f.transport(input, init);
@@ -200,8 +200,8 @@ Deno.test("evidence candidates are swept from the evidence bucket only", async (
   const f = fixture([[evidenceRow()]]);
   const res = await createChatMediaCleanupEndpoint(env, f.transport)(request());
   equal(res.status, 200);
-  ok(f.paths.includes("DELETE /storage/v1/object/findback-chat-moderation-evidence"));
-  equal(f.confirmed, [{ p_bucket_id: "findback-chat-moderation-evidence", p_media_id: uuid(40),
+  ok(f.paths.includes("DELETE /storage/v1/object/norfold-chat-moderation-evidence"));
+  equal(f.confirmed, [{ p_bucket_id: "norfold-chat-moderation-evidence", p_media_id: uuid(40),
     p_generation: uuid(41), p_object_key: `evidence/${uuid(42)}` }]);
 });
 

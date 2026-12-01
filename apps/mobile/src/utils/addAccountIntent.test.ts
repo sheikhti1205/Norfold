@@ -25,7 +25,7 @@ describe("add-account intent", () => {
   });
 
   it("ignores malformed storage", () => {
-    sessionStorage.setItem("findback.addAccountIntent", "{not json");
+    sessionStorage.setItem("norfold.addAccountIntent", "{not json");
     expect(addAccountIntentAccount()).toBeNull();
   });
 });

@@ -24,7 +24,7 @@ source "$SCRIPT_DIR/common.sh"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 
 APK=""
-SERIAL="${ANDROID_SERIAL:-$FINDBACK_SERIAL}"
+SERIAL="${ANDROID_SERIAL:-$NORFOLD_SERIAL}"
 MODE="fresh"
 FORCE=""
 while (($#)); do
@@ -73,7 +73,7 @@ node "$SCRIPT_DIR/apk-provenance.mjs" --apk "$APK" --out "$EVDIR/provenance"
 "$SCRIPT_DIR/install.sh" "$MODE" --apk "$APK" --serial "$SERIAL" 2>&1 | tee "$EVDIR/install/install.log"
 
 harness_log "launching app for baseline captures…"
-adb shell monkey -p "$FINDBACK_PACKAGE" -c android.intent.category.LAUNCHER 1
+adb shell monkey -p "$NORFOLD_PACKAGE" -c android.intent.category.LAUNCHER 1
 sleep 8
 
 "$SCRIPT_DIR/capture.sh" screenshot --serial "$SERIAL" --out "$EVDIR/baseline" --name launch

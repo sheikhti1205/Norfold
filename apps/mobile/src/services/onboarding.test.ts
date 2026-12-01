@@ -34,7 +34,7 @@ afterEach(() => {
 
 describe("onboarding versioned state", () => {
   it("uses the versioned persistence key with version 2", () => {
-    expect(ONBOARDING_STORAGE_KEY).toBe("findback.onboarding.version");
+    expect(ONBOARDING_STORAGE_KEY).toBe("norfold.onboarding.version");
     expect(ONBOARDING_VERSION).toBe(2);
   });
 
@@ -106,7 +106,7 @@ describe("onboarding guards", () => {
     vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", "https://findbackapp.social");
     const id = "5b6f7c8d-1234-4abc-8def-123456789012";
     sessionStorage.setItem(
-      "findback.pendingReportLink",
+      "norfold.pendingReportLink",
       JSON.stringify({
         url: `https://findbackapp.social/r/${id}`,
         expiresAt: Date.now() + 60_000,

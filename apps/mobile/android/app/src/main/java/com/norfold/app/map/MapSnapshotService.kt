@@ -26,7 +26,7 @@ import org.maplibre.android.snapshotter.MapSnapshotter
 object MapSnapshotService {
 
     const val SNAPSHOT_TIMEOUT_MS = 20_000L
-    const val CACHE_SUBDIR = "findback-map-snapshots"
+    const val CACHE_SUBDIR = "norfold-map-snapshots"
     const val MIN_PIXEL_RATIO = 1.0f
     const val MAX_PIXEL_RATIO = 2.0f
 

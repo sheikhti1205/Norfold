@@ -8,7 +8,7 @@
  *   post-consent via the verified manager flow, exactly like `.litertlm`).
  * - NDK link engine per ABI (`libneedle.a` + `needle.h`) →
  *   `apps/mobile/android/app/src/main/cpp/third_party/needle/<abi>/`
- *   (gitignored build input for the `findback_needle` JNI bridge; the
+ *   (gitignored build input for the `norfold_needle` JNI bridge; the
  *   static archive links in, it never ships as an asset).
  *
  * DISABLED BY DEFAULT: exits 0 without downloading unless explicitly opted

@@ -32,7 +32,7 @@ const SCANNED = [
 
 /** Fixture root with real scanned files; tamper() rewrites one file. */
 function fixtureRoot(tamper) {
-  const dir = mkdtempSync(join(tmpdir(), "findback-parity-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-parity-"));
   try {
     for (const rel of SCANNED) {
       const dest = join(dir, rel);
@@ -61,7 +61,7 @@ test("fails closed on every tampered contract", () => {
       readFileSync(".github/workflows/ci.yml", "utf8").replaceAll("{12}$", "{7,40}$")),
       /ci\.yml.*\{7,40\}/],
     ["second namespace", (d) => writeFileSync(join(d, "scripts/check-sentry-config.mjs"),
-      `${readFileSync("scripts/check-sentry-config.mjs", "utf8")}\n// findback-web@1.0.0+790f45698fb4\n`),
+      `${readFileSync("scripts/check-sentry-config.mjs", "utf8")}\n// norfold-web@1.0.0+790f45698fb4\n`),
       /second release namespace/],
     ["missing upload dist", (d) => writeFileSync(join(d, ".github/workflows/web.yml"),
       readFileSync(".github/workflows/web.yml", "utf8").replace("--dist web-production", "--dist erased")),

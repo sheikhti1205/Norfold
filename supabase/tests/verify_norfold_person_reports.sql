@@ -36,16 +36,16 @@ do $$ begin
   ), 'captured evidence carries a voice duration';
   assert not has_function_privilege(
     'anon',
-    'public.findback_submit_person_report(text,text,text,text,text,text[],text[])',
+    'public.norfold_submit_person_report(text,text,text,text,text,text[],text[])',
     'execute'
   ), 'anon may not file a person report';
   assert has_function_privilege(
     'authenticated',
-    'public.findback_submit_person_report(text,text,text,text,text,text[],text[])',
+    'public.norfold_submit_person_report(text,text,text,text,text,text[],text[])',
     'execute'
   ), 'authenticated may file a person report';
   assert not has_function_privilege(
-    'anon', 'public.findback_moderation_queue_count()', 'execute'
+    'anon', 'public.norfold_moderation_queue_count()', 'execute'
   ), 'anon may not read the staff count';
 end $$;
 
@@ -131,7 +131,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-9911-000000000001
 set local role authenticated;
 
 do $$ declare v_id text; begin
-  v_id := public.findback_submit_person_report(
+  v_id := public.norfold_submit_person_report(
     '00000000-0000-4000-9911-000000000001',
     '00000000-0000-4000-9911-000000000002',
     '00000000-0000-4000-9911-000000000100',
@@ -151,7 +151,7 @@ end $$;
 -- A retry of the same open case is the same receipt, even with the same
 -- evidence: it creates no second report and consumes no second limit unit.
 do $$ declare v_id text; begin
-  v_id := public.findback_submit_person_report(
+  v_id := public.norfold_submit_person_report(
     '00000000-0000-4000-9911-000000000001',
     '00000000-0000-4000-9911-000000000002',
     '00000000-0000-4000-9911-000000000100',
@@ -165,7 +165,7 @@ end $$;
 -- Every refusal below is neutral and stores nothing.
 do $$ begin
   begin
-    perform public.findback_submit_person_report(
+    perform public.norfold_submit_person_report(
       '00000000-0000-4000-9911-000000000001',
       '00000000-0000-4000-9911-000000000002',
       '00000000-0000-4000-9911-000000000100', 'OTHER', null,
@@ -175,7 +175,7 @@ do $$ begin
   exception when sqlstate 'P0002' then null; end;
 
   begin
-    perform public.findback_submit_person_report(
+    perform public.norfold_submit_person_report(
       '00000000-0000-4000-9911-000000000001',
       '00000000-0000-4000-9911-000000000002',
       '00000000-0000-4000-9911-000000000100', 'OTHER', null,
@@ -185,7 +185,7 @@ do $$ begin
   exception when sqlstate 'P0002' then null; end;
 
   begin
-    perform public.findback_submit_person_report(
+    perform public.norfold_submit_person_report(
       '00000000-0000-4000-9911-000000000001',
       '00000000-0000-4000-9911-000000000002',
       '00000000-0000-4000-9911-000000000101', 'OTHER', null,
@@ -195,7 +195,7 @@ do $$ begin
   exception when sqlstate 'P0002' then null; end;
 
   begin
-    perform public.findback_submit_person_report(
+    perform public.norfold_submit_person_report(
       '00000000-0000-4000-9911-000000000001',
       '00000000-0000-4000-9911-000000000002',
       null, 'OTHER', null,
@@ -205,7 +205,7 @@ do $$ begin
   exception when sqlstate 'P0002' then null; end;
 
   begin
-    perform public.findback_submit_person_report(
+    perform public.norfold_submit_person_report(
       '00000000-0000-4000-9911-000000000001',
       '00000000-0000-4000-9911-000000000001',
       null, 'OTHER', null, '{}'::text[], '{}'::text[]);
@@ -213,7 +213,7 @@ do $$ begin
   exception when sqlstate 'P0002' then null; end;
 
   begin
-    perform public.findback_submit_person_report(
+    perform public.norfold_submit_person_report(
       '00000000-0000-4000-9911-000000000001',
       '00000000-0000-4000-9911-000000000002',
       '00000000-0000-4000-9911-000000000100', 'OTHER', null,
@@ -224,7 +224,7 @@ do $$ begin
   exception when sqlstate '22023' then null; end;
 
   begin
-    perform public.findback_submit_person_report(
+    perform public.norfold_submit_person_report(
       '00000000-0000-4000-9911-000000000001',
       '00000000-0000-4000-9911-000000000002',
       '00000000-0000-4000-9911-000000000100', 'OTHER', null,
@@ -276,7 +276,7 @@ update public.content_reports
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-9911-000000000001', true);
 set local role authenticated;
 do $$ declare v_id text; begin
-  v_id := public.findback_submit_person_report(
+  v_id := public.norfold_submit_person_report(
     '00000000-0000-4000-9911-000000000001',
     '00000000-0000-4000-9911-000000000002',
     '00000000-0000-4000-9911-000000000100',
@@ -292,10 +292,10 @@ reset role;
 -- The service worker claims each captured copy; the manifest carries duration
 -- and never a storage key to a client.
 do $$ declare v_job jsonb; begin
-  v_job := public.findback_claim_chat_media_evidence_job();
+  v_job := public.norfold_claim_chat_media_evidence_job();
   assert v_job->>'mime' = 'image/jpeg', 'the first captured copy is the photo';
   assert v_job->>'sourceObjectKey' = 'chat/person-report-image', 'the worker may read the private source key';
-  v_job := public.findback_claim_chat_media_evidence_job();
+  v_job := public.norfold_claim_chat_media_evidence_job();
   assert v_job->>'mime' = 'audio/webm', 'the second captured copy is the voice note';
   assert (v_job->>'durationMs')::integer = 4200, 'the evidence work carries the voice duration';
 end $$;
@@ -307,12 +307,12 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-9911-000000000004
 set local role authenticated;
 
 do $$ declare v_count integer; v_queue integer; v_target jsonb; begin
-  v_count := public.findback_moderation_queue_count();
-  select count(*) into v_queue from public.findback_moderation_queue(100);
+  v_count := public.norfold_moderation_queue_count();
+  select count(*) into v_queue from public.norfold_moderation_queue(100);
   assert v_count = v_queue, 'the badge counts exactly the grouped cases the queue shows';
   assert v_count >= 1, 'the staff count sees the open person case';
 
-  v_target := public.findback_moderation_target(
+  v_target := public.norfold_moderation_target(
     'USER', '00000000-0000-4000-9911-000000000002'
   );
   assert (v_target->>'target_exists')::boolean, 'the person exists';
@@ -328,7 +328,7 @@ do $$ declare v_count integer; v_queue integer; v_target jsonb; begin
     or (v_target->'reports'->1->'media'->0->>'duration_ms') = '4200',
     'the manifest carries a voice duration when the copy is audio';
   assert not (v_target::text like '%objectKey%'), 'the case never exposes a storage key';
-  assert not (v_target::text like '%findback-chat-media%'), 'the case never exposes a bucket';
+  assert not (v_target::text like '%norfold-chat-media%'), 'the case never exposes a bucket';
   assert not (v_target::text like '%chat/person-report-%'), 'the case never exposes a private path';
 end $$;
 

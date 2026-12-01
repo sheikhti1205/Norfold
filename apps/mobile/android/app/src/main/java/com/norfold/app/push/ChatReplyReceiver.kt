@@ -93,7 +93,7 @@ class ChatReplyReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_REPLY = "com.norfold.app.push.ACTION_CHAT_REPLY"
-        const val KEY_REPLY_TEXT = "findback_chat_reply_text"
+        const val KEY_REPLY_TEXT = "norfold_chat_reply_text"
         const val EXTRA_REPLY_TOKEN = "chatReplyToken"
         const val EXTRA_NOTIFICATION_ID = "chatNotificationId"
         const val EXTRA_CONVERSATION_ID = "chatConversationId"

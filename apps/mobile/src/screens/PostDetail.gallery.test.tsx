@@ -166,7 +166,7 @@ describe("PostDetail photo gallery (G17)", () => {
   });
 
   it("opens only the tapped comment's photos, not the report or another reply", async () => {
-    const url = (name: string) => `https://example.supabase.co/storage/v1/object/public/findback-comment-media/owner/${name}.jpg`;
+    const url = (name: string) => `https://example.supabase.co/storage/v1/object/public/norfold-comment-media/owner/${name}.jpg`;
     postsMock.fetchPost.mockResolvedValue({ ...basePost, attachments: [attachment("report", 1)] });
     postsMock.fetchComments.mockResolvedValue([
       { id: "c1", postId: "p1", parentId: null, author: { id: "u3", username: "river" }, body: `Photo clues\n![front](${url("front")})\n![back](${url("back")})`, createdAt: "2026-09-01T00:00:00Z" },
@@ -182,7 +182,7 @@ describe("PostDetail photo gallery (G17)", () => {
   });
 
   it("keeps attachment identity with duplicate photo URLs and excludes video from inspection", async () => {
-    const base = "https://example.supabase.co/storage/v1/object/public/findback-comment-media/owner/";
+    const base = "https://example.supabase.co/storage/v1/object/public/norfold-comment-media/owner/";
     postsMock.fetchPost.mockResolvedValue(basePost);
     postsMock.fetchComments.mockResolvedValue([{ id: "duplicate", postId: "p1", parentId: null, author: { id: "u3", username: "river" },
       body: `![photo](${base}same.jpg)\n[video](${base}clip.mp4)\n![photo](${base}same.jpg)`, createdAt: "2026-09-01T00:00:00Z" }]);

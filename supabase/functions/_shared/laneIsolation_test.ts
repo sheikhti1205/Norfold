@@ -9,10 +9,10 @@ import { assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.
 import { boundedLaneError, degradedLanes, isolateLane, redactSecrets } from "./laneIsolation.ts";
 
 Deno.test("a lane throw becomes a bounded failure value", async () => {
-  const outcome = await isolateLane("chat", () => Promise.reject(new Error("findback_claim_chat_external_wakes unavailable")));
+  const outcome = await isolateLane("chat", () => Promise.reject(new Error("norfold_claim_chat_external_wakes unavailable")));
   assertEquals(outcome.ok, false);
   if (!outcome.ok) {
-    assertEquals(outcome.error, "findback_claim_chat_external_wakes unavailable");
+    assertEquals(outcome.error, "norfold_claim_chat_external_wakes unavailable");
   }
   assertEquals(degradedLanes(["chat", outcome]), ["chat"]);
 });

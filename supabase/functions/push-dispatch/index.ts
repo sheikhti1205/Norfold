@@ -8,12 +8,12 @@
  * `INVALID_ARGUMENT`) are pruned so they are never retried.
  *
  * Invocation is server-to-server only: callers present
- * `x-findback-dispatch-secret` matching the `PUSH_DISPATCH_SECRET` function
+ * `x-norfold-dispatch-secret` matching the `PUSH_DISPATCH_SECRET` function
  * secret. The service-role key is read from the runtime environment
  * (`SUPABASE_SERVICE_ROLE_KEY`) and never leaves this function.
  *
  * Required function environment (set with `supabase secrets set`):
- * - `FIREBASE_SERVICE_ACCOUNT_JSON` — dedicated `findback-push` sender.
+ * - `FIREBASE_SERVICE_ACCOUNT_JSON` — dedicated `norfold-push` sender.
  * - `FCM_PROJECT_ID`, `PUBLIC_SHARE_ORIGIN`, `PUSH_DISPATCH_SECRET`.
  * - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` — injected by the runtime.
  * - `WEB_PUSH_PUBLIC_KEY` / `WEB_PUSH_PRIVATE_KEY` / `WEB_PUSH_SUBJECT` —
@@ -354,7 +354,7 @@ async function dispatchChatWakes(
   webPush: WebPushConfig | null,
 ) {
   const fcm = await drainChatWakes(admin, projectId, senderJson, async (limit) => {
-    const { data, error } = await admin.rpc("findback_claim_chat_external_wakes", { p_limit: limit });
+    const { data, error } = await admin.rpc("norfold_claim_chat_external_wakes", { p_limit: limit });
     if (error || !Array.isArray(data)) throw new Error("Chat wake claim unavailable");
     return data as ChatClaim[];
   }, BATCH_LIMIT);
@@ -402,12 +402,12 @@ async function dispatchReportLane(
   // recipient/subject, never a caller-supplied actor. An unknown answer is not
   // permission and must remain retryable, not become a terminal disposition.
   const allowed = async (id: string): Promise<boolean> => {
-    const { data, error } = await admin.rpc("findback_notification_delivery_allowed", { p_notification_id: id });
+    const { data, error } = await admin.rpc("norfold_notification_delivery_allowed", { p_notification_id: id });
     if (error || typeof data !== "boolean") throw new Error("Delivery eligibility unavailable");
     return data;
   };
   const deviceAllowed = async (user: string, token: string): Promise<boolean> => {
-    const { data, error } = await admin.rpc("findback_device_push_allowed", { p_user: user, p_token: token });
+    const { data, error } = await admin.rpc("norfold_device_push_allowed", { p_user: user, p_token: token });
     if (error || typeof data !== "boolean") throw new Error("Device eligibility unavailable");
     return data;
   };
@@ -551,7 +551,7 @@ async function dispatchReportLane(
       else groups.set(detail, [id]);
     }
     for (const [detail, ids] of groups) {
-      const { data } = await admin.rpc("findback_record_push_failure", {
+      const { data } = await admin.rpc("norfold_record_push_failure", {
         p_ids: ids,
         p_error: detail,
         p_max_attempts: MAX_PUSH_ATTEMPTS,
@@ -582,7 +582,7 @@ export default {
   async fetch(req: Request): Promise<Response> {
     const secret = Deno.env.get("PUSH_DISPATCH_SECRET");
     if (!secret?.trim()) return configurationFailure(["PUSH_DISPATCH_SECRET"]);
-    if (!isAuthorized(req.headers.get("x-findback-dispatch-secret"), secret)) {
+    if (!isAuthorized(req.headers.get("x-norfold-dispatch-secret"), secret)) {
       return Response.json({ error: "unauthorized" }, { status: 401 });
     }
     if (req.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });

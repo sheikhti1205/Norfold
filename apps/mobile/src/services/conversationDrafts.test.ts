@@ -197,7 +197,7 @@ describe("conversation drafts", () => {
     writeConversationDraft("account-a", "chat-1", "A text");
     writeConversationDraft("account-b", "chat-2", "B text");
     pageHide();
-    sessionStorage.setItem("findback.authReturnTo", "{}");
+    sessionStorage.setItem("norfold.authReturnTo", "{}");
     expect(sessionStorage.getItem(storageKey("account-a"))).not.toBeNull();
     expect(sessionStorage.getItem(storageKey("account-b"))).not.toBeNull();
 
@@ -205,8 +205,8 @@ describe("conversation drafts", () => {
 
     expect(sessionStorage.getItem(storageKey("account-a"))).toBeNull();
     expect(sessionStorage.getItem(storageKey("account-b"))).toBeNull();
-    expect(sessionStorage.getItem("findback.authReturnTo")).toBe("{}");
-    sessionStorage.removeItem("findback.authReturnTo");
+    expect(sessionStorage.getItem("norfold.authReturnTo")).toBe("{}");
+    sessionStorage.removeItem("norfold.authReturnTo");
   });
 
   it("coalesces keystrokes and persists them on pagehide without waiting", () => {

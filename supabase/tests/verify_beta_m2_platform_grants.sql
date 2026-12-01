@@ -1,20 +1,20 @@
 -- Disposable-local only: verify actual observed hosted default ACL semantics.
 begin;
-create table public.findback_beta_m2_grant_probe(id bigint);
-create sequence public.findback_beta_m2_sequence_probe;
+create table public.norfold_beta_m2_grant_probe(id bigint);
+create sequence public.norfold_beta_m2_sequence_probe;
 do $$
 declare actor text;
 begin
   foreach actor in array array['anon','authenticated','service_role'] loop
-    if not has_table_privilege(actor,'public.findback_beta_m2_grant_probe','SELECT')
-      or not has_table_privilege(actor,'public.findback_beta_m2_grant_probe','INSERT')
-      or not has_table_privilege(actor,'public.findback_beta_m2_grant_probe','UPDATE')
-      or not has_table_privilege(actor,'public.findback_beta_m2_grant_probe','DELETE') then
+    if not has_table_privilege(actor,'public.norfold_beta_m2_grant_probe','SELECT')
+      or not has_table_privilege(actor,'public.norfold_beta_m2_grant_probe','INSERT')
+      or not has_table_privilege(actor,'public.norfold_beta_m2_grant_probe','UPDATE')
+      or not has_table_privilege(actor,'public.norfold_beta_m2_grant_probe','DELETE') then
       raise exception 'Hosted default table grants not represented for %',actor;
     end if;
-    if not has_sequence_privilege(actor,'public.findback_beta_m2_sequence_probe','USAGE')
-      or not has_sequence_privilege(actor,'public.findback_beta_m2_sequence_probe','SELECT')
-      or not has_sequence_privilege(actor,'public.findback_beta_m2_sequence_probe','UPDATE') then
+    if not has_sequence_privilege(actor,'public.norfold_beta_m2_sequence_probe','USAGE')
+      or not has_sequence_privilege(actor,'public.norfold_beta_m2_sequence_probe','SELECT')
+      or not has_sequence_privilege(actor,'public.norfold_beta_m2_sequence_probe','UPDATE') then
       raise exception 'Hosted default sequence grants not represented for %',actor;
     end if;
   end loop;

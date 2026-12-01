@@ -16,7 +16,7 @@ export type ExpressionRecent =
   | { type: "emoji"; key: string; emoji: string }
   | { type: "klipy"; key: string; item: Omit<KlipyItem, "raw"> };
 
-export const EXPRESSION_RECENTS_KEY = "findback.expression_recents";
+export const EXPRESSION_RECENTS_KEY = "norfold.expression_recents";
 export const EXPRESSION_RECENTS_LIMIT = 16;
 
 function store(): Storage | null {

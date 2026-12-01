@@ -56,13 +56,13 @@ function readRow(row: Record<string, unknown> | undefined): AccountContactRules 
 }
 
 export async function fetchContactRules(): Promise<AccountContactRules> {
-  const { data, error } = await getSupabase().rpc("findback_get_contact_rules", {});
+  const { data, error } = await getSupabase().rpc("norfold_get_contact_rules", {});
   if (error) throw new ApiError(error.message, 400, error.code);
   return readRow(((data ?? []) as Record<string, unknown>[])[0]);
 }
 
 export async function saveContactRules(next: AccountContactRules): Promise<AccountContactRules> {
-  const { data, error } = await getSupabase().rpc("findback_set_contact_rules", {
+  const { data, error } = await getSupabase().rpc("norfold_set_contact_rules", {
     p_message_from: next.messageFrom,
     p_connect_from: next.connectFrom,
     p_show_contact: next.showContact,

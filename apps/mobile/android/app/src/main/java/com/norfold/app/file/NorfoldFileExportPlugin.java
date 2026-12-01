@@ -61,7 +61,7 @@ import javax.net.ssl.SSLException;
  * bridge.
  *
  * <p>Inputs are untrusted. {@code url} must be a short-lived signed URL for
- * exactly {@code findback-chat-files/files/<uuid>/<uuid>/<uuid>-name} on the
+ * exactly {@code norfold-chat-files/files/<uuid>/<uuid>/<uuid>-name} on the
  * compiled Supabase origin ({@code BuildConfig.CHAT_FILE_STORAGE_ORIGIN});
  * {@code name}/{@code mime}/{@code byteSize} are re-validated here. The
  * network copy is a plain GET with redirects disabled, no cookies, no bearer
@@ -96,8 +96,8 @@ public final class NorfoldFileExportPlugin extends Plugin {
     private static final long STORAGE_HEADROOM_BYTES = 1024L * 1024L;
     private static final int MAX_CONSECUTIVE_ZERO_READS = 32;
 
-    private static final String CACHE_STAGING_DIR = "findback-file-export";
-    private static final String CACHE_VIEW_DIR = "findback-chat-view";
+    private static final String CACHE_STAGING_DIR = "norfold-file-export";
+    private static final String CACHE_VIEW_DIR = "norfold-chat-view";
     private static final String FILE_PROVIDER_SUFFIX = ".fileprovider";
     private static final long STALE_STAGING_MS = 60L * 60L * 1000L;
 
@@ -157,7 +157,7 @@ public final class NorfoldFileExportPlugin extends Plugin {
         worker = Executors.newSingleThreadExecutor(new ThreadFactory() {
             @Override
             public Thread newThread(Runnable runnable) {
-                Thread thread = new Thread(runnable, "findback-file-export");
+                Thread thread = new Thread(runnable, "norfold-file-export");
                 thread.setDaemon(true);
                 return thread;
             }

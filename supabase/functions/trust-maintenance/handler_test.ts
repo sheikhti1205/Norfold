@@ -14,8 +14,8 @@ function fixture(appeals: unknown = 2, evidence: unknown = 3) {
     const req = new Request(input, init); req.signal.throwIfAborted();
     const path = new URL(req.url).pathname;
     paths.push(path); bodies.push(await req.json());
-    if (path.endsWith("/rpc/findback_expire_stale_appeals")) return Response.json(appeals);
-    if (path.endsWith("/rpc/findback_expire_report_evidence")) return Response.json(evidence);
+    if (path.endsWith("/rpc/norfold_expire_stale_appeals")) return Response.json(appeals);
+    if (path.endsWith("/rpc/norfold_expire_report_evidence")) return Response.json(evidence);
     throw new Error("Unexpected SDK operation");
   };
   return { paths, bodies, transport };
@@ -23,7 +23,7 @@ function fixture(appeals: unknown = 2, evidence: unknown = 3) {
 Deno.test("real SDK runs only canonical expiry boundaries with fixed bounds", async () => {
   const f = fixture(); const res = await createTrustMaintenanceEndpoint(env, f.transport)(request());
   equal(res.status, 200); equal(await res.json(), { status: "ok", appealsExpired: 2, evidenceErased: 3 });
-  equal(f.paths, ["/rest/v1/rpc/findback_expire_stale_appeals", "/rest/v1/rpc/findback_expire_report_evidence"]);
+  equal(f.paths, ["/rest/v1/rpc/norfold_expire_stale_appeals", "/rest/v1/rpc/norfold_expire_report_evidence"]);
   equal(f.bodies, [{}, { p_limit: 100 }]);
   equal(res.headers.get("cache-control"), "no-store");
 });

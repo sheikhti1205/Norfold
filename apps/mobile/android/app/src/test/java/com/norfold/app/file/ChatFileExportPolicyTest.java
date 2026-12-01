@@ -36,13 +36,13 @@ public class ChatFileExportPolicyTest {
     private static final String TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjE3MDAwMDAwMDB9.c2lnbmF0dXJl";
 
     private static String signedUrl(String nameSegment) {
-        return "https://" + ORIGIN + "/storage/v1/object/sign/findback-chat-files/files/"
+        return "https://" + ORIGIN + "/storage/v1/object/sign/norfold-chat-files/files/"
             + UPLOADER + "/" + CONVERSATION + "/" + FILE_ID + "-" + nameSegment
             + "?token=" + TOKEN;
     }
 
     private static String withToken(String token) {
-        return "https://" + ORIGIN + "/storage/v1/object/sign/findback-chat-files/files/"
+        return "https://" + ORIGIN + "/storage/v1/object/sign/norfold-chat-files/files/"
             + UPLOADER + "/" + CONVERSATION + "/" + FILE_ID + "-Report.pdf?token=" + token;
     }
 
@@ -109,7 +109,7 @@ public class ChatFileExportPolicyTest {
         assertFalse(ChatFileExportPolicy.isAllowedSignedUrl(
             base.replace("/sign/", "/public/"), ORIGIN));
         assertFalse(ChatFileExportPolicy.isAllowedSignedUrl(
-            base.replace("findback-chat-files", "avatars"), ORIGIN));
+            base.replace("norfold-chat-files", "avatars"), ORIGIN));
         assertFalse(ChatFileExportPolicy.isAllowedSignedUrl(
             base.replace("/object/sign/", "/object/sign/nested/"), ORIGIN));
         assertFalse(ChatFileExportPolicy.isAllowedSignedUrl(
@@ -154,13 +154,13 @@ public class ChatFileExportPolicyTest {
             signedUrl("a%2.pdf"), ORIGIN));
         // empty file name after the uuid prefix
         assertFalse(ChatFileExportPolicy.isAllowedSignedUrl(
-            "https://" + ORIGIN + "/storage/v1/object/sign/findback-chat-files/files/"
+            "https://" + ORIGIN + "/storage/v1/object/sign/norfold-chat-files/files/"
                 + UPLOADER + "/" + CONVERSATION + "/" + FILE_ID + "-?token=" + TOKEN,
             ORIGIN));
     }
 
     private static String baseWithUploader(String segment) {
-        return "https://" + ORIGIN + "/storage/v1/object/sign/findback-chat-files/files/"
+        return "https://" + ORIGIN + "/storage/v1/object/sign/norfold-chat-files/files/"
             + segment + "/" + CONVERSATION + "/" + FILE_ID + "-Report.pdf?token=" + TOKEN;
     }
 

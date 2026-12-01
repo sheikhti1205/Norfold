@@ -28,10 +28,10 @@ describe("push devices and preferences migration", () => {
   it("scopes every client RPC to auth.uid and never trusts a caller user id", () => {
     const text = sql();
     for (const fn of [
-      "findback_register_device_token_client",
-      "findback_unregister_device_token_client",
-      "findback_get_notification_preferences_client",
-      "findback_set_notification_preferences_client",
+      "norfold_register_device_token_client",
+      "norfold_unregister_device_token_client",
+      "norfold_get_notification_preferences_client",
+      "norfold_set_notification_preferences_client",
     ]) {
       expect(text).toMatch(new RegExp(`function public\\.${fn}`, "i"));
     }
@@ -41,8 +41,8 @@ describe("push devices and preferences migration", () => {
 
   it("grants execute only to authenticated", () => {
     const text = sql();
-    expect(text).toMatch(/grant execute on function public\.findback_register_device_token_client\(text, text\) to authenticated/i);
-    expect(text).toMatch(/grant execute on function public\.findback_get_notification_preferences_client\(\) to authenticated/i);
-    expect(text).toMatch(/revoke all on function public\.findback_set_notification_preferences_client\([^)]*\) from public, anon/i);
+    expect(text).toMatch(/grant execute on function public\.norfold_register_device_token_client\(text, text\) to authenticated/i);
+    expect(text).toMatch(/grant execute on function public\.norfold_get_notification_preferences_client\(\) to authenticated/i);
+    expect(text).toMatch(/revoke all on function public\.norfold_set_notification_preferences_client\([^)]*\) from public, anon/i);
   });
 });

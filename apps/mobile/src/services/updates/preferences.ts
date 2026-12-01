@@ -16,9 +16,9 @@
  * Unreadable storage is treated as "no preference saved" — never as consent.
  */
 
-export const UPDATE_PREFS_STORAGE_KEY = "findback.updates.preferences.v1";
-export const UPDATE_DISMISSED_STORAGE_KEY = "findback.updates.dismissed.v1";
-export const UPDATE_SEEN_STORAGE_KEY = "findback.updates.seen.v1";
+export const UPDATE_PREFS_STORAGE_KEY = "norfold.updates.preferences.v1";
+export const UPDATE_DISMISSED_STORAGE_KEY = "norfold.updates.dismissed.v1";
+export const UPDATE_SEEN_STORAGE_KEY = "norfold.updates.seen.v1";
 
 export interface UpdatePreferences {
   readonly popupEnabled: boolean;

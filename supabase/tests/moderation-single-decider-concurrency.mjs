@@ -32,15 +32,15 @@
  * acceptance evidence.
  *
  * Run:
- *   FINDBACK_TEST_PG_PACKAGE=/abs/path/to/pg \
+ *   NORFOLD_TEST_PG_PACKAGE=/abs/path/to/pg \
  *   PGPORT=<port> PGPASSWORD=... PGDATABASE=postgres PGUSER=postgres \
  *     node supabase/tests/moderation-single-decider-concurrency.mjs
  */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
-const require = createRequire(process.env.FINDBACK_TEST_PG_PACKAGE ?? import.meta.url);
-const { Client } = require(process.env.FINDBACK_TEST_PG_PACKAGE ?? "pg");
+const require = createRequire(process.env.NORFOLD_TEST_PG_PACKAGE ?? import.meta.url);
+const { Client } = require(process.env.NORFOLD_TEST_PG_PACKAGE ?? "pg");
 
 const connection = () => new Client({
   host: "127.0.0.1",
@@ -154,17 +154,17 @@ try {
   stage = "scenario 1";
   await a.query("begin");
   await asUser(a, reporter,
-    "select public.findback_submit_report('POST', $1, 'HARASSMENT', 'First')", [postOne]);
+    "select public.norfold_submit_report('POST', $1, 'HARASSMENT', 'First')", [postOne]);
   await a.query("select pg_backend_pid() as pid");
 
   await asUser(a, moderatorA,
-    "select public.findback_apply_moderation('POST', $1, 'HIDE', 'HARASSMENT', 'A decides', null, null)", [postOne]);
+    "select public.norfold_apply_moderation('POST', $1, 'HIDE', 'HARASSMENT', 'A decides', null, null)", [postOne]);
   passed += 1; // A holds the lock inside an open transaction.
 
   const pidB = await b.query("select pg_backend_pid() as pid");
   await refuseAfterLock(
     admin, a, b, pidB.rows[0].pid,
-    "select public.findback_apply_moderation('POST', $1, 'HIDE', 'SPAM_OR_DUPLICATE', 'B decides', null, null)",
+    "select public.norfold_apply_moderation('POST', $1, 'HIDE', 'SPAM_OR_DUPLICATE', 'B decides', null, null)",
     [postOne]);
 
   const decision = await admin.query(
@@ -199,18 +199,18 @@ try {
   await a.query("begin");
   stage = "scenario 2 report";
   await asUser(a, reporterTwo,
-    "select public.findback_submit_report('COMMENT', $1, 'INAPPROPRIATE_CONTENT', 'The comment')", [commentTwo]);
+    "select public.norfold_submit_report('COMMENT', $1, 'INAPPROPRIATE_CONTENT', 'The comment')", [commentTwo]);
   stage = "scenario 2 decision";
 
   await asUser(a, moderatorA,
-    "select public.findback_apply_moderation('COMMENT', $1, 'HIDE', 'INAPPROPRIATE_CONTENT', 'A decides the comment', null, null)", [commentTwo]);
+    "select public.norfold_apply_moderation('COMMENT', $1, 'HIDE', 'INAPPROPRIATE_CONTENT', 'A decides the comment', null, null)", [commentTwo]);
   passed += 1;
 
   stage = "scenario 2 race";
   const pidB2 = await b.query("select pg_backend_pid() as pid");
   await refuseAfterLock(
     admin, a, b, pidB2.rows[0].pid,
-    "select public.findback_apply_moderation('POST', $1, 'HIDE', 'INAPPROPRIATE_CONTENT', 'B decides the post', null, null)",
+    "select public.norfold_apply_moderation('POST', $1, 'HIDE', 'INAPPROPRIATE_CONTENT', 'B decides the post', null, null)",
     [postTwo]);
 
   stage = "scenario 2 assertions";
@@ -249,14 +249,14 @@ try {
   await a.query("begin");
   stage = "scenario 3 A decision";
   await asUser(a, moderatorA,
-    "select public.findback_apply_moderation('POST', $1, 'HIDE', 'HARASSMENT', 'A decides before the report', null, null)", [postThree]);
+    "select public.norfold_apply_moderation('POST', $1, 'HIDE', 'HARASSMENT', 'A decides before the report', null, null)", [postThree]);
 
   stage = "scenario 3 late report";
   await b.query("begin");
   const lateReport = await asUser(b, reporterThree,
-    "select public.findback_submit_report('POST', $1, 'SPAM_OR_DUPLICATE', 'Arrived during the decision')", [postThree]);
+    "select public.norfold_submit_report('POST', $1, 'SPAM_OR_DUPLICATE', 'Arrived during the decision')", [postThree]);
   await b.query("commit");
-  const lateReportId = lateReport.rows[0].findback_submit_report;
+  const lateReportId = lateReport.rows[0].norfold_submit_report;
 
   stage = "scenario 3 commit A";
   await a.query("commit");
@@ -272,7 +272,7 @@ try {
   stage = "scenario 3 B reopens";
   await b.query("begin");
   await asUser(b, moderatorB,
-    "select public.findback_apply_moderation('POST', $1, 'PUBLISH', 'SPAM_OR_DUPLICATE', 'B decides the new case', null, null)", [postThree]);
+    "select public.norfold_apply_moderation('POST', $1, 'PUBLISH', 'SPAM_OR_DUPLICATE', 'B decides the new case', null, null)", [postThree]);
   await b.query("commit");
   passed += 1;
 

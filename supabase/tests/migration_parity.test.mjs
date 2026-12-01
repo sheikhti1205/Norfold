@@ -76,10 +76,10 @@ describe("spec-25 phone cooldown (full machine)", () => {
   });
 
   it("hardening parses eligible_at safely (corrupt value reads eligible, never 500)", () => {
-    assert.ok(hard().includes("findback_safe_eligible_at"), "safe-parse helper");
+    assert.ok(hard().includes("norfold_safe_eligible_at"), "safe-parse helper");
     assert.ok(hard().includes("exception when others"), "catches every cast failure");
-    assert.match(hard(), /phone_change_eligibility[\s\S]*findback_safe_eligible_at/, "eligibility uses helper");
-    assert.match(hard(), /request_phone_change[\s\S]*findback_safe_eligible_at/, "gate uses helper");
+    assert.match(hard(), /phone_change_eligibility[\s\S]*norfold_safe_eligible_at/, "eligibility uses helper");
+    assert.match(hard(), /request_phone_change[\s\S]*norfold_safe_eligible_at/, "gate uses helper");
     const code = hard().replace(/--[^\n]*/g, "");
     const casts = (code.match(/::timestamptz/g) ?? []).length;
     assert.equal(casts, 1, `only the guarded helper casts (found ${casts})`);
@@ -96,7 +96,7 @@ describe("spec-25 phone cooldown (full machine)", () => {
       assert.ok(sql.includes("revoke execute on function public.request_phone_change(text) from anon"));
       assert.ok(sql.includes("grant execute on function public.phone_change_eligibility() to authenticated"));
     }
-    assert.ok(hard().includes("revoke all on function public.findback_safe_eligible_at(text)"));
+    assert.ok(hard().includes("revoke all on function public.norfold_safe_eligible_at(text)"));
   });
 });
 
@@ -136,11 +136,11 @@ describe("spec-26 comment attachments (parity)", () => {
     assert.ok(sql().includes("order by a.display_order asc, a.created_at asc, a.id asc"), "deterministic order");
     assert.ok(!sql().includes("'storage_path', a.storage_path"), "no storage_path leak");
     assert.ok(!sql().includes("'user_id', a.user_id"), "no user_id leak");
-    assert.ok(sql().includes("grant execute on function public.findback_list_comments_client(text) to authenticated"));
+    assert.ok(sql().includes("grant execute on function public.norfold_list_comments_client(text) to authenticated"));
   });
 
   it("atomic create RPC validates staged descriptors and persists nothing on reject", () => {
-    assert.ok(sql().includes("findback_add_comment_with_attachments"), "atomic RPC");
+    assert.ok(sql().includes("norfold_add_comment_with_attachments"), "atomic RPC");
     assert.ok(sql().includes("At most 4 attachments"), "4-descriptor cap");
     assert.ok(sql().includes("foreign storage key"), "foreign staged key reject");
     assert.ok(sql().includes("attachment needs an https url"), "arbitrary URL reject");
@@ -192,7 +192,7 @@ describe("delete-account namespace registry + pagination", () => {
   const src = () => read(join(ROOT, "functions", "delete-account", "index.ts"));
 
   it("registry covers report photos, avatars, comment media", () => {
-    assert.ok(src().includes("findback-comment-media"), "comment namespace registered");
+    assert.ok(src().includes("norfold-comment-media"), "comment namespace registered");
     assert.ok(src().includes("avatars/${uid}/"), "avatar prefix registered");
     assert.ok(src().includes("COVERAGE RULE"), "bucket/prefix coverage rule documented in-file");
   });
@@ -209,14 +209,14 @@ describe("FBX-022 server mirror: avatar URL host bind (20261012030000)", () => {
   it("exact host+path predicate exists with locked grants", () => {
     assert.ok(sql().includes("is_own_avatar_public_url"), "predicate");
     assert.ok(sql().includes("^[a-z0-9-]+\\.supabase\\.co$"), "single-label host bind");
-    assert.ok(sql().includes("/storage/v1/object/public/findback-images/avatars/"), "exact path prefix");
+    assert.ok(sql().includes("/storage/v1/object/public/norfold-images/avatars/"), "exact path prefix");
     assert.ok(sql().includes("grant execute on function public.is_own_avatar_public_url(text, text) to authenticated"), "grants");
   });
 
   it("both avatar RPCs re-replaced through the predicate (no marker-substring check left)", () => {
     assert.ok(sql().includes("create or replace function public.update_my_avatar("), "legacy RPC re-replaced");
     assert.ok(sql().includes("create or replace function public.update_my_avatar_by_key("), "key RPC re-replaced");
-    assert.ok(!sql().includes("position('/findback-images/'"), "old marker check gone");
+    assert.ok(!sql().includes("position('/norfold-images/'"), "old marker check gone");
     assert.ok(!sql().includes("position(v_marker in v_avatar)"), "old marker check gone (legacy)");
   });
 });
@@ -279,7 +279,7 @@ describe("comment-media cleanup lease/ack redesign (20261013020000)", () => {
     assert.ok(consumer().includes("claim_comment_media_cleanup"), "consumer claims");
     assert.ok(consumer().includes("ack_comment_media_cleanup"), "consumer acks");
     assert.ok(consumer().includes("CLEANUP_BUCKET"), "bucket constant");
-    assert.ok(consumer().includes("findback-comment-media"), "sweeps the comment-media bucket");
+    assert.ok(consumer().includes("norfold-comment-media"), "sweeps the comment-media bucket");
     assert.ok(consumer().includes("remove([key])"), "per-key remove (bad-key isolation)");
     assert.ok(/withSupabase(?:<[^>]+>)?\(\s*\{\s*auth:\s*["']secret["']/.test(consumer()), "canonical secret-only HTTP gate");
     assert.ok(!consumer().includes("getUser"), "never resolves a user session (internal only)");
@@ -315,9 +315,9 @@ describe("account-deletion storage fence (20261014010000)", () => {
 
   it("enforces at the privileged final-write boundary, not only via RLS", () => {
     const text = code();
-    assert.ok(text.includes("create trigger findback_guard_storage_account_write"), "trigger created");
+    assert.ok(text.includes("create trigger norfold_guard_storage_account_write"), "trigger created");
     assert.ok(/before insert or update on storage\.objects/.test(text), "fires on storage.objects insert/update");
-    assert.ok(/for each row execute function public\.findback_guard_storage_account_write/.test(text), "row-level");
+    assert.ok(/for each row execute function public\.norfold_guard_storage_account_write/.test(text), "row-level");
     assert.ok(!/tgisinternal/.test(text), "sanity: no internal-trigger trickery");
     assert.ok(text.includes("raise exception 'account deletion prevents storage writes'"), "refuses fenced writes");
     assert.ok(text.includes("raise exception 'account required for storage write'"), "fail-closed on unknown owner");
@@ -337,12 +337,12 @@ describe("account-deletion storage fence (20261014010000)", () => {
 
   it("owner mapping matches delete-account OWNED_STORAGE_NAMESPACES", () => {
     const text = code();
-    assert.ok(text.includes("'findback-images'") && text.includes("'findback-comment-media'"), "both buckets mapped");
+    assert.ok(text.includes("'norfold-images'") && text.includes("'norfold-comment-media'"), "both buckets mapped");
     assert.ok(text.includes("'avatars'"), "avatar prefix handled distinctly");
     for (const ns of ["${uid}/", "avatars/${uid}/"]) {
       assert.ok(consumer().includes(ns), `consumer registers ${ns}`);
     }
-    assert.ok(consumer().includes("findback-comment-media"), "consumer registers comment media");
+    assert.ok(consumer().includes("norfold-comment-media"), "consumer registers comment media");
   });
 
   it("fence survives the cascade and stays client-denied", () => {
@@ -373,7 +373,7 @@ describe("account-deletion storage fence (20261014010000)", () => {
 
   it("delete-account calls the fence BEFORE it sweeps storage", () => {
     const src = consumer();
-    assert.ok(src.includes("findback_begin_account_deletion"), "calls the fence RPC");
+    assert.ok(src.includes("norfold_begin_account_deletion"), "calls the fence RPC");
     const fence = src.indexOf("beginDeletion(uid)");
     const sweep = src.indexOf("purgeUserData(clients, uid)");
     assert.ok(fence > 0 && sweep > fence, "fence is acquired before the sweep");
@@ -697,7 +697,7 @@ describe("CREATE OR REPLACE signature-drift guard", () => {
 //     Postgres never revoked would drop a real reader out of the walk in
 //     silence, R3 C2). The second invariant above is what actually catches it.
 //
-// A `findback_*_client` function that is SECURITY DEFINER runs as its owner and
+// A `norfold_*_client` function that is SECURITY DEFINER runs as its owner and
 // needs no grant, so it is skipped - but the set is pinned by name below, so a
 // reader turning definer (a security-model change) fails this file instead of
 // quietly leaving the check.
@@ -709,7 +709,7 @@ const CLIENT_READ_MEDIA_TABLES = ["uploads", "attachments"];
  * (ACL-closure review A2/A4).
  *
  * The reader walk used to select functions by NAME (`_client` suffix). That is a
- * convention, not a fact: `findback_create_post_client_multi` is a shipped
+ * convention, not a fact: `norfold_create_post_client_multi` is a shipped
  * publish RPC the walk could not see, and an ungranted read added to its body
  * left the gate green while the same read added to a `_client` reader failed it.
  * Reachability is now modelled the way Postgres decides it:
@@ -738,133 +738,133 @@ const CLIENT_EXECUTE_ROLES = ["public", "authenticated"];
 // The two app-rating additions are verified against their migration, not the catalog.
 const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "complete_social_profile",
-  "findback_accept_role_offer",
-  "findback_ack_chat_media_delivery",
-  "findback_add_comment_client",
-  "findback_add_comment_with_attachments",
-  "findback_admit_public_action",
-  "findback_app_rating_context",
-  "findback_apply_moderation",
-  "findback_audit_log",
-  "findback_backup_key",
-  "findback_block_user",
-  "findback_bootstrap_admin",
-  "findback_bootstrap_claim_status",
-  "findback_can",
-  "findback_can_read_comment",
-  "findback_can_read_comment_object",
-  "findback_can_read_post",
-  "findback_can_read_report_object",
-  "findback_can_upload_comment_object",
-  "findback_cancel_match",
-  "findback_change_post_status_client",
-  "findback_chat_ack_conversation",
-  "findback_chat_exchange",
-  "findback_chat_file_budget_ok",
-  "findback_chat_file_participant",
-  "findback_chat_history_authority",
-  "findback_chat_media_target_client",
-  "findback_chat_receipt_observe",
-  "findback_chat_receipt_view",
-  "findback_chat_set_muted",
-  "findback_chat_set_pin",
-  "findback_confirm_match",
-  "findback_create_post_client",
-  "findback_create_post_client_multi",
-  "findback_delete_comment_client",
-  "findback_delete_notifications_client",
-  "findback_delete_post_client",
-  "findback_device_admission",
-  "findback_device_enrollment_challenge",
-  "findback_device_enrollment_proof",
-  "findback_devices",
-  "findback_discard_comment_media",
-  "findback_discard_staged_upload",
-  "findback_feed_reaction_state_client",
-  "findback_fetch_chat_media_delivery",
-  "findback_get_contact_rules",
-  "findback_get_notification_preferences_client",
-  "findback_handover_match",
-  "findback_has_role",
-  "findback_history_peer",
-  "findback_is_blocked_with_me",
-  "findback_list_comments_client",
-  "findback_list_notifications_client",
-  "findback_list_saved_posts_client",
-  "findback_mark_notifications_read_client",
-  "findback_mark_notifications_unread_client",
-  "findback_mark_recovered",
-  "findback_match_candidates_client",
-  "findback_match_candidates_v2",
-  "findback_moderation_queue",
-  "findback_moderation_queue_count",
-  "findback_moderation_target",
-  "findback_my_appeal_subjects",
-  "findback_my_appeals",
-  "findback_my_blocks",
-  "findback_my_matches",
-  "findback_my_moderation_outcomes",
-  "findback_my_post_moderation",
-  "findback_my_recoveries",
-  "findback_my_reports",
-  "findback_my_role",
-  "findback_my_role_offer",
-  "findback_notification_count_client",
-  "findback_peer_history_authority",
-  "findback_peer_signal",
-  "findback_post_is_match_linked",
-  "findback_post_limit",
-  "findback_post_social_state_client",
-  "findback_propose_match",
-  "findback_public_connection_count_client",
-  "findback_query_posts_client",
-  "findback_query_posts_nearby_client",
-  "findback_rate_app_client",
-  "findback_rate_return",
-  "findback_react_client",
-  "findback_react_comment_client",
-  "findback_record_report_view",
-  "findback_register_device_token_client",
-  "findback_register_web_push_subscription_client",
-  "findback_report_sharing",
-  "findback_reputation_tier",
-  "findback_reserve_chat_media",
-  "findback_reserve_comment_media",
-  "findback_resolve_appeal",
-  "findback_restore_notifications_client",
-  "findback_return_ratings",
-  "findback_review_feedback",
-  "findback_role_assignments",
-  "findback_role_grant",
-  "findback_role_invitations",
-  "findback_role_revoke",
-  "findback_role_set_capabilities",
-  "findback_save_post_client",
-  "findback_search_people",
-  "findback_search_profiles_client",
-  "findback_set_contact_rules",
-  "findback_set_notification_preferences_client",
-  "findback_shared_report_preview",
-  "findback_staff_appeal",
-  "findback_staff_appeals",
-  "findback_staff_feedback",
-  "findback_staff_feedback_detail",
-  "findback_stage_upload",
-  "findback_standing",
-  "findback_submit_appeal",
-  "findback_submit_feedback",
-  "findback_submit_message_report",
-  "findback_submit_person_report",
-  "findback_submit_report",
-  "findback_telegram_account_state",
-  "findback_telegram_create_link_token",
-  "findback_telegram_link_state",
-  "findback_telegram_unlink",
-  "findback_unblock_user",
-  "findback_unregister_device_token_client",
-  "findback_unregister_web_push_subscription_client",
-  "findback_unsave_post_client",
-  "findback_update_post_client",
+  "norfold_accept_role_offer",
+  "norfold_ack_chat_media_delivery",
+  "norfold_add_comment_client",
+  "norfold_add_comment_with_attachments",
+  "norfold_admit_public_action",
+  "norfold_app_rating_context",
+  "norfold_apply_moderation",
+  "norfold_audit_log",
+  "norfold_backup_key",
+  "norfold_block_user",
+  "norfold_bootstrap_admin",
+  "norfold_bootstrap_claim_status",
+  "norfold_can",
+  "norfold_can_read_comment",
+  "norfold_can_read_comment_object",
+  "norfold_can_read_post",
+  "norfold_can_read_report_object",
+  "norfold_can_upload_comment_object",
+  "norfold_cancel_match",
+  "norfold_change_post_status_client",
+  "norfold_chat_ack_conversation",
+  "norfold_chat_exchange",
+  "norfold_chat_file_budget_ok",
+  "norfold_chat_file_participant",
+  "norfold_chat_history_authority",
+  "norfold_chat_media_target_client",
+  "norfold_chat_receipt_observe",
+  "norfold_chat_receipt_view",
+  "norfold_chat_set_muted",
+  "norfold_chat_set_pin",
+  "norfold_confirm_match",
+  "norfold_create_post_client",
+  "norfold_create_post_client_multi",
+  "norfold_delete_comment_client",
+  "norfold_delete_notifications_client",
+  "norfold_delete_post_client",
+  "norfold_device_admission",
+  "norfold_device_enrollment_challenge",
+  "norfold_device_enrollment_proof",
+  "norfold_devices",
+  "norfold_discard_comment_media",
+  "norfold_discard_staged_upload",
+  "norfold_feed_reaction_state_client",
+  "norfold_fetch_chat_media_delivery",
+  "norfold_get_contact_rules",
+  "norfold_get_notification_preferences_client",
+  "norfold_handover_match",
+  "norfold_has_role",
+  "norfold_history_peer",
+  "norfold_is_blocked_with_me",
+  "norfold_list_comments_client",
+  "norfold_list_notifications_client",
+  "norfold_list_saved_posts_client",
+  "norfold_mark_notifications_read_client",
+  "norfold_mark_notifications_unread_client",
+  "norfold_mark_recovered",
+  "norfold_match_candidates_client",
+  "norfold_match_candidates_v2",
+  "norfold_moderation_queue",
+  "norfold_moderation_queue_count",
+  "norfold_moderation_target",
+  "norfold_my_appeal_subjects",
+  "norfold_my_appeals",
+  "norfold_my_blocks",
+  "norfold_my_matches",
+  "norfold_my_moderation_outcomes",
+  "norfold_my_post_moderation",
+  "norfold_my_recoveries",
+  "norfold_my_reports",
+  "norfold_my_role",
+  "norfold_my_role_offer",
+  "norfold_notification_count_client",
+  "norfold_peer_history_authority",
+  "norfold_peer_signal",
+  "norfold_post_is_match_linked",
+  "norfold_post_limit",
+  "norfold_post_social_state_client",
+  "norfold_propose_match",
+  "norfold_public_connection_count_client",
+  "norfold_query_posts_client",
+  "norfold_query_posts_nearby_client",
+  "norfold_rate_app_client",
+  "norfold_rate_return",
+  "norfold_react_client",
+  "norfold_react_comment_client",
+  "norfold_record_report_view",
+  "norfold_register_device_token_client",
+  "norfold_register_web_push_subscription_client",
+  "norfold_report_sharing",
+  "norfold_reputation_tier",
+  "norfold_reserve_chat_media",
+  "norfold_reserve_comment_media",
+  "norfold_resolve_appeal",
+  "norfold_restore_notifications_client",
+  "norfold_return_ratings",
+  "norfold_review_feedback",
+  "norfold_role_assignments",
+  "norfold_role_grant",
+  "norfold_role_invitations",
+  "norfold_role_revoke",
+  "norfold_role_set_capabilities",
+  "norfold_save_post_client",
+  "norfold_search_people",
+  "norfold_search_profiles_client",
+  "norfold_set_contact_rules",
+  "norfold_set_notification_preferences_client",
+  "norfold_shared_report_preview",
+  "norfold_staff_appeal",
+  "norfold_staff_appeals",
+  "norfold_staff_feedback",
+  "norfold_staff_feedback_detail",
+  "norfold_stage_upload",
+  "norfold_standing",
+  "norfold_submit_appeal",
+  "norfold_submit_feedback",
+  "norfold_submit_message_report",
+  "norfold_submit_person_report",
+  "norfold_submit_report",
+  "norfold_telegram_account_state",
+  "norfold_telegram_create_link_token",
+  "norfold_telegram_link_state",
+  "norfold_telegram_unlink",
+  "norfold_unblock_user",
+  "norfold_unregister_device_token_client",
+  "norfold_unregister_web_push_subscription_client",
+  "norfold_unsave_post_client",
+  "norfold_update_post_client",
   "has_account_password",
   "is_username_available",
   "phone_change_eligibility",
@@ -1148,7 +1148,7 @@ function* deviceAdmissionEvents(statement) {
     yield { kind: "rename", name, key, nextName: legacy, nextKey };
     yield { kind: "revoke", name: legacy, argList: types, roles: ["public", "anon", "authenticated", "service_role"] };
     yield { kind: "create", name, key,
-      statement: `create function public.${name}(${params}) returns ${result} language plpgsql volatile security definer set search_path=public,pg_temp as $body$ begin perform public.findback_device_admission(${device}); return public.${legacy}(${args}); end $body$` };
+      statement: `create function public.${name}(${params}) returns ${result} language plpgsql volatile security definer set search_path=public,pg_temp as $body$ begin perform public.norfold_device_admission(${device}); return public.${legacy}(${args}); end $body$` };
     yield { kind: "revoke", name, argList: types, roles: ["public", "anon", "authenticated", "service_role"] };
     yield { kind: "grant", name, argList: types, roles: ["authenticated"] };
   }
@@ -1660,8 +1660,8 @@ function clientReachableFunctions(functions, execute) {
  *   holding one) is read as a statement, because a text scan cannot tell a `do`
  *   block from a string. Dynamic SQL belongs to the not-modelled class above;
  *   ACL-closure review R4 D2.
- * - a quoted identifier is matched case-insensitively, so `"FINDBACK_X"(text)`
- *   folds onto `findback_x(text)` and could replace its body. Nothing in this
+ * - a quoted identifier is matched case-insensitively, so `"NORFOLD_X"(text)`
+ *   folds onto `norfold_x(text)` and could replace its body. Nothing in this
  *   chain quotes an identifier's case for a function; D3.
  * - the two invariants below quantify over every declaration and every EXECUTE
  *   statement the DDL PATTERNS MATCH. A spelling the patterns cannot capture at
@@ -1981,7 +1981,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       assert.equal(after.get(e.nextKey)?.body, before.get(e.key)?.body, e.nextKey);
       assert.ok(before.get(e.key), e.key);
       assert.equal(after.get(e.key)?.definer, true);
-      assert.match(after.get(e.key)?.body, /perform public\.findback_device_admission\(/);
+      assert.match(after.get(e.key)?.body, /perform public\.norfold_device_admission\(/);
       assert.match(after.get(e.key)?.body, new RegExp(`return public\\.${e.nextName}\\(`));
       assert.deepEqual(acl.get(e.nextKey), { public: false, authenticated: false, anon: false, service_role: false });
       assert.deepEqual(acl.get(e.key), { public: false, authenticated: true, anon: false, service_role: false });
@@ -1994,9 +1994,9 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       .find(s => s.includes("legacy:=f.name"));
     assert.ok(block);
     for (const mutant of [
-      block.replace("perform public.findback_device_admission(%s);", "perform 1;"),
+      block.replace("perform public.norfold_device_admission(%s);", "perform 1;"),
       block.replace("to authenticated", "to anon"),
-      block.replace("'findback_chat_exchange'", "'findback_unreviewed_exchange'"),
+      block.replace("'norfold_chat_exchange'", "'norfold_unreviewed_exchange'"),
     ]) {
       assert.notEqual(mutant, block);
       assert.throws(() => readExecuteModel([{ file: "mutant.sql", sql: `${mutant};` }]), /Unmodelled dynamic function ACL/);
@@ -2047,7 +2047,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_publish_client() returns void language plpgsql security invoker as $$ begin select * into v_upload from public.uploads where id = 'x'; end; $$;",
+        sql: "create or replace function public.norfold_publish_client() returns void language plpgsql security invoker as $$ begin select * into v_upload from public.uploads where id = 'x'; end; $$;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(buggy), [{ table: "uploads", missing: ["width"] }]);
@@ -2063,7 +2063,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_list_comments_client(p text) returns void language sql stable security invoker as $$ select c.id, c.body, c.depth from public.comments c where c.id = p; $$;",
+        sql: "create or replace function public.norfold_list_comments_client(p text) returns void language sql stable security invoker as $$ select c.id, c.body, c.depth from public.comments c where c.id = p; $$;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(aliased), [{ table: "comments", missing: ["depth"] }]);
@@ -2077,7 +2077,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_publish_client() returns void language sql security definer set search_path = public, pg_temp as $$ select id, width from public.uploads; $$;",
+        sql: "create or replace function public.norfold_publish_client() returns void language sql security definer set search_path = public, pg_temp as $$ select id, width from public.uploads; $$;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(definer), []);
@@ -2091,7 +2091,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_cleanup_tick() returns void language sql security invoker as $$ select width from public.uploads; $$; revoke all on function public.findback_cleanup_tick() from public, anon, authenticated;",
+        sql: "create or replace function public.norfold_cleanup_tick() returns void language sql security invoker as $$ select width from public.uploads; $$; revoke all on function public.norfold_cleanup_tick() from public, anon, authenticated;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(internal), []);
@@ -2108,7 +2108,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_create_post_client_multi() returns void language plpgsql security invoker as $$ begin if exists (select 1 from public.reactions rx where rx.created_at = now()) then null; end if; end; $$; grant execute on function public.findback_create_post_client_multi() to authenticated;",
+        sql: "create or replace function public.norfold_create_post_client_multi() returns void language plpgsql security invoker as $$ begin if exists (select 1 from public.reactions rx where rx.created_at = now()) then null; end if; end; $$; grant execute on function public.norfold_create_post_client_multi() to authenticated;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(unmarked), [{ table: "reactions", missing: ["created_at"] }]);
@@ -2124,7 +2124,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_scan_tick() returns void language sql security invoker as $$ select width from public.uploads; $$;",
+        sql: "create or replace function public.norfold_scan_tick() returns void language sql security invoker as $$ select width from public.uploads; $$;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(implicit), [{ table: "uploads", missing: ["width"] }]);
@@ -2138,7 +2138,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_feed_client() returns void language sql security invoker as $$ select p.* from public.item_posts p; $$;",
+        sql: "create or replace function public.norfold_feed_client() returns void language sql security invoker as $$ select p.* from public.item_posts p; $$;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(star), [{ table: "item_posts", missing: ["title"] }]);
@@ -2152,11 +2152,11 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_reply_client() returns void language sql security invoker as $$ select depth from public.comments where id = 'x'; $$;",
+        sql: "create or replace function public.norfold_reply_client() returns void language sql security invoker as $$ select depth from public.comments where id = 'x'; $$;",
       },
       {
         file: "c.sql",
-        sql: "create or replace function public.findback_depth_client() returns void language sql security invoker as $$ select public.comments.depth from public.comments; $$;",
+        sql: "create or replace function public.norfold_depth_client() returns void language sql security invoker as $$ select public.comments.depth from public.comments; $$;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(shapes), [{ table: "comments", missing: ["depth"] }]);
@@ -2170,7 +2170,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_join_client() returns void language sql security invoker as $$ select c.id, u.email from public.comments c, public.users u where u.id = c.id; $$;",
+        sql: "create or replace function public.norfold_join_client() returns void language sql security invoker as $$ select c.id, u.email from public.comments c, public.users u where u.id = c.id; $$;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(joined), [{ table: "users", missing: ["email"] }]);
@@ -2184,7 +2184,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_publish_client() returns void language plpgsql security invoker as $$ declare v_id text; begin insert into public.item_posts (id, title) values (v_id, 'x') returning title into v_id; update public.item_posts set status = 'y' where title = v_id; end; $$;",
+        sql: "create or replace function public.norfold_publish_client() returns void language plpgsql security invoker as $$ declare v_id text; begin insert into public.item_posts (id, title) values (v_id, 'x') returning title into v_id; update public.item_posts set status = 'y' where title = v_id; end; $$;",
       },
     ];
     // `title` is read (RETURNING, then WHERE); `status` is only written.
@@ -2199,7 +2199,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_noisy_client() returns void language plpgsql security invoker as $$ begin raise notice 'from public.reactions r where r.created_at is not null'; /* select created_at from public.reactions */ end; $$;",
+        sql: "create or replace function public.norfold_noisy_client() returns void language plpgsql security invoker as $$ begin raise notice 'from public.reactions r where r.created_at is not null'; /* select created_at from public.reactions */ end; $$;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(noisy), []);
@@ -2213,7 +2213,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_pair_client() returns void language sql security invoker as $$ select c.depth from public.comments c where exists (select 1 from public.reactions c where c.id is not null); $$;",
+        sql: "create or replace function public.norfold_pair_client() returns void language sql security invoker as $$ select c.depth from public.comments c where exists (select 1 from public.reactions c where c.id is not null); $$;",
       },
     ];
     // `c.depth` is the outer comments scope; the inner `c` is reactions and only
@@ -2245,7 +2245,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "CREATE OR REPLACE FUNCTION public.findback_tagged_client() RETURNS void LANGUAGE sql SECURITY INVOKER AS $BODY$ select width from public.uploads; $BODY$;",
+        sql: "CREATE OR REPLACE FUNCTION public.norfold_tagged_client() RETURNS void LANGUAGE sql SECURITY INVOKER AS $BODY$ select width from public.uploads; $BODY$;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(tagged), [{ table: "uploads", missing: ["width"] }]);
@@ -2259,7 +2259,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_distinct_client() returns void language sql security invoker as $$ select distinct on (id) * from public.item_posts; $$;",
+        sql: "create or replace function public.norfold_distinct_client() returns void language sql security invoker as $$ select distinct on (id) * from public.item_posts; $$;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(distinct), [{ table: "item_posts", missing: ["title"] }]);
@@ -2273,14 +2273,14 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create or replace function public.findback_math_client() returns void language sql security invoker as $$ select count(*) as n, 2 * cos(width) as m from public.uploads; $$;",
+        sql: "create or replace function public.norfold_math_client() returns void language sql security invoker as $$ select count(*) as n, 2 * cos(width) as m from public.uploads; $$;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(arithmetic), []);
   });
 
   it("keys a reader by signature, so an older overload cannot hide its body (B4)", () => {
-    // The chain really does hold overloads (findback_list_notifications_client
+    // The chain really does hold overloads (norfold_list_notifications_client
     // among them), and a name-keyed model kept only the newest body, so an older
     // overload that is still granted EXECUTE could read an ungranted column with
     // nothing going red. Here the OLDER overload is the one with the ungranted
@@ -2292,16 +2292,16 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create function public.findback_publish_client(p_id text) returns void language sql security invoker as $$ select width from public.uploads where id = p_id; $$;",
+        sql: "create function public.norfold_publish_client(p_id text) returns void language sql security invoker as $$ select width from public.uploads where id = p_id; $$;",
       },
       {
         file: "c.sql",
-        sql: "create function public.findback_publish_client(p_id text, p_note text) returns void language sql security invoker as $$ select id from public.uploads where id = p_id; $$; revoke all on function public.findback_publish_client(text, text) from public, anon; grant execute on function public.findback_publish_client(text, text) to authenticated;",
+        sql: "create function public.norfold_publish_client(p_id text, p_note text) returns void language sql security invoker as $$ select id from public.uploads where id = p_id; $$; revoke all on function public.norfold_publish_client(text, text) from public, anon; grant execute on function public.norfold_publish_client(text, text) to authenticated;",
       },
     ];
     assert.deepEqual(
       [...readFunctionModel(overloaded).keys()].sort(),
-      ["findback_publish_client(text)", "findback_publish_client(text,text)"],
+      ["norfold_publish_client(text)", "norfold_publish_client(text,text)"],
       "one key per overload",
     );
     assert.deepEqual(findReaderGrantGaps(overloaded), [{ table: "uploads", missing: ["width"] }]);
@@ -2317,11 +2317,11 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create function public.findback_publish_client(p_id text) returns void language sql security invoker as $$ select width from public.uploads where id = p_id; $$;",
+        sql: "create function public.norfold_publish_client(p_id text) returns void language sql security invoker as $$ select width from public.uploads where id = p_id; $$;",
       },
       {
         file: "c.sql",
-        sql: "create function public.findback_publish_client(p_id text, p_note text) returns void language sql security invoker as $$ select id from public.uploads where id = p_id; $$; revoke all on function public.findback_publish_client(text, text) from public, anon, authenticated;",
+        sql: "create function public.norfold_publish_client(p_id text, p_note text) returns void language sql security invoker as $$ select id from public.uploads where id = p_id; $$; revoke all on function public.norfold_publish_client(text, text) from public, anon, authenticated;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(scoped), [{ table: "uploads", missing: ["width"] }]);
@@ -2332,9 +2332,9 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
     // before: a quoted schema, a quoted name, whitespace around the dot, and a
     // single-quoted literal body instead of a dollar-quoted one.
     const spellings = [
-      "create function \"public\".\"findback_publish_client\"() returns void language sql security invoker as 'select width from public.uploads';",
-      "create function public . findback_publish_client() returns void language sql security invoker as $$ select width from public.uploads; $$;",
-      "CREATE OR REPLACE FUNCTION PUBLIC.FINDBACK_PUBLISH_CLIENT() RETURNS void LANGUAGE sql SECURITY INVOKER AS $BODY$ select width from public.uploads; $BODY$;",
+      "create function \"public\".\"norfold_publish_client\"() returns void language sql security invoker as 'select width from public.uploads';",
+      "create function public . norfold_publish_client() returns void language sql security invoker as $$ select width from public.uploads; $$;",
+      "CREATE OR REPLACE FUNCTION PUBLIC.NORFOLD_PUBLISH_CLIENT() RETURNS void LANGUAGE sql SECURITY INVOKER AS $BODY$ select width from public.uploads; $BODY$;",
     ];
     for (const statement of spellings) {
       const table = {
@@ -2361,18 +2361,18 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create function public.findback_publish_client(p_id text) returns void language sql security invoker as $$ select width from public.uploads where id = p_id; $$;",
+        sql: "create function public.norfold_publish_client(p_id text) returns void language sql security invoker as $$ select width from public.uploads where id = p_id; $$;",
       },
       {
         file: "c.sql",
-        sql: "create function public.findback_publish_client(p_id text, p_note text) returns void language sql security invoker as $$ select id from public.uploads where id = p_id; $$; revoke all on function public.findback_publish_client(character varying, character varying) from public, anon, authenticated;",
+        sql: "create function public.norfold_publish_client(p_id text, p_note text) returns void language sql security invoker as $$ select id from public.uploads where id = p_id; $$; revoke all on function public.norfold_publish_client(character varying, character varying) from public, anon, authenticated;",
       },
     ];
     // The sibling stays walkable (the read is still reported), and the
     // unresolved statement is reported as a modelling hole rather than absorbed.
     assert.deepEqual(findReaderGrantGaps(unresolved), [{ table: "uploads", missing: ["width"] }]);
     assert.deepEqual(unresolvedExecuteStatements(unresolved), [
-      "revoke findback_publish_client(character varying, character varying): no declared signature of that name has this argument type list",
+      "revoke norfold_publish_client(character varying, character varying): no declared signature of that name has this argument type list",
     ]);
   });
 
@@ -2384,7 +2384,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create function public.findback_probe_client() returns void language sql security invoker as 'select width from public.uploads'; create function public.findback_probe_helper() returns void language sql security invoker as $$ select id from public.uploads; $$;",
+        sql: "create function public.norfold_probe_client() returns void language sql security invoker as 'select width from public.uploads'; create function public.norfold_probe_helper() returns void language sql security invoker as $$ select id from public.uploads; $$;",
       },
     ];
     assert.deepEqual(unreadableDeclarations(chain), []);
@@ -2402,16 +2402,16 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create function public.findback_probe_client(p_id text) returns void language sql security invoker as $$ select width from public.uploads where id = p_id; $$; create function public.findback_probe_client(p_id text, p_note text) returns void language sql as $$ select 1; $$;",
+        sql: "create function public.norfold_probe_client(p_id text) returns void language sql security invoker as $$ select width from public.uploads where id = p_id; $$; create function public.norfold_probe_client(p_id text, p_note text) returns void language sql as $$ select 1; $$;",
       },
       {
         file: "c.sql",
-        sql: "revoke execute on function public.findback_probe_client from public, anon, authenticated;",
+        sql: "revoke execute on function public.norfold_probe_client from public, anon, authenticated;",
       },
     ];
     assert.deepEqual(findReaderGrantGaps(chain), [{ table: "uploads", missing: ["width"] }]);
     assert.deepEqual(unresolvedExecuteStatements(chain), [
-      "revoke findback_probe_client: no argument list, so the statement names every overload",
+      "revoke norfold_probe_client: no argument list, so the statement names every overload",
     ]);
   });
 
@@ -2426,7 +2426,7 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       },
       {
         file: "b.sql",
-        sql: "create function public.findback_probe_client(double precision) returns void language sql security invoker as $$ select width from public.uploads; $$; grant execute on function public.findback_probe_client(double precision) to authenticated;",
+        sql: "create function public.norfold_probe_client(double precision) returns void language sql security invoker as $$ select width from public.uploads; $$; grant execute on function public.norfold_probe_client(double precision) to authenticated;",
       },
     ];
     assert.deepEqual(unresolvedExecuteStatements(chain), []);
@@ -2458,15 +2458,15 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       file: "a.sql",
       sql: "create table public.uploads (id text, width integer); grant select (id) on public.uploads to authenticated;",
     };
-    const body = "create or replace function public.findback_publish_client() returns void language sql security invoker as $$ select id, width from public.uploads; $$;";
+    const body = "create or replace function public.norfold_publish_client() returns void language sql security invoker as $$ select id, width from public.uploads; $$;";
     // Flipping to definer makes its reads run as the owner, so they stop being
     // the client's problem; flipping back makes them the client's problem again.
     assert.deepEqual(
-      findReaderGrantGaps([tables, { file: "b.sql", sql: `${body} alter function public.findback_publish_client() security definer;` }]),
+      findReaderGrantGaps([tables, { file: "b.sql", sql: `${body} alter function public.norfold_publish_client() security definer;` }]),
       [],
     );
     assert.deepEqual(
-      findReaderGrantGaps([tables, { file: "b.sql", sql: `${body} alter function public.findback_publish_client() security invoker;` }]),
+      findReaderGrantGaps([tables, { file: "b.sql", sql: `${body} alter function public.norfold_publish_client() security invoker;` }]),
       [{ table: "uploads", missing: ["width"] }],
     );
   });
@@ -2960,8 +2960,8 @@ describe("typed report reference on comments (20261017052000)", () => {
     const code = stmt();
     assert.match(sql, /'report_post_id', a\.report_post_id,/, "the projection carries the pointer");
     assert.ok(!code.includes("drop function"), "no function is dropped, so no grant is silently lost");
-    const readerAt = code.indexOf("create or replace function public.findback_list_comments_client");
-    const writerAt = code.indexOf("create or replace function public.findback_add_comment_with_attachments");
+    const readerAt = code.indexOf("create or replace function public.norfold_list_comments_client");
+    const writerAt = code.indexOf("create or replace function public.norfold_add_comment_with_attachments");
     assert.ok(readerAt > 0, "the list reader is re-created in place");
     assert.ok(writerAt > readerAt, "the atomic create RPC is re-created after it");
     const readerBody = code.slice(readerAt, writerAt);
@@ -2975,15 +2975,15 @@ describe("typed report reference on comments (20261017052000)", () => {
       2,
       "both re-created functions lock search_path",
     );
-    assert.match(sql, /comment on function public\.findback_list_comments_client\(text\)/, "the reader's contract comment is updated");
+    assert.match(sql, /comment on function public\.norfold_list_comments_client\(text\)/, "the reader's contract comment is updated");
   });
 
   it("re-creates both RPCs with their applied signatures", () => {
     const sql = mig(M2);
-    assert.match(sql, /create or replace function public\.findback_list_comments_client\(p_post_id text\)/);
+    assert.match(sql, /create or replace function public\.norfold_list_comments_client\(p_post_id text\)/);
     assert.match(
       sql,
-      /create or replace function public\.findback_add_comment_with_attachments\(\n\s*p_post_id text,\n\s*p_body text,\n\s*p_parent_id text default null,\n\s*p_attachments jsonb default '\[\]'::jsonb\n\)/,
+      /create or replace function public\.norfold_add_comment_with_attachments\(\n\s*p_post_id text,\n\s*p_body text,\n\s*p_parent_id text default null,\n\s*p_attachments jsonb default '\[\]'::jsonb\n\)/,
       "the atomic create signature is untouched (signature rule §4)",
     );
   });
@@ -3022,8 +3022,8 @@ describe("typed report reference on comments (20261017052000)", () => {
     assert.deepEqual(
       grants,
       [
-        "grant execute on function public.findback_list_comments_client(text) to authenticated",
-        "grant execute on function public.findback_add_comment_with_attachments(text, text, text, jsonb) to authenticated",
+        "grant execute on function public.norfold_list_comments_client(text) to authenticated",
+        "grant execute on function public.norfold_add_comment_with_attachments(text, text, text, jsonb) to authenticated",
       ],
       "no role beyond authenticated gains execute, on either RPC",
     );
@@ -3079,8 +3079,8 @@ describe("typed report reference on comments (20261017052000)", () => {
   };
 
   it("re-creates the list reader as the applied text plus exactly the pointer projection", () => {
-    const applied = normalizedBodyLines(mig(APPLIED), "findback_list_comments_client");
-    const authored = normalizedBodyLines(mig(M2), "findback_list_comments_client");
+    const applied = normalizedBodyLines(mig(APPLIED), "norfold_list_comments_client");
+    const authored = normalizedBodyLines(mig(M2), "norfold_list_comments_client");
     const POINTER = "'report_post_id', a.report_post_id,";
 
     // The baseline is the applied body, so the properties the app depends on are
@@ -3130,8 +3130,8 @@ describe("typed report reference on comments (20261017052000)", () => {
   });
 
   it("re-creates the writer as the applied text plus exactly the authored report delta", () => {
-    const applied = normalizedBodyLines(mig(APPLIED), "findback_add_comment_with_attachments");
-    const authored = normalizedBodyLines(mig(M2), "findback_add_comment_with_attachments");
+    const applied = normalizedBodyLines(mig(APPLIED), "norfold_add_comment_with_attachments");
+    const authored = normalizedBodyLines(mig(M2), "norfold_add_comment_with_attachments");
     const { removed, added } = multisetDelta(applied, authored);
 
     // Generated from the authored file and frozen. A multiset (not positional)
@@ -3249,14 +3249,14 @@ describe("typed report reference on comments (20261017052000)", () => {
         "create policy comment_attachments_insert_own",
         "drop policy if exists comment_attachments_update_own",
         "create policy comment_attachments_update_own",
-        "create or replace function public.findback_list_comments_client",
-        "revoke all on function public.findback_list_comments_client",
-        "grant execute on function public.findback_list_comments_client",
-        "comment on function public.findback_list_comments_client",
-        "create or replace function public.findback_add_comment_with_attachments",
-        "revoke all on function public.findback_add_comment_with_attachments",
-        "grant execute on function public.findback_add_comment_with_attachments",
-        "comment on function public.findback_add_comment_with_attachments",
+        "create or replace function public.norfold_list_comments_client",
+        "revoke all on function public.norfold_list_comments_client",
+        "grant execute on function public.norfold_list_comments_client",
+        "comment on function public.norfold_list_comments_client",
+        "create or replace function public.norfold_add_comment_with_attachments",
+        "revoke all on function public.norfold_add_comment_with_attachments",
+        "grant execute on function public.norfold_add_comment_with_attachments",
+        "comment on function public.norfold_add_comment_with_attachments",
       ],
       "exactly the authored statements, in the authored order",
     );
@@ -3298,7 +3298,7 @@ describe("typed report reference on comments (20261017052000)", () => {
 //
 // The client-reachable definer set gains the self-subject block surface and the
 // owner-scoped block reader. It deliberately does NOT gain
-// findback_is_blocked_pair: that two-party form is revoked from every client
+// norfold_is_blocked_pair: that two-party form is revoked from every client
 // role, and the A4 gate below would fail if the split were undone. The extension
 // runs at load time, before the gates that read the set.
 // ---------------------------------------------------------------------------
@@ -3452,9 +3452,9 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
       drops,
       [
         "drop constraint if exists item_posts_moderation_visibility_check",
-        "drop view if exists public.findback_visible_posts",
-        "drop function if exists public.findback_list_comments_client(text)",
-        "drop function if exists public.findback_list_notifications_client(boolean)",
+        "drop view if exists public.norfold_visible_posts",
+        "drop function if exists public.norfold_list_comments_client(text)",
+        "drop function if exists public.norfold_list_notifications_client(boolean)",
       ],
       "exactly the four guarded drops the header declares",
     );
@@ -3466,7 +3466,7 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
       if (/^create table/.test(statement)) assert.match(statement, /^create table if not exists /, "table create is guarded");
       if (/^create view/.test(statement)) {
         const index = statements().indexOf(statement);
-        assert.match(statements()[index - 1], /^drop view if exists public\.findback_visible_posts$/, "the view is dropped before it is created");
+        assert.match(statements()[index - 1], /^drop view if exists public\.norfold_visible_posts$/, "the view is dropped before it is created");
       }
       if (/^create (or replace )?function/.test(statement)) {
         assert.match(statement, /^create or replace function /, "function creates replace");
@@ -3512,15 +3512,15 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // hide content that must stay visible) all change this text; no
     // substring test can see the first of those.
     exactStatement(
-      "create view public.findback_visible_posts",
-      `create view public.findback_visible_posts with (security_invoker = true) as
+      "create view public.norfold_visible_posts",
+      `create view public.norfold_visible_posts with (security_invoker = true) as
          select p.*,
-                public.findback_is_blocked_with_me(p.user_id) as blocked_author
+                public.norfold_is_blocked_with_me(p.user_id) as blocked_author
          from public.item_posts p
          where p.user_id = (select auth.uid())::text
             or p.moderation_visibility = 'PUBLISHED'`,
     );
-    const view = statementWith("create view public.findback_visible_posts");
+    const view = statementWith("create view public.norfold_visible_posts");
     assert.ok(view.includes("with (security_invoker = true)"), "the invoker reloption is present (M3)");
     assert.ok(!view.includes("security_barrier = true"), "no second reloption rides along");
     // O5 (§13.8 item 3): the WHERE carries NO block term. The block relationship
@@ -3528,11 +3528,11 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // returned to every viewer and the client can blur them.
     const viewWhere = view.slice(view.indexOf(" where ") + " where ".length);
     assert.ok(
-      !viewWhere.includes("findback_is_blocked"),
+      !viewWhere.includes("norfold_is_blocked"),
       "O5: no block predicate in the view's WHERE — blocking is surfaced, never applied as a filter",
     );
     assert.equal(
-      (view.match(/findback_is_blocked_with_me\(p\.user_id\) as blocked_author/g) ?? []).length,
+      (view.match(/norfold_is_blocked_with_me\(p\.user_id\) as blocked_author/g) ?? []).length,
       1,
       "the block bit is projected once, from the caller-scoped self-subject surface",
     );
@@ -3544,16 +3544,16 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
       "the WHERE is exactly two disjuncts: the owner clause and the moderation atom",
     );
     exactStatement(
-      "revoke all on public.findback_visible_posts",
-      "revoke all on public.findback_visible_posts from public, anon, authenticated",
+      "revoke all on public.norfold_visible_posts",
+      "revoke all on public.norfold_visible_posts from public, anon, authenticated",
     );
     exactStatement(
-      "grant select on public.findback_visible_posts",
-      "grant select on public.findback_visible_posts to authenticated",
+      "grant select on public.norfold_visible_posts",
+      "grant select on public.norfold_visible_posts to authenticated",
     );
     assert.equal(
       statements().filter((s) =>
-        /^(drop view if exists public\.findback_visible_posts|create view public\.findback_visible_posts|revoke all on public\.findback_visible_posts|grant select on public\.findback_visible_posts|comment on view public\.findback_visible_posts)/.test(
+        /^(drop view if exists public\.norfold_visible_posts|create view public\.norfold_visible_posts|revoke all on public\.norfold_visible_posts|grant select on public\.norfold_visible_posts|comment on view public\.norfold_visible_posts)/.test(
           s,
         ),
       ).length,
@@ -3572,8 +3572,8 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
       if (/^alter table public\.item_posts drop constraint if exists item_posts_moderation_visibility_check/.test(s)) return "the vocabulary check is dropped";
       if (/^alter table public\.item_posts add constraint item_posts_moderation_visibility_check/.test(s)) return "the vocabulary check is added";
       if (/^grant select \(moderation_visibility\) on public\.item_posts/.test(s)) return "the column privilege is granted";
-      if (/^create view public\.findback_visible_posts/.test(s)) return "the view reads it";
-      if (/^create or replace function public\.findback_notify_comment\(\)/.test(s)) return "the trigger reads it";
+      if (/^create view public\.norfold_visible_posts/.test(s)) return "the view reads it";
+      if (/^create or replace function public\.norfold_notify_comment\(\)/.test(s)) return "the trigger reads it";
       return `UNEXPECTED SITE: ${s.slice(0, 60)}`;
     };
     assert.deepEqual(
@@ -3590,32 +3590,32 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     );
     // The two POST readers inherit the whole predicate from the view: they must
     // name neither the atom, nor the block table, nor the helper.
-    for (const name of ["findback_query_posts_client", "findback_query_posts_nearby_client"]) {
+    for (const name of ["norfold_query_posts_client", "norfold_query_posts_nearby_client"]) {
       const body = bodyText(mig(B1), name);
       assert.ok(!body.includes("moderation_visibility"), `${name} carries no moderation term of its own`);
       assert.ok(!body.includes("user_blocks"), `${name} carries no block table read of its own`);
-      assert.ok(!body.includes("findback_is_blocked"), `${name} inherits the predicate from the view`);
+      assert.ok(!body.includes("norfold_is_blocked"), `${name} inherits the predicate from the view`);
     }
     // The comment reader is O5: it must NOT drop a blocked author's comments
     // (D19's drop is superseded — see §13.8 item 3), so it never reads the
     // block table and never carries the moderation atom. Its single block
     // reference is the caller-scoped flag appended to the projection.
     {
-      const body = bodyText(mig(B1), "findback_list_comments_client");
+      const body = bodyText(mig(B1), "norfold_list_comments_client");
       assert.ok(!body.includes("moderation_visibility"), "the comment reader carries no moderation term");
       assert.ok(!body.includes("user_blocks"), "the comment reader carries no block table read");
       assert.equal(
-        (body.match(/public\.findback_is_blocked_with_me\(c\.user_id\) as blocked_author/g) ?? []).length,
+        (body.match(/public\.norfold_is_blocked_with_me\(c\.user_id\) as blocked_author/g) ?? []).length,
         1,
         "the comment reader surfaces the block bit exactly once, as a projected flag",
       );
       assert.equal(
-        (body.match(/findback_is_blocked/g) ?? []).length,
+        (body.match(/norfold_is_blocked/g) ?? []).length,
         1,
         "and it asks the block question nowhere else — in particular never in a WHERE (O5)",
       );
       assert.ok(
-        !body.slice(body.indexOf("from public.comments c")).includes("findback_is_blocked"),
+        !body.slice(body.indexOf("from public.comments c")).includes("norfold_is_blocked"),
         "the comment reader applies no block filter: its only block reference is the projected flag above the FROM",
       );
     }
@@ -3625,20 +3625,20 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // target-post term instead of re-implementing the post predicate), and its
     // single block reference is the flag about the ACTOR.
     {
-      const body = bodyText(mig(B1), "findback_list_notifications_client");
+      const body = bodyText(mig(B1), "norfold_list_notifications_client");
       assert.ok(!body.includes("moderation_visibility"), "the inbox reader carries no moderation term");
       assert.ok(!body.includes("user_blocks"), "the inbox reader carries no block table read");
       assert.equal(
-        (body.match(/public\.findback_is_blocked_with_me\(n\.actor_id\) as blocked_actor/g) ?? []).length,
+        (body.match(/public\.norfold_is_blocked_with_me\(n\.actor_id\) as blocked_actor/g) ?? []).length,
         1,
         "the inbox reader surfaces the block bit exactly once, about the actor",
       );
-      assert.equal((body.match(/findback_is_blocked/g) ?? []).length, 1, "and nowhere else (O5)");
+      assert.equal((body.match(/norfold_is_blocked/g) ?? []).length, 1, "and nowhere else (O5)");
       assert.ok(
-        !body.slice(body.indexOf("where n.user_id = v_uid")).includes("findback_is_blocked"),
+        !body.slice(body.indexOf("where n.user_id = v_uid")).includes("norfold_is_blocked"),
         "the inbox reader applies no block filter: its only block reference is the projected flag",
       );
-      assert.ok(body.includes("from public.findback_visible_posts v"), "and it reads the view for the target-post term");
+      assert.ok(body.includes("from public.norfold_visible_posts v"), "and it reads the view for the target-post term");
     }
     // The predicate IS called from inside three function bodies, and exactly the
     // three the contract names: the O5 comment flag, the D21 trigger guard
@@ -3648,24 +3648,24 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // predicate. The two helper definitions themselves are excluded, and the
     // wrapper's own call of the pair form is not a reader.
     const blockCallers = statements()
-      .filter((s) => /^create or replace function/.test(s) && /findback_is_blocked_(pair|with_me)\(/.test(s))
+      .filter((s) => /^create or replace function/.test(s) && /norfold_is_blocked_(pair|with_me)\(/.test(s))
       .map((s) => /^create or replace function public\.([a-z_]+)\(/.exec(s)[1])
-      .filter((name) => name !== "findback_is_blocked_pair" && name !== "findback_is_blocked_with_me");
+      .filter((name) => name !== "norfold_is_blocked_pair" && name !== "norfold_is_blocked_with_me");
     assert.deepEqual(
       blockCallers,
-      ["findback_list_comments_client", "findback_notify_comment", "findback_list_notifications_client"],
+      ["norfold_list_comments_client", "norfold_notify_comment", "norfold_list_notifications_client"],
       "the predicate is called from a function body only at the three contract-named sites (O5 comment flag, D21 trigger, O5 inbox flag)",
     );
     // §13.8 item 4: the only place the INTERNAL pair form is called from a body
     // is the trigger, and only because a third-party recipient's visibility
     // cannot be asked through the self-subject surface.
     const pairCallers = statements()
-      .filter((s) => /^create or replace function/.test(s) && /findback_is_blocked_pair\(/.test(s))
+      .filter((s) => /^create or replace function/.test(s) && /norfold_is_blocked_pair\(/.test(s))
       .map((s) => /^create or replace function public\.([a-z_]+)\(/.exec(s)[1])
-      .filter((name) => name !== "findback_is_blocked_pair");
+      .filter((name) => name !== "norfold_is_blocked_pair");
     assert.deepEqual(
       pairCallers,
-      ["findback_is_blocked_with_me", "findback_notify_comment"],
+      ["norfold_is_blocked_with_me", "norfold_notify_comment"],
       "the two-party form is reached only by its own wrapper and by the D21 trigger (never by a reader)",
     );
     // No policy is created anywhere in this file: D18 is enforced by absence of
@@ -3682,7 +3682,7 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // term, with nothing else, so neither half can drift and neither can grow a
     // third disjunct.
     const viewWhere = (() => {
-      const view = statementWith("create view public.findback_visible_posts");
+      const view = statementWith("create view public.norfold_visible_posts");
       const at = view.indexOf(" where ");
       assert.ok(at > 0, "the view has a WHERE");
       return view.slice(at + " where ".length);
@@ -3701,12 +3701,12 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // The D21 interaction term, pinned as its own expression: binding under
     // §13.8 item 4, and the ONE place the two-party INTERNAL form is used for a
     // row that is not the caller's own.
-    const d21Term = (recipient) => `and not public.findback_is_blocked_pair(${recipient}, v_owner)`;
-    const notify = bodyText(mig(B1), "findback_notify_comment");
+    const d21Term = (recipient) => `and not public.norfold_is_blocked_pair(${recipient}, v_owner)`;
+    const notify = bodyText(mig(B1), "norfold_notify_comment");
 
     for (const recipient of ["v_parent_author", "v_mentioned_id"]) {
       const guard = new RegExp(
-        `\\(\\s*v_owner = ${recipient}\\s+or\\s+\\(\\s*v_post_visible\\s+and\\s+not public\\.findback_is_blocked_pair\\(${recipient}, v_owner\\)\\s*\\)\\s*\\)`,
+        `\\(\\s*v_owner = ${recipient}\\s+or\\s+\\(\\s*v_post_visible\\s+and\\s+not public\\.norfold_is_blocked_pair\\(${recipient}, v_owner\\)\\s*\\)\\s*\\)`,
       );
       const hit = guard.exec(notify);
       assert.ok(hit, `${recipient}: the guard is the view predicate plus the D21 interaction term`);
@@ -3719,7 +3719,7 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
       // predicate with the viewer substituted — no extra disjunct, no dropped
       // conjunct.
       assert.equal(
-        skeleton(hit[0].replace(/\s+and\s+not public\.findback_is_blocked_pair\([^)]*\)/, "")),
+        skeleton(hit[0].replace(/\s+and\s+not public\.norfold_is_blocked_pair\([^)]*\)/, "")),
         viewPredicateFor(recipient),
         `${recipient}: removing the D21 term leaves EXACTLY the view's predicate for that recipient`,
       );
@@ -3743,21 +3743,21 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     //    their order is immaterial because the pair body is symmetric and pinned
     //    (test below).
     assert.ok(
-      notify.includes("and not public.findback_is_blocked_pair(v_owner, new.user_id) then"),
+      notify.includes("and not public.norfold_is_blocked_pair(v_owner, new.user_id) then"),
       "the post-owner branch carries the block term",
     );
-    const ownerClauseArgs = /public\.findback_is_blocked_pair\(([^)]*)\)/g;
+    const ownerClauseArgs = /public\.norfold_is_blocked_pair\(([^)]*)\)/g;
     const ownerArgs = [...notify.matchAll(ownerClauseArgs)]
       .map((m) => m[1].split(",").map((s) => s.trim()).sort().join(","))
       .filter((args) => args === ["new.user_id", "v_owner"].sort().join(","));
     assert.equal(ownerArgs.length, 1, "the owner branch asks the block question once, about the actor");
-    const view = statementWith("create view public.findback_visible_posts");
+    const view = statementWith("create view public.norfold_visible_posts");
     assert.ok(
-      view.includes("public.findback_is_blocked_with_me(p.user_id) as blocked_author"),
+      view.includes("public.norfold_is_blocked_with_me(p.user_id) as blocked_author"),
       "the view asks the self-subject surface with its own viewer as the subject, as a projected flag",
     );
     assert.ok(
-      !viewWhere.includes("findback_is_blocked"),
+      !viewWhere.includes("norfold_is_blocked"),
       "and the trigger's interaction term is an ADDITION to the view's predicate, never a copy of a filter the view still applies",
     );
     // The owner branch names no moderation flag: the conjunct is provably true.
@@ -3769,7 +3769,7 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
   });
 
   it("re-creates both feed readers as the applied text plus exactly one slice", () => {
-    for (const name of ["findback_query_posts_client", "findback_query_posts_nearby_client"]) {
+    for (const name of ["norfold_query_posts_client", "norfold_query_posts_nearby_client"]) {
       const applied = bodyLines(mig(DIMS), name);
       const authored = bodyLines(mig(B1), name);
       // The applied body, so the properties the app depends on are asserted in
@@ -3786,19 +3786,19 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
       // WHERE, a changed ORDER BY or a changed cap all fail here.
       assert.deepEqual(
         authored,
-        applied.map((line) => (line === "from item_posts p" ? "from public.findback_visible_posts p" : line)),
+        applied.map((line) => (line === "from item_posts p" ? "from public.norfold_visible_posts p" : line)),
         `${name} is the applied body plus exactly the one-slice visibility switch`,
       );
       assert.ok(
-        authored.some((line) => line === "from public.findback_visible_posts p"),
+        authored.some((line) => line === "from public.norfold_visible_posts p"),
         `${name} reads the view`,
       );
     }
   });
 
   it("re-creates the comment reader as the applied projection plus exactly the O5 flag", () => {
-    const applied = bodyLines(mig(M2), "findback_list_comments_client");
-    const authored = bodyLines(mig(B1), "findback_list_comments_client");
+    const applied = bodyLines(mig(M2), "norfold_list_comments_client");
+    const authored = bodyLines(mig(B1), "norfold_list_comments_client");
     const { removed, added } = multisetDelta(applied, authored);
     assert.deepEqual(
       removed,
@@ -3809,7 +3809,7 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
       added,
       [
         "), '[]'::jsonb) as attachments,",
-        "public.findback_is_blocked_with_me(c.user_id) as blocked_author",
+        "public.norfold_is_blocked_with_me(c.user_id) as blocked_author",
       ].sort(),
       "the comment reader's whole delta is the O5 flag appended to the projection",
     );
@@ -3821,7 +3821,7 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     assert.ok(k > 0, "the applied projection still ends with the attachments aggregate");
     assert.deepEqual(authored.slice(0, k), applied.slice(0, k), "every applied line before the flag is unchanged, in order");
     assert.equal(authored[k], "), '[]'::jsonb) as attachments,", "the attachments line gains the trailing comma");
-    assert.equal(authored[k + 1], "public.findback_is_blocked_with_me(c.user_id) as blocked_author", "the O5 flag is the next line");
+    assert.equal(authored[k + 1], "public.norfold_is_blocked_with_me(c.user_id) as blocked_author", "the O5 flag is the next line");
     assert.deepEqual(authored.slice(k + 2), applied.slice(k + 1), "every applied line after the flag follows unchanged");
     assert.equal(authored.length, applied.length + 1, "exactly one line is added, and nothing is retyped");
 
@@ -3839,7 +3839,7 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     );
     // The reader is still an invoker: O5's flag is a predicate call, not a
     // privilege.
-    const marker = "create or replace function public.findback_list_comments_client";
+    const marker = "create or replace function public.norfold_list_comments_client";
     const declaration = mig(B1).slice(mig(B1).indexOf(marker), mig(B1).indexOf("as $$", mig(B1).indexOf(marker)));
     assert.ok(declaration.includes("security invoker"), "the comment reader stays an invoker");
     assert.ok(!declaration.includes("security definer"), "and is never converted to a definer");
@@ -3855,7 +3855,7 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // Historical B1 stays pinned above. The effective reader now belongs to the
     // comment privacy kernel: inaccessible report targets must NOT leak pointers.
     const fn = readFunctionModel(ls().map(file => ({ file, sql: mig(file) })))
-      .get("findback_list_comments_client(text)");
+      .get("norfold_list_comments_client(text)");
     assert.ok(fn, "effective comment reader is registered");
     const joined = flattenSql(fn.body).replace(/\s/g, "");
     for (const field of [
@@ -3868,7 +3868,7 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
 
     assert.ok(joined.includes("orderbya.display_order,a.created_at,a.id"), "stable attachment ordering");
     assert.ok(joined.includes("frompublic.comment_attachmentsawherea.comment_id=c.id" +
-      "and(a.kind<>'report'ora.report_post_idisnullorpublic.findback_can_read_post_for(a.report_post_id,auth.uid()::text)))"),
+      "and(a.kind<>'report'ora.report_post_idisnullorpublic.norfold_can_read_post_for(a.report_post_id,auth.uid()::text)))"),
       "exact scope keeps media/null tombstones and requires current-viewer visibility for report pointers");
     // The OUT declaration keeps the column the mapper reads.
     const declaration = flattenSql(fn.head);
@@ -3876,15 +3876,15 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
 
     // The writer returns comment + author columns only, so a just-sent card can
     // appear before refetch only through the local merge.
-    const writer = bodyText(mig(M2), "findback_add_comment_with_attachments");
+    const writer = bodyText(mig(M2), "norfold_add_comment_with_attachments");
     const returnAt = writer.indexOf("return query");
     assert.ok(returnAt >= 0, "the atomic create RPC returns a row");
     assert.ok(!writer.slice(returnAt).includes("attachments"), "the writer never returns attachments");
   });
 
   it("re-creates the trigger as the applied body plus exactly the D21 guards", () => {
-    const applied = bodyLines(mig(TRIGGER), "findback_notify_comment");
-    const authored = bodyLines(mig(B1), "findback_notify_comment");
+    const applied = bodyLines(mig(TRIGGER), "norfold_notify_comment");
+    const authored = bodyLines(mig(B1), "norfold_notify_comment");
     const { removed, added } = multisetDelta(applied, authored);
     assert.deepEqual(
       removed,
@@ -3899,10 +3899,10 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
       added,
       [
         "and ( v_owner = v_parent_author",
-        "and not public.findback_is_blocked_pair(v_mentioned_id, v_owner) ) ) then",
-        "and not public.findback_is_blocked_pair(v_owner, new.user_id) then",
-        "and not public.findback_is_blocked_pair(v_parent_author, new.user_id)",
-        "and not public.findback_is_blocked_pair(v_parent_author, v_owner) ) ) then",
+        "and not public.norfold_is_blocked_pair(v_mentioned_id, v_owner) ) ) then",
+        "and not public.norfold_is_blocked_pair(v_owner, new.user_id) then",
+        "and not public.norfold_is_blocked_pair(v_parent_author, new.user_id)",
+        "and not public.norfold_is_blocked_pair(v_parent_author, v_owner) ) ) then",
         "and v_parent_author is distinct from v_owner",
         "coalesce(p.moderation_visibility = 'published', false)",
         "continue;",
@@ -3910,7 +3910,7 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
         "end if;",
         "end if;",
         "if not ( v_owner = v_mentioned_id",
-        "if public.findback_is_blocked_pair(v_mentioned_id, new.user_id) then",
+        "if public.norfold_is_blocked_pair(v_mentioned_id, new.user_id) then",
         "if v_owner is not null and v_owner <> new.user_id",
         "into v_owner, v_title, v_post_visible",
         "or ( v_post_visible",
@@ -3934,13 +3934,13 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
       "coalesce(p.moderation_visibility = 'published', false)",
       "into v_owner, v_title, v_post_visible",
       "if v_owner is not null and v_owner <> new.user_id",
-      "and not public.findback_is_blocked_pair(v_owner, new.user_id) then",
-      "perform public.findback_insert_notification(",
-      "if public.findback_is_blocked_pair(v_mentioned_id, new.user_id) then",
+      "and not public.norfold_is_blocked_pair(v_owner, new.user_id) then",
+      "perform public.norfold_insert_notification(",
+      "if public.norfold_is_blocked_pair(v_mentioned_id, new.user_id) then",
       "continue;",
       "if not ( v_owner = v_mentioned_id",
       "if exists (",
-      "perform public.findback_insert_notification(",
+      "perform public.norfold_insert_notification(",
       "return new;",
     ];
     let cursor = -1;
@@ -3951,24 +3951,24 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     }
     // The trigger stays a definer with a locked search_path, and gains no grant.
     const declaration = mig(B1).slice(
-      mig(B1).indexOf("create or replace function public.findback_notify_comment"),
-      mig(B1).indexOf("as $$", mig(B1).indexOf("create or replace function public.findback_notify_comment")),
+      mig(B1).indexOf("create or replace function public.norfold_notify_comment"),
+      mig(B1).indexOf("as $$", mig(B1).indexOf("create or replace function public.norfold_notify_comment")),
     );
     assert.ok(declaration.includes("security definer"), "the trigger stays a definer");
     assert.ok(declaration.includes("set search_path = public, pg_temp"), "and keeps its locked search_path");
     exactStatement(
-      "revoke all on function public.findback_notify_comment",
-      "revoke all on function public.findback_notify_comment() from public, anon, authenticated",
+      "revoke all on function public.norfold_notify_comment",
+      "revoke all on function public.norfold_notify_comment() from public, anon, authenticated",
     );
     assert.ok(
-      !statements().some((s) => s.includes("grant execute on function public.findback_notify_comment")),
+      !statements().some((s) => s.includes("grant execute on function public.norfold_notify_comment")),
       "the trigger function stays unreachable from a client",
     );
   });
 
   it("re-creates the inbox reader as the applied body plus exactly the D21 moderation term and the O5 flag", () => {
-    const applied = bodyLines(mig(FEED), "findback_list_notifications_client");
-    const authored = bodyLines(mig(B1), "findback_list_notifications_client");
+    const applied = bodyLines(mig(FEED), "norfold_list_notifications_client");
+    const authored = bodyLines(mig(B1), "norfold_list_notifications_client");
     const { removed, added } = multisetDelta(applied, authored);
     assert.deepEqual(
       removed,
@@ -3979,11 +3979,11 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
       added,
       [
         "n.comment_id, n.reaction_kind,",
-        "public.findback_is_blocked_with_me(n.actor_id) as blocked_actor",
+        "public.norfold_is_blocked_with_me(n.actor_id) as blocked_actor",
         "and (",
         "n.post_id is null",
         "or exists (",
-        "select 1 from public.findback_visible_posts v where v.id = n.post_id",
+        "select 1 from public.norfold_visible_posts v where v.id = n.post_id",
         ")",
         ")",
       ].sort(),
@@ -3994,11 +3994,11 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // the trigger's, not the reader's.
     const joined = authored.join("\n");
     assert.ok(
-      !joined.includes("and not public.findback_is_blocked"),
+      !joined.includes("and not public.norfold_is_blocked"),
       "O5: the inbox no longer filters the caller's rows by the actor's block state",
     );
     assert.equal(
-      (joined.match(/findback_is_blocked/g) ?? []).length,
+      (joined.match(/norfold_is_blocked/g) ?? []).length,
       1,
       "the inbox's only block reference is the projected flag",
     );
@@ -4006,20 +4006,20 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // the caller can never read another user's rows even if the term is bypassed,
     // and the soft-delete selector is still last.
     const callerScope = joined.indexOf("where n.user_id = v_uid");
-    const viewTerm = joined.indexOf("select 1 from public.findback_visible_posts v where v.id = n.post_id");
+    const viewTerm = joined.indexOf("select 1 from public.norfold_visible_posts v where v.id = n.post_id");
     const deletedTerm = joined.indexOf("n.deleted_at is not null");
     assert.ok(callerScope > 0 && viewTerm > callerScope, "the target-post term is inside the caller-scoped WHERE");
     assert.ok(deletedTerm > viewTerm, "the soft-delete selector is still last, so it still picks the view");
     // The reader stays the caller-scoped definer it was, with its grant re-asserted.
     assert.ok(
-      /create or replace function public\.findback_list_notifications_client\(\s*p_deleted boolean default false\s*\)/.test(
+      /create or replace function public\.norfold_list_notifications_client\(\s*p_deleted boolean default false\s*\)/.test(
         mig(B1),
       ),
       "the signature is untouched",
     );
     const declaration = mig(B1).slice(
-      mig(B1).indexOf("create or replace function public.findback_list_notifications_client"),
-      mig(B1).indexOf("as $$", mig(B1).indexOf("create or replace function public.findback_list_notifications_client")),
+      mig(B1).indexOf("create or replace function public.norfold_list_notifications_client"),
+      mig(B1).indexOf("as $$", mig(B1).indexOf("create or replace function public.norfold_list_notifications_client")),
     );
     assert.match(
       declaration.replace(/\s+/g, " "),
@@ -4028,12 +4028,12 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     );
     assert.ok(declaration.includes("security definer"), "the inbox reader stays a definer");
     exactStatement(
-      "drop function if exists public.findback_list_notifications_client(boolean)",
-      "drop function if exists public.findback_list_notifications_client(boolean)",
+      "drop function if exists public.norfold_list_notifications_client(boolean)",
+      "drop function if exists public.norfold_list_notifications_client(boolean)",
     );
     exactStatement(
-      "grant execute on function public.findback_list_notifications_client",
-      "grant execute on function public.findback_list_notifications_client(boolean) to authenticated",
+      "grant execute on function public.norfold_list_notifications_client",
+      "grant execute on function public.norfold_list_notifications_client(boolean) to authenticated",
     );
   });
 
@@ -4084,14 +4084,14 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     assert.deepEqual(
       grants,
       [
-        "grant execute on function public.findback_is_blocked_with_me(text) to authenticated",
+        "grant execute on function public.norfold_is_blocked_with_me(text) to authenticated",
         "grant select (moderation_visibility) on public.item_posts to authenticated",
-        "grant select on public.findback_visible_posts to authenticated",
-        "grant execute on function public.findback_my_blocks() to authenticated",
-        "grant execute on function public.findback_query_posts_client( text, text, text, text, text, text, text, text, text, text, integer, text ) to authenticated",
-        "grant execute on function public.findback_query_posts_nearby_client( text, text, text, text, text, text, text, text, text, text, integer, double precision, double precision, double precision ) to authenticated",
-        "grant execute on function public.findback_list_comments_client(text) to authenticated",
-        "grant execute on function public.findback_list_notifications_client(boolean) to authenticated",
+        "grant select on public.norfold_visible_posts to authenticated",
+        "grant execute on function public.norfold_my_blocks() to authenticated",
+        "grant execute on function public.norfold_query_posts_client( text, text, text, text, text, text, text, text, text, text, integer, text ) to authenticated",
+        "grant execute on function public.norfold_query_posts_nearby_client( text, text, text, text, text, text, text, text, text, text, integer, double precision, double precision, double precision ) to authenticated",
+        "grant execute on function public.norfold_list_comments_client(text) to authenticated",
+        "grant execute on function public.norfold_list_notifications_client(boolean) to authenticated",
       ],
       "the complete grant set: eight statements, every one to authenticated",
     );
@@ -4105,15 +4105,15 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // client-callable block question is the self-subject wrapper, whose first
     // party is auth.uid() and therefore unparameterisable by the caller.
     exactStatement(
-      "revoke all on function public.findback_is_blocked_pair",
-      "revoke all on function public.findback_is_blocked_pair(text, text) from public, anon, authenticated",
+      "revoke all on function public.norfold_is_blocked_pair",
+      "revoke all on function public.norfold_is_blocked_pair(text, text) from public, anon, authenticated",
     );
     assert.ok(
-      !statements().some((s) => /^grant\b/.test(s) && s.includes("findback_is_blocked_pair")),
+      !statements().some((s) => /^grant\b/.test(s) && s.includes("norfold_is_blocked_pair")),
       "the internal pair predicate is granted to nobody: no inverse reader (MAJOR-1)",
     );
     assert.ok(
-      grants.some((s) => s === "grant execute on function public.findback_is_blocked_with_me(text) to authenticated"),
+      grants.some((s) => s === "grant execute on function public.norfold_is_blocked_with_me(text) to authenticated"),
       "the self-subject wrapper is the only granted block surface",
     );
 
@@ -4133,11 +4133,11 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
       "the revoke inventory is pinned, so a revoke cannot be quietly dropped",
     );
     // Every new object is revoked from public/anon/authenticated before its grant.
-    for (const object of ["public.user_blocks", "public.findback_visible_posts"]) {
+    for (const object of ["public.user_blocks", "public.norfold_visible_posts"]) {
       const revoke = statements().indexOf(statementWith(`revoke all on ${object} from public, anon, authenticated`));
       assert.ok(revoke >= 0, `${object} is revoked from every role`);
     }
-    for (const fn of ["findback_is_blocked_with_me(text)", "findback_my_blocks()"]) {
+    for (const fn of ["norfold_is_blocked_with_me(text)", "norfold_my_blocks()"]) {
       exactStatement(`revoke all on function public.${fn} from public, anon`, `revoke all on function public.${fn} from public, anon`);
     }
   });
@@ -4149,15 +4149,15 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // COMPLETE normalised expression — not as regexes — so a length-preserving
     // token swap cannot slip through (REVIEW-CF060-B1 MINOR-1 class).
     const pair = mig(B1).slice(
-      mig(B1).indexOf("create or replace function public.findback_is_blocked_pair"),
-      mig(B1).indexOf("revoke all on function public.findback_is_blocked_pair"),
+      mig(B1).indexOf("create or replace function public.norfold_is_blocked_pair"),
+      mig(B1).indexOf("revoke all on function public.norfold_is_blocked_pair"),
     );
     assert.match(pair, /returns boolean/, "the internal predicate returns a boolean, never rows (M5)");
     assert.match(pair, /language sql\nstable/, "it is stable");
     assert.match(pair, /security definer/, "it is a definer: user_blocks is granted to nobody");
     assert.match(pair, /set search_path = public, pg_temp/, "and it locks search_path");
     assert.equal(
-      bodyText(mig(B1), "findback_is_blocked_pair"),
+      bodyText(mig(B1), "norfold_is_blocked_pair"),
       "select exists (select 1 from public.user_blocks b where (b.blocker_user_id = p_a and b.blocked_user_id = p_b) or (b.blocker_user_id = p_b and b.blocked_user_id = p_a));",
       "the internal predicate body is exactly the authored symmetric existence probe, with no third disjunct",
     );
@@ -4166,37 +4166,37 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // parameter. This is the whole point of the split (MAJOR-1): the caller
     // cannot supply the first party, so it cannot ask about a pair it is not in.
     const withMe = mig(B1).slice(
-      mig(B1).indexOf("create or replace function public.findback_is_blocked_with_me"),
-      mig(B1).indexOf("revoke all on function public.findback_is_blocked_with_me"),
+      mig(B1).indexOf("create or replace function public.norfold_is_blocked_with_me"),
+      mig(B1).indexOf("revoke all on function public.norfold_is_blocked_with_me"),
     );
     assert.match(withMe, /returns boolean/, "the client surface returns a boolean");
     assert.match(withMe, /language sql\nstable/, "it is stable");
     assert.match(withMe, /security definer/, "it is a definer");
     assert.match(withMe, /set search_path = public, pg_temp/, "and it locks search_path");
     assert.equal(
-      bodyText(mig(B1), "findback_is_blocked_with_me"),
-      "select public.findback_is_blocked_pair(auth.uid()::text, p_other);",
+      bodyText(mig(B1), "norfold_is_blocked_with_me"),
+      "select public.norfold_is_blocked_pair(auth.uid()::text, p_other);",
       "the client surface delegates with auth.uid() as the first party — self-subject, one parameter (MAJOR-1)",
     );
     assert.equal(
-      (bodyText(mig(B1), "findback_is_blocked_with_me").match(/auth\.uid\(\)/g) ?? []).length,
+      (bodyText(mig(B1), "norfold_is_blocked_with_me").match(/auth\.uid\(\)/g) ?? []).length,
       1,
       "auth.uid() is the subject of the only client-parameterisable argument",
     );
     exactStatement(
-      "grant execute on function public.findback_is_blocked_with_me",
-      "grant execute on function public.findback_is_blocked_with_me(text) to authenticated",
+      "grant execute on function public.norfold_is_blocked_with_me",
+      "grant execute on function public.norfold_is_blocked_with_me(text) to authenticated",
     );
 
-    // findback_my_blocks: exactly two columns (blocked_user_id, created_at),
+    // norfold_my_blocks: exactly two columns (blocked_user_id, created_at),
     // plpgsql, stable, definer, and the caller identity is the whole
     // authorization model. Its body is pinned as a COMPLETE normalised
     // expression, so returning the wrong party (blocker_user_id) or inverting
     // the order by — both length-preserving — fail here (REVIEW-CF060-B1
     // MINOR-1/MINOR-2).
     const mine = mig(B1).slice(
-      mig(B1).indexOf("create or replace function public.findback_my_blocks"),
-      mig(B1).indexOf("revoke all on function public.findback_my_blocks"),
+      mig(B1).indexOf("create or replace function public.norfold_my_blocks"),
+      mig(B1).indexOf("revoke all on function public.norfold_my_blocks"),
     );
     const returns = mine.slice(mine.indexOf("returns table ("), mine.indexOf("language plpgsql"));
     assert.equal(
@@ -4211,7 +4211,7 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     assert.match(mine, /stable/, "stable");
     assert.match(mine, /set search_path = public, pg_temp/, "and it locks search_path");
     assert.equal(
-      bodyText(mig(B1), "findback_my_blocks"),
+      bodyText(mig(B1), "norfold_my_blocks"),
       norm(`
         declare
           v_uid text := auth.uid()::text;
@@ -4229,8 +4229,8 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
       "the reader returns the caller's own OUTGOING blocked_user_id rows, newest first, and nothing else",
     );
     exactStatement(
-      "grant execute on function public.findback_my_blocks",
-      "grant execute on function public.findback_my_blocks() to authenticated",
+      "grant execute on function public.norfold_my_blocks",
+      "grant execute on function public.norfold_my_blocks() to authenticated",
     );
   });
 
@@ -4282,48 +4282,48 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
         "rls public.user_blocks",
         "revoke public.user_blocks",
         "comment table public.user_blocks",
-        "create function public.findback_is_blocked_pair",
-        "revoke function public.findback_is_blocked_pair",
-        "comment function public.findback_is_blocked_pair",
-        "create function public.findback_is_blocked_with_me",
-        "revoke function public.findback_is_blocked_with_me",
-        "grant execute public.findback_is_blocked_with_me",
-        "comment function public.findback_is_blocked_with_me",
+        "create function public.norfold_is_blocked_pair",
+        "revoke function public.norfold_is_blocked_pair",
+        "comment function public.norfold_is_blocked_pair",
+        "create function public.norfold_is_blocked_with_me",
+        "revoke function public.norfold_is_blocked_with_me",
+        "grant execute public.norfold_is_blocked_with_me",
+        "comment function public.norfold_is_blocked_with_me",
         "add column public.item_posts.moderation_visibility",
         "drop constraint item_posts_moderation_visibility_check",
         "add constraint item_posts_moderation_visibility_check",
         "grant select (moderation_visibility) public.item_posts",
-        "drop view public.findback_visible_posts",
-        "create view public.findback_visible_posts",
-        "revoke public.findback_visible_posts",
-        "grant select public.findback_visible_posts",
-        "comment view public.findback_visible_posts",
-        "create function public.findback_my_blocks",
-        "revoke function public.findback_my_blocks",
-        "grant execute public.findback_my_blocks",
-        "comment function public.findback_my_blocks",
-        "create function public.findback_query_posts_client",
-        "revoke function public.findback_query_posts_client",
-        "revoke function public.findback_query_posts_client",
-        "grant execute public.findback_query_posts_client",
-        "comment function public.findback_query_posts_client",
-        "create function public.findback_query_posts_nearby_client",
-        "revoke function public.findback_query_posts_nearby_client",
-        "revoke function public.findback_query_posts_nearby_client",
-        "grant execute public.findback_query_posts_nearby_client",
-        "comment function public.findback_query_posts_nearby_client",
-        "drop function public.findback_list_comments_client",
-        "create function public.findback_list_comments_client",
-        "revoke function public.findback_list_comments_client",
-        "grant execute public.findback_list_comments_client",
-        "comment function public.findback_list_comments_client",
-        "create function public.findback_notify_comment",
-        "revoke function public.findback_notify_comment",
-        "drop function public.findback_list_notifications_client",
-        "create function public.findback_list_notifications_client",
-        "revoke function public.findback_list_notifications_client",
-        "grant execute public.findback_list_notifications_client",
-        "comment function public.findback_list_notifications_client",
+        "drop view public.norfold_visible_posts",
+        "create view public.norfold_visible_posts",
+        "revoke public.norfold_visible_posts",
+        "grant select public.norfold_visible_posts",
+        "comment view public.norfold_visible_posts",
+        "create function public.norfold_my_blocks",
+        "revoke function public.norfold_my_blocks",
+        "grant execute public.norfold_my_blocks",
+        "comment function public.norfold_my_blocks",
+        "create function public.norfold_query_posts_client",
+        "revoke function public.norfold_query_posts_client",
+        "revoke function public.norfold_query_posts_client",
+        "grant execute public.norfold_query_posts_client",
+        "comment function public.norfold_query_posts_client",
+        "create function public.norfold_query_posts_nearby_client",
+        "revoke function public.norfold_query_posts_nearby_client",
+        "revoke function public.norfold_query_posts_nearby_client",
+        "grant execute public.norfold_query_posts_nearby_client",
+        "comment function public.norfold_query_posts_nearby_client",
+        "drop function public.norfold_list_comments_client",
+        "create function public.norfold_list_comments_client",
+        "revoke function public.norfold_list_comments_client",
+        "grant execute public.norfold_list_comments_client",
+        "comment function public.norfold_list_comments_client",
+        "create function public.norfold_notify_comment",
+        "revoke function public.norfold_notify_comment",
+        "drop function public.norfold_list_notifications_client",
+        "create function public.norfold_list_notifications_client",
+        "revoke function public.norfold_list_notifications_client",
+        "grant execute public.norfold_list_notifications_client",
+        "comment function public.norfold_list_notifications_client",
       ],
       "exactly the authored statements, in the authored order",
     );
@@ -4336,21 +4336,21 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     // The extension above runs at load time; if someone removes it, the chain's
     // derived definer set still contains both helpers and the A4 gate fails.
     assert.ok(
-      CLIENT_REACHABLE_DEFINERS.includes("findback_is_blocked_with_me"),
+      CLIENT_REACHABLE_DEFINERS.includes("norfold_is_blocked_with_me"),
       "the self-subject predicate is the client-reachable definer",
     );
     assert.ok(
-      !CLIENT_REACHABLE_DEFINERS.includes("findback_is_blocked_pair"),
+      !CLIENT_REACHABLE_DEFINERS.includes("norfold_is_blocked_pair"),
       "the two-argument pair oracle stays internal and off the client-reachable set",
     );
-    assert.ok(CLIENT_REACHABLE_DEFINERS.includes("findback_my_blocks"), "the owner-scoped block reader too");
+    assert.ok(CLIENT_REACHABLE_DEFINERS.includes("norfold_my_blocks"), "the owner-scoped block reader too");
     assert.deepEqual(
       [...CLIENT_REACHABLE_DEFINERS],
       [...CLIENT_REACHABLE_DEFINERS].sort(),
       "the pinned set stays sorted, so the A4 comparison is a set comparison",
     );
     assert.ok(
-      !CLIENT_REACHABLE_DEFINERS.includes("findback_notify_comment"),
+      !CLIENT_REACHABLE_DEFINERS.includes("norfold_notify_comment"),
       "the trigger function stays unreachable from a client",
     );
   });
@@ -4427,8 +4427,8 @@ describe("CF-060 R10 feed block flag (20261020090000 + 20261020090500)", () => {
   };
 
   for (const [file, fn, label] of [
-    [FEED_R10, "findback_query_posts_client", "feed/detail/my-reports"],
-    [NEARBY_R10, "findback_query_posts_nearby_client", "nearby"],
+    [FEED_R10, "norfold_query_posts_client", "feed/detail/my-reports"],
+    [NEARBY_R10, "norfold_query_posts_nearby_client", "nearby"],
   ]) {
     describe(`${label} reader`, () => {
       it("is one explicit transaction around a drop and a faithful create", () => {
@@ -4509,12 +4509,12 @@ describe("CF-060 R10 feed block flag (20261020090000 + 20261020090500)", () => {
         const body = code(mig(file)).toLowerCase();
         assert.ok(!body.includes("public.user_blocks"), "the reader never reads user_blocks");
         assert.ok(
-          !body.includes("findback_is_blocked_pair"),
+          !body.includes("norfold_is_blocked_pair"),
           "no pair predicate is re-derived in the reader",
         );
-        assert.ok(!body.includes("findback_is_blocked_with_me"), "the view stays the only caller");
+        assert.ok(!body.includes("norfold_is_blocked_with_me"), "the view stays the only caller");
         assert.ok(!/where[\s\S]{0,400}not blocked_author/.test(body), "the bit never filters a row");
-        assert.ok(body.includes("from public.findback_visible_posts"), "rows still come from the view");
+        assert.ok(body.includes("from public.norfold_visible_posts"), "rows still come from the view");
       });
     });
   }
@@ -4555,7 +4555,7 @@ describe("moderation privacy precondition (re-anchored M1/M2/M3)", () => {
   const norm = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
   const policy = "create policy item_posts_select_authenticated on public.item_posts for select to authenticated using (user_id = (select auth.uid())::text or moderation_visibility = 'PUBLISHED')";
   const columns = "id user_id type title description category status event_date latitude longitude location_label youtube_url created_at updated_at".split(" ");
-  const view = `create view public.findback_visible_posts with (security_invoker = true) as select ${columns.map((c) => `p.${c}`).join(", ")}, public.findback_is_blocked_with_me(p.user_id) as blocked_author from public.item_posts p`;
+  const view = `create view public.norfold_visible_posts with (security_invoker = true) as select ${columns.map((c) => `p.${c}`).join(", ")}, public.norfold_is_blocked_with_me(p.user_id) as blocked_author from public.item_posts p`;
   function guard(sql) {
     const statements = splitSql(sql).map(norm);
     const exact = (prefix, expected) => assert.deepEqual(statements.filter((s) => s.startsWith(prefix)), [norm(expected)]);
@@ -4566,27 +4566,27 @@ describe("moderation privacy precondition (re-anchored M1/M2/M3)", () => {
     assert.equal(statements.at(-1), "commit");
     assert.deepEqual(statements.filter((s) => /^drop /.test(s)), [
       "drop policy if exists item_posts_select_authenticated on public.item_posts",
-      "drop view if exists public.findback_visible_posts",
+      "drop view if exists public.norfold_visible_posts",
     ]);
     assert.ok(!statements.some((s) => /^grant .*moderation_visibility/.test(s)));
-    const inbox = splitSql(sql).find((s) => norm(s).startsWith("create or replace function public.findback_list_notifications_client("));
+    const inbox = splitSql(sql).find((s) => norm(s).startsWith("create or replace function public.norfold_list_notifications_client("));
     // The complete old reader with precisely the spec's one executable delta.
     const old = splitSql(mig("20261017070000_visibility_kernel_and_blocks.sql"))
-      .find((s) => norm(s).startsWith("create or replace function public.findback_list_notifications_client("));
+      .find((s) => norm(s).startsWith("create or replace function public.norfold_list_notifications_client("));
     // splitSql preserves comments inside dollar bodies; strip only those line
     // comments for this function-body comparison (no string here contains --).
     const bodyNorm = (s) => norm(s.replace(/--[^\n]*/g, ""));
     const expected = bodyNorm(old).replace(
-      "exists ( select 1 from public.findback_visible_posts v where v.id = n.post_id )",
+      "exists ( select 1 from public.norfold_visible_posts v where v.id = n.post_id )",
       "exists ( select 1 from public.item_posts p where p.id = n.post_id and (p.user_id = v_uid or p.moderation_visibility = 'published') )",
     );
     assert.notEqual(expected, bodyNorm(old), "the historical inbox anchor must match");
     assert.equal(bodyNorm(inbox), expected, "only the inbox moderation term changes");
     for (const expectedAcl of [
-      "revoke all on public.findback_visible_posts from public, anon, authenticated",
-      "grant select on public.findback_visible_posts to authenticated",
-      "revoke all on function public.findback_list_notifications_client(boolean) from public, anon",
-      "grant execute on function public.findback_list_notifications_client(boolean) to authenticated",
+      "revoke all on public.norfold_visible_posts from public, anon, authenticated",
+      "grant select on public.norfold_visible_posts to authenticated",
+      "revoke all on function public.norfold_list_notifications_client(boolean) from public, anon",
+      "grant execute on function public.norfold_list_notifications_client(boolean) to authenticated",
     ]) assert.ok(statements.includes(expectedAcl), expectedAcl);
     assert.equal(statements.filter((s) => s.startsWith("comment on ")).length, 3);
   }

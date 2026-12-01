@@ -32,9 +32,9 @@ const code = sql
   .join("\n");
 
 const FUNCTIONS = [
-  "findback_save_post_client",
-  "findback_unsave_post_client",
-  "findback_list_saved_posts_client",
+  "norfold_save_post_client",
+  "norfold_unsave_post_client",
+  "norfold_list_saved_posts_client",
 ];
 
 describe("post_saves migration is shaped for the hosted schema", () => {
@@ -120,13 +120,13 @@ describe("post_saves RPCs are definer, locked and caller-derived", () => {
   it("creates the three client RPCs with the expected signatures", () => {
     assert.match(
       sql,
-      /create function public\.findback_save_post_client\(p_post_id text\)/i,
+      /create function public\.norfold_save_post_client\(p_post_id text\)/i,
     );
     assert.match(
       sql,
-      /create function public\.findback_unsave_post_client\(p_post_id text\)/i,
+      /create function public\.norfold_unsave_post_client\(p_post_id text\)/i,
     );
-    assert.match(sql, /create function public\.findback_list_saved_posts_client\(\)/i);
+    assert.match(sql, /create function public\.norfold_list_saved_posts_client\(\)/i);
   });
 
   it("takes the caller from auth.uid() and never from a parameter", () => {
@@ -136,7 +136,7 @@ describe("post_saves RPCs are definer, locked and caller-derived", () => {
       assert.match(body, /v_uid\s+text\s*:=\s*auth\.uid\(\)::text/i);
     }
     // No RPC argument is a user id: only p_post_id (or nothing).
-    const argLists = [...code.matchAll(/create function public\.findback_\w+\(([^)]*)\)/gi)];
+    const argLists = [...code.matchAll(/create function public\.norfold_\w+\(([^)]*)\)/gi)];
     for (const [, args] of argLists) {
       assert.doesNotMatch(args, /user|uid/i, "no RPC takes a user id");
     }
@@ -144,7 +144,7 @@ describe("post_saves RPCs are definer, locked and caller-derived", () => {
 
   it("verifies the report through public.item_posts", () => {
     const save = sql.match(
-      /create function public\.findback_save_post_client[\s\S]*?\$\$;/i,
+      /create function public\.norfold_save_post_client[\s\S]*?\$\$;/i,
     );
     assert.ok(save, "the save function body");
     assert.match(save[0], /select 1 from public\.item_posts p where p\.id = trim\(p_post_id\)/i);
@@ -153,9 +153,9 @@ describe("post_saves RPCs are definer, locked and caller-derived", () => {
 
   it("revokes every RPC from public and anon and grants only authenticated", () => {
     const signatures = {
-      findback_save_post_client: "public.findback_save_post_client(text)",
-      findback_unsave_post_client: "public.findback_unsave_post_client(text)",
-      findback_list_saved_posts_client: "public.findback_list_saved_posts_client()",
+      norfold_save_post_client: "public.norfold_save_post_client(text)",
+      norfold_unsave_post_client: "public.norfold_unsave_post_client(text)",
+      norfold_list_saved_posts_client: "public.norfold_list_saved_posts_client()",
     };
     for (const [fn, signature] of Object.entries(signatures)) {
       assert.match(
@@ -182,7 +182,7 @@ describe("post_saves RPCs are definer, locked and caller-derived", () => {
 
   it("scopes the unsave delete to the caller's own row", () => {
     const unsave = sql.match(
-      /create function public\.findback_unsave_post_client[\s\S]*?\$\$;/i,
+      /create function public\.norfold_unsave_post_client[\s\S]*?\$\$;/i,
     );
     assert.ok(unsave, "the unsave function body");
     assert.match(unsave[0], /delete from public\.post_saves/i);
@@ -190,7 +190,7 @@ describe("post_saves RPCs are definer, locked and caller-derived", () => {
   });
 
   it("returns one complete JSON snapshot without a hidden row or device-cache cap", () => {
-    const list = code.match(/create function public\.findback_list_saved_posts_client[\s\S]*?\$\$;/i)?.[0];
+    const list = code.match(/create function public\.norfold_list_saved_posts_client[\s\S]*?\$\$;/i)?.[0];
     assert.ok(list);
     assert.match(list, /returns jsonb/i);
     assert.match(list, /jsonb_build_object\(\s*'complete', true,\s*'items'/i);
@@ -225,7 +225,7 @@ describe("post_saves migration is additive and idempotent", () => {
     // The one DELETE FROM is the unsave RPC's own statement.
     const deletes = [...lower.matchAll(/delete\s+from\s+/g)];
     assert.equal(deletes.length, 1, "one delete statement");
-    const unsaveAt = lower.indexOf("create function public.findback_unsave_post_client");
+    const unsaveAt = lower.indexOf("create function public.norfold_unsave_post_client");
     assert.ok(deletes[0].index > unsaveAt, "the delete lives inside the unsave RPC");
   });
 

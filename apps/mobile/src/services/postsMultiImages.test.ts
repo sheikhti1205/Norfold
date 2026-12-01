@@ -28,12 +28,12 @@ const {
 
 // P11: staging and discarding are RPCs now, so "was anything staged, created or
 // cleaned" is a question about WHICH rpc ran — never about a table insert.
-const CREATE_RPCS = ["findback_create_post_client", "findback_create_post_client_multi"];
+const CREATE_RPCS = ["norfold_create_post_client", "norfold_create_post_client_multi"];
 const callsTo = (...names: string[]) =>
   rpcMock.mock.calls.filter(([name]) => names.includes(name as string));
 const createCalls = () => callsTo(...CREATE_RPCS);
-const stageCalls = () => callsTo("findback_stage_upload");
-const discardCalls = () => callsTo("findback_discard_staged_upload");
+const stageCalls = () => callsTo("norfold_stage_upload");
+const discardCalls = () => callsTo("norfold_discard_staged_upload");
 
 vi.mock("./supabaseClient", () => ({ getSupabase: () => clientMock }));
 vi.mock("./image", () => ({ normalizeImage: (...args: unknown[]) => normalizeMock(...args) }));
@@ -61,7 +61,7 @@ function attachmentRow(overrides: Record<string, unknown> = {}): Record<string, 
   return {
     id: "a1",
     post_id: "p1",
-    file_url: "https://cdn.test/storage/v1/object/public/findback-images/user-1/a1.jpg",
+    file_url: "https://cdn.test/storage/v1/object/public/norfold-images/user-1/a1.jpg",
     mime_type: "image/jpeg",
     file_name: "a1.jpg",
     file_size: 12,
@@ -100,7 +100,7 @@ function postRow(overrides: Record<string, unknown> = {}): Record<string, unknow
       attachmentRow({ id: "a1", display_order: 1 }),
       attachmentRow({
         id: "a2",
-        file_url: "https://cdn.test/storage/v1/object/public/findback-images/user-1/a2.jpg",
+        file_url: "https://cdn.test/storage/v1/object/public/norfold-images/user-1/a2.jpg",
         file_name: "a2.jpg",
         display_order: 2,
       }),
@@ -139,7 +139,7 @@ describe("publishReportWithPhotos", () => {
     expect(stageCalls()).toHaveLength(3);
     const stagedIds = stageCalls().map(([, args]) => (args as { p_id: string }).p_id);
     expect(rpcMock).toHaveBeenCalledWith(
-      "findback_create_post_client_multi",
+      "norfold_create_post_client_multi",
       expect.objectContaining({ p_attachment_keys: stagedIds }),
     );
     expect(stagedIds).toHaveLength(3);
@@ -230,7 +230,7 @@ describe("publishReportWithPhotos", () => {
     expect(id).toBe("post-new");
     expect(uploadMock).not.toHaveBeenCalled();
     expect(rpcMock).toHaveBeenCalledWith(
-      "findback_create_post_client",
+      "norfold_create_post_client",
       expect.objectContaining({ p_attachment_key: null }),
     );
   });
@@ -307,7 +307,7 @@ describe("createPostMulti", () => {
 
     expect(id).toBe("post-new");
     expect(rpcMock).toHaveBeenCalledWith(
-      "findback_create_post_client_multi",
+      "norfold_create_post_client_multi",
       expect.objectContaining({
         p_type: "LOST",
         p_attachment_keys: ["u1", "u2", "u3"],
@@ -351,7 +351,7 @@ describe("mapAttachments display_order", () => {
     expect(post.attachments[0]).toEqual({
       id: "first",
       postId: "p1",
-      fileUrl: "https://cdn.test/storage/v1/object/public/findback-images/user-1/a1.jpg",
+      fileUrl: "https://cdn.test/storage/v1/object/public/norfold-images/user-1/a1.jpg",
       mimeType: "image/jpeg",
       fileName: "a1.jpg",
       fileSize: 12,

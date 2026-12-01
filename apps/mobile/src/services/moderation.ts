@@ -5,11 +5,11 @@
  * `appeals` carry row level security with NO policy and no grant to any client
  * role; every read and every write is a SECURITY DEFINER RPC. That is why this
  * file has no table query in it at all: a client that wants a receipt asks
- * `findback_my_reports()`, and a client that wants the queue asks
- * `findback_moderation_queue()`.
+ * `norfold_my_reports()`, and a client that wants the queue asks
+ * `norfold_moderation_queue()`.
  *
  * THE SERVER IS THE AUTHORITY. Nothing here decides whether the caller may
- * moderate: `findback_apply_moderation` re-checks the capability that
+ * moderate: `norfold_apply_moderation` re-checks the capability that
  * authorizes each action on every call, and refuses with 42501. The maps below
  * exist so a console can hide what the account cannot do — never so the client
  * can authorize anything itself.
@@ -78,7 +78,7 @@ export type ModerationVisibility = (typeof MODERATION_VISIBILITIES)[number];
 /**
  * Which capability authorizes each action (the roles contract §A2.1).
  *
- * FOR HIDING A CONTROL ONLY. `findback_apply_moderation` holds the same map and
+ * FOR HIDING A CONTROL ONLY. `norfold_apply_moderation` holds the same map and
  * re-checks it server-side; a client that ignored this map would collect 42501.
  */
 export const ACTION_CAPABILITIES: Readonly<Record<ModerationAction, ModeratorCapability>> = {
@@ -452,19 +452,19 @@ export async function submitReport(input: SubmitReportInput, signal?: AbortSigna
     accountId = uid;
   }
   const request = input.targetType === "MESSAGE"
-    ? sdk.rpc("findback_submit_message_report", {
+    ? sdk.rpc("norfold_submit_message_report", {
         p_account_id: input.accountId, p_message_id: targetId, p_reason: input.reason,
         p_detail: detail, p_body: input.body,
       })
     : input.targetType === "USER" && evidence !== undefined
-      ? sdk.rpc("findback_submit_person_report", {
+      ? sdk.rpc("norfold_submit_person_report", {
           p_account_id: accountId, p_peer_id: targetId,
           p_conversation_id: text(input.conversationId),
           p_reason: input.reason, p_detail: detail,
           p_message_ids: evidence.map((message) => message.id.trim()),
           p_bodies: evidence.map((message) => message.body),
         })
-      : sdk.rpc("findback_submit_report", {
+      : sdk.rpc("norfold_submit_report", {
           p_target_type: input.targetType, p_target_id: targetId,
           p_reason: input.reason, p_detail: detail,
         });
@@ -477,7 +477,7 @@ export async function submitReport(input: SubmitReportInput, signal?: AbortSigna
 
 /** The caller's own receipts, newest first. There is no other read path. */
 export async function listMyReports(): Promise<ReportReceipt[]> {
-  const { data, error } = await getSupabase().rpc("findback_my_reports", {});
+  const { data, error } = await getSupabase().rpc("norfold_my_reports", {});
   if (error) throw moderationError(error.message, error.code);
   return asRows(data)
     .map(parseReceipt)
@@ -491,7 +491,7 @@ export async function listMyReports(): Promise<ReportReceipt[]> {
  * is an index — the target reader is the detail.
  */
 export async function fetchModerationQueue(limit = 50): Promise<ModerationQueueEntry[]> {
-  const { data, error } = await getSupabase().rpc("findback_moderation_queue", { p_limit: limit });
+  const { data, error } = await getSupabase().rpc("norfold_moderation_queue", { p_limit: limit });
   if (error) throw moderationError(error.message, error.code);
   return asRows(data)
     .map((row) => {
@@ -525,7 +525,7 @@ export async function fetchModerationTarget(
   if (!isTargetType(targetType) || targetId.trim() === "") {
     throw new ApiError("Choose a case to review.", 400, "UNKNOWN_TARGET");
   }
-  const { data, error } = await getSupabase().rpc("findback_moderation_target", {
+  const { data, error } = await getSupabase().rpc("norfold_moderation_target", {
     p_target_type: targetType,
     p_target_id: targetId.trim(),
   });
@@ -625,7 +625,7 @@ export async function applyModeration(input: ApplyModerationInput): Promise<Mode
     throw new ApiError("Keep the note under 2000 characters.", 400, "NOTE_TOO_LONG");
   }
 
-  const { data, error } = await getSupabase().rpc("findback_apply_moderation", {
+  const { data, error } = await getSupabase().rpc("norfold_apply_moderation", {
     p_target_type: input.targetType,
     p_target_id: targetId,
     p_action: input.action,
@@ -665,7 +665,7 @@ export async function submitAppeal(
     throw new ApiError("Write between 1 and 2000 characters.", 400, "MESSAGE_LENGTH");
   }
 
-  const { data, error } = await getSupabase().rpc("findback_submit_appeal", {
+  const { data, error } = await getSupabase().rpc("norfold_submit_appeal", {
     p_target_kind: subjectKind,
     p_target_id: id,
     p_message: body,
@@ -734,7 +734,7 @@ export async function listMyAppeals(options: { limit?: number; before?: AppealRe
   if (before && (!appealTime(before.submittedAt) || !exactText(before.id))) {
     throw new ApiError("Choose a valid appeal page.", 400, "INVALID_CURSOR");
   }
-  const { data, error } = await getSupabase().rpc("findback_my_appeals", {
+  const { data, error } = await getSupabase().rpc("norfold_my_appeals", {
     p_limit: appealPageLimit(options.limit),
     p_before_submitted_at: before?.submittedAt ?? null,
     p_before_id: before?.id ?? null,
@@ -747,7 +747,7 @@ export async function listMyAppeals(options: { limit?: number; before?: AppealRe
 export async function listStaffAppeals(options: { status?: AppealStatus; limit?: number; before?: AppealReceiptCursor } = {}): Promise<AppealPage<AppealReceipt, AppealReceiptCursor>> {
   if (options.before && (!appealTime(options.before.submittedAt) || !exactText(options.before.id))) throw new ApiError("Choose a valid appeal page.", 400, "INVALID_CURSOR");
   if (options.status && !["SUBMITTED", "UNDER_REVIEW", "RESOLVED"].includes(options.status)) throw new ApiError("Choose an appeal status.", 400, "INVALID_STATUS");
-  const { data, error } = await getSupabase().rpc("findback_staff_appeals", {
+  const { data, error } = await getSupabase().rpc("norfold_staff_appeals", {
     p_status: options.status ?? null, p_limit: appealPageLimit(options.limit ?? 25),
     p_before_submitted_at: options.before?.submittedAt ?? null, p_before_id: options.before?.id ?? null,
   });
@@ -757,7 +757,7 @@ export async function listStaffAppeals(options: { status?: AppealStatus; limit?:
 
 export async function fetchStaffAppeal(id: string): Promise<StaffAppealDetail> {
   if (!exactText(id)) throw new ApiError("Choose an appeal.", 400, "MISSING_SUBJECT");
-  const { data, error } = await getSupabase().rpc("findback_staff_appeal", { p_appeal_id: id });
+  const { data, error } = await getSupabase().rpc("norfold_staff_appeal", { p_appeal_id: id });
   if (error) throw moderationError(error.message, error.code);
   const row = asRecord(data);
   const receipt = row && parseAppealReceipt(row);
@@ -791,7 +791,7 @@ export async function fetchStaffAppeal(id: string): Promise<StaffAppealDetail> {
 export async function resolveAppeal(id: string, decision: Exclude<AppealDecision, "EXPIRED">, reason: string): Promise<void> {
   const note = reason.trim();
   if (!exactText(id) || (decision !== "GRANTED" && decision !== "DENIED") || !note || note.length > 2000) throw new ApiError("Choose an appeal and write a review reason.", 400, "INVALID_REVIEW");
-  const { error } = await getSupabase().rpc("findback_resolve_appeal", { p_appeal_id: id, p_decision: decision, p_reviewer_note: note });
+  const { error } = await getSupabase().rpc("norfold_resolve_appeal", { p_appeal_id: id, p_decision: decision, p_reviewer_note: note });
   if (error) throw moderationError(error.message, error.code);
 }
 
@@ -801,7 +801,7 @@ export async function listMyAppealSubjects(options: { limit?: number; before?: A
   if (before && (!appealTime(before.createdAt) || !isAppealKind(before.subjectKind) || !exactText(before.subjectId))) {
     throw new ApiError("Choose a valid appeal page.", 400, "INVALID_CURSOR");
   }
-  const { data, error } = await getSupabase().rpc("findback_my_appeal_subjects", {
+  const { data, error } = await getSupabase().rpc("norfold_my_appeal_subjects", {
     p_limit: appealPageLimit(options.limit),
     p_before_created_at: before?.createdAt ?? null,
     p_before_subject_kind: before?.subjectKind ?? null,

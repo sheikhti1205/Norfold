@@ -123,7 +123,7 @@ class ModelDownloadPlugin : Plugin() {
             } catch (_: Exception) {
                 file.delete(); call.reject("Document could not be read", "BAD_URI")
             } finally { imports.remove(path, flag) }
-        }, "findback-model-import").start()
+        }, "norfold-model-import").start()
     }
 
     /**
@@ -222,7 +222,7 @@ class ModelDownloadPlugin : Plugin() {
                     active.remove(key, task)
                 }
             },
-            "findback-download",
+            "norfold-download",
         ).start()
     }
 

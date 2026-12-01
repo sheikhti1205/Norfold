@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: findback-web-production
+  group: norfold-web-production
   cancel-in-progress: false
 jobs:
   deploy:
@@ -54,17 +54,17 @@ jobs:
       # SYNC-4/5: deterministic Sentry release, same shape as ci.yml/release.yml.
       # Canonical owner of the SHAPE is
       # apps/mobile/src/services/monitoring/release.ts
-      # (`findback-mobile@<version>+<short12>`); the 3-line shell below is
+      # (`norfold-mobile@<version>+<short12>`); the 3-line shell below is
       # deliberately duplicated (not imported) so YAML stays dependency-free.
       - name: Compute Sentry release identity (same shape as ci/release)
         run: |
           VERSION=$(node -p "require('./apps/mobile/package.json').version")
           SHA=$(git rev-parse --short=12 HEAD)
-          SENTRY_RELEASE="findback-mobile@${VERSION}+${SHA}"
+          SENTRY_RELEASE="norfold-mobile@${VERSION}+${SHA}"
           export SENTRY_RELEASE
           echo "SENTRY_RELEASE=${SENTRY_RELEASE}" >> "$GITHUB_ENV"
           echo "VITE_SENTRY_RELEASE=${SENTRY_RELEASE}" >> "$GITHUB_ENV"
-          node -e 'const r=process.env.SENTRY_RELEASE; if(!/^findback-mobile@\d+\.\d+\.\d+[-+0-9A-Za-z.]*\+[0-9a-f]{12}$/i.test(r)){console.error(`bad release identity: ${r}`);process.exit(1)} console.log(`release identity OK: ${r}`)'
+          node -e 'const r=process.env.SENTRY_RELEASE; if(!/^norfold-mobile@\d+\.\d+\.\d+[-+0-9A-Za-z.]*\+[0-9a-f]{12}$/i.test(r)){console.error(`bad release identity: ${r}`);process.exit(1)} console.log(`release identity OK: ${r}`)'
       # SYNC-6: trace rate from repo variable VITE_SENTRY_TRACES_SAMPLE_RATE,
       # default 0.1, fail closed on garbage (non-numeric or outside 0..1).
       - name: Resolve Sentry traces sample rate (variable, default 0.1, fail closed)

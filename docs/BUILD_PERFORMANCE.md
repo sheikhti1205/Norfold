@@ -80,7 +80,7 @@ it. Raising the advisory limit is not allowed.
 - `SENTRY_UPLOAD_SOURCEMAPS=true` emits `hidden` maps for the release lane:
   files exist to upload to Sentry, no `sourceMappingURL` comment is written,
   and the workflow strips them before packaging/deploying.
-- `FINDBACK_BUILD_SOURCEMAPS=true` is the diagnostic twin: same `hidden`
+- `NORFOLD_BUILD_SOURCEMAPS=true` is the diagnostic twin: same `hidden`
   output with no Sentry assumption, for investigating a production-only failure
   on a local build. It is **not** a release switch — do not package or deploy a
   `dist` built with it, because the map files would be served next to the

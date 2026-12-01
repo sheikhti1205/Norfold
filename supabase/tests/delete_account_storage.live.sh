@@ -2,25 +2,25 @@
 # W1-B live contract tests: FBX-023 / FBX-037 — delete-account storage sweep
 # (LIVE-PENDING). Run ONLY against a disposable test backend.
 #
-#   FINDBACK_TEST_URL="https://<test-project>.supabase.co" \
-#   FINDBACK_TEST_ANON_KEY="<test-project-publishable-key>" \
-#   FINDBACK_TEST_JWT="<scratch-account-jwt>" \
+#   NORFOLD_TEST_URL="https://<test-project>.supabase.co" \
+#   NORFOLD_TEST_ANON_KEY="<test-project-publishable-key>" \
+#   NORFOLD_TEST_JWT="<scratch-account-jwt>" \
 #   bash supabase/tests/delete_account_storage.live.sh
 #
 # IMPORTANT: the scratch account is CONSUMED by this script — the
 # delete-account function deletes its auth user, so provision a throwaway
 # account per run and never reuse the JWT afterwards. The script refuses to
-# run unless FINDBACK_TEST_URL, FINDBACK_TEST_ANON_KEY and FINDBACK_TEST_JWT
+# run unless NORFOLD_TEST_URL, NORFOLD_TEST_ANON_KEY and NORFOLD_TEST_JWT
 # are set. The publishable key travels ONLY in the `apikey` header; the
 # account JWT travels ONLY in `Authorization`.
 #
 # What it proves, per namespace (FBX-023 registry):
-#   * objects under findback-images/<uid>/ are deleted;
-#   * objects under findback-images/avatars/<uid>/ are deleted when that
+#   * objects under norfold-images/<uid>/ are deleted;
+#   * objects under norfold-images/avatars/<uid>/ are deleted when that
 #     layout exists live (SKIP when the owner-prefix RLS refuses the seed —
 #     the layout was never writable, so there is nothing to sweep);
-#   * objects under findback-comment-media/<uid>/ are deleted;
-#   * objects under findback-report-media/<uid>/ are deleted (P11 report photos;
+#   * objects under norfold-comment-media/<uid>/ are deleted;
+#   * objects under norfold-report-media/<uid>/ are deleted (P11 report photos;
 #     this namespace was missing from the deployed function until v3, so this
 #     assertion is the live proof that the deployed sweep matches source);
 #   * the JWT's own session cannot call the function after deletion (auth
@@ -37,17 +37,17 @@ ok()   { pass=$((pass + 1)); echo "PASS: $1"; }
 no()   { fail=$((fail + 1)); echo "FAIL: $1"; }
 sk()   { skip=$((skip + 1)); echo "SKIP: $1"; }
 
-: "${FINDBACK_TEST_URL:?refusing: set FINDBACK_TEST_URL to a disposable test backend}"
-: "${FINDBACK_TEST_ANON_KEY:?refusing: set FINDBACK_TEST_ANON_KEY to the test backend publishable key}"
-: "${FINDBACK_TEST_JWT:?refusing: set FINDBACK_TEST_JWT to a scratch account JWT (this account will be deleted)}"
+: "${NORFOLD_TEST_URL:?refusing: set NORFOLD_TEST_URL to a disposable test backend}"
+: "${NORFOLD_TEST_ANON_KEY:?refusing: set NORFOLD_TEST_ANON_KEY to the test backend publishable key}"
+: "${NORFOLD_TEST_JWT:?refusing: set NORFOLD_TEST_JWT to a scratch account JWT (this account will be deleted)}"
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 api() { # $1=METHOD $2=path $3=extra-header-array... -> body in $TMP/body, sets HTTP_CODE
   local method=$1 path=$2; shift 2
-  HTTP_CODE=$(curl -s -o "$TMP/body" -w "%{http_code}" -X "$method" "$FINDBACK_TEST_URL$path" \
-    -H "apikey: $FINDBACK_TEST_ANON_KEY" -H "Authorization: Bearer $FINDBACK_TEST_JWT" "$@")
+  HTTP_CODE=$(curl -s -o "$TMP/body" -w "%{http_code}" -X "$method" "$NORFOLD_TEST_URL$path" \
+    -H "apikey: $NORFOLD_TEST_ANON_KEY" -H "Authorization: Bearer $NORFOLD_TEST_JWT" "$@")
 }
 
 echo "== resolve scratch uid =="
@@ -77,26 +77,26 @@ check_gone() { # $1=bucket $2=relative-path $3=label
 echo "== seed probe objects (FBX-023 namespaces) =="
 IMAGES_SEEDED=0; AVATARS_SEEDED=0; COMMENTS_SEEDED=0; REPORTS_SEEDED=0
 
-if seed_object findback-images "$UID_VAL/probe.jpg"; then
-  IMAGES_SEEDED=1; ok "seeded findback-images/$UID_VAL/probe.jpg"
+if seed_object norfold-images "$UID_VAL/probe.jpg"; then
+  IMAGES_SEEDED=1; ok "seeded norfold-images/$UID_VAL/probe.jpg"
 else
-  no "cannot seed findback-images/$UID_VAL/probe.jpg (HTTP $HTTP_CODE): $(cat "$TMP/body")"
+  no "cannot seed norfold-images/$UID_VAL/probe.jpg (HTTP $HTTP_CODE): $(cat "$TMP/body")"
 fi
 
-if seed_object findback-images "avatars/$UID_VAL/probe.jpg"; then
-  AVATARS_SEEDED=1; ok "seeded findback-images/avatars/$UID_VAL/probe.jpg"
+if seed_object norfold-images "avatars/$UID_VAL/probe.jpg"; then
+  AVATARS_SEEDED=1; ok "seeded norfold-images/avatars/$UID_VAL/probe.jpg"
 else
   sk "avatars/$UID_VAL/ seed refused (HTTP $HTTP_CODE) — owner-prefix RLS never allowed this layout, nothing to sweep"
 fi
 
-if seed_object findback-comment-media "$UID_VAL/probe.jpg"; then
-  COMMENTS_SEEDED=1; ok "seeded findback-comment-media/$UID_VAL/probe.jpg"
+if seed_object norfold-comment-media "$UID_VAL/probe.jpg"; then
+  COMMENTS_SEEDED=1; ok "seeded norfold-comment-media/$UID_VAL/probe.jpg"
 else
-  no "cannot seed findback-comment-media/$UID_VAL/probe.jpg (HTTP $HTTP_CODE): $(cat "$TMP/body") (apply 20261011030000 first)"
+  no "cannot seed norfold-comment-media/$UID_VAL/probe.jpg (HTTP $HTTP_CODE): $(cat "$TMP/body") (apply 20261011030000 first)"
 fi
 
-if seed_object findback-report-media "$UID_VAL/probe.jpg"; then
-  REPORTS_SEEDED=1; ok "seeded findback-report-media/$UID_VAL/probe.jpg"
+if seed_object norfold-report-media "$UID_VAL/probe.jpg"; then
+  REPORTS_SEEDED=1; ok "seeded norfold-report-media/$UID_VAL/probe.jpg"
 else
   sk "report-media seed refused (HTTP $HTTP_CODE) — the owner-prefix policy did not allow this upload"
 fi
@@ -123,10 +123,10 @@ else
 fi
 
 echo "== verify seeded objects are gone =="
-[ "$IMAGES_SEEDED" = "1" ] && check_gone findback-images "$UID_VAL/probe.jpg" "findback-images/<uid>/"
-[ "$AVATARS_SEEDED" = "1" ] && check_gone findback-images "avatars/$UID_VAL/probe.jpg" "findback-images/avatars/<uid>/"
-[ "$COMMENTS_SEEDED" = "1" ] && check_gone findback-comment-media "$UID_VAL/probe.jpg" "findback-comment-media/<uid>/"
-[ "$REPORTS_SEEDED" = "1" ] && check_gone findback-report-media "$UID_VAL/probe.jpg" "findback-report-media/<uid>/"
+[ "$IMAGES_SEEDED" = "1" ] && check_gone norfold-images "$UID_VAL/probe.jpg" "norfold-images/<uid>/"
+[ "$AVATARS_SEEDED" = "1" ] && check_gone norfold-images "avatars/$UID_VAL/probe.jpg" "norfold-images/avatars/<uid>/"
+[ "$COMMENTS_SEEDED" = "1" ] && check_gone norfold-comment-media "$UID_VAL/probe.jpg" "norfold-comment-media/<uid>/"
+[ "$REPORTS_SEEDED" = "1" ] && check_gone norfold-report-media "$UID_VAL/probe.jpg" "norfold-report-media/<uid>/"
 
 echo "== the deleted account's own session is dead (FBX-037) =="
 api POST "/functions/v1/delete-account" -H "Content-Type: application/json" -d '{}'
@@ -137,8 +137,8 @@ else
 fi
 
 echo "== unauthenticated invoke is refused =="
-HTTP_CODE=$(curl -s -o "$TMP/body" -w "%{http_code}" -X POST "$FINDBACK_TEST_URL/functions/v1/delete-account" \
-  -H "apikey: $FINDBACK_TEST_ANON_KEY" -H "Content-Type: application/json" -d '{}')
+HTTP_CODE=$(curl -s -o "$TMP/body" -w "%{http_code}" -X POST "$NORFOLD_TEST_URL/functions/v1/delete-account" \
+  -H "apikey: $NORFOLD_TEST_ANON_KEY" -H "Content-Type: application/json" -d '{}')
 if [ "$HTTP_CODE" = "401" ]; then
   ok "unauthenticated invoke is refused (401)"
 else

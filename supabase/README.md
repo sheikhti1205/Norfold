@@ -38,6 +38,6 @@ The Node API reaches the data through the Supabase **Data API** using
 
 Realtime private broadcast channels, direct Storage uploads under `<uid>/`,
 and the `ai-help` Edge Function are all live and used by the mobile app (see
-`docs/API_DEMO.md`). Auth and Storage are live: the public `findback-images`
+`docs/API_DEMO.md`). Auth and Storage are live: the public `norfold-images`
 bucket is created by a migration; the mobile app uploads directly under its
 own `<uid>/` folder with owner-scoped RLS.

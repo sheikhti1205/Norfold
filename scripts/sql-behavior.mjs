@@ -1,5 +1,5 @@
 /** Disposable-local PostgreSQL contract gate; Node builtins + psql only.
- * PGHOST=127.0.0.1 PGDATABASE=findback_sql_test node scripts/sql-behavior.mjs
+ * PGHOST=127.0.0.1 PGDATABASE=norfold_sql_test node scripts/sql-behavior.mjs
  *   --apply-chain --probe supabase/tests/verify_...sql [--probe ...]
  * The database must already exist and be empty when --apply-chain is used.
  * Platform stubs are NOT Supabase/PostgREST/hosted acceptance evidence.
@@ -103,9 +103,9 @@ export function compileProbes(sql) {
 
 export function assertLocalDatabase(env) {
   if (!["127.0.0.1", "localhost", "::1"].includes(env.PGHOST)
-      || !/^findback_sql_test(?:_[a-z0-9_]+)?$/.test(env.PGDATABASE ?? "")
+      || !/^norfold_sql_test(?:_[a-z0-9_]+)?$/.test(env.PGDATABASE ?? "")
       || env.PGHOSTADDR || env.PGSERVICE || env.PGSERVICEFILE) {
-    throw new Error("Only an explicit loopback disposable findback_sql_test database is allowed");
+    throw new Error("Only an explicit loopback disposable norfold_sql_test database is allowed");
   }
 }
 

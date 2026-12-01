@@ -48,21 +48,21 @@ function pair(lane,{confirmed=false,handover=false}={}){
  sql(`insert into public.item_posts(id,user_id,type,title,description,category,status,event_date,moderation_visibility,created_at,updated_at)
  values('m1order-${lane}-l',${q(A)},'LOST','Wallet','Blue wallet near station','Other','OPEN',current_date,'PUBLISHED',now(),now()),
  ('m1order-${lane}-f',${q(B)},'FOUND','Wallet','Blue wallet near station','Other','OPEN',current_date,'PUBLISHED',now(),now());`);
- const mid=sql(tx(A,`select public.findback_propose_match('m1order-${lane}-l','m1order-${lane}-f')`)).split('\n').at(-1);
- if(confirmed||handover)sql(tx(B,`select public.findback_confirm_match(${q(mid)})`));
- if(handover)sql(tx(A,`select public.findback_handover_match(${q(mid)})`));
+ const mid=sql(tx(A,`select public.norfold_propose_match('m1order-${lane}-l','m1order-${lane}-f')`)).split('\n').at(-1);
+ if(confirmed||handover)sql(tx(B,`select public.norfold_confirm_match(${q(mid)})`));
+ if(handover)sql(tx(A,`select public.norfold_handover_match(${q(mid)})`));
  return mid;
 }
 for(const operation of ['proposal','confirm','handover']){
  test(`begin-deletion acquisition wins against ${operation}, with a real lock-wait witness`,async()=>{
   let mid;
   if(operation==='proposal'){
-   mid=pair('fence-proposal');sql(tx(A,`select public.findback_cancel_match(${q(mid)})`));
+   mid=pair('fence-proposal');sql(tx(A,`select public.norfold_cancel_match(${q(mid)})`));
   }else mid=pair(`fence-${operation}`,{handover:operation==='handover'});
-  const command=operation==='proposal'?"select public.findback_propose_match('m1order-fence-proposal-l','m1order-fence-proposal-f')":
-   `select public.findback_${operation==='confirm'?'confirm':'handover'}_match(${q(mid)})`;
+  const command=operation==='proposal'?"select public.norfold_propose_match('m1order-fence-proposal-l','m1order-fence-proposal-f')":
+   `select public.norfold_${operation==='confirm'?'confirm':'handover'}_match(${q(mid)})`;
   try{
-   const r=await contend(null,`select public.findback_begin_account_deletion(${q(A)})`,B,command);
+   const r=await contend(null,`select public.norfold_begin_account_deletion(${q(A)})`,B,command);
    assert.equal(r.one.code,0,r.one.err);
    assert.ok(r.witnessed,`fence acquisition did not serialize ${operation}; follower outcome: ${r.two.code} ${r.two.err}`);
    assert.equal(r.two.code,3,r.two.err);assert.match(r.two.err,/Match unavailable/);
@@ -78,7 +78,7 @@ test('direct service fence insertion also serializes final handover',async()=>{
  const mid=pair('direct-fence',{handover:true});
  try{
   const r=await contend(null,`set local role service_role;insert into public.account_deletion_fences(user_id) values(${q(A)})`,B,
-   `select public.findback_handover_match(${q(mid)})`);
+   `select public.norfold_handover_match(${q(mid)})`);
   assert.equal(r.one.code,0,r.one.err);assert.ok(r.witnessed,'legacy service fence insertion skipped lifecycle serialization');
   assert.equal(r.two.code,3,r.two.err);assert.match(r.two.err,/Match unavailable/);
   assert.equal(sql("select count(*) from public.successful_returns where lost_post_id='m1order-direct-fence-l'"),'0');
@@ -87,8 +87,8 @@ test('direct service fence insertion also serializes final handover',async()=>{
 test('begin-deletion wins against the declared-helper recovery writer',async()=>{
  pair('d25-fence');
  try{
-  const r=await contend(null,`select public.findback_begin_account_deletion(${q(A)})`,A,
-   "select public.findback_mark_recovered('m1order-d25-fence-l','SELF_OR_PRIVATE')");
+  const r=await contend(null,`select public.norfold_begin_account_deletion(${q(A)})`,A,
+   "select public.norfold_mark_recovered('m1order-d25-fence-l','SELF_OR_PRIVATE')");
   assert.equal(r.one.code,0,r.one.err);assert.ok(r.witnessed,'declared-helper recovery skipped acquisition fence');
   assert.equal(r.two.code,3,r.two.err);assert.match(r.two.err,/Recovery unavailable/);
   assert.equal(sql("select count(*) from public.successful_returns where lost_post_id='m1order-d25-fence-l'"),'0');
@@ -104,12 +104,12 @@ for(const operation of ['status','cancel','handover','d25','edit','moderation'])
   sql(`insert into public.item_posts(id,user_id,type,title,description,category,status,event_date,moderation_visibility,created_at,updated_at)
    values('m1order-${lane}-z',${q(A)},'LOST','Gate witness','A witness report','Other','OPEN',current_date,'PUBLISHED',now(),now());`);
   const target=`m1order-${lane}-l`;
-  const command=operation==='status'?`select public.findback_change_post_status_client(${q(target)},'CLOSED')`:
-   operation==='cancel'?`select public.findback_cancel_match(${q(mid)})`:
-   operation==='handover'?`select public.findback_handover_match(${q(mid)})`:
-   operation==='d25'?`select public.findback_mark_recovered(${q(target)},'SELF_OR_PRIVATE')`:
-   operation==='moderation'?`select public.findback_apply_moderation('POST',${q(target)},'HIDE','OTHER','Lock ordering proof')`:
-   `select public.findback_update_post_client(${q(target)},p_title=>'Edited wallet')`;
+  const command=operation==='status'?`select public.norfold_change_post_status_client(${q(target)},'CLOSED')`:
+   operation==='cancel'?`select public.norfold_cancel_match(${q(mid)})`:
+   operation==='handover'?`select public.norfold_handover_match(${q(mid)})`:
+   operation==='d25'?`select public.norfold_mark_recovered(${q(target)},'SELF_OR_PRIVATE')`:
+   operation==='moderation'?`select public.norfold_apply_moderation('POST',${q(target)},'HIDE','OTHER','Lock ordering proof')`:
+   `select public.norfold_update_post_client(${q(target)},p_title=>'Edited wallet')`;
   // The leader has a real unrelated report lock first; its second UPDATE must
   // not meet a follower already holding the target while waiting for the gate.
   const r=await contend(null,`update public.item_posts set title='First edit' where id='m1order-${lane}-z';
@@ -125,7 +125,7 @@ test('negative control: removing the statement guard lets the invoker edit skip 
  sql('alter table public.item_posts disable trigger trg_item_posts_order_lifecycle_update');
  try{
   const r=await contend(null,"update public.item_posts set title='Leader edit' where id='m1order-edit-negative-f'",A,
-   "select public.findback_update_post_client('m1order-edit-negative-l',p_title=>'Follower edit')");
+   "select public.norfold_update_post_client('m1order-edit-negative-l',p_title=>'Follower edit')");
   assert.equal(r.one.code,0,r.one.err);assert.equal(r.two.code,0,r.two.err);
   assert.equal(r.witnessed,false,'negative control unexpectedly serialized unrelated edits');
   assert.equal(sql("select title from public.item_posts where id='m1order-edit-negative-l'"),'Follower edit');
@@ -134,7 +134,7 @@ test('negative control: removing the statement guard lets the invoker edit skip 
 test('final handover wins before begin-deletion, preserving one durable return and serialization',async()=>{
  const mid=pair('handover-first',{handover:true});
  try{
-  const r=await contend(B,`select public.findback_handover_match(${q(mid)})`,null,`select public.findback_begin_account_deletion(${q(A)})`);
+  const r=await contend(B,`select public.norfold_handover_match(${q(mid)})`,null,`select public.norfold_begin_account_deletion(${q(A)})`);
   assert.equal(r.one.code,0,r.one.err);assert.equal(r.two.code,0,r.two.err);
   assert.ok(r.witnessed,'fence acquired without waiting for in-flight handover');
   assert.equal(sql("select count(*) from public.successful_returns where lost_post_id='m1order-handover-first-l'"),'1');
@@ -150,7 +150,7 @@ test('physical Z-before-A bulk type update and lexical deletion do not deadlock'
  create trigger aa_m1_order_pause before update of type on public.item_posts for each row execute function public.m1_order_pause_z();`);
  try{
   const r=await contend(A,"set local enable_indexscan=off;set local enable_bitmapscan=off;update public.item_posts set type='FOUND' where id like 'm1order-bulk-%'",A,
-   "select public.findback_delete_post_client('m1order-bulk-a')",{marker:'ROW_Z_LOCKED',pauseAfter:false});
+   "select public.norfold_delete_post_client('m1order-bulk-a')",{marker:'ROW_Z_LOCKED',pauseAfter:false});
   assert.ok(r.witnessed,'bulk edit/delete had no observed overlap');
   assert.equal(r.one.code,0,r.one.err);assert.equal(r.two.code,0,r.two.err);
   assert.equal(sql("select count(*) from public.item_posts where id='m1order-bulk-a'"),'0');

@@ -180,9 +180,9 @@ describe("update controller — dismissal survives restarts and rechecks", () =>
     const storage = memoryStorage();
     const controller = build({ storage }).controller;
     await controller.refreshInstalled(); controller.setPopupEnabled(true); await controller.check();
-    storage.setItem("findback.updates.dismissed.v1", "{corrupt");
+    storage.setItem("norfold.updates.dismissed.v1", "{corrupt");
     expect(controller.claimPrompt()).toBeNull();
-    expect(storage.getItem("findback.updates.dismissed.v1")).toBe("{corrupt");
+    expect(storage.getItem("norfold.updates.dismissed.v1")).toBe("{corrupt");
   });
   it("records a notice before presentation so a crash cannot re-nag", async () => {
     const storage = memoryStorage();

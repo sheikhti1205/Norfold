@@ -15,7 +15,7 @@ import { withSupabase, type SupabaseEnv } from "npm:@supabase/server@1.6.0";
 // base64url encoder `apps/mobile/src/services/messaging/files.ts` uses, and the
 // handler test proves it is a substring of a real client marker.
 
-const BUCKET = "findback-chat-files";
+const BUCKET = "norfold-chat-files";
 const MARKER_PREFIX = "norfold-file:v1:";
 const FILE_PREFIX = "files/";
 const YOUNG_MS = 24 * 60 * 60 * 1000;
@@ -32,11 +32,11 @@ type CleanupDatabase = {
     Tables: Record<string, never>;
     Views: Record<string, never>;
     Functions: {
-      findback_chat_file_marker_present: {
+      norfold_chat_file_marker_present: {
         Args: { p_marker: string };
         Returns: boolean;
       };
-      findback_chat_file_sweep_state: {
+      norfold_chat_file_sweep_state: {
         Args: {
           p_action: string;
           p_queue?: string[];
@@ -391,7 +391,7 @@ export function createChatFileCleanupEndpoint(
           },
           async referenced(marker, signal) {
             const { data, error } = await client
-              .rpc("findback_chat_file_marker_present", { p_marker: marker })
+              .rpc("norfold_chat_file_marker_present", { p_marker: marker })
               .abortSignal(signal);
             // Never delete on an error or an unexpected shape.
             if (error) throw new Error("Reference check unavailable");
@@ -407,7 +407,7 @@ export function createChatFileCleanupEndpoint(
           },
           async loadState(signal) {
             const { data, error } = await client
-              .rpc("findback_chat_file_sweep_state", { p_action: "read" })
+              .rpc("norfold_chat_file_sweep_state", { p_action: "read" })
               .abortSignal(signal);
             if (error) throw new Error("Sweep state unavailable");
             if (data === null || data === undefined) return null;
@@ -424,7 +424,7 @@ export function createChatFileCleanupEndpoint(
           },
           async saveState(state, signal) {
             const { error } = await client
-              .rpc("findback_chat_file_sweep_state", {
+              .rpc("norfold_chat_file_sweep_state", {
                 p_action: "save",
                 p_queue: state.queue,
                 p_folder: state.folder,
@@ -435,7 +435,7 @@ export function createChatFileCleanupEndpoint(
           },
           async clearState(signal) {
             const { error } = await client
-              .rpc("findback_chat_file_sweep_state", { p_action: "clear" })
+              .rpc("norfold_chat_file_sweep_state", { p_action: "clear" })
               .abortSignal(signal);
             if (error) throw new Error("Sweep state unavailable");
           },

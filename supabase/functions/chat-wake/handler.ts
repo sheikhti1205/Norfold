@@ -11,9 +11,9 @@
  *     `--no-verify-jwt`; the wrapper verifies it and the function reads
  *     `userClaims.id` — there is no account parameter a caller could forge);
  *   - the claim RPC
- *     (`findback_claim_chat_external_wakes_for_message`) is service-role only
+ *     (`norfold_claim_chat_external_wakes_for_message`) is service-role only
  *     and re-checks that this actor is the sender of this message;
- *   - delivery re-reads eligibility (`findback_chat_external_wake_delivery`),
+ *   - delivery re-reads eligibility (`norfold_chat_external_wake_delivery`),
  *     so a block, an unsent message, a declined request or a disabled push
  *     preference suppresses the wake even after it was queued.
  *
@@ -24,7 +24,7 @@
  *
  * Required function environment (set with `supabase secrets set`):
  * - `FIREBASE_SERVICE_ACCOUNT_JSON`, `FCM_PROJECT_ID` — the same dedicated
- *   `findback-push` sender `push-dispatch` uses.
+ *   `norfold-push` sender `push-dispatch` uses.
  * - `SUPABASE_URL`, `SUPABASE_SECRET_KEYS` — injected by the runtime.
  */
 // Edge deployments use inline npm specifiers, without a global import map.
@@ -40,16 +40,16 @@ type Database = {
     Tables: Record<string, never>;
     Views: Record<string, never>;
     Functions: {
-      findback_device_admission: { Args: Record<string, never>; Returns: unknown };
-      findback_claim_chat_external_wakes_for_message: {
+      norfold_device_admission: { Args: Record<string, never>; Returns: unknown };
+      norfold_claim_chat_external_wakes_for_message: {
         Args: { p_message_id: string; p_actor: string; p_limit: number };
         Returns: { wake_id: string; device_id: string; claim_token: string }[];
       };
-      findback_chat_external_wake_delivery: {
+      norfold_chat_external_wake_delivery: {
         Args: { p_wake_id: string; p_device_id: string; p_claim_token: string };
         Returns: unknown;
       };
-      findback_finish_chat_external_wake: {
+      norfold_finish_chat_external_wake: {
         Args: {
           p_wake_id: string;
           p_device_id: string;
@@ -92,7 +92,7 @@ export function createChatWakeEndpoint(env?: Partial<SupabaseEnv>) {
         if (!actor) return respond({ error: "Unauthorized" }, 401);
         // Verified identity alone is insufficient after device revocation or
         // same-account session rebind. Preserve the original JWT for admission.
-        const admission=await ctx.supabase.rpc("findback_device_admission",{}).abortSignal(request.signal);
+        const admission=await ctx.supabase.rpc("norfold_device_admission",{}).abortSignal(request.signal);
         if(admission.error || !admission.data || (admission.data as Record<string,unknown>).accountId!==actor) {
           return respond({error:"Unavailable"},503);
         }
@@ -121,7 +121,7 @@ export function createChatWakeEndpoint(env?: Partial<SupabaseEnv>) {
             projectId,
             senderJson,
             async (limit) => {
-              const { data, error } = await admin.rpc("findback_claim_chat_external_wakes_for_message", {
+              const { data, error } = await admin.rpc("norfold_claim_chat_external_wakes_for_message", {
                 p_message_id: messageId!,
                 p_actor: actor,
                 p_limit: limit,

@@ -8,7 +8,7 @@
 --
 -- HOW TO RUN IT.
 --
---   PGHOST=127.0.0.1 PGDATABASE=findback_sql_test \
+--   PGHOST=127.0.0.1 PGDATABASE=norfold_sql_test \
 --     node scripts/sql-behavior.mjs --apply-chain \
 --       --probe supabase/tests/verify_20261023020000_trust_blocks_feedback_recovery.sql
 --
@@ -108,13 +108,13 @@ where 13 = (
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
     and p.proname in (
-      'findback_base_interaction_limit', 'findback_block_user', 'findback_unblock_user',
-      'findback_mark_recovered', 'findback_my_recoveries', 'findback_rate_return',
-      'findback_return_ratings', 'findback_active_sanction_kind', 'findback_standing',
-      'findback_reputation_tier', 'findback_post_limit',
-      'findback_enforce_interaction_limit', 'findback_submit_feedback'
+      'norfold_base_interaction_limit', 'norfold_block_user', 'norfold_unblock_user',
+      'norfold_mark_recovered', 'norfold_my_recoveries', 'norfold_rate_return',
+      'norfold_return_ratings', 'norfold_active_sanction_kind', 'norfold_standing',
+      'norfold_reputation_tier', 'norfold_post_limit',
+      'norfold_enforce_interaction_limit', 'norfold_submit_feedback'
     )
-    and (p.prosecdef or p.proname = 'findback_base_interaction_limit')
+    and (p.prosecdef or p.proname = 'norfold_base_interaction_limit')
     and exists (
       select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg
       where cfg like 'search_path=%'
@@ -129,7 +129,7 @@ where not exists (
   select 1
   from information_schema.role_routine_grants g
   where g.routine_schema = 'public'
-    and g.routine_name in ('findback_active_sanction_kind', 'findback_enforce_interaction_limit')
+    and g.routine_name in ('norfold_active_sanction_kind', 'norfold_enforce_interaction_limit')
     and g.grantee in ('anon', 'authenticated', 'PUBLIC')
 )
 and not exists (
@@ -137,11 +137,11 @@ and not exists (
   from information_schema.role_routine_grants g
   where g.routine_schema = 'public'
     and g.routine_name in (
-      'findback_base_interaction_limit',
-      'findback_block_user', 'findback_unblock_user', 'findback_mark_recovered',
-      'findback_my_recoveries', 'findback_rate_return', 'findback_return_ratings',
-      'findback_standing', 'findback_reputation_tier', 'findback_post_limit',
-      'findback_submit_feedback'
+      'norfold_base_interaction_limit',
+      'norfold_block_user', 'norfold_unblock_user', 'norfold_mark_recovered',
+      'norfold_my_recoveries', 'norfold_rate_return', 'norfold_return_ratings',
+      'norfold_standing', 'norfold_reputation_tier', 'norfold_post_limit',
+      'norfold_submit_feedback'
     )
     and g.grantee in ('anon', 'PUBLIC')
 );
@@ -152,12 +152,12 @@ select 'P7 rate_return has two args, submit_feedback has no jsonb' as probe
 where (
   select p.pronargs
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_rate_return'
+  where n.nspname = 'public' and p.proname = 'norfold_rate_return'
 ) = 2
 and (
   select p.pronargs
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_submit_feedback'
+  where n.nspname = 'public' and p.proname = 'norfold_submit_feedback'
 ) = 7
 and not exists (
   select 1
@@ -166,7 +166,7 @@ and not exists (
   cross join unnest(p.proargtypes) as a(oid)
   join pg_type t on t.oid = a.oid
   where n.nspname = 'public'
-    and p.proname in ('findback_rate_return', 'findback_submit_feedback', 'findback_mark_recovered')
+    and p.proname in ('norfold_rate_return', 'norfold_submit_feedback', 'norfold_mark_recovered')
     and t.typname = 'jsonb'
 );
 
@@ -244,14 +244,14 @@ where 2 = (
   select count(*) from pg_trigger t
   where not t.tgisinternal
     and t.tgrelid in ('public.item_posts'::regclass, 'public.comments'::regclass)
-    and t.tgname in ('trg_findback_item_posts_interaction_limit', 'trg_findback_comments_interaction_limit')
+    and t.tgname in ('trg_norfold_item_posts_interaction_limit', 'trg_norfold_comments_interaction_limit')
     and (t.tgtype & 2) = 2   -- BEFORE
     and (t.tgtype & 4) = 4   -- INSERT
 )
 and (
   select p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_enforce_interaction_limit'
-) not like '%findback_visible_posts%';
+  where n.nspname = 'public' and p.proname = 'norfold_enforce_interaction_limit'
+) not like '%norfold_visible_posts%';
 
 -- P13. The legacy per-post rating writes are still frozen (D27 landed in
 --      20261021162730): the insert policy is absent.
@@ -377,42 +377,42 @@ select set_config('request.jwt.claim.sub', '', true);
 do $$
 begin
   begin
-    perform public.findback_block_user('10000000-0000-4000-8000-000000000002');
+    perform public.norfold_block_user('10000000-0000-4000-8000-000000000002');
     raise exception 'B1a FAILED: anon blocked a user';
   exception when insufficient_privilege then
     raise notice 'B1a ok: anon refused the block with 42501';
   end;
 
   begin
-    perform public.findback_unblock_user('10000000-0000-4000-8000-000000000002');
+    perform public.norfold_unblock_user('10000000-0000-4000-8000-000000000002');
     raise exception 'B1b FAILED: anon unblocked a user';
   exception when insufficient_privilege then
     raise notice 'B1b ok: anon refused the unblock with 42501';
   end;
 
   begin
-    perform public.findback_my_blocks();
+    perform public.norfold_my_blocks();
     raise exception 'B1c FAILED: anon read a block list';
   exception when insufficient_privilege then
     raise notice 'B1c ok: anon refused the block list with 42501';
   end;
 
   begin
-    perform public.findback_is_blocked_with_me('10000000-0000-4000-8000-000000000002');
+    perform public.norfold_is_blocked_with_me('10000000-0000-4000-8000-000000000002');
     raise exception 'B1d FAILED: anon read the block bit';
   exception when insufficient_privilege then
     raise notice 'B1d ok: anon refused the block bit with 42501';
   end;
 
   begin
-    perform public.findback_rate_return('any', 5);
+    perform public.norfold_rate_return('any', 5);
     raise exception 'B1e FAILED: anon rated a recovery';
   exception when insufficient_privilege then
     raise notice 'B1e ok: anon refused the rating with 42501';
   end;
 
   begin
-    perform public.findback_submit_feedback('BUG', 'hello', false);
+    perform public.norfold_submit_feedback('BUG', 'hello', false);
     raise exception 'B1f FAILED: anon submitted feedback';
   exception when insufficient_privilege then
     raise notice 'B1f ok: anon refused the feedback writer with 42501';
@@ -433,8 +433,8 @@ select set_config('request.jwt.claim.sub', '', true);
 -- B2. The ACT is one-sided, the EFFECT is mutual. u1 blocks u2.
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
-select public.findback_block_user('10000000-0000-4000-8000-000000000002') as block_call;
-select public.findback_block_user('10000000-0000-4000-8000-000000000002') as block_again;   -- idempotent
+select public.norfold_block_user('10000000-0000-4000-8000-000000000002') as block_call;
+select public.norfold_block_user('10000000-0000-4000-8000-000000000002') as block_again;   -- idempotent
 
 reset role;
 select set_config('request.jwt.claim.sub', '', true);
@@ -451,7 +451,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
 do $$
 begin
-  if public.findback_is_blocked_with_me('10000000-0000-4000-8000-000000000002') is not true then
+  if public.norfold_is_blocked_with_me('10000000-0000-4000-8000-000000000002') is not true then
     raise exception 'B2b FAILED: the blocker does not see the mutual effect';
   end if;
 end;
@@ -460,7 +460,7 @@ $$;
 select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
 do $$
 begin
-  if public.findback_is_blocked_with_me('10000000-0000-4000-8000-000000000001') is not true then
+  if public.norfold_is_blocked_with_me('10000000-0000-4000-8000-000000000001') is not true then
     raise exception 'B2c FAILED: the blocked party does not see the mutual effect';
   end if;
 end;
@@ -472,7 +472,7 @@ declare
   v_count integer;
 begin
   -- The blocked party's OWN outgoing list is empty: B did not block A.
-  select count(*) into v_count from public.findback_my_blocks();
+  select count(*) into v_count from public.norfold_my_blocks();
   if v_count <> 0 then
     raise exception 'B3a FAILED: the blocked party''s own list is not empty (% rows)', v_count;
   end if;
@@ -488,7 +488,7 @@ begin
   -- The symmetric two-party predicate is internal: a caller cannot ask about
   -- a pair it is not part of, so there is no inverse oracle.
   begin
-    perform public.findback_is_blocked_pair('10000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002');
+    perform public.norfold_is_blocked_pair('10000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002');
     raise exception 'B3c FAILED: the internal pair predicate is callable by a client';
   exception when insufficient_privilege then
     raise notice 'B3c ok: the pair predicate is internal (42501)';
@@ -512,18 +512,18 @@ and 0 = (
 -- B4. D22 — a ONE-SIDED unblock leaves the mutual effect in force.
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
-select public.findback_block_user('10000000-0000-4000-8000-000000000001') as second_direction;
+select public.norfold_block_user('10000000-0000-4000-8000-000000000001') as second_direction;
 
 select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
 do $$
 declare
   v_still boolean;
 begin
-  v_still := public.findback_unblock_user('10000000-0000-4000-8000-000000000002');
+  v_still := public.norfold_unblock_user('10000000-0000-4000-8000-000000000002');
   if v_still is not true then
     raise exception 'B4a FAILED: a one-sided unblock claimed the pair was restored';
   end if;
-  if public.findback_is_blocked_with_me('10000000-0000-4000-8000-000000000002') is not true then
+  if public.norfold_is_blocked_with_me('10000000-0000-4000-8000-000000000002') is not true then
     raise exception 'B4b FAILED: a one-sided unblock cleared the mutual effect';
   end if;
 end;
@@ -546,11 +546,11 @@ do $$
 declare
   v_still boolean;
 begin
-  v_still := public.findback_unblock_user('10000000-0000-4000-8000-000000000001');
+  v_still := public.norfold_unblock_user('10000000-0000-4000-8000-000000000001');
   if v_still is not false then
     raise exception 'B5 FAILED: the second unblock did not report the pair restored';
   end if;
-  if public.findback_is_blocked_with_me('10000000-0000-4000-8000-000000000001') is not false then
+  if public.norfold_is_blocked_with_me('10000000-0000-4000-8000-000000000001') is not false then
     raise exception 'B5 FAILED: the pair is still hidden after both directions went';
   end if;
 end;
@@ -573,7 +573,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_mark_recovered(
+  v_id := public.norfold_mark_recovered(
     '20000000-0000-4000-8000-000000000001', 'FINDBACK_USER', '10000000-0000-4000-8000-000000000002'
   );
   if v_id is null or v_id = '' then
@@ -582,7 +582,7 @@ begin
 
   -- R2. A second recovery of the same report is refused.
   begin
-    perform public.findback_mark_recovered(
+    perform public.norfold_mark_recovered(
       '20000000-0000-4000-8000-000000000001', 'FINDBACK_USER', '10000000-0000-4000-8000-000000000002'
     );
     raise exception 'R2 FAILED: the same report was recovered twice';
@@ -592,14 +592,14 @@ begin
 
   -- The helper kind vocabulary is closed, and an outside helper carries no id.
   begin
-    perform public.findback_mark_recovered('20000000-0000-4000-8000-000000000002', 'SOMEONE', null);
+    perform public.norfold_mark_recovered('20000000-0000-4000-8000-000000000002', 'SOMEONE', null);
     raise exception 'R4 FAILED: an unknown helper kind was accepted';
   exception when invalid_parameter_value then
     raise notice 'R4 ok: an unknown helper kind was refused with 22023';
   end;
 
   begin
-    perform public.findback_mark_recovered('20000000-0000-4000-8000-000000000002', 'OUTSIDE', '10000000-0000-4000-8000-000000000003');
+    perform public.norfold_mark_recovered('20000000-0000-4000-8000-000000000002', 'OUTSIDE', '10000000-0000-4000-8000-000000000003');
     raise exception 'R5 FAILED: an outside helper was stored with an account id';
   exception when invalid_parameter_value then
     raise notice 'R5 ok: an outside helper with an account id was refused with 22023';
@@ -616,7 +616,7 @@ select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000003
 do $$
 begin
   begin
-    perform public.findback_mark_recovered('20000000-0000-4000-8000-000000000008', 'OUTSIDE', null);
+    perform public.norfold_mark_recovered('20000000-0000-4000-8000-000000000008', 'OUTSIDE', null);
     raise exception 'R3 FAILED: a non-owner marked a report recovered';
   exception when insufficient_privilege then
     raise notice 'R3 ok: a non-owner was refused with 42501';
@@ -656,14 +656,14 @@ declare
   v_return text := current_setting('trust_test.return_one');
 begin
   begin
-    perform public.findback_rate_return(v_return, 5);
+    perform public.norfold_rate_return(v_return, 5);
     raise exception 'T1a FAILED: an unrelated caller rated a recovery';
   exception when insufficient_privilege then
     raise notice 'T1a ok: an unrelated rater was refused with 42501';
   end;
 
   begin
-    perform public.findback_return_ratings(v_return);
+    perform public.norfold_return_ratings(v_return);
     raise exception 'T1b FAILED: an unrelated caller read the ratings';
   exception when insufficient_privilege then
     raise notice 'T1b ok: an unrelated reader was refused with 42501';
@@ -689,10 +689,10 @@ do $$
 declare
   v_self_return text;
 begin
-  v_self_return := public.findback_mark_recovered('20000000-0000-4000-8000-000000000007', 'SELF_OR_PRIVATE', null);
+  v_self_return := public.norfold_mark_recovered('20000000-0000-4000-8000-000000000007', 'SELF_OR_PRIVATE', null);
 
   begin
-    perform public.findback_rate_return(v_self_return, 5);
+    perform public.norfold_rate_return(v_self_return, 5);
     raise exception 'T2a FAILED: a self/private recovery was rated';
   exception when invalid_parameter_value then
     raise notice 'T2a ok: a self/private recovery has no counterpart to rate (22023)';
@@ -710,7 +710,7 @@ begin
 
   -- R6. The score is bounded before anything is written.
   begin
-    perform public.findback_rate_return(v_self_return, 6);
+    perform public.norfold_rate_return(v_self_return, 6);
     raise exception 'T6 FAILED: a score of 6 was accepted';
   exception when invalid_parameter_value then
     raise notice 'T6 ok: a score outside 1..5 was refused with 22023';
@@ -754,13 +754,13 @@ begin
   -- The participant reaches the id through the participant-scoped reader; the
   -- table itself has no grant.
   select successful_return_id into v_return
-    from public.findback_my_recoveries()
+    from public.norfold_my_recoveries()
    where lost_post_id = '20000000-0000-4000-8000-000000000001';
 
-  perform public.findback_rate_return(v_return, 5);
+  perform public.norfold_rate_return(v_return, 5);
 
   begin
-    perform public.findback_rate_return(v_return, 4);
+    perform public.norfold_rate_return(v_return, 4);
     raise exception 'T3 FAILED: the same direction rated twice';
   exception when unique_violation then
     raise notice 'T3 ok: the second rating in one direction was refused with 23505';
@@ -774,13 +774,13 @@ declare
   v_return text;
 begin
   select successful_return_id into v_return
-    from public.findback_my_recoveries()
+    from public.norfold_my_recoveries()
    where lost_post_id = '20000000-0000-4000-8000-000000000001';
 
   -- T4. The OTHER direction is accepted: one return, two ratings.
-  perform public.findback_rate_return(v_return, 4);
+  perform public.norfold_rate_return(v_return, 4);
 
-  if (select count(*) from public.findback_return_ratings(v_return)) <> 2 then
+  if (select count(*) from public.norfold_return_ratings(v_return)) <> 2 then
     raise exception 'T4 FAILED: the recovery does not carry exactly two ratings';
   end if;
 end;
@@ -807,19 +807,19 @@ and exists (
 -- T5. D23: a block between the two does NOT erase the recovery or the ratings.
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
-select public.findback_block_user('10000000-0000-4000-8000-000000000002') as block_for_d23;
+select public.norfold_block_user('10000000-0000-4000-8000-000000000002') as block_for_d23;
 do $$
 declare
   v_return text;
 begin
   select successful_return_id into v_return
-    from public.findback_my_recoveries()
+    from public.norfold_my_recoveries()
    where lost_post_id = '20000000-0000-4000-8000-000000000001';
 
-  if (select count(*) from public.findback_return_ratings(v_return)) <> 2 then
+  if (select count(*) from public.norfold_return_ratings(v_return)) <> 2 then
     raise exception 'T5 FAILED: a block hid the recovery ratings';
   end if;
-  if not exists (select 1 from public.findback_my_recoveries() where successful_return_id = v_return) then
+  if not exists (select 1 from public.norfold_my_recoveries() where successful_return_id = v_return) then
     raise exception 'T5 FAILED: a block hid the caller''s own recovery';
   end if;
 end;
@@ -828,7 +828,7 @@ $$;
 select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
 do $$
 begin
-  if not exists (select 1 from public.findback_my_recoveries()) then
+  if not exists (select 1 from public.norfold_my_recoveries()) then
     raise exception 'T5 FAILED: the helper cannot reach the shared recovery record';
   end if;
 end;
@@ -851,7 +851,7 @@ delete from public.user_blocks;
 -- S1. The base limit exists and is the NORMAL ceiling; a fresh NEW account is
 --     below it, which is what makes the two distinguishable.
 select 'S1 base interaction limit is 5' as probe
-where public.findback_base_interaction_limit() = 5;
+where public.norfold_base_interaction_limit() = 5;
 
 -- S2. Five eligible ratings at >= 4.0 make a TRUSTED tier; fewer stays NEW.
 --     Fixture rows (no JWT), four returns by the stranger with the helper as
@@ -887,12 +887,12 @@ from generate_series(1, 4) g
 on conflict (id) do nothing;
 
 select 'S2a fewer than five ratings stays NEW' as probe
-where public.findback_reputation_tier('10000000-0000-4000-8000-000000000003') = 'NEW'
-  and public.findback_reputation_tier('10000000-0000-4000-8000-000000000001') = 'NEW';
+where public.norfold_reputation_tier('10000000-0000-4000-8000-000000000003') = 'NEW'
+  and public.norfold_reputation_tier('10000000-0000-4000-8000-000000000001') = 'NEW';
 
 -- trust_helper now has 5 ratings: one 4 from the owner + four 5s.
 select 'S2b five good ratings make TRUSTED (derived, not stored)' as probe
-where public.findback_reputation_tier('10000000-0000-4000-8000-000000000002') = 'TRUSTED'
+where public.norfold_reputation_tier('10000000-0000-4000-8000-000000000002') = 'TRUSTED'
 and not exists (
   select 1 from information_schema.columns c
   where c.table_schema = 'public' and c.column_name in ('reputation', 'reputation_tier', 'trust_score', 'trust_tier')
@@ -917,14 +917,14 @@ declare
   v_cooldown integer;
 begin
   select l.limit_per_day, l.burst_cooldown_seconds into v_limit, v_cooldown
-    from public.findback_post_limit() l;
+    from public.norfold_post_limit() l;
   if v_limit <> 3 then
     raise exception 'S3a FAILED: a NEW Probation account''s daily limit is %, not the tier ceiling 3', v_limit;
   end if;
   if v_cooldown <> 30 then
     raise exception 'S3a FAILED: a Probation account''s interval is % s, not 30', v_cooldown;
   end if;
-  if public.findback_standing() <> 'PROBATION' then
+  if public.norfold_standing() <> 'PROBATION' then
     raise exception 'S3a FAILED: a Probation sanction did not become the standing';
   end if;
 
@@ -1023,11 +1023,11 @@ do $$
 declare
   v_limit integer;
 begin
-  select l.limit_per_day into v_limit from public.findback_post_limit() l;
+  select l.limit_per_day into v_limit from public.norfold_post_limit() l;
   if v_limit <> 0 then
     raise exception 'S4a FAILED: a Suspended account''s limit is %, not 0', v_limit;
   end if;
-  if public.findback_standing() <> 'SUSPENDED' then
+  if public.norfold_standing() <> 'SUSPENDED' then
     raise exception 'S4a FAILED: the suspension did not become the standing';
   end if;
 
@@ -1057,7 +1057,7 @@ $$;
 --      presented tier NEW even though the ratings are TRUSTED-grade.
 do $$
 begin
-  if public.findback_reputation_tier('10000000-0000-4000-8000-000000000006') <> 'NEW' then
+  if public.norfold_reputation_tier('10000000-0000-4000-8000-000000000006') <> 'NEW' then
     raise exception 'S4c FAILED: a Suspended account still presents a trusted tier';
   end if;
 end;
@@ -1071,7 +1071,7 @@ do $$
 declare
   v_cooldown integer;
 begin
-  select l.burst_cooldown_seconds into v_cooldown from public.findback_post_limit() l;
+  select l.burst_cooldown_seconds into v_cooldown from public.norfold_post_limit() l;
   if v_cooldown <= 0 then
     raise exception 'S5 FAILED: a New account has no cooldown';
   end if;
@@ -1129,7 +1129,7 @@ select 'S6b one guard, both write tables' as probe
 where 2 = (
   select count(*) from pg_trigger t
   where not t.tgisinternal
-    and t.tgname in ('trg_findback_item_posts_interaction_limit', 'trg_findback_comments_interaction_limit')
+    and t.tgname in ('trg_norfold_item_posts_interaction_limit', 'trg_norfold_comments_interaction_limit')
 );
 
 -- ===========================================================================
@@ -1143,21 +1143,21 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_feedback('bug', '  the feed flickers when I scroll  ', false);
+  v_id := public.norfold_submit_feedback('bug', '  the feed flickers when I scroll  ', false);
   if v_id is null or v_id = '' then
     raise exception 'F1 FAILED: the submission returned no id';
   end if;
 
   -- F3. Empty / whitespace-only messages are refused.
   begin
-    perform public.findback_submit_feedback('BUG', '   ', false);
+    perform public.norfold_submit_feedback('BUG', '   ', false);
     raise exception 'F3a FAILED: a whitespace-only message was accepted';
   exception when invalid_parameter_value then
     raise notice 'F3a ok: a whitespace-only message was refused with 22023';
   end;
 
   begin
-    perform public.findback_submit_feedback('BUG', '', false);
+    perform public.norfold_submit_feedback('BUG', '', false);
     raise exception 'F3b FAILED: an empty message was accepted';
   exception when invalid_parameter_value then
     raise notice 'F3b ok: an empty message was refused with 22023';
@@ -1165,7 +1165,7 @@ begin
 
   -- F4. The category vocabulary is closed.
   begin
-    perform public.findback_submit_feedback('PRAISE', 'nice app', false);
+    perform public.norfold_submit_feedback('PRAISE', 'nice app', false);
     raise exception 'F4 FAILED: a category outside the vocabulary was accepted';
   exception when invalid_parameter_value then
     raise notice 'F4 ok: an unknown category was refused with 22023';
@@ -1173,7 +1173,7 @@ begin
 
   -- A second, technical submission: the context is assembled from named
   -- scalars and captured on the SERVER clock.
-  perform public.findback_submit_feedback(
+  perform public.norfold_submit_feedback(
     'USABILITY', 'hard to find the block button', true,
     '2.0.0-beta.1', 'android', 'settings/privacy', 'phone'
   );
@@ -1266,10 +1266,10 @@ select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000004
 do $$
 declare
   v_i integer;
-  v_limit integer := 2 * public.findback_base_interaction_limit();
+  v_limit integer := 2 * public.norfold_base_interaction_limit();
 begin
   for v_i in 3..v_limit loop
-    perform public.findback_submit_feedback('OTHER', 'filler ' || v_i, false);
+    perform public.norfold_submit_feedback('OTHER', 'filler ' || v_i, false);
   end loop;
 
   if (select count(*) from public.feedback) <> v_limit then
@@ -1277,7 +1277,7 @@ begin
   end if;
 
   begin
-    perform public.findback_submit_feedback('OTHER', 'one too many', false);
+    perform public.norfold_submit_feedback('OTHER', 'one too many', false);
     raise exception 'F7 FAILED: the submission over the daily ceiling was accepted';
   exception when raise_exception then
     if sqlerrm not like 'FEEDBACK_LIMIT_REACHED%' then

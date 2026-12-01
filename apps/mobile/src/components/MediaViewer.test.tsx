@@ -44,7 +44,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("MediaViewer boundary", () => {
   it("signs private comment slides and clears their bytes on sign-out", async () => {
-    const src="https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/authenticated/findback-comment-media/11111111-1111-4111-8111-111111111111/photo.jpg";
+    const src="https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/authenticated/norfold-comment-media/11111111-1111-4111-8111-111111111111/photo.jpg";
     render(<MediaViewer items={[{ id: "comment", src, alt: "Private attached photo" }]} index={0} onClose={() => {}} />);
     await waitFor(() => expect(screen.getByRole("img", { name: "Private attached photo" }).getAttribute("src")).toBe("https://signed.test/comment.jpg"));
     expect(screen.queryByRole("navigation", { name: "Thumbnails" })).toBeNull();

@@ -63,7 +63,7 @@ async function handleShare(req, config, http = fetch) {
       || (url.searchParams.has('comment') && (!UUID.test(url.searchParams.get('comment'))||url.searchParams.get('focus')!=='comments')))status=400;
     else if(!validConfig(config))status=503;
     else {
-      const response=await http(`${config.url}/rest/v1/rpc/findback_shared_report_preview`,{
+      const response=await http(`${config.url}/rest/v1/rpc/norfold_shared_report_preview`,{
         method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},
         body:JSON.stringify({p_post_id:id}),signal:AbortSignal.timeout(6000),redirect:'error',cache:'no-store',
       });

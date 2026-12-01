@@ -26,7 +26,7 @@
 --     retro-validation pass ever scans existing rows;
 --   * no RLS policy, grant or function signature changes: the touched tables keep
 --     their authenticated-only DML grants and their existing policy set;
---   * findback_query_posts (legacy, non-client reader used by services/api) is
+--   * norfold_query_posts (legacy, non-client reader used by services/api) is
 --     deliberately not redefined: it is not on the consumer feed path.
 
 -- ---------------------------------------------------------------------------
@@ -91,10 +91,10 @@ where exists (
 -- EXPECT: 1 row.
 
 -- P5. The single-key publish path copies the staged dimensions across.
-select 'P5 findback_create_post_client copies staging upload dims' as probe
+select 'P5 norfold_create_post_client copies staging upload dims' as probe
 where exists (
   select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_create_post_client'
+  where n.nspname = 'public' and p.proname = 'norfold_create_post_client'
     and p.prosecdef = false
     and p.prosrc like '%v_upload.width, v_upload.height%'
     and p.prosrc like '%width, height%'
@@ -104,10 +104,10 @@ where exists (
 
 -- P6. The multi-key publish path copies them the same way (no divergence
 -- between the two publish entry points).
-select 'P6 findback_create_post_client_multi copies staging upload dims' as probe
+select 'P6 norfold_create_post_client_multi copies staging upload dims' as probe
 where exists (
   select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_create_post_client_multi'
+  where n.nspname = 'public' and p.proname = 'norfold_create_post_client_multi'
     and p.prosecdef = false
     and p.prosrc like '%v_upload.width, v_upload.height%'
     and p.prosrc like '%display_order%'
@@ -115,10 +115,10 @@ where exists (
 -- EXPECT: 1 row.
 
 -- P7. The main consumer feed returns the two keys inside the attachment jsonb.
-select 'P7 findback_query_posts_client returns width+height' as probe
+select 'P7 norfold_query_posts_client returns width+height' as probe
 where exists (
   select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_query_posts_client'
+  where n.nspname = 'public' and p.proname = 'norfold_query_posts_client'
     and p.prosrc like '%''width'', a.width%'
     and p.prosrc like '%''height'', a.height%'
 );
@@ -126,20 +126,20 @@ where exists (
 
 -- P8. The nearby feed returns them too, so both feed modes share one ratio
 -- source.
-select 'P8 findback_query_posts_nearby_client returns width+height' as probe
+select 'P8 norfold_query_posts_nearby_client returns width+height' as probe
 where exists (
   select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_query_posts_nearby_client'
+  where n.nspname = 'public' and p.proname = 'norfold_query_posts_nearby_client'
     and p.prosrc like '%''width'', a.width%'
     and p.prosrc like '%''height'', a.height%'
 );
 -- EXPECT: 1 row.
 
 -- P9. The legacy non-client reader was deliberately left alone (blast radius).
-select 'P9 legacy findback_query_posts not redefined' as probe
+select 'P9 legacy norfold_query_posts not redefined' as probe
 where exists (
   select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_query_posts'
+  where n.nspname = 'public' and p.proname = 'norfold_query_posts'
     and p.prosrc not like '%a.width%'
 );
 -- EXPECT: 1 row. services/api keeps the shape it was built against.
@@ -149,28 +149,28 @@ where exists (
 select 'P10 signatures, security and volatility unchanged' as probe
 where exists (
   select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_create_post_client'
+  where n.nspname = 'public' and p.proname = 'norfold_create_post_client'
     and p.prosecdef = false and p.provolatile = 'v'
     and pg_get_function_identity_arguments(p.oid) =
       'p_type text, p_title text, p_description text, p_category text, p_event_date text, p_latitude double precision, p_longitude double precision, p_location_label text, p_youtube_url text, p_attachment_key text'
 )
 and exists (
   select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_create_post_client_multi'
+  where n.nspname = 'public' and p.proname = 'norfold_create_post_client_multi'
     and p.prosecdef = false and p.provolatile = 'v'
     and pg_get_function_identity_arguments(p.oid) =
       'p_type text, p_title text, p_description text, p_category text, p_event_date text, p_attachment_keys text[], p_latitude double precision, p_longitude double precision, p_location_label text, p_youtube_url text'
 )
 and exists (
   select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_query_posts_client'
+  where n.nspname = 'public' and p.proname = 'norfold_query_posts_client'
     and p.prosecdef = false and p.provolatile = 's'
     and pg_get_function_identity_arguments(p.oid) =
       'p_user_id text, p_type text, p_category text, p_status text, p_q text, p_date_from text, p_date_to text, p_cursor_created_at text, p_cursor_id text, p_order text, p_limit integer, p_post_id text'
 )
 and exists (
   select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_query_posts_nearby_client'
+  where n.nspname = 'public' and p.proname = 'norfold_query_posts_nearby_client'
     and p.prosecdef = false and p.provolatile = 's'
     and pg_get_function_identity_arguments(p.oid) =
       'p_user_id text, p_type text, p_category text, p_status text, p_q text, p_date_from text, p_date_to text, p_cursor_created_at text, p_cursor_id text, p_order text, p_limit integer, p_near_lat double precision, p_near_lng double precision, p_radius_m double precision'
@@ -203,10 +203,10 @@ select 'P12 replaced functions kept their comments' as probe
 where (
   select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
-    and p.proname in ('findback_create_post_client',
-                      'findback_create_post_client_multi',
-                      'findback_query_posts_client',
-                      'findback_query_posts_nearby_client')
+    and p.proname in ('norfold_create_post_client',
+                      'norfold_create_post_client_multi',
+                      'norfold_query_posts_client',
+                      'norfold_query_posts_nearby_client')
     and obj_description(p.oid, 'pg_proc') is not null
 ) = 4;
 -- EXPECT: 1 row.
@@ -221,7 +221,7 @@ where (
 -- (a) Staged dimensions reach the published attachment. As TEST_USER_A_JWT:
 --   PATCH "$TEST_SUPABASE_URL/rest/v1/uploads?id=eq.<UPLOAD_A_ID>" \
 --     -d '{"width":1080,"height":1440}'
---   then POST "$TEST_SUPABASE_URL/rest/v1/rpc/findback_create_post_client_multi"
+--   then POST "$TEST_SUPABASE_URL/rest/v1/rpc/norfold_create_post_client_multi"
 --     with {"p_type":"LOST","p_title":"dims probe","p_description":"",
 --           "p_category":"OTHER","p_event_date":"","p_attachment_keys":["<UPLOAD_A_ID>"]}
 --   then GET "$TEST_SUPABASE_URL/rest/v1/attachments?post_id=eq.<NEW_POST_ID>&select=width,height"
@@ -239,6 +239,6 @@ where (
 -- default ratio rather than refuse the post.
 --
 -- (d) Both consumer readers expose the keys. Call
--- findback_query_posts_client (and ..._nearby_client) for the post from (a).
+-- norfold_query_posts_client (and ..._nearby_client) for the post from (a).
 -- EXPECT: the attachment jsonb objects carry "width"/"height" keys, non-null for
 -- (a) and JSON null for legacy rows created before this migration.

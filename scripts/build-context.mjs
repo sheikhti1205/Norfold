@@ -13,7 +13,7 @@
  * are parameters), so tests are deterministic, hermetic, and never shell
  * out. Policy pinned here:
  * - Sentry release: `<namespace>@<version>+<short12>` with namespace
- *   `findback-mobile` (default) or `findback-web`. Mirrors
+ *   `norfold-mobile` (default) or `norfold-web`. Mirrors
  *   apps/mobile/src/services/monitoring/release.ts (shape owned there).
  * - Sentry dist: exactly one of android-debug | android-signeddev |
  *   android-release | web-production.
@@ -34,11 +34,11 @@ import { fileURLToPath } from "node:url";
 export const SENTRY_DEFAULT_TRACES_SAMPLE_RATE = 0.1;
 /**
  * THE single Sentry release namespace. Every lane (local variants, CI,
- * release, web) mints `findback-mobile@<version>+<short12>`;
+ * release, web) mints `norfold-mobile@<version>+<short12>`;
  * lanes differ by dist, never by namespace. A second namespace MUST NOT be
  * introduced — web uses dist `web-production` under this same namespace.
  */
-export const SENTRY_RELEASE_MOBILE_NAMESPACE = "findback-mobile";
+export const SENTRY_RELEASE_MOBILE_NAMESPACE = "norfold-mobile";
 /** Closed lane mapping: build variant -> Sentry dist. */
 export const SENTRY_DIST_VALUES = Object.freeze([
   "android-debug",
@@ -119,7 +119,7 @@ export function deriveAppVersion({ read = defaultRead, rootDir = REPO_ROOT } = {
  */
 export function sentryRelease({ version, short12, namespace } = {}) {
   if (namespace !== undefined) {
-    fail("release namespace is pinned to findback-mobile (lanes differ by dist, never by namespace)");
+    fail("release namespace is pinned to norfold-mobile (lanes differ by dist, never by namespace)");
   }
   const cleanVersion = String(version ?? "").trim();
   const cleanSha = String(short12 ?? "").trim();

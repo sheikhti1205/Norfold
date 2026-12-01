@@ -211,7 +211,7 @@ describe("validateSentryDsn", () => {
 
 describe("loadSentryFileEnv (same source Vite embeds)", () => {
   it("reads VITE_SENTRY_DSN from the mobile env dir like import.meta.env does", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "findback-sentry-env-"));
+    const dir = await mkdtemp(join(tmpdir(), "norfold-sentry-env-"));
     try {
       await writeFile(join(dir, ".env.production"), `VITE_SENTRY_DSN=${VALID}\n`);
       assert.equal(loadSentryFileEnv("production", dir), VALID);
@@ -221,7 +221,7 @@ describe("loadSentryFileEnv (same source Vite embeds)", () => {
   });
 
   it("returns undefined when no env file provides a DSN", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "findback-sentry-env-"));
+    const dir = await mkdtemp(join(tmpdir(), "norfold-sentry-env-"));
     const prev = process.env.VITE_SENTRY_DSN;
     delete process.env.VITE_SENTRY_DSN;
     try {
@@ -233,7 +233,7 @@ describe("loadSentryFileEnv (same source Vite embeds)", () => {
   });
 
   it("prefers exported shell values over env files (Vite precedence)", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "findback-sentry-env-"));
+    const dir = await mkdtemp(join(tmpdir(), "norfold-sentry-env-"));
     const prev = process.env.VITE_SENTRY_DSN;
     await writeFile(join(dir, ".env.production"), `VITE_SENTRY_DSN=${VALID}\n`);
     process.env.VITE_SENTRY_DSN = "https://shellkey@o9.ingest.sentry.io/99";
@@ -279,7 +279,7 @@ describe("trace-rate validation (canonical build-context owner)", () => {
   });
 
   it("loads VITE_SENTRY_TRACES_SAMPLE_RATE from the mobile env dir like Vite embeds", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "findback-sentry-rate-"));
+    const dir = await mkdtemp(join(tmpdir(), "norfold-sentry-rate-"));
     const prev = process.env.VITE_SENTRY_TRACES_SAMPLE_RATE;
     delete process.env.VITE_SENTRY_TRACES_SAMPLE_RATE;
     try {
@@ -298,7 +298,7 @@ describe("trace-rate validation (canonical build-context owner)", () => {
   });
 
   it("falls back to the 0.1 default when no env file provides a rate", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "findback-sentry-rate-"));
+    const dir = await mkdtemp(join(tmpdir(), "norfold-sentry-rate-"));
     const prev = process.env.VITE_SENTRY_TRACES_SAMPLE_RATE;
     delete process.env.VITE_SENTRY_TRACES_SAMPLE_RATE;
     try {

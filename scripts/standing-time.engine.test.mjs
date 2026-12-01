@@ -49,7 +49,7 @@ test("daily limit uses the UTC day after the actual actor-lock wait", { timeout:
         const targetOwner = "00000000-0000-4000-9600-000000000099";
         const prefix = `standing_day_${suffix}`;
         const schema = `standing_clock_${suffix}`;
-        const signature = "public.findback_enforce_interaction_limit()";
+        const signature = "public.norfold_enforce_interaction_limit()";
         const before = query(`select md5(pg_get_functiondef('${signature}'::regprocedure));`);
         assert.equal(query(`select proconfig::text from pg_proc where oid='${signature}'::regprocedure;`), '{"search_path=public, pg_temp"}');
         let holder, caller;
@@ -76,14 +76,14 @@ test("daily limit uses the UTC day after the actual actor-lock wait", { timeout:
           // P11 closes raw writes. Exercise the same real actor-lock wait via
           // canonical mutation RPCs; generated IDs are deliberately server-owned.
           const insert = () => table === "item_posts"
-            ? `select public.findback_create_post_client('LOST','New day','Synthetic rollover fixture','Other','2026-10-24');`
-            : `select id from public.findback_add_comment_client('${prefix}_target','New day');`;
+            ? `select public.norfold_create_post_client('LOST','New day','Synthetic rollover fixture','Other','2026-10-24');`
+            : `select id from public.norfold_add_comment_client('${prefix}_target','New day');`;
           const actor = `set role authenticated; select set_config('request.jwt.claim.sub','${uid}',false);`;
           // Same-day exhausted limit must still refuse before the clock transition.
           const refused = await session(actor + insert()).done;
           assert.equal(refused.code, 3);
           assert.match(refused.err, /POST_LIMIT_REACHED/);
-          holder = session(`begin; select pg_advisory_xact_lock(hashtextextended('findback_public_admission:${uid}',0));
+          holder = session(`begin; select pg_advisory_xact_lock(hashtextextended('norfold_public_admission:${uid}',0));
             select 'HOLDER:'||pg_backend_pid();\n`, true);
           await waitFor(() => /HOLDER:\d+/.test(holder.out), "holder acquired actor lock");
           const holderPid = Number(holder.out.match(/HOLDER:(\d+)/)[1]);

@@ -17,14 +17,14 @@ set local role authenticated;
 do $$ declare lane text; mid text; begin
   foreach lane in array array['visible','hidden','deleted','recovered'] loop
     perform set_config('request.jwt.claim.sub','00000000-0000-4000-9866-000000000001',true);
-    mid:=public.findback_propose_match('m1r-'||lane||'-l','m1r-'||lane||'-f');
+    mid:=public.norfold_propose_match('m1r-'||lane||'-l','m1r-'||lane||'-f');
     perform set_config('m1r.'||lane,mid,true);
     if lane='recovered' then
       perform set_config('request.jwt.claim.sub','00000000-0000-4000-9866-000000000002',true);
-      perform public.findback_confirm_match(mid);
-      perform public.findback_handover_match(mid);
+      perform public.norfold_confirm_match(mid);
+      perform public.norfold_handover_match(mid);
       perform set_config('request.jwt.claim.sub','00000000-0000-4000-9866-000000000001',true);
-      perform public.findback_handover_match(mid);
+      perform public.norfold_handover_match(mid);
     end if;
   end loop;
 end $$;
@@ -42,7 +42,7 @@ do $$
 declare rows jsonb; r jsonb; first_page jsonb; second_page jsonb;
 begin
   begin
-    select coalesce(jsonb_agg(to_jsonb(x)),'[]') into rows from public.findback_my_matches() x;
+    select coalesce(jsonb_agg(to_jsonb(x)),'[]') into rows from public.norfold_my_matches() x;
   exception when undefined_function then
     insert into m1r_failures values('reader_missing','participant projection does not exist');return;
   end;
@@ -65,12 +65,12 @@ begin
   if rows::text like '%original%' or rows::text like '%00000000-0000-4000-9866-000000000002%' then
     insert into m1r_failures values('retained_identity','private identifiers in projection');
   end if;
-  if (select count(*) from public.findback_my_matches(p_post_id=>'m1r-visible-l'))<>1
-     or (select count(*) from public.findback_my_matches(p_post_id=>'m1r-visible-f'))<>0 then
+  if (select count(*) from public.norfold_my_matches(p_post_id=>'m1r-visible-l'))<>1
+     or (select count(*) from public.norfold_my_matches(p_post_id=>'m1r-visible-f'))<>0 then
     insert into m1r_failures values('post_filter','foreign post filter exposes rows or own filter missing');
   end if;
-  select to_jsonb(x) into first_page from public.findback_my_matches(p_limit=>1) x;
-  select to_jsonb(x) into second_page from public.findback_my_matches(
+  select to_jsonb(x) into first_page from public.norfold_my_matches(p_limit=>1) x;
+  select to_jsonb(x) into second_page from public.norfold_my_matches(
     p_before_at=>(first_page->>'proposed_at')::timestamptz,p_before_id=>first_page->>'match_id',p_limit=>1) x;
   if first_page is null or second_page is null or first_page->>'match_id'=second_page->>'match_id' then
     insert into m1r_failures values('pagination','cursor repeats/skips the next row');
@@ -82,12 +82,12 @@ values('00000000-0000-4000-9866-000000000001','00000000-0000-4000-9866-000000000
 set local role authenticated;
 do $$ begin
   begin
-    if exists(select 1 from public.findback_my_matches() where peer_available or peer_report_id is not null or peer_title is not null)
-       or (select count(*) from public.findback_my_matches())<>4 then
+    if exists(select 1 from public.norfold_my_matches() where peer_available or peer_report_id is not null or peer_title is not null)
+       or (select count(*) from public.norfold_my_matches())<>4 then
       insert into m1r_failures values('blocked_history','blocked content leaked or own history dropped');
     end if;
     perform set_config('request.jwt.claim.sub','00000000-0000-4000-9866-000000000003',true);
-    if exists(select 1 from public.findback_my_matches()) then
+    if exists(select 1 from public.norfold_my_matches()) then
       insert into m1r_failures values('foreign_denial','foreign caller received participant history');
     end if;
   exception when undefined_function then null; end;

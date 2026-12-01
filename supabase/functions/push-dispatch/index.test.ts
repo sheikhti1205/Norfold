@@ -307,10 +307,10 @@ Deno.test("a delivery missing sender, preview or the message id is not usable", 
     const admin: ChatWakeAdmin = {
       rpc(name) {
         calls.push(name);
-        if (name === "findback_chat_external_wake_delivery") {
+        if (name === "norfold_chat_external_wake_delivery") {
           return Promise.resolve({ data: broken, error: null });
         }
-        if (name === "findback_finish_chat_external_wake") {
+        if (name === "norfold_finish_chat_external_wake") {
           return Promise.resolve({ data: true, error: null });
         }
         return Promise.resolve({ data: null, error: null });
@@ -337,7 +337,7 @@ Deno.test("a delivery missing sender, preview or the message id is not usable", 
     }
     // Malformed stays retryable, and no reply token was ever minted for it.
     assertEquals(disposition, "RETRY");
-    assert(!calls.includes("findback_chat_issue_reply_token"));
+    assert(!calls.includes("norfold_chat_issue_reply_token"));
   }
 });
 
@@ -356,10 +356,10 @@ Deno.test("a failed chat wake stores FCM's status and answer instead of a silent
   const admin: ChatWakeAdmin = {
     rpc(name, args) {
       calls.push({ name, args: args ?? {} });
-      if (name === "findback_chat_external_wake_delivery") {
+      if (name === "norfold_chat_external_wake_delivery") {
         return Promise.resolve({ data: deliveryRow, error: null });
       }
-      if (name === "findback_finish_chat_external_wake") {
+      if (name === "norfold_finish_chat_external_wake") {
         return Promise.resolve({ data: true, error: null });
       }
       return Promise.resolve({ data: null, error: null });
@@ -393,7 +393,7 @@ Deno.test("a failed chat wake stores FCM's status and answer instead of a silent
     globalThis.fetch = originalFetch;
   }
   assertEquals(disposition, "RETRY");
-  const finish = calls.find((call) => call.name === "findback_finish_chat_external_wake");
+  const finish = calls.find((call) => call.name === "norfold_finish_chat_external_wake");
   assert(finish, "the disposition is written back");
   assertEquals(finish.args.p_result, "RETRY");
   assertEquals(finish.args.p_status, 500);
@@ -418,13 +418,13 @@ Deno.test("an accepted chat wake mints one hashed reply token and ships it", asy
   const admin: ChatWakeAdmin = {
     rpc(name, args) {
       calls.push({ name, args: args ?? {} });
-      if (name === "findback_chat_external_wake_delivery") {
+      if (name === "norfold_chat_external_wake_delivery") {
         return Promise.resolve({ data: deliveryRow, error: null });
       }
-      if (name === "findback_chat_issue_reply_token") {
+      if (name === "norfold_chat_issue_reply_token") {
         return Promise.resolve({ data: true, error: null });
       }
-      if (name === "findback_finish_chat_external_wake") {
+      if (name === "norfold_finish_chat_external_wake") {
         return Promise.resolve({ data: true, error: null });
       }
       return Promise.resolve({ data: null, error: null });
@@ -453,7 +453,7 @@ Deno.test("an accepted chat wake mints one hashed reply token and ships it", asy
     globalThis.fetch = originalFetch;
   }
   assertEquals(disposition, "SENT");
-  const mint = calls.find((call) => call.name === "findback_chat_issue_reply_token");
+  const mint = calls.find((call) => call.name === "norfold_chat_issue_reply_token");
   assert(mint, "an accepted wake asks for a reply token");
   assertEquals(mint.args.p_wake_id, "w1");
   assertEquals(mint.args.p_device_id, "d1");
@@ -487,10 +487,10 @@ Deno.test("a chat request wakes the recipient with no content and no reply token
   const admin: ChatWakeAdmin = {
     rpc(name) {
       calls.push(name);
-      if (name === "findback_chat_external_wake_delivery") {
+      if (name === "norfold_chat_external_wake_delivery") {
         return Promise.resolve({ data: deliveryRow, error: null });
       }
-      if (name === "findback_finish_chat_external_wake") {
+      if (name === "norfold_finish_chat_external_wake") {
         return Promise.resolve({ data: true, error: null });
       }
       return Promise.resolve({ data: null, error: null });
@@ -516,7 +516,7 @@ Deno.test("a chat request wakes the recipient with no content and no reply token
   } finally {
     globalThis.fetch = originalFetch;
   }
-  assert(!calls.includes("findback_chat_issue_reply_token"), "a request never mints a reply token");
+  assert(!calls.includes("norfold_chat_issue_reply_token"), "a request never mints a reply token");
   assertEquals(payloads.length, 1, "the request wake was sent");
   // Ids only: the sender, the preview and the reply action are all absent, and
   // the message id is an id, not content.
@@ -690,7 +690,7 @@ Deno.test("authorized request names missing sender credentials and sends nothing
   Deno.env.get = (key: string) => key === "PUSH_DISPATCH_SECRET" ? "test-only" : undefined;
   try {
     const response = await dispatcher.fetch(new Request("https://example.test", {
-      method: "POST", headers: { "x-findback-dispatch-secret": "test-only" },
+      method: "POST", headers: { "x-norfold-dispatch-secret": "test-only" },
     }));
     assertEquals(response.status, 503);
     const body = await response.json();
@@ -727,17 +727,17 @@ async function dispatchFixture(states: Array<boolean | "error">, deviceStates: A
     if (url.hostname === "oauth2.googleapis.com") return json({ access_token: "test-only-access", expires_in: 3600 });
     if (url.hostname === "fcm.googleapis.com") { sent++; return json({ name: "test-message" }); }
     if (url.hostname !== "dispatch.invalid") throw new Error("Unexpected network destination");
-    if (url.pathname.endsWith("/rpc/findback_notification_delivery_allowed")) {
+    if (url.pathname.endsWith("/rpc/norfold_notification_delivery_allowed")) {
       assertEquals(await request.json(), { p_notification_id: "n1" });
       const state = states[Math.min(checked++, states.length - 1)];
       return state === "error" ? json({ message: "test unavailable" }, 503) : json(state);
     }
-    if (url.pathname.endsWith("/rpc/findback_device_push_allowed")) {
+    if (url.pathname.endsWith("/rpc/norfold_device_push_allowed")) {
       assertEquals(await request.json(), { p_user: "u1", p_token: "test-device" });
       const state=deviceStates[Math.min(deviceChecked++,deviceStates.length-1)];
       return state === "error" ? json({ message: "test unavailable" },503) : json(state);
     }
-    if (url.pathname.endsWith("/rpc/findback_record_push_failure")) { retries++; return json(0); }
+    if (url.pathname.endsWith("/rpc/norfold_record_push_failure")) { retries++; return json(0); }
     if (url.pathname.endsWith("/notifications")) {
       if (request.method === "GET") return json([notification({ type: "COMMENT", comment_id: "c1" })]);
       stamped.push(await request.json()); return new Response(null, { status: 204 });
@@ -753,7 +753,7 @@ async function dispatchFixture(states: Array<boolean | "error">, deviceStates: A
   };
   try {
     const response = await dispatcher.fetch(new Request("https://example.invalid", {
-      method: "POST", headers: { "x-findback-dispatch-secret": "test-only" },
+      method: "POST", headers: { "x-norfold-dispatch-secret": "test-only" },
     }));
     return { status: response.status, body: await response.json(), checked, deviceChecked, minted, stamped, sent, retries, retiredTokens };
   } finally { Deno.env.get = originalEnv; globalThis.fetch = originalFetch; }

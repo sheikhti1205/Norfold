@@ -145,7 +145,7 @@ Web result lists print `© OpenStreetMap contributors (Nominatim, ODbL)`.
   `RENDERER_VERSION`. The gate asserts the dependency uses that pin and that
   the reported renderer version matches it.
 - The snapshotter renders the style in `BuildConfig.MAP_STYLE_URL`, sourced
-  from `FINDBACK_MAP_STYLE_URL` (default
+  from `NORFOLD_MAP_STYLE_URL` (default
   `https://tiles.openfreemap.org/styles/liberty`). It is public, non-secret
   config: HTTPS, non-empty and non-placeholder, otherwise the built-in default
   applies. It affects **snapshots only**; the picker and viewer do not render

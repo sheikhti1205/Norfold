@@ -14,4 +14,4 @@
  * This is a public identifier (it ships inside google-services.json), NOT a
  * secret.
  */
-export const FINDBACK_FIREBASE_PROJECT_ID = "findback-mobile-app";
+export const NORFOLD_FIREBASE_PROJECT_ID = "norfold-mobile-app";

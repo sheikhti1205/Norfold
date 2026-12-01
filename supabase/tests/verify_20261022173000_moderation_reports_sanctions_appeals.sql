@@ -113,7 +113,7 @@ where not exists (
 
 -- P5. Every client-callable definer is SECURITY DEFINER, has a pinned
 --     search_path, is executable by authenticated and by nobody anonymous.
---     findback_report_reasons is the one deliberate exception: it is a pure
+--     norfold_report_reasons is the one deliberate exception: it is a pure
 --     immutable vocabulary read, security INVOKER, so it is asserted separately.
 select 'P5 client definers are definer + pinned + authenticated-only' as probe
 where 8 = (
@@ -122,9 +122,9 @@ where 8 = (
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
     and p.proname in (
-      'findback_submit_report','findback_my_reports',
-      'findback_apply_moderation','findback_moderation_queue','findback_moderation_target',
-      'findback_my_moderation_outcomes','findback_my_post_moderation','findback_submit_appeal'
+      'norfold_submit_report','norfold_my_reports',
+      'norfold_apply_moderation','norfold_moderation_queue','norfold_moderation_target',
+      'norfold_my_moderation_outcomes','norfold_my_post_moderation','norfold_submit_appeal'
     )
     and p.prosecdef
     and p.proconfig::text like '%search_path=public, pg_temp%'
@@ -134,7 +134,7 @@ and exists (
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
-    and p.proname = 'findback_report_reasons'
+    and p.proname = 'norfold_report_reasons'
     and p.proconfig::text like '%search_path=public, pg_temp%'
     and not p.prosecdef
 )
@@ -144,9 +144,9 @@ and not exists (
   where g.routine_schema = 'public'
     and g.grantee in ('anon','PUBLIC')
     and g.routine_name in (
-      'findback_report_reasons','findback_submit_report','findback_my_reports',
-      'findback_apply_moderation','findback_moderation_queue','findback_moderation_target',
-      'findback_my_moderation_outcomes','findback_my_post_moderation','findback_submit_appeal'
+      'norfold_report_reasons','norfold_submit_report','norfold_my_reports',
+      'norfold_apply_moderation','norfold_moderation_queue','norfold_moderation_target',
+      'norfold_my_moderation_outcomes','norfold_my_post_moderation','norfold_submit_appeal'
     )
 )
 and 9 = (
@@ -155,9 +155,9 @@ and 9 = (
   where g.routine_schema = 'public'
     and g.grantee = 'authenticated'
     and g.routine_name in (
-      'findback_report_reasons','findback_submit_report','findback_my_reports',
-      'findback_apply_moderation','findback_moderation_queue','findback_moderation_target',
-      'findback_my_moderation_outcomes','findback_my_post_moderation','findback_submit_appeal'
+      'norfold_report_reasons','norfold_submit_report','norfold_my_reports',
+      'norfold_apply_moderation','norfold_moderation_queue','norfold_moderation_target',
+      'norfold_my_moderation_outcomes','norfold_my_post_moderation','norfold_submit_appeal'
     )
 );
 
@@ -170,10 +170,10 @@ where 8 = (
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
     and p.proname in (
-      'findback_capture_report_evidence','findback_report_limit',
-      'findback_expire_report_evidence','findback_moderation_outcome_copy',
-      'findback_appeal_outcome_copy','findback_guard_report_evidence_immutable',
-      'findback_guard_report_identity','findback_guard_appeal_identity'
+      'norfold_capture_report_evidence','norfold_report_limit',
+      'norfold_expire_report_evidence','norfold_moderation_outcome_copy',
+      'norfold_appeal_outcome_copy','norfold_guard_report_evidence_immutable',
+      'norfold_guard_report_identity','norfold_guard_appeal_identity'
     )
     and p.prosecdef
     and p.proconfig::text like '%search_path=public, pg_temp%'
@@ -184,10 +184,10 @@ and not exists (
   where g.routine_schema = 'public'
     and g.grantee in ('anon','authenticated','PUBLIC')
     and g.routine_name in (
-      'findback_capture_report_evidence','findback_report_limit',
-      'findback_expire_report_evidence','findback_moderation_outcome_copy',
-      'findback_appeal_outcome_copy','findback_guard_report_evidence_immutable',
-      'findback_guard_report_identity','findback_guard_appeal_identity'
+      'norfold_capture_report_evidence','norfold_report_limit',
+      'norfold_expire_report_evidence','norfold_moderation_outcome_copy',
+      'norfold_appeal_outcome_copy','norfold_guard_report_evidence_immutable',
+      'norfold_guard_report_identity','norfold_guard_appeal_identity'
     )
 )
 and exists (
@@ -195,12 +195,12 @@ and exists (
   from information_schema.role_routine_grants g
   where g.routine_schema = 'public'
     and g.grantee = 'service_role'
-    and g.routine_name = 'findback_expire_report_evidence'
+    and g.routine_name = 'norfold_expire_report_evidence'
 );
 
 -- P7. The reason vocabulary is the closed seven-value list, in one place.
 select 'P7 the reason vocabulary is the closed seven-value list' as probe
-where public.findback_report_reasons() = array[
+where public.norfold_report_reasons() = array[
   'SCAM_OR_MISLEADING','SPAM_OR_DUPLICATE','HARASSMENT','INAPPROPRIATE_CONTENT',
   'PRIVATE_INFORMATION','SUSPECTED_STOLEN_OR_ILLEGAL','OTHER'
 ]::text[];
@@ -249,8 +249,8 @@ where exists (
     and c.conname = 'notifications_type_check'
     and pg_get_constraintdef(c.oid) like '%MODERATION%'
 )
-and public.findback_moderation_outcome_copy('HIDE', 'HARASSMENT') = 'We hid this content after a review of our community rules.'
-and public.findback_moderation_outcome_copy('HIDE', 'SCAM_OR_MISLEADING') = public.findback_moderation_outcome_copy('HIDE', 'HARASSMENT');
+and public.norfold_moderation_outcome_copy('HIDE', 'HARASSMENT') = 'We hid this content after a review of our community rules.'
+and public.norfold_moderation_outcome_copy('HIDE', 'SCAM_OR_MISLEADING') = public.norfold_moderation_outcome_copy('HIDE', 'HARASSMENT');
 
 -- ---------------------------------------------------------------------------
 -- 2. Behavioural probes (DISPOSABLE PostgreSQL only; this transaction ROLLBACKs).
@@ -320,56 +320,56 @@ select set_config('request.jwt.claim.sub', '', true);
 do $$
 begin
   begin
-    perform public.findback_submit_report('POST','p-report-hide','SPAM_OR_DUPLICATE',null);
+    perform public.norfold_submit_report('POST','p-report-hide','SPAM_OR_DUPLICATE',null);
     raise exception 'B1a FAILED: anon filed a report' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B1a ok: anon was refused the report writer with 42501';
   end;
 
   begin
-    perform public.findback_my_reports();
+    perform public.norfold_my_reports();
     raise exception 'B1b FAILED: anon read report receipts' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B1b ok: anon was refused the receipt reader with 42501';
   end;
 
   begin
-    perform public.findback_moderation_queue(10);
+    perform public.norfold_moderation_queue(10);
     raise exception 'B1c FAILED: anon read the moderation queue' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B1c ok: anon was refused the queue with 42501';
   end;
 
   begin
-    perform public.findback_moderation_target('POST','p-report-hide');
+    perform public.norfold_moderation_target('POST','p-report-hide');
     raise exception 'B1d FAILED: anon read a moderation target' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B1d ok: anon was refused the target reader with 42501';
   end;
 
   begin
-    perform public.findback_apply_moderation('POST','p-report-hide','HIDE','HARASSMENT',null,null,null);
+    perform public.norfold_apply_moderation('POST','p-report-hide','HIDE','HARASSMENT',null,null,null);
     raise exception 'B1e FAILED: anon applied a moderation action' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B1e ok: anon was refused the writer with 42501';
   end;
 
   begin
-    perform public.findback_my_moderation_outcomes();
+    perform public.norfold_my_moderation_outcomes();
     raise exception 'B1f FAILED: anon read moderation outcomes' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B1f ok: anon was refused the outcome reader with 42501';
   end;
 
   begin
-    perform public.findback_my_post_moderation();
+    perform public.norfold_my_post_moderation();
     raise exception 'B1g FAILED: anon read post moderation state' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B1g ok: anon was refused the post-state reader with 42501';
   end;
 
   begin
-    perform public.findback_submit_appeal('SANCTION','anything','please');
+    perform public.norfold_submit_appeal('SANCTION','anything','please');
     raise exception 'B1h FAILED: anon filed an appeal' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B1h ok: anon was refused the appeal writer with 42501';
@@ -417,21 +417,21 @@ begin
   end;
 
   begin
-    perform public.findback_moderation_queue(10);
+    perform public.norfold_moderation_queue(10);
     raise exception 'B2e FAILED: an ordinary user read the moderation queue' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B2e ok: the queue is refused with 42501';
   end;
 
   begin
-    perform public.findback_moderation_target('POST','p-report-hide');
+    perform public.norfold_moderation_target('POST','p-report-hide');
     raise exception 'B2f FAILED: an ordinary user read a moderation target' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B2f ok: the target reader is refused with 42501';
   end;
 
   begin
-    perform public.findback_apply_moderation('POST','p-report-hide','HIDE','HARASSMENT',null,null,null);
+    perform public.norfold_apply_moderation('POST','p-report-hide','HIDE','HARASSMENT',null,null,null);
     raise exception 'B2g FAILED: an ordinary user moderated content' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B2g ok: the writer is refused with 42501';
@@ -448,19 +448,19 @@ declare
   v_second text;
   v_n      integer;
 begin
-  v_first := public.findback_submit_report('POST', 'p-report-hide', 'HARASSMENT', '  A threatening listing.  ');
+  v_first := public.norfold_submit_report('POST', 'p-report-hide', 'HARASSMENT', '  A threatening listing.  ');
   if v_first is null or v_first = '' then
     raise exception 'B3 FAILED: the report writer returned no receipt id';
   end if;
   perform set_config('probe.report_p1', v_first, true);
 
   -- A duplicate retry is the SAME receipt, never 23505 and never a new row.
-  v_second := public.findback_submit_report('POST', 'p-report-hide', 'SPAM_OR_DUPLICATE', null);
+  v_second := public.norfold_submit_report('POST', 'p-report-hide', 'SPAM_OR_DUPLICATE', null);
   if v_second is distinct from v_first then
     raise exception 'B3 FAILED: a duplicate retry returned % instead of %', v_second, v_first;
   end if;
 
-  select count(*) into v_n from public.findback_my_reports();
+  select count(*) into v_n from public.norfold_my_reports();
   if v_n <> 1 then
     raise exception 'B3 FAILED: the reporter holds % receipts, expected 1', v_n;
   end if;
@@ -470,7 +470,7 @@ end;
 $$;
 
 select 'B3 the receipt is five columns and only the caller''s' as probe
-from public.findback_my_reports() r
+from public.norfold_my_reports() r
 where (select count(*) from jsonb_object_keys(to_jsonb(r))) = 5
   and r.target_type = 'POST'
   and r.reason = 'HARASSMENT'
@@ -479,7 +479,7 @@ where (select count(*) from jsonb_object_keys(to_jsonb(r))) = 5
 limit 1;
 
 select 'B3 a duplicate retry created no second receipt' as probe
-where 1 = (select count(*) from public.findback_my_reports() where target_type = 'POST');
+where 1 = (select count(*) from public.norfold_my_reports() where target_type = 'POST');
 
 -- B4. A comment report from a different reporter.
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000e003', true);
@@ -488,7 +488,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_report('COMMENT', 'c-report-1', 'INAPPROPRIATE_CONTENT', 'Off topic and hostile');
+  v_id := public.norfold_submit_report('COMMENT', 'c-report-1', 'INAPPROPRIATE_CONTENT', 'Off topic and hostile');
   if v_id is null then
     raise exception 'B4 FAILED: the comment report returned no receipt id';
   end if;
@@ -498,7 +498,7 @@ end;
 $$;
 
 select 'B4 a second reporter sees only their own receipt' as probe
-where 1 = (select count(*) from public.findback_my_reports());
+where 1 = (select count(*) from public.norfold_my_reports());
 
 -- B5. A USER report from a third reporter.
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000e004', true);
@@ -507,7 +507,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_report('USER', '00000000-0000-4000-8000-00000000e009', 'PRIVATE_INFORMATION', null);
+  v_id := public.norfold_submit_report('USER', '00000000-0000-4000-8000-00000000e009', 'PRIVATE_INFORMATION', null);
   if v_id is null then
     raise exception 'B5 FAILED: the user report returned no receipt id';
   end if;
@@ -528,7 +528,7 @@ declare
   v_msg_hidden    text;
 begin
   begin
-    perform public.findback_submit_report('POST', 'no-such-post-at-all', 'SPAM_OR_DUPLICATE', null);
+    perform public.norfold_submit_report('POST', 'no-such-post-at-all', 'SPAM_OR_DUPLICATE', null);
     raise exception 'B6a FAILED: a report on an unknown target was accepted' using errcode = '0A000';
   exception when sqlstate 'P0002' then
     v_state_unknown := sqlstate;
@@ -536,7 +536,7 @@ begin
   end;
 
   begin
-    perform public.findback_submit_report('POST', 'p-report-hidden', 'SPAM_OR_DUPLICATE', null);
+    perform public.norfold_submit_report('POST', 'p-report-hidden', 'SPAM_OR_DUPLICATE', null);
     raise exception 'B6b FAILED: a report on a hidden, non-owned target was accepted' using errcode = '0A000';
   exception when sqlstate 'P0002' then
     v_state_hidden := sqlstate;
@@ -564,10 +564,10 @@ where current_setting('probe.neutral_state', true) = 'P0002'
 --     stable REPORT_LIMIT_REACHED token.
 do $$
 begin
-  perform public.findback_submit_report('POST', 'p-report-burst', 'SCAM_OR_MISLEADING', null);
+  perform public.norfold_submit_report('POST', 'p-report-burst', 'SCAM_OR_MISLEADING', null);
 
   begin
-    perform public.findback_submit_report('POST', 'p-report-unused', 'SCAM_OR_MISLEADING', null);
+    perform public.norfold_submit_report('POST', 'p-report-unused', 'SCAM_OR_MISLEADING', null);
     raise exception 'B7a FAILED: a second report inside the cooldown was accepted' using errcode = '0A000';
   exception when sqlstate 'P0001' then
     if sqlerrm <> 'REPORT_LIMIT_REACHED' then
@@ -587,14 +587,14 @@ where current_setting('probe.burst', true) = 'REPORT_LIMIT_REACHED';
 do $$
 begin
   begin
-    perform public.findback_submit_report('POST', 'p-report-unused', 'NOT_A_REASON', null);
+    perform public.norfold_submit_report('POST', 'p-report-unused', 'NOT_A_REASON', null);
     raise exception 'B8a FAILED: an unknown reason was accepted' using errcode = '0A000';
   exception when sqlstate '22023' then
     raise notice 'B8a ok: an unknown reason is refused with 22023';
   end;
 
   begin
-    perform public.findback_submit_report('VIDEO', 'p-report-unused', 'OTHER', null);
+    perform public.norfold_submit_report('VIDEO', 'p-report-unused', 'OTHER', null);
     raise exception 'B8b FAILED: an unknown target type was accepted' using errcode = '0A000';
   exception when sqlstate '22023' then
     raise notice 'B8b ok: an unknown target type is refused with 22023';
@@ -611,7 +611,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_report('POST', 'p-report-delete', 'SUSPECTED_STOLEN_OR_ILLEGAL', null);
+  v_id := public.norfold_submit_report('POST', 'p-report-delete', 'SUSPECTED_STOLEN_OR_ILLEGAL', null);
   if v_id is null then
     raise exception 'B9 FAILED: the delete-target report returned no id';
   end if;
@@ -665,40 +665,40 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000e007', true);
 
 select 'B11 the queue is derived per logical target' as probe
-where 5 = (select count(*) from public.findback_moderation_queue(50));
+where 5 = (select count(*) from public.norfold_moderation_queue(50));
 
 select 'B11 the queue row carries no reporter identity' as probe
-from public.findback_moderation_queue(5) q
+from public.norfold_moderation_queue(5) q
 where (select count(*) from jsonb_object_keys(to_jsonb(q))) = 9
   and q.report_count >= 1
   and q.first_reported_at is not null
 limit 1;
 
 select 'B11 the target reader returns the live row and its evidence' as probe
-where (public.findback_moderation_target('POST', 'p-report-hide')->>'target_exists') = 'true'
-  and (public.findback_moderation_target('POST', 'p-report-hide')->'target'->>'id') = 'p-report-hide'
-  and jsonb_array_length(public.findback_moderation_target('POST', 'p-report-hide')->'reports') = 1
-  and (public.findback_moderation_target('POST', 'p-report-hide')->'reports'->0->'evidence') <> 'null'::jsonb
-  and not (public.findback_moderation_target('POST', 'p-report-hide') ? 'reporter_user_id');
+where (public.norfold_moderation_target('POST', 'p-report-hide')->>'target_exists') = 'true'
+  and (public.norfold_moderation_target('POST', 'p-report-hide')->'target'->>'id') = 'p-report-hide'
+  and jsonb_array_length(public.norfold_moderation_target('POST', 'p-report-hide')->'reports') = 1
+  and (public.norfold_moderation_target('POST', 'p-report-hide')->'reports'->0->'evidence') <> 'null'::jsonb
+  and not (public.norfold_moderation_target('POST', 'p-report-hide') ? 'reporter_user_id');
 
 do $$
 begin
   begin
-    perform public.findback_apply_moderation('POST', 'p-report-hide', 'REMOVE', 'HARASSMENT', null, null, null);
+    perform public.norfold_apply_moderation('POST', 'p-report-hide', 'REMOVE', 'HARASSMENT', null, null, null);
     raise exception 'B11a FAILED: a moderator removed content without content_remove' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B11a ok: REMOVE was refused with 42501 without content_remove';
   end;
 
   begin
-    perform public.findback_apply_moderation('USER', '00000000-0000-4000-8000-00000000e009', 'WARN', 'HARASSMENT', null, null, null);
+    perform public.norfold_apply_moderation('USER', '00000000-0000-4000-8000-00000000e009', 'WARN', 'HARASSMENT', null, null, null);
     raise exception 'B11b FAILED: a moderator warned without members_warn' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B11b ok: WARN was refused with 42501 without members_warn';
   end;
 
   begin
-    perform public.findback_apply_moderation('USER', '00000000-0000-4000-8000-00000000e009', 'BAN', 'HARASSMENT', null, null, null);
+    perform public.norfold_apply_moderation('USER', '00000000-0000-4000-8000-00000000e009', 'BAN', 'HARASSMENT', null, null, null);
     raise exception 'B11c FAILED: a moderator banned without members_suspend' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B11c ok: BAN was refused with 42501 without members_suspend';
@@ -714,18 +714,18 @@ $$;
 --      `authenticated`, so this probe can no longer read the atom from the base
 --      table — that read IS the oracle the precondition closes. The assertion
 --      is unchanged in meaning and now reads the atom through the privileged
---      moderator surface (`findback_moderation_target`, a definer gated on
+--      moderator surface (`norfold_moderation_target`, a definer gated on
 --      `reports_review`), which is the surface this probe's caller already
 --      uses one line above.
 select 'B11 the refused actions changed nothing' as probe
-where (public.findback_moderation_target('POST', 'p-report-hide')->'target'->>'moderation_visibility') = 'PUBLISHED';
+where (public.norfold_moderation_target('POST', 'p-report-hide')->'target'->>'moderation_visibility') = 'PUBLISHED';
 
 -- B12. HIDE with content_hide, and NO_ACTION with reports_review.
 do $$
 declare
   v_audit text;
 begin
-  v_audit := public.findback_apply_moderation(
+  v_audit := public.norfold_apply_moderation(
     'POST', 'p-report-hide', 'HIDE', 'HARASSMENT', 'Reviewed and hidden', null, null
   );
   if v_audit is null then
@@ -740,7 +740,7 @@ do $$
 declare
   v_audit text;
 begin
-  v_audit := public.findback_apply_moderation(
+  v_audit := public.norfold_apply_moderation(
     'COMMENT', 'c-report-1', 'NO_ACTION', 'OTHER', 'No rule broken', null, null
   );
   if v_audit is null then
@@ -806,7 +806,7 @@ where 1 = (select count(*) from public.notifications where type = 'MODERATION')
      where n.type = 'MODERATION'
        and n.user_id = '00000000-0000-4000-8000-00000000e001'
        and n.post_id = 'p-report-hide'
-       and n.preview = public.findback_moderation_outcome_copy('HIDE', 'HARASSMENT')
+       and n.preview = public.norfold_moderation_outcome_copy('HIDE', 'HARASSMENT')
   );
 
 select 'B14 a dismissal notified nobody' as probe
@@ -826,7 +826,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000e001
 
 do $$
 begin
-  if public.findback_submit_appeal(
+  if public.norfold_submit_appeal(
        'MODERATION_ACTION', current_setting('probe.hide_audit', true), 'Please reconsider the hide.'
      ) is null then
     raise exception 'B15p FAILED: the author could not ask for re-evaluation';
@@ -843,7 +843,7 @@ declare
   v_ban     text;
   v_publish text;
 begin
-  v_ban := public.findback_apply_moderation(
+  v_ban := public.norfold_apply_moderation(
     'USER', '00000000-0000-4000-8000-00000000e009', 'BAN', 'SCAM_OR_MISLEADING', 'Repeated fraud', null, null
   );
   if v_ban is null then
@@ -851,7 +851,7 @@ begin
   end if;
   perform set_config('probe.ban_audit', v_ban, true);
 
-  v_publish := public.findback_apply_moderation(
+  v_publish := public.norfold_apply_moderation(
     'POST', 'p-report-hide', 'PUBLISH', 'HARASSMENT', 'Restored after re-evaluation', null, null
   );
   if v_publish is null then
@@ -866,28 +866,28 @@ $$;
 do $$
 begin
   begin
-    perform public.findback_apply_moderation('USER', '00000000-0000-4000-8000-00000000e009', 'WARN', 'OTHER', null, 'BANNED', null);
+    perform public.norfold_apply_moderation('USER', '00000000-0000-4000-8000-00000000e009', 'WARN', 'OTHER', null, 'BANNED', null);
     raise exception 'B15a FAILED: a mismatched sanction kind was accepted' using errcode = '0A000';
   exception when sqlstate '22023' then
     raise notice 'B15a ok: a mismatched sanction kind is refused with 22023';
   end;
 
   begin
-    perform public.findback_apply_moderation('POST', 'p-report-hide', 'DELETE_EVERYTHING', 'OTHER', null, null, null);
+    perform public.norfold_apply_moderation('POST', 'p-report-hide', 'DELETE_EVERYTHING', 'OTHER', null, null, null);
     raise exception 'B15b FAILED: an action outside the closed vocabulary was accepted' using errcode = '0A000';
   exception when sqlstate '22023' then
     raise notice 'B15b ok: an unknown action is refused with 22023';
   end;
 
   begin
-    perform public.findback_apply_moderation('USER', '00000000-0000-4000-8000-00000000e009', 'HIDE', 'OTHER', null, null, null);
+    perform public.norfold_apply_moderation('USER', '00000000-0000-4000-8000-00000000e009', 'HIDE', 'OTHER', null, null, null);
     raise exception 'B15c FAILED: a content action on a USER target was accepted' using errcode = '0A000';
   exception when sqlstate '22023' then
     raise notice 'B15c ok: a content action on a USER target is refused with 22023';
   end;
 
   begin
-    perform public.findback_apply_moderation('POST', 'p-report-hide', 'BAN', 'OTHER', null, null, null);
+    perform public.norfold_apply_moderation('POST', 'p-report-hide', 'BAN', 'OTHER', null, null, null);
     raise exception 'B15d FAILED: a member sanction on a POST target was accepted' using errcode = '0A000';
   exception when sqlstate '22023' then
     raise notice 'B15d ok: a member sanction on a POST target is refused with 22023';
@@ -901,7 +901,7 @@ $$;
 do $$
 begin
   begin
-    perform public.findback_role_revoke('mod_admin@example.invalid');
+    perform public.norfold_role_revoke('mod_admin@example.invalid');
     raise exception 'B16 FAILED: the last admin was revoked' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B16 ok: the last admin still cannot be revoked';
@@ -960,37 +960,37 @@ where (select moderation_visibility from public.item_posts where id = 'p-report-
   and 3 = (select count(*) from public.notifications where type = 'MODERATION' and actor_id is null)
   and 1 = (select count(*) from public.notifications where type = 'MODERATION'
     and user_id = '00000000-0000-4000-8000-00000000e001'
-    and preview = public.findback_moderation_outcome_copy('HIDE', 'HARASSMENT'))
+    and preview = public.norfold_moderation_outcome_copy('HIDE', 'HARASSMENT'))
   and 1 = (select count(*) from public.notifications where type = 'MODERATION'
     and user_id = '00000000-0000-4000-8000-00000000e001'
-    and preview = public.findback_moderation_outcome_copy('PUBLISH', 'HARASSMENT'))
+    and preview = public.norfold_moderation_outcome_copy('PUBLISH', 'HARASSMENT'))
   and 1 = (select count(*) from public.notifications where type = 'MODERATION'
     and user_id = '00000000-0000-4000-8000-00000000e009'
-    and preview = public.findback_moderation_outcome_copy('BAN', 'SCAM_OR_MISLEADING'));
+    and preview = public.norfold_moderation_outcome_copy('BAN', 'SCAM_OR_MISLEADING'));
 
 -- B18. The consumer state readers, per caller.
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000e001', true);
 
 select 'B18 the author sees their own outcomes, five columns' as probe
-from public.findback_my_moderation_outcomes() o
+from public.norfold_my_moderation_outcomes() o
 where (select count(*) from jsonb_object_keys(to_jsonb(o))) = 5
   and o.target_type = 'POST'
   and o.target_id = 'p-report-hide'
 limit 1;
 
 select 'B18 the author sees the state of their own rows' as probe
-where 5 = (select count(*) from public.findback_my_post_moderation())
+where 5 = (select count(*) from public.norfold_my_post_moderation())
   and exists (
-    select 1 from public.findback_my_post_moderation() m
+    select 1 from public.norfold_my_post_moderation() m
      where m.post_id = 'p-report-hide' and m.moderation_visibility = 'PUBLISHED'
   );
 
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000e002', true);
 
 select 'B18 another user sees no outcome and no post state' as probe
-where 0 = (select count(*) from public.findback_my_moderation_outcomes())
-  and 0 = (select count(*) from public.findback_my_post_moderation());
+where 0 = (select count(*) from public.norfold_my_moderation_outcomes())
+  and 0 = (select count(*) from public.norfold_my_post_moderation());
 
 -- B19. Appeals: ownership, duplicate, and the neutral refusal.
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000e009', true);
@@ -999,7 +999,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_appeal(
+  v_id := public.norfold_submit_appeal(
     'SANCTION', current_setting('probe.ban_sanction', true), 'I believe this was a mistake.'
   );
   if v_id is null then
@@ -1013,7 +1013,7 @@ $$;
 do $$
 begin
   begin
-    perform public.findback_submit_appeal(
+    perform public.norfold_submit_appeal(
       'SANCTION', current_setting('probe.ban_sanction', true), 'Again, please.'
     );
     raise exception 'B19b FAILED: a second open appeal was accepted' using errcode = '0A000';
@@ -1031,14 +1031,14 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000e002
 do $$
 begin
   begin
-    perform public.findback_submit_appeal('SANCTION', current_setting('probe.ban_sanction', true), 'Not mine.');
+    perform public.norfold_submit_appeal('SANCTION', current_setting('probe.ban_sanction', true), 'Not mine.');
     raise exception 'B19c FAILED: someone else''s sanction was appealable' using errcode = '0A000';
   exception when sqlstate 'P0002' then
     raise notice 'B19c ok: another user''s sanction is one neutral P0002';
   end;
 
   begin
-    perform public.findback_submit_appeal('MODERATION_ACTION', current_setting('probe.hide_audit', true), 'Not mine either.');
+    perform public.norfold_submit_appeal('MODERATION_ACTION', current_setting('probe.hide_audit', true), 'Not mine either.');
     raise exception 'B19d FAILED: someone else''s moderation action was appealable' using errcode = '0A000';
   exception when sqlstate 'P0002' then
     raise notice 'B19d ok: another user''s moderation action is one neutral P0002';
@@ -1054,7 +1054,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_appeal(
+  v_id := public.norfold_submit_appeal(
     'MODERATION_ACTION', current_setting('probe.publish_audit', true), 'My post met the rules.'
   );
   if v_id is null then
@@ -1070,7 +1070,7 @@ $$;
 do $$
 begin
   begin
-    perform public.findback_expire_report_evidence(500, null);
+    perform public.norfold_expire_report_evidence(500, null);
     raise exception 'B20a FAILED: an authenticated caller ran the expiry sweep' using errcode = '0A000';
   exception when insufficient_privilege then
     raise notice 'B20a ok: the sweep is refused with 42501';
@@ -1082,7 +1082,7 @@ reset role;
 select set_config('request.jwt.claim.sub', '', true);
 
 select 'B20 nothing is erased before expiry' as probe
-where public.findback_expire_report_evidence(500, null) = 0
+where public.norfold_expire_report_evidence(500, null) = 0
   and 0 = (select count(*) from public.content_reports where evidence_erased_at is not null);
 
 do $$
@@ -1111,7 +1111,7 @@ end;
 $$;
 
 select 'B20 the sweep ran over the stored reports' as probe,
-       public.findback_expire_report_evidence(
+       public.norfold_expire_report_evidence(
          500,
          to_char((now() + interval '91 days') at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
        ) as erased,
@@ -1157,7 +1157,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000e007', true);
 
 select 'B20 an erased snapshot is hidden from the moderator too' as probe
-where (public.findback_moderation_target('POST', 'p-report-hide')->'reports'->0->'evidence') = 'null'::jsonb;
+where (public.norfold_moderation_target('POST', 'p-report-hide')->'reports'->0->'evidence') = 'null'::jsonb;
 
 reset role;
 select set_config('request.jwt.claim.sub', '', true);
@@ -1244,16 +1244,16 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000e007', true);
 
 select 'B22 the target reader reports the deletion honestly' as probe
-where (public.findback_moderation_target('POST', 'p-report-delete')->>'target_exists') = 'false'
-  and (public.findback_moderation_target('POST', 'p-report-delete')->'target') = 'null'::jsonb
-  and jsonb_array_length(public.findback_moderation_target('POST', 'p-report-delete')->'reports') = 1;
+where (public.norfold_moderation_target('POST', 'p-report-delete')->>'target_exists') = 'false'
+  and (public.norfold_moderation_target('POST', 'p-report-delete')->'target') = 'null'::jsonb
+  and jsonb_array_length(public.norfold_moderation_target('POST', 'p-report-delete')->'reports') = 1;
 
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000e006', true);
 
 do $$
 begin
   begin
-    perform public.findback_submit_report('POST', 'p-report-delete', 'SUSPECTED_STOLEN_OR_ILLEGAL', null);
+    perform public.norfold_submit_report('POST', 'p-report-delete', 'SUSPECTED_STOLEN_OR_ILLEGAL', null);
     raise exception 'B22d FAILED: a deleted target was accepted as a report target' using errcode = '0A000';
   exception when sqlstate 'P0002' then
     raise notice 'B22d ok: a retry against a deleted target is the neutral P0002';

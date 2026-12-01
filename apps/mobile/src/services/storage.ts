@@ -29,7 +29,7 @@ function pickStorage(): KeyValueStore {
   try {
     const ls = globalThis.localStorage;
     if (ls) {
-      const probe = "__findback_probe__";
+      const probe = "__norfold_probe__";
       ls.setItem(probe, "1");
       ls.removeItem(probe);
       return ls;

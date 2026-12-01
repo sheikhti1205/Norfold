@@ -73,7 +73,7 @@ function location() {
 
 function seedPendingLink() {
   sessionStorage.setItem(
-    "findback.pendingReportLink",
+    "norfold.pendingReportLink",
     JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }),
   );
 }
@@ -110,7 +110,7 @@ describe("GuestOnly restart-while-incomplete (W0-QA defect 1)", () => {
     renderGuard("/guarded");
     expect(location()).toBe("/complete-profile");
     // The link is NOT consumed by the guard — completion resumes it.
-    expect(sessionStorage.getItem("findback.pendingReportLink")).toContain(postId);
+    expect(sessionStorage.getItem("norfold.pendingReportLink")).toContain(postId);
   });
 
   it("completion wins over incomplete onboarding for a returning session", () => {

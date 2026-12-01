@@ -241,12 +241,12 @@
         {
           "class": "source-auth",
           "source": "supabase/functions/push-dispatch/index.ts",
-          "detail": "\"Invocation is server-to-server only: callers present `x-findback-dispatch-secret` matching the `PUSH_DISPATCH_SECRET` function secret.\" The fetch handler gates on isAuthorized(req.headers.get(\"x-findback-dispatch-secret\"), secret)."
+          "detail": "\"Invocation is server-to-server only: callers present `x-norfold-dispatch-secret` matching the `PUSH_DISPATCH_SECRET` function secret.\" The fetch handler gates on isAuthorized(req.headers.get(\"x-norfold-dispatch-secret\"), secret)."
         },
         {
           "class": "caller",
           "source": ".github/workflows/push-dispatch.yml",
-          "detail": "curl POST /functions/v1/push-dispatch with `-H \"x-findback-dispatch-secret: ${PUSH_DISPATCH_SECRET}\"` and no Authorization header."
+          "detail": "curl POST /functions/v1/push-dispatch with `-H \"x-norfold-dispatch-secret: ${PUSH_DISPATCH_SECRET}\"` and no Authorization header."
         },
         {
           "class": "deploy",

@@ -94,7 +94,7 @@ import { MAX_VERSION_CODE } from "./state.mjs";
 
 export const PACKAGE_NAME = "com.norfold.app";
 export const CATALOGUE_SCHEMA_VERSION = 1;
-export const SENTRY_NAMESPACE = "findback-mobile";
+export const SENTRY_NAMESPACE = "norfold-mobile";
 
 const PLAIN_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 // Any 12-hex token proves the mint's shape; the real SHA comes from git.

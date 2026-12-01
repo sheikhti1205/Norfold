@@ -23,7 +23,7 @@ describe("account sessions", () => {
     for (let i = 0; i < 6; i++) saveAccountSession({ ...session, accountId: String(i) });
     expect(() => saveAccountSession({ ...session, accountId: "extra" })).toThrow();
     expect(readAccountSession("0")).not.toBeNull();
-    localStorage.setItem("findback.accountSessions", "not json");
+    localStorage.setItem("norfold.accountSessions", "not json");
     expect(() => saveAccountSession(session)).toThrow();
   });
 });

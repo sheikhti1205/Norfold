@@ -51,7 +51,7 @@ select position('attachments' in pg_get_function_result(p.oid)) >= 0 as has_atta
   has_function_privilege('anon', p.oid, 'EXECUTE') as anon_exec
 from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
-where n.nspname = 'public' and p.proname = 'findback_list_comments_client';
+where n.nspname = 'public' and p.proname = 'norfold_list_comments_client';
 -- EXPECT: true, true, true, false.
 
 -- 1e. Atomic create RPC exists, authenticated-only; claim RPC is
@@ -63,7 +63,7 @@ select p.proname,
 from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public'
-  and p.proname in ('findback_add_comment_with_attachments',
+  and p.proname in ('norfold_add_comment_with_attachments',
                     'claim_comment_media_cleanup',
                     'enqueue_comment_media_cleanup')
 order by 1;

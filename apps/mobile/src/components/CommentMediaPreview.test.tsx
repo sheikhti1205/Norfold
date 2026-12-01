@@ -15,7 +15,7 @@ vi.mock("../services/supabaseClient", () => ({
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 it("uses authorized private bytes in comment thumbnails, never the stored address", async () => {
   sign.mockResolvedValue({ data: { signedUrl: "https://signed.test/comment.jpg" }, error: null });
-  const url="https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/authenticated/findback-comment-media/11111111-1111-4111-8111-111111111111/photo.jpg";
+  const url="https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/authenticated/norfold-comment-media/11111111-1111-4111-8111-111111111111/photo.jpg";
   render(<CommentMediaPreview media={{ kind: "photo", url, alt: "Attached photo" }} />);
   expect(screen.getByAltText("Attached photo").getAttribute("src")).toBeNull();
   await waitFor(() => expect(screen.getByAltText("Attached photo").getAttribute("src")).toBe("https://signed.test/comment.jpg"));
@@ -27,7 +27,7 @@ it.each([false, true])("preserves legacy video position/rate and paused=%s throu
   const load=vi.spyOn(HTMLMediaElement.prototype,"load").mockImplementation(()=>{});
   sign.mockResolvedValue({data:{signedUrl:"https://signed.test/clip.mp4?generation=1"},error:null});
   auth.getSession.mockResolvedValue({data:{session:{user:{id:"reader"}}}});
-  const url="https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/authenticated/findback-comment-media/11111111-1111-4111-8111-111111111111/clip.mp4";
+  const url="https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/authenticated/norfold-comment-media/11111111-1111-4111-8111-111111111111/clip.mp4";
   const view=render(<CommentMediaPreview media={{kind:"video",url,alt:"Historical clip"}}/>);
   await act(async()=>{});
   const video=view.container.querySelector("video")!;

@@ -186,7 +186,7 @@ describe("SavedReports", () => {
   it("says the saves are on the account after a successful save, without asking again", async () => {
     // The account holds nothing yet, and it confirms every write.
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
+      if (name === "norfold_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
       return { data: true, error: null };
     });
     fetchPostMock.mockResolvedValue({ id: "p1", title: "Lost keys" });
@@ -202,7 +202,7 @@ describe("SavedReports", () => {
       ),
     );
     const lists = rpcMock.mock.calls.filter(
-      (call) => call[0] === "findback_list_saved_posts_client",
+      (call) => call[0] === "norfold_list_saved_posts_client",
     );
     expect(lists).toHaveLength(1);
   });
@@ -233,8 +233,8 @@ describe("SavedReports", () => {
     remove.click();
 
     await waitFor(() => expect(screen.queryByTestId("saved-reports-list")).toBeNull());
-    const saves = rpcMock.mock.calls.filter((call) => call[0] === "findback_save_post_client");
-    const unsaves = rpcMock.mock.calls.filter((call) => call[0] === "findback_unsave_post_client");
+    const saves = rpcMock.mock.calls.filter((call) => call[0] === "norfold_save_post_client");
+    const unsaves = rpcMock.mock.calls.filter((call) => call[0] === "norfold_unsave_post_client");
     expect(saves).toHaveLength(0);
     expect(unsaves.length).toBeGreaterThanOrEqual(1);
     // The device never gained a copy of a save the reader took away.
@@ -247,7 +247,7 @@ describe("SavedReports", () => {
 
     expect(await screen.findByText("Couldn't load your saved reports.")).toBeTruthy();
     expect(
-      rpcMock.mock.calls.filter((call) => call[0] === "findback_save_post_client"),
+      rpcMock.mock.calls.filter((call) => call[0] === "norfold_save_post_client"),
     ).toHaveLength(0);
   });
 
@@ -259,7 +259,7 @@ describe("SavedReports", () => {
       // The account confirms the save: it is on the account, and only the
       // DEVICE copy is missing.
       rpcMock.mockImplementation(async (name: string) => {
-        if (name === "findback_list_saved_posts_client") {
+        if (name === "norfold_list_saved_posts_client") {
           return { data: { items: [], complete: true }, error: null };
         }
         return { data: true, error: null };
@@ -294,7 +294,7 @@ describe("every saved report is reachable", () => {
     // The account holds them too: the list is the whole list, so a report it
     // does not hold is one that was removed on another device.
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") {
+      if (name === "norfold_list_saved_posts_client") {
         const ids = authState.userId === "u1"
           ? Array.from({ length: 21 }, (_, index) => `p${index + 1}`)
           : [];

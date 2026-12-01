@@ -34,7 +34,7 @@ ext {
     // every build resolves the same AAR. Single version source: referenced as
     // $mapLibreVersion in app/build.gradle; release gates assert the pin.
     mapLibreVersion = '13.6.1'
-    // Pinned NDK + CMake for `findback_probe` (see ndkVersion /
+    // Pinned NDK + CMake for `norfold_probe` (see ndkVersion /
     // externalNativeBuild in app/build.gradle). Kept here so the toolchain
     // pin lives next to every other version pin.
     ndkPinnedVersion = '29.0.13113456'

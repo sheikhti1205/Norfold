@@ -373,7 +373,7 @@ describe("CommentComposer attachments", () => {
     attachMock.upload.mockImplementation(
       () =>
         new Promise((resolve) => {
-          resolveUpload = () => resolve({ remoteUrl: "https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-comment-media/u-9/x.jpg", objectKey: "u-9/x.jpg" });
+          resolveUpload = () => resolve({ remoteUrl: "https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-comment-media/u-9/x.jpg", objectKey: "u-9/x.jpg" });
         }),
     );
     const onSubmit = vi.fn().mockResolvedValue(undefined);
@@ -391,14 +391,14 @@ describe("CommentComposer attachments", () => {
     fireEvent.click(screen.getByTestId("comment-send"));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     const body = onSubmit.mock.calls[0]![0] as string;
-    expect(body).toContain("![photo](https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-comment-media/u-9/x.jpg)");
+    expect(body).toContain("![photo](https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-comment-media/u-9/x.jpg)");
     expect(body).not.toContain("data:");
     expect(body).not.toContain("blob:");
   });
 
   it("exposes staged attachments as ordered descriptors at submit (FB-AUD-02)", async () => {
     const STORAGE_URL =
-      "https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-comment-media/u-9/x.jpg";
+      "https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-comment-media/u-9/x.jpg";
     attachMock.upload.mockResolvedValue({ remoteUrl: STORAGE_URL, objectKey: "u-9/x.jpg" });
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<CommentComposer {...baseProps({ onSubmit })} />);
@@ -608,7 +608,7 @@ describe("CommentComposer pasted data URLs", () => {
 
 describe("CommentComposer attachment tiling (display_order + provenance)", () => {
   const STORAGE_URL =
-    "https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-comment-media/u-9/x.jpg";
+    "https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-comment-media/u-9/x.jpg";
 
   it("tiles uploads in pick order without exposing storage implementation copy", async () => {
     attachMock.upload.mockResolvedValue({ remoteUrl: STORAGE_URL, objectKey: "u-9/x.jpg" });
@@ -839,7 +839,7 @@ describe("CommentComposer native photo intake (FBX-038)", () => {
     nativeMediaMock.toFile.mockReturnValue(file("photo.jpg", "image/jpeg"));
     attachMock.upload.mockResolvedValue({
       remoteUrl:
-        "https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-comment-media/u-9/x.jpg",
+        "https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-comment-media/u-9/x.jpg",
       objectKey: "u-9/x.jpg",
     });
     render(<CommentComposer {...baseProps()} />);
@@ -860,7 +860,7 @@ describe("CommentComposer native photo intake (FBX-038)", () => {
     nativeMediaMock.toFile.mockReturnValue(file("photo.jpg", "image/jpeg"));
     attachMock.upload.mockResolvedValue({
       remoteUrl:
-        "https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-comment-media/u-9/x.jpg",
+        "https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-comment-media/u-9/x.jpg",
       objectKey: "u-9/x.jpg",
     });
     render(<CommentComposer {...baseProps()} />);
@@ -886,7 +886,7 @@ describe("CommentComposer native photo intake (FBX-038)", () => {
 
 describe("CommentComposer abandon sweep (FB-AUD-04)", () => {
   const STORAGE_URL =
-    "https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-comment-media/u-9/x.jpg";
+    "https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-comment-media/u-9/x.jpg";
 
   function stageUploadedPhoto() {
     attachMock.upload.mockResolvedValue({ remoteUrl: STORAGE_URL, objectKey: "u-9/x.jpg" });

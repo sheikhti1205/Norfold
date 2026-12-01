@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 function emptyEnvDir() {
-  const dir = mkdtempSync(join(tmpdir(), "findback-map-owner-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-map-owner-"));
   writeFileSync(join(dir, ".env.production"), "# intentionally empty\n");
   return dir;
 }
@@ -145,8 +145,8 @@ test("CLI fails closed on a malformed custom style without printing it", () => {
 });
 
 test("owner constants match the documented single source", () => {
-  assert.equal(MAP_STYLE_ENV, "FINDBACK_MAP_STYLE_URL");
-  assert.equal(MAP_CONTACT_ENV, "FINDBACK_MAP_CONTACT");
+  assert.equal(MAP_STYLE_ENV, "NORFOLD_MAP_STYLE_URL");
+  assert.equal(MAP_CONTACT_ENV, "NORFOLD_MAP_CONTACT");
   assert.equal(MAP_SEARCH_ENV, "VITE_NOMINATIM_SEARCH_URL");
   assert.equal(DEFAULT_MAP_SEARCH_URL, "https://nominatim.openstreetmap.org/search");
   assert.ok(BUILD_GRADLE_PATH.endsWith("apps/mobile/android/app/build.gradle"));

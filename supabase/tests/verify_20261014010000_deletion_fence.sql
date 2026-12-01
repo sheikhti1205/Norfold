@@ -44,19 +44,19 @@ select 'P3 begin_deletion is service-role-only + locked' as probe
 where exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_begin_account_deletion'
+  where n.nspname = 'public' and p.proname = 'norfold_begin_account_deletion'
     and position('pg_advisory_xact_lock' in pg_get_functiondef(p.oid)) > 0
     and position('on conflict (user_id) do nothing' in lower(pg_get_functiondef(p.oid))) > 0
 )
 and has_function_privilege('service_role',
       (select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'public' and p.proname = 'findback_begin_account_deletion'), 'EXECUTE')
+       where n.nspname = 'public' and p.proname = 'norfold_begin_account_deletion'), 'EXECUTE')
 and not has_function_privilege('authenticated',
       (select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'public' and p.proname = 'findback_begin_account_deletion'), 'EXECUTE')
+       where n.nspname = 'public' and p.proname = 'norfold_begin_account_deletion'), 'EXECUTE')
 and not has_function_privilege('anon',
       (select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'public' and p.proname = 'findback_begin_account_deletion'), 'EXECUTE');
+       where n.nspname = 'public' and p.proname = 'norfold_begin_account_deletion'), 'EXECUTE');
 -- EXPECT: 1 row.
 
 -- P4. Final-write trigger present on storage.objects (not RLS-gated).
@@ -66,19 +66,19 @@ where exists (
   join pg_class t on t.oid = tg.tgrelid
   join pg_namespace n on n.oid = t.relnamespace
   where n.nspname = 'storage' and t.relname = 'objects'
-    and tg.tgname = 'findback_guard_storage_account_write'
+    and tg.tgname = 'norfold_guard_storage_account_write'
     and not tg.tgisinternal
 );
 -- EXPECT: 1 row.
 
 -- P5. Owner mapping matches delete-account namespaces (bare keys are refused).
 select 'P5 owner mapping' as probe
-where public.findback_storage_account('findback-images', 'UID/probe.jpg') = 'UID'
-  and public.findback_storage_account('findback-images', 'avatars/UID/probe.jpg') = 'UID'
-  and public.findback_storage_account('findback-comment-media', 'UID/probe.jpg') = 'UID'
-  and public.findback_storage_account('findback-images', 'root-placeholder.jpg') is null
-  and public.findback_storage_account('findback-images', 'avatars') is null
-  and public.findback_storage_account('some-other-bucket', 'UID/probe.jpg') is null;
+where public.norfold_storage_account('norfold-images', 'UID/probe.jpg') = 'UID'
+  and public.norfold_storage_account('norfold-images', 'avatars/UID/probe.jpg') = 'UID'
+  and public.norfold_storage_account('norfold-comment-media', 'UID/probe.jpg') = 'UID'
+  and public.norfold_storage_account('norfold-images', 'root-placeholder.jpg') is null
+  and public.norfold_storage_account('norfold-images', 'avatars') is null
+  and public.norfold_storage_account('some-other-bucket', 'UID/probe.jpg') is null;
 -- EXPECT: 1 row.
 
 -- P6. Trigger design is versioning-safe: it reads the removal markers
@@ -90,13 +90,13 @@ select 'P6 versioning-safe trigger + buckets DISABLED' as probe
 where exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_guard_storage_account_write'
+  where n.nspname = 'public' and p.proname = 'norfold_guard_storage_account_write'
     and position('is_delete_marker' in pg_get_functiondef(p.oid)) > 0
     and position('archived_at' in pg_get_functiondef(p.oid)) > 0
 )
 and not exists (
   select 1 from storage.buckets
-  where id in ('findback-images', 'findback-comment-media')
+  where id in ('norfold-images', 'norfold-comment-media')
     and coalesce(versioning_status, 'DISABLED') <> 'DISABLED'
 );
 -- EXPECT: 1 row. If this fails, either disable bucket versioning or extend the
@@ -106,13 +106,13 @@ and not exists (
 select 'P7 no client grants' as probe
 where not has_function_privilege('authenticated',
       (select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'public' and p.proname = 'findback_storage_account'), 'EXECUTE')
+       where n.nspname = 'public' and p.proname = 'norfold_storage_account'), 'EXECUTE')
   and not has_function_privilege('authenticated',
       (select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'public' and p.proname = 'findback_guard_storage_account_write'), 'EXECUTE')
+       where n.nspname = 'public' and p.proname = 'norfold_guard_storage_account_write'), 'EXECUTE')
   and not has_function_privilege('anon',
       (select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'public' and p.proname = 'findback_storage_account'), 'EXECUTE');
+       where n.nspname = 'public' and p.proname = 'norfold_storage_account'), 'EXECUTE');
 -- EXPECT: 1 row.
 
 -- ---------------------------------------------------------------------------
@@ -123,14 +123,14 @@ where not has_function_privilege('authenticated',
 --
 -- -- B1. A normal user-bytes write passes while the account exists and is unfenced.
 -- insert into storage.objects (bucket_id, name)
--- values ('findback-images', '00000000-0000-4000-8000-000000000000/probe.jpg');
+-- values ('norfold-images', '00000000-0000-4000-8000-000000000000/probe.jpg');
 -- -- EXPECT: INSERT 0 1 (no trigger exception).
 --
 -- -- B2. Fencing the account refuses the NEXT write at final commit time,
 -- --     including a privileged (non-authenticated) writer.
--- select public.findback_begin_account_deletion('00000000-0000-4000-8000-000000000000');
+-- select public.norfold_begin_account_deletion('00000000-0000-4000-8000-000000000000');
 -- insert into storage.objects (bucket_id, name)
--- values ('findback-images', '00000000-0000-4000-8000-000000000000/blocked.jpg');
+-- values ('norfold-images', '00000000-0000-4000-8000-000000000000/blocked.jpg');
 -- -- EXPECT: ERROR: account deletion prevents storage writes (SQLSTATE 42501).
 --
 -- -- B3. A fenced insert in another bucket, and an out-of-namespace key, are

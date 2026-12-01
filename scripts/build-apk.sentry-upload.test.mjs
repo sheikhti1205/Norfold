@@ -51,7 +51,7 @@ const UPLOAD_FLAG = name("NORFOLD", "SENTRY", "UPLOAD");
 
 const VERSION = "1.0.0";
 const SHA = "abc123def456";
-const RELEASE = `findback-mobile@${VERSION}+${SHA}`;
+const RELEASE = `norfold-mobile@${VERSION}+${SHA}`;
 const DSN_HOST = "o123.ingest.sentry.io";
 const WEB_CLIENT = "123456789012-abcdefghijklmnop.apps.googleusercontent.com";
 
@@ -75,7 +75,7 @@ test("parseVariant defaults to debug and rejects unknown variants", () => {
   assert.throws(() => parseVariant(["--variant=bogus"]), /expected --variant/);
 });
 
-test("buildSentryRelease mints findback-mobile@<version>+<short12>", () => {
+test("buildSentryRelease mints norfold-mobile@<version>+<short12>", () => {
   assert.equal(buildSentryRelease(VERSION, SHA), RELEASE);
   assert.match(RELEASE, SENTRY_RELEASE_RE);
   for (const bad of ["", "x", "1.0", "1.0.0 ", "v1.0.0"]) {
@@ -88,7 +88,7 @@ test("buildSentryRelease mints findback-mobile@<version>+<short12>", () => {
 });
 
 test("readAppVersion and resolveGitSha are injectable and fail closed", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-apk-ident-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-apk-ident-"));
   try {
     const pkg = join(dir, "package.json");
     writeFileSync(pkg, JSON.stringify({ version: VERSION }));
@@ -210,7 +210,7 @@ test("ensureFirebaseConfig fails closed for push-required builds, allows debug F
 });
 
 test("ensureFirebaseConfig validates an existing google-services.json", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-fcm-file-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-fcm-file-"));
   try {
     const path = join(dir, "google-services.json");
     writeFileSync(path, JSON.stringify(validFirebaseConfig()));
@@ -267,7 +267,7 @@ test("ensureFirebaseConfig runs the materializer on the B64 path and surfaces it
 });
 
 test("verifyBundleRelease requires DSN host and release identity, printing neither", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-bundle-rel-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-bundle-rel-"));
   try {
     const js = join(dir, "index-test.js");
     writeFileSync(js, `const dsn="${DSN_HOST}",rel="${RELEASE}";`);
@@ -320,7 +320,7 @@ test("verifyBundleRelease requires DSN host and release identity, printing neith
 });
 
 test("stripAndProveNoSourcemaps deletes every map and refuses leftovers", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-strip-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-strip-"));
   try {
     const list = readdirSync;
     const read = readFileSync;

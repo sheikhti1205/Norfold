@@ -107,7 +107,7 @@ describe("RecoverySheet", () => {
     const text = document.body.textContent ?? "";
     expect(text).not.toContain("FINDBACK_USER");
     expect(text).not.toContain("SELF_OR_PRIVATE");
-    expect(text).not.toMatch(/helper_kind|findback_mark_recovered|\brpc\b/i);
+    expect(text).not.toMatch(/helper_kind|norfold_mark_recovered|\brpc\b/i);
   });
 
   it("keeps the confirmation disabled until a helper kind is chosen", () => {

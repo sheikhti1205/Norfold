@@ -242,7 +242,7 @@ async function purgeRecordedScope(owner: Readonly<MessagingStorageScope>, factor
 async function discoverLegacyWebScopes(accountId: string, factory: IDBFactory): Promise<void> {
   if (typeof factory.databases !== "function") throw new Error("Messaging legacy inventory unavailable");
   const names = await factory.databases();
-  const prefix = `findback-human-history-v1:${accountId}:`;
+  const prefix = `norfold-human-history-v1:${accountId}:`;
   const failures: unknown[] = [];
   for (const row of names) {
     if (!row.name?.startsWith(prefix)) continue;

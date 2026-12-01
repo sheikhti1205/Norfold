@@ -4,7 +4,7 @@
  * Sentry identity is coherent (X12).
  *
  * Given a lane's env (+ an optional built-asset path) it prints ONLY:
- *   - `release`      the canonical `findback-mobile@<version>+<short12>`
+ *   - `release`      the canonical `norfold-mobile@<version>+<short12>`
  *   - `dist`         one of the CLOSED dist set (build-context owner)
  *   - `dsn-host`     the DSN HOSTNAME only (never the key/credential)
  *   - `maps`         count of `.map` files under the asset path
@@ -46,7 +46,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..");
 
 /** Canonical release shape: namespace@version+exactly-12-hex. */
-export const SENTRY_RELEASE_SHAPE = /^findback-mobile@\d+\.\d+\.\d+[-+0-9A-Za-z.]*\+[0-9a-f]{12}$/i;
+export const SENTRY_RELEASE_SHAPE = /^norfold-mobile@\d+\.\d+\.\d+[-+0-9A-Za-z.]*\+[0-9a-f]{12}$/i;
 
 /** Re-export the closed dist set for callers/tests. */
 export { SENTRY_DIST_VALUES };

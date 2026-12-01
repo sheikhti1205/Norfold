@@ -36,7 +36,7 @@ test("preflight rejects a build without a Supabase URL even if Sentry is present
 });
 
 test("preflight derives local public values from the canonical Supabase env source", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-canonical-env-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-canonical-env-"));
   try {
     writeFileSync(join(dir, ".env.production"),
       `SUPABASE_URL=${url}\nSUPABASE_PUBLISHABLE_KEY=${key}\nVITE_SUPABASE_URL=\nVITE_SUPABASE_PUBLISHABLE_KEY=\n`);
@@ -61,7 +61,7 @@ test("preflight rejects a secret-shaped publishable key without printing its val
 });
 
 test("installable assets reject the exact CI failure: Sentry present, Supabase absent", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-bundle-gate-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-bundle-gate-"));
   try {
     mkdirSync(join(dir, "assets"));
     writeFileSync(join(dir, "assets", "index-test.js"), `const dsn="o123.ingest.sentry.io";`);
@@ -86,7 +86,7 @@ test("installable assets reject the exact CI failure: Sentry present, Supabase a
 });
 
 test("final APK gate examines packaged JavaScript, not the build directory", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-apk-gate-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-apk-gate-"));
   const assets = join(dir, "assets", "public", "assets");
   const apk = join(dir, "test.apk");
   try {

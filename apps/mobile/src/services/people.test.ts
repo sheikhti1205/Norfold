@@ -23,7 +23,7 @@ it("does not call the network for empty queries or pre-aborted work", async () =
 it("passes normalized query, capped page and cancellation to the RPC", async () => {
   const controller=new AbortController();
   await searchPeople(" @River ",{limit:999,signal:controller.signal});
-  expect(state.rpc).toHaveBeenCalledExactlyOnceWith("findback_search_people",{p_query:"river",p_cursor:null,p_limit:30});
+  expect(state.rpc).toHaveBeenCalledExactlyOnceWith("norfold_search_people",{p_query:"river",p_cursor:null,p_limit:30});
   expect(state.abort).toHaveBeenCalledWith(controller.signal);
 });
 it("maps public fields only, without carrying unknown server fields", async () => {
@@ -51,13 +51,13 @@ it("propagates server refusal and rejects oversized search input", async () => {
 it("keeps a real profile picture: our uploaded avatar URL or a Google-seeded one", async () => {
   state.response.data={items:[
     {id:"peer",username:"river",display_name:null,avatar_url:"https://lh3.googleusercontent.com/a/abc"},
-    {id:"peer2",username:"sam",display_name:null,avatar_url:"https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/peer2/a.jpg"},
+    {id:"peer2",username:"sam",display_name:null,avatar_url:"https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/peer2/a.jpg"},
     {id:"peer3",username:"bad",display_name:null,avatar_url:"https://evil.example.test/a.jpg"},
   ],nextCursor:null};
   const page = await searchPeople("river");
   expect(page.items.map(item => item.avatarUrl)).toEqual([
     "https://lh3.googleusercontent.com/a/abc",
-    "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/peer2/a.jpg",
+    "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/peer2/a.jpg",
     null,
   ]);
 });

@@ -71,7 +71,7 @@ function parseDevice(input: unknown): SignedInDevice | null {
 }
 
 export async function listDevices(): Promise<SignedInDevice[]> {
-  const { data, error } = await getSupabase().rpc("findback_devices", { p_action: "LIST", p_args: {} });
+  const { data, error } = await getSupabase().rpc("norfold_devices", { p_action: "LIST", p_args: {} });
   if (error) {
     // Listing is account authority: this must work even when the current
     // installation is not enrolled for Chat, so a refusal is ordinary server
@@ -92,7 +92,7 @@ export async function listDevices(): Promise<SignedInDevice[]> {
 
 export async function renameDevice(deviceId: string, value: string): Promise<void> {
   if (!UUID.test(deviceId)) throw new ApiError("Device unavailable.", 400);
-  const { error } = await getSupabase().rpc("findback_devices", {
+  const { error } = await getSupabase().rpc("norfold_devices", {
     p_action: "RENAME", p_args: { deviceId, name: name(value) },
   });
   if (error) throw deviceError("That device could not be renamed. Try again.", error.code);
@@ -102,7 +102,7 @@ export async function renameDevice(deviceId: string, value: string): Promise<voi
  * own installation must use the Account sign-out flow instead. */
 export async function removeDevice(deviceId: string): Promise<void> {
   if (!UUID.test(deviceId)) throw new ApiError("Device unavailable.", 400);
-  const { error } = await getSupabase().rpc("findback_devices", {
+  const { error } = await getSupabase().rpc("norfold_devices", {
     p_action: "REVOKE", p_args: { deviceId },
   });
   if (error) throw deviceError("That device could not be removed. Try again.", error.code);

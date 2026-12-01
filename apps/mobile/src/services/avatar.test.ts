@@ -9,7 +9,7 @@ const { clientMock, fetchMeMock, uploadMock, removeMock, rpcMock } = vi.hoisted(
     const rpcMock = vi.fn(async () => ({ error: null as { message?: string; code?: string; status?: number } | null }));
     const getPublicUrlMock = vi.fn(
       (path: string) => ({
-        data: { publicUrl: `https://ref.supabase.co/storage/v1/object/public/findback-images/${path}` },
+        data: { publicUrl: `https://ref.supabase.co/storage/v1/object/public/norfold-images/${path}` },
       }),
     );
     const clientMock = {
@@ -49,7 +49,7 @@ const refreshed: PublicUser = {
   phone: "+8801812345678",
   emailVerified: true,
   phoneVerified: false,
-  avatarUrl: "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/new.jpg",
+  avatarUrl: "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/new.jpg",
   displayName: "Tester",
   bio: null,
   locationLabel: null,
@@ -79,7 +79,7 @@ describe("avatarObjectKey", () => {
 });
 
 describe("isAvatarStorageUrl", () => {
-  const own = "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/a.jpg";
+  const own = "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/a.jpg";
 
   it("accepts an https URL into the caller's own avatar prefix", () => {
     expect(isAvatarStorageUrl(own, "user-1")).toBe(true);
@@ -88,21 +88,21 @@ describe("isAvatarStorageUrl", () => {
   it("rejects another user's prefix, report paths, and non-storage URLs", () => {
     expect(
       isAvatarStorageUrl(
-        "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-2/a.jpg",
+        "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-2/a.jpg",
         "user-1",
       ),
     ).toBe(false);
     expect(
-      isAvatarStorageUrl("https://ref.supabase.co/storage/v1/object/public/findback-images/user-1/a.jpg", "user-1"),
+      isAvatarStorageUrl("https://ref.supabase.co/storage/v1/object/public/norfold-images/user-1/a.jpg", "user-1"),
     ).toBe(false);
     expect(isAvatarStorageUrl("https://lh3.googleusercontent.com/a/avatar", "user-1")).toBe(false);
-    expect(isAvatarStorageUrl("http://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/a.jpg", "user-1")).toBe(false);
+    expect(isAvatarStorageUrl("http://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/a.jpg", "user-1")).toBe(false);
     expect(isAvatarStorageUrl("not a url", "user-1")).toBe(false);
     expect(isAvatarStorageUrl("", "user-1")).toBe(false);
   });
 
   it("rejects lookalike hosts carrying our exact path (FBX-022)", () => {
-    const path = "/storage/v1/object/public/findback-images/avatars/user-1/a.jpg";
+    const path = "/storage/v1/object/public/norfold-images/avatars/user-1/a.jpg";
     // Foreign host with our path — the old substring check accepted this.
     expect(isAvatarStorageUrl(`https://evil.example.com${path}`, "user-1")).toBe(false);
     // Suffix trick: the marker host is not the URL host.
@@ -125,19 +125,19 @@ describe("isAvatarStorageUrl", () => {
     // Bare prefix with no object name.
     expect(
       isAvatarStorageUrl(
-        "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/",
+        "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/",
         "user-1",
       ),
     ).toBe(false);
     // Traversal collapses out of the prefix (URL normalizes `..` away).
     expect(
       isAvatarStorageUrl(
-        "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/../x.jpg",
+        "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/../x.jpg",
         "user-1",
       ),
     ).toBe(false);
     // No public-object marker at all.
-    expect(isAvatarStorageUrl("https://ref.supabase.co/findback-images/avatars/user-1/a.jpg", "user-1")).toBe(
+    expect(isAvatarStorageUrl("https://ref.supabase.co/norfold-images/avatars/user-1/a.jpg", "user-1")).toBe(
       false,
     );
   });
@@ -147,7 +147,7 @@ describe("objectKeyFromAvatarUrl", () => {
   it("extracts the storage key from one of our avatar URLs", () => {
     expect(
       objectKeyFromAvatarUrl(
-        "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/a.jpg",
+        "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/a.jpg",
       ),
     ).toBe("avatars/user-1/a.jpg");
   });
@@ -155,20 +155,20 @@ describe("objectKeyFromAvatarUrl", () => {
   it("returns null for Google-seeded avatars, report images, and garbage", () => {
     expect(objectKeyFromAvatarUrl("https://lh3.googleusercontent.com/a/avatar")).toBeNull();
     expect(
-      objectKeyFromAvatarUrl("https://ref.supabase.co/storage/v1/object/public/findback-images/user-1/a.jpg"),
+      objectKeyFromAvatarUrl("https://ref.supabase.co/storage/v1/object/public/norfold-images/user-1/a.jpg"),
     ).toBeNull();
     expect(objectKeyFromAvatarUrl(null)).toBeNull();
     expect(objectKeyFromAvatarUrl(undefined)).toBeNull();
     expect(objectKeyFromAvatarUrl("not a url")).toBeNull();
     expect(
-      objectKeyFromAvatarUrl("https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/../x.jpg"),
+      objectKeyFromAvatarUrl("https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/../x.jpg"),
     ).toBeNull();
   });
 });
 
 describe("updateMyAvatarUrl", () => {
   it("writes through the self-only avatar RPC then reloads the profile", async () => {
-    const url = "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/a.jpg";
+    const url = "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/a.jpg";
 
     const result = await updateMyAvatarUrl(url);
 
@@ -215,7 +215,7 @@ describe("uploadAvatar", () => {
     expect(rpcMock).toHaveBeenCalledWith("update_my_avatar_by_key", {
       p_object_key: expect.stringMatching(/^avatars\/user-1\/[0-9a-f-]{36}\.jpg$/),
       p_avatar_url: expect.stringMatching(
-        /^https:\/\/ref\.supabase\.co\/storage\/v1\/object\/public\/findback-images\/avatars\/user-1\//,
+        /^https:\/\/ref\.supabase\.co\/storage\/v1\/object\/public\/norfold-images\/avatars\/user-1\//,
       ),
     });
     expect(fetchMeMock).toHaveBeenCalledTimes(1);
@@ -274,12 +274,12 @@ describe("uploadAvatar", () => {
     expect(rpcMock).toHaveBeenNthCalledWith(1, "update_my_avatar_by_key", {
       p_object_key: expect.stringMatching(/^avatars\/user-1\/[0-9a-f-]{36}\.jpg$/),
       p_avatar_url: expect.stringMatching(
-        /^https:\/\/ref\.supabase\.co\/storage\/v1\/object\/public\/findback-images\/avatars\/user-1\//,
+        /^https:\/\/ref\.supabase\.co\/storage\/v1\/object\/public\/norfold-images\/avatars\/user-1\//,
       ),
     });
     expect(rpcMock).toHaveBeenNthCalledWith(2, "update_my_avatar", {
       p_avatar_url: expect.stringMatching(
-        /^https:\/\/ref\.supabase\.co\/storage\/v1\/object\/public\/findback-images\/avatars\/user-1\//,
+        /^https:\/\/ref\.supabase\.co\/storage\/v1\/object\/public\/norfold-images\/avatars\/user-1\//,
       ),
     });
     expect(result).toBe(refreshed);
@@ -305,7 +305,7 @@ describe("uploadAvatar", () => {
   });
 
   it("deletes the previous avatar object only after the new URL is saved", async () => {
-    const previous = "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/old.jpg";
+    const previous = "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/old.jpg";
 
     await uploadAvatar(avatarSource(), previous);
 
@@ -321,7 +321,7 @@ describe("uploadAvatar", () => {
 
   it("still resolves when previous-object cleanup throws", async () => {
     removeMock.mockRejectedValueOnce(new Error("cleanup boom"));
-    const previous = "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/old.jpg";
+    const previous = "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/old.jpg";
 
     await expect(uploadAvatar(avatarSource(), previous)).resolves.toBe(refreshed);
   });
@@ -329,7 +329,7 @@ describe("uploadAvatar", () => {
 
 describe("removeAvatar", () => {
   it("clears the URL then removes the stored object", async () => {
-    const current = "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/old.jpg";
+    const current = "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/old.jpg";
 
     const result = await removeAvatar(current);
 
@@ -362,9 +362,9 @@ function avatarSql(): string {
 describe("profile avatar migration", () => {
   it("adds owner-scoped Storage policies for the avatars prefix without touching report policies", () => {
     const text = avatarSql();
-    expect(text).toMatch(/findback_images_avatar_select_own/i);
-    expect(text).toMatch(/findback_images_avatar_insert_own/i);
-    expect(text).toMatch(/findback_images_avatar_delete_own/i);
+    expect(text).toMatch(/norfold_images_avatar_select_own/i);
+    expect(text).toMatch(/norfold_images_avatar_insert_own/i);
+    expect(text).toMatch(/norfold_images_avatar_delete_own/i);
     expect(text).toMatch(/\(storage\.foldername\(name\)\)\[1\] = 'avatars'/i);
     expect(text).toMatch(/\(storage\.foldername\(name\)\)\[2\] = \(select auth\.uid\(\)\)::text/i);
     expect(text).not.toMatch(/insert into storage\.buckets/i);
@@ -375,7 +375,7 @@ describe("profile avatar migration", () => {
     const text = avatarSql();
     expect(text).toMatch(/create or replace function public\.update_my_avatar\(/i);
     expect(text).toMatch(/security definer\s+set search_path = public, pg_temp/i);
-    expect(text).toMatch(/v_uid\s+text := public\.findback_uid\(\)/i);
+    expect(text).toMatch(/v_uid\s+text := public\.norfold_uid\(\)/i);
     expect(text).toMatch(/update public\.users[\s\S]*where id = v_uid/i);
     expect(text).not.toMatch(/p_user_id|p_uid/i);
   });
@@ -384,7 +384,7 @@ describe("profile avatar migration", () => {
     const text = avatarSql();
     expect(text).toMatch(/nullif\(btrim\(coalesce\(p_avatar_url, ''\)\), ''\)/i);
     expect(text).toMatch(/not like 'https:\/\/%'/i);
-    expect(text).toMatch(/\/findback-images\/avatars\//i);
+    expect(text).toMatch(/\/norfold-images\/avatars\//i);
     expect(text).toMatch(/char_length\(v_avatar\) > 2048/i);
   });
 
@@ -397,9 +397,9 @@ describe("profile avatar migration", () => {
   });
 
   it("uses the same bucket and prefix constants as the client", () => {
-    expect(AVATAR_BUCKET).toBe("findback-images");
+    expect(AVATAR_BUCKET).toBe("norfold-images");
     expect(AVATAR_PREFIX).toBe("avatars");
-    expect(avatarSql()).toMatch(/bucket_id = 'findback-images'/i);
+    expect(avatarSql()).toMatch(/bucket_id = 'norfold-images'/i);
   });
 });
 
@@ -431,7 +431,7 @@ describe("isValidAvatarObjectKey", () => {
 
 describe("updateMyAvatarByKey", () => {
   const key = "avatars/user-1/a.jpg";
-  const url = "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/a.jpg";
+  const url = "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/a.jpg";
 
   it("writes through the exact-key RPC then reloads the profile", async () => {
     const result = await updateMyAvatarByKey(key, url);
@@ -448,9 +448,9 @@ describe("updateMyAvatarByKey", () => {
     await expect(updateMyAvatarByKey("avatars/user-2/a.jpg", url)).rejects.toThrow(/invalid/i);
     await expect(updateMyAvatarByKey("avatars/user-1/../x.jpg", url)).rejects.toThrow(/invalid/i);
     await expect(
-      updateMyAvatarByKey(key, "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-2/a.jpg"),
+      updateMyAvatarByKey(key, "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-2/a.jpg"),
     ).rejects.toThrow(/invalid/i);
-    await expect(updateMyAvatarByKey(key, "http://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/a.jpg")).rejects.toThrow(
+    await expect(updateMyAvatarByKey(key, "http://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/a.jpg")).rejects.toThrow(
       /invalid/i,
     );
     expect(rpcMock).not.toHaveBeenCalled();
@@ -462,13 +462,13 @@ describe("updateMyAvatarByKey", () => {
     await expect(
       updateMyAvatarByKey(
         key,
-        "https://evil.example.com/storage/v1/object/public/findback-images/avatars/user-1/a.jpg",
+        "https://evil.example.com/storage/v1/object/public/norfold-images/avatars/user-1/a.jpg",
       ),
     ).rejects.toThrow(/invalid/i);
     await expect(
       updateMyAvatarByKey(
         key,
-        "https://ref.supabase.co.evil.com/storage/v1/object/public/findback-images/avatars/user-1/a.jpg",
+        "https://ref.supabase.co.evil.com/storage/v1/object/public/norfold-images/avatars/user-1/a.jpg",
       ),
     ).rejects.toThrow(/invalid/i);
     expect(rpcMock).not.toHaveBeenCalled();
@@ -479,7 +479,7 @@ describe("updateMyAvatarByKey", () => {
     await expect(
       updateMyAvatarByKey(
         key,
-        "https://ref.supabase.co/storage/v1/object/public/findback-images/avatars/user-1/other.jpg",
+        "https://ref.supabase.co/storage/v1/object/public/norfold-images/avatars/user-1/other.jpg",
       ),
     ).rejects.toThrow(/invalid/i);
     expect(rpcMock).not.toHaveBeenCalled();
@@ -519,7 +519,7 @@ function avatarKeySql(): string {
 describe("avatar object-key migration", () => {
   it("adds the owner-scoped UPDATE policy for the avatars prefix", () => {
     const text = avatarKeySql();
-    expect(text).toMatch(/findback_images_avatar_update_own/i);
+    expect(text).toMatch(/norfold_images_avatar_update_own/i);
     expect(text).toMatch(/for update to authenticated/i);
     expect(text).toMatch(/\(storage\.foldername\(name\)\)\[1\] = 'avatars'/i);
     expect(text).toMatch(/\(storage\.foldername\(name\)\)\[2\] = \(select auth\.uid\(\)\)::text/i);
@@ -529,7 +529,7 @@ describe("avatar object-key migration", () => {
     const text = avatarKeySql();
     expect(text).toMatch(/create or replace function public\.update_my_avatar_by_key\(/i);
     expect(text).toMatch(/security definer\s+set search_path = public, pg_temp/i);
-    expect(text).toMatch(/v_uid\s+text := public\.findback_uid\(\)/i);
+    expect(text).toMatch(/v_uid\s+text := public\.norfold_uid\(\)/i);
     expect(text).toMatch(/update public\.users[\s\S]*where id = v_uid/i);
     expect(text).not.toMatch(/p_user_id|p_uid/i);
   });
@@ -541,7 +541,7 @@ describe("avatar object-key migration", () => {
     expect(text).toMatch(/position\('..' in v_key\)/i);
     expect(text).toMatch(/storage\.objects/i);
     expect(text).toMatch(/avatar object not found/i);
-    expect(text).toMatch(/\/findback-images\//i);
+    expect(text).toMatch(/\/norfold-images\//i);
   });
 
   it("revokes the key writer from anon and grants it only to authenticated", () => {

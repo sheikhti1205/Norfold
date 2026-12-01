@@ -6,7 +6,7 @@ import type { PeerTransferChannel } from "./peerTransfer";
 import { isUuid, uuid } from "./validation";
 import { queuePeerChannel } from "./peerChannelQueue";
 
-/** Server-admitted peer session returned by findback_peer_signal OPEN/READ. */
+/** Server-admitted peer session returned by norfold_peer_signal OPEN/READ. */
 export interface PeerSessionInfo {
   accountId: string;
   sessionId: string;
@@ -47,7 +47,7 @@ export interface PeerSignalingPort {
 export interface PeerSessionPorts {
   signal: AbortSignal;
   backendUrl: string;
-  /** findback_devices LIST: current account-owned installations only. */
+  /** norfold_devices LIST: current account-owned installations only. */
   devices(signal: AbortSignal): Promise<unknown>;
   signaling: PeerSignalingPort;
   connection(): PeerConnectionPort;

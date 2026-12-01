@@ -15,20 +15,20 @@ insert into public.chat_message_audience(message_id,user_id) values
  ('media049-message','00000000-0000-4000-9849-000000000002');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9849-000000000001',true);
-select public.findback_reserve_chat_media('00000000-0000-4000-9849-000000000001','media049-message','00000000-0000-4000-9849-000000000101');
+select public.norfold_reserve_chat_media('00000000-0000-4000-9849-000000000001','media049-message','00000000-0000-4000-9849-000000000101');
 reset role;
 select set_config('test.media049.source_key',(select object_key from public.chat_media_attachments where id='00000000-0000-4000-9849-000000000101'),false);
 select set_config('test.media049.source_gen',(select generation from public.chat_media_attachments where id='00000000-0000-4000-9849-000000000101'),false);
 set local role service_role;
-select public.findback_commit_chat_media('00000000-0000-4000-9849-000000000001','00000000-0000-4000-9849-000000000101',current_setting('test.media049.source_gen'),current_setting('test.media049.source_key'),repeat('e',64),'image/webp',500,1280,960);
+select public.norfold_commit_chat_media('00000000-0000-4000-9849-000000000001','00000000-0000-4000-9849-000000000101',current_setting('test.media049.source_gen'),current_setting('test.media049.source_key'),repeat('e',64),'image/webp',500,1280,960);
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9849-000000000002',true);
-select set_config('test.media049.report_id',public.findback_submit_message_report(
+select set_config('test.media049.report_id',public.norfold_submit_message_report(
  '00000000-0000-4000-9849-000000000002','media049-message','OTHER',null,'lock order'),false);
 reset role;
 set local role service_role;
-select set_config('test.media049.reservation',(public.findback_reserve_chat_media_report_evidence(
+select set_config('test.media049.reservation',(public.norfold_reserve_chat_media_report_evidence(
  '00000000-0000-4000-9849-000000000002',current_setting('test.media049.report_id'),
  '00000000-0000-4000-9849-000000000101','00000000-0000-4000-9849-000000000201'))::text,false);
 reset role;
@@ -54,11 +54,11 @@ select dblink_exec('media049_blocker','begin');
 select id from dblink('media049_blocker',format(
  'select id from public.content_reports where id=%L for update',current_setting('test.media049.report_id'))) as t(id text);
 select dblink_send_query('media049_worker',format(
- 'select public.findback_reserve_chat_media_report_evidence(%L,%L,%L,%L)::text',
+ 'select public.norfold_reserve_chat_media_report_evidence(%L,%L,%L,%L)::text',
  '00000000-0000-4000-9849-000000000002',current_setting('test.media049.report_id'),
  '00000000-0000-4000-9849-000000000101','00000000-0000-4000-9849-000000000201'));
 select dblink_send_query('media049_commit',format(
- 'select public.findback_commit_chat_media_report_evidence(%L,%L,%L,%L,%L,%s,%s,%s)::text',
+ 'select public.norfold_commit_chat_media_report_evidence(%L,%L,%L,%L,%L,%s,%s,%s)::text',
  '00000000-0000-4000-9849-000000000201',current_setting('test.media049.evidence_gen'),current_setting('test.media049.evidence_key'),
  repeat('e',64),'image/webp',500,1280,960));
 do $$ declare i integer; begin
@@ -92,7 +92,7 @@ select dblink_exec('media049_blocker','begin');
 select id from dblink('media049_blocker',format(
  'select id from public.content_reports where id=%L for update',current_setting('test.media049.report_id'))) as t(id text);
 select dblink_send_query('media049_commit',format(
- 'select public.findback_commit_chat_media_report_evidence(%L,%L,%L,%L,%L,%s,%s,%s)::text',
+ 'select public.norfold_commit_chat_media_report_evidence(%L,%L,%L,%L,%L,%s,%s,%s)::text',
  '00000000-0000-4000-9849-000000000201',current_setting('test.media049.evidence_gen'),current_setting('test.media049.evidence_key'),
  repeat('e',64),'image/webp',500,1280,960));
 do $$ declare i integer; begin
@@ -112,7 +112,7 @@ do $$ declare i integer; begin
  end;
 end $$;
 select result from dblink('media049_blocker',format(
- 'select public.findback_expire_report_evidence(500,%L)::text',
+ 'select public.norfold_expire_report_evidence(500,%L)::text',
  (select evidence_expires_at from public.content_reports where id=current_setting('test.media049.report_id'))
 )) as t(result text);
 select dblink_exec('media049_blocker','rollback');

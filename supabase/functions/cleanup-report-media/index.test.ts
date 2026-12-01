@@ -109,7 +109,7 @@ Deno.test("production SDK boundary authenticates secret key and honors max_batch
     const req = new Request(input, init);
     const path = new URL(req.url).pathname;
     if (path.endsWith("/purge_abandoned_staging_uploads")) return Response.json(0);
-    if (path.endsWith("/claim_report_media_cleanup")) { claims++; return Response.json([{ bucket_id: "findback-report-media", object_key: "synthetic/object.jpg" }]); }
+    if (path.endsWith("/claim_report_media_cleanup")) { claims++; return Response.json([{ bucket_id: "norfold-report-media", object_key: "synthetic/object.jpg" }]); }
     if (path.endsWith("/ack_report_media_cleanup")) return Response.json(1);
     if (req.method === "DELETE") return Response.json([{ name: "synthetic/object.jpg" }]);
     throw new Error("Unexpected operation");

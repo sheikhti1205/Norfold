@@ -14,7 +14,7 @@
  * NOTHING SENSITIVE IS STORED: a post id, the report title and the moment it
  * was saved. No email, no description, no photo, no token.
  *
- * Storage is per ACCOUNT (`findback.saved.v1.<account id>`), so a second
+ * Storage is per ACCOUNT (`norfold.saved.v1.<account id>`), so a second
  * account on the same device never inherits the first one's list — the same
  * per-account key rule the cloud-model preferences use. What comes back out of
  * storage is validated: a payload that does not parse, or a record that is not
@@ -36,7 +36,7 @@
 import { getSupabase } from "./supabaseClient";
 
 /** Storage key prefix; the account id is appended, URL-encoded. */
-export const SAVED_REPORTS_STORAGE_PREFIX = "findback.saved.v1";
+export const SAVED_REPORTS_STORAGE_PREFIX = "norfold.saved.v1";
 
 /**
  * Storage key prefix for the REMOVAL INTENTS (the tombstones).
@@ -47,7 +47,7 @@ export const SAVED_REPORTS_STORAGE_PREFIX = "findback.saved.v1";
  * the reader had explicitly taken away. The intent is what makes "removed"
  * durable; the account copy is only cleaned up later.
  */
-export const SAVED_REPORTS_REMOVALS_STORAGE_PREFIX = "findback.saved.v1.removals";
+export const SAVED_REPORTS_REMOVALS_STORAGE_PREFIX = "norfold.saved.v1.removals";
 
 export interface SavedReportEntry {
   /** The report's id (never anything else about the report). */
@@ -81,9 +81,9 @@ export interface SavedReportRemoval {
 }
 
 /** The three account-side RPCs (migration `20261021162726_post_saves.sql`). */
-const SAVE_RPC = "findback_save_post_client";
-const UNSAVE_RPC = "findback_unsave_post_client";
-const LIST_SAVED_RPC = "findback_list_saved_posts_client";
+const SAVE_RPC = "norfold_save_post_client";
+const UNSAVE_RPC = "norfold_unsave_post_client";
+const LIST_SAVED_RPC = "norfold_list_saved_posts_client";
 
 /** A reader never keeps more than this; the oldest fall off the end. */
 export const MAX_SAVED_REPORTS = 200;

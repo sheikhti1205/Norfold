@@ -13,15 +13,15 @@ type CleanupDatabase = {
     Tables: Record<string, never>;
     Views: Record<string, never>;
     Functions: {
-      findback_chat_media_cleanup_candidates: {
+      norfold_chat_media_cleanup_candidates: {
         Args: { p_limit: number; p_after_bucket?: string | null; p_after_key?: string | null };
         Returns: { bucket_id: string; media_id: string; generation: string; object_key: string }[];
       };
-      findback_chat_media_cleanup_done: {
+      norfold_chat_media_cleanup_done: {
         Args: { p_bucket_id: string; p_media_id: string; p_generation: string; p_object_key: string };
         Returns: boolean;
       };
-      findback_chat_media_cleanup_recheck: {
+      norfold_chat_media_cleanup_recheck: {
         Args: { p_bucket_id: string; p_media_id: string; p_generation: string; p_object_key: string };
         Returns: boolean;
       };
@@ -73,7 +73,7 @@ export function createChatMediaCleanupEndpoint(env?: Partial<SupabaseEnv>, trans
         });
         const io: CleanupPorts = {
           async claim(limit, after, signal) {
-            const { data, error } = await client.rpc("findback_chat_media_cleanup_candidates", {
+            const { data, error } = await client.rpc("norfold_chat_media_cleanup_candidates", {
               p_limit: limit,
               p_after_bucket: after?.bucket ?? null,
               p_after_key: after?.objectKey ?? null,
@@ -109,14 +109,14 @@ export function createChatMediaCleanupEndpoint(env?: Partial<SupabaseEnv>, trans
             return data === true;
           },
           async confirm(candidate, signal) {
-            const { data, error } = await client.rpc("findback_chat_media_cleanup_done", args(candidate))
+            const { data, error } = await client.rpc("norfold_chat_media_cleanup_done", args(candidate))
               .abortSignal(signal);
             if (error) throw new Error("Acknowledgement unavailable");
             // A declined acknowledgement (lost lock, blocked source) is not success.
             return data === true;
           },
           async recheck(candidate, signal) {
-            const { error } = await client.rpc("findback_chat_media_cleanup_recheck", args(candidate))
+            const { error } = await client.rpc("norfold_chat_media_cleanup_recheck", args(candidate))
               .abortSignal(signal);
             if (error) throw new Error("Recheck unavailable");
           },

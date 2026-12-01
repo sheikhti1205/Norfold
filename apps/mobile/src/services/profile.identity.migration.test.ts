@@ -32,7 +32,7 @@ describe("profile identity migration", () => {
     const text = sql();
     expect(text).toMatch(/create or replace function public\.update_my_profile/i);
     expect(text).toMatch(/security definer\s+set search_path = public, pg_temp/i);
-    expect(text).toMatch(/v_uid\s+text := public\.findback_uid\(\)/i);
+    expect(text).toMatch(/v_uid\s+text := public\.norfold_uid\(\)/i);
     expect(text).toMatch(/update public\.users[\s\S]*where id = v_uid/i);
     expect(text).not.toMatch(/p_user_id|p_uid/i);
   });

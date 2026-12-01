@@ -26,14 +26,14 @@ export interface StoredUpload {
 }
 
 /** Profile/avatar objects. Public: a profile picture is profile-public. */
-export const IMAGES_BUCKET = "findback-images";
+export const IMAGES_BUCKET = "norfold-images";
 
 /**
  * Report photos (P11). Private: Storage only signs an object while the caller
  * can currently read the owning report, so a hidden/deleted report's photo
  * stops being served. New attachment rows carry the Storage key, not a URL.
  */
-export const REPORT_MEDIA_BUCKET = "findback-report-media";
+export const REPORT_MEDIA_BUCKET = "norfold-report-media";
 
 /**
  * Hand control back the moment `signal` aborts.
@@ -180,7 +180,7 @@ async function uploadImageWork(file: File, traceId?: string, signal?: AbortSigna
   // The server derives and verifies the object key from this upload id and the
   // declared type, then confirms the bytes exist in the private bucket. The
   // client never supplies a URL, an owner, or a key of its choosing.
-  const { error: stageError } = await supabase.rpc("findback_stage_upload", {
+  const { error: stageError } = await supabase.rpc("norfold_stage_upload", {
     p_id: id,
     p_object_key: objectKey,
     p_file_name: fileName,
@@ -192,7 +192,7 @@ async function uploadImageWork(file: File, traceId?: string, signal?: AbortSigna
   const stageMs = Date.now() - stageStart;
   if (stageError) {
     diag("posts.upload.stage_error", {
-      rpc: "findback_stage_upload",
+      rpc: "norfold_stage_upload",
       message: stageError.message,
       ms: stageMs,
     }, { traceId });
@@ -247,13 +247,13 @@ export async function removeStagedUpload(stored: StoredUpload, traceId?: string)
   // the real guarantee; throwing would replace the publish error the person
   // needs to read with a cleanup error they cannot act on.
   const discardStart = Date.now();
-  const { error: discardError } = await supabase.rpc("findback_discard_staged_upload", {
+  const { error: discardError } = await supabase.rpc("norfold_discard_staged_upload", {
     p_id: stored.id,
   });
   const discardMs = Date.now() - discardStart;
   if (discardError) {
     diag("posts.upload.remove_stage_error", {
-      rpc: "findback_discard_staged_upload",
+      rpc: "norfold_discard_staged_upload",
       id: stored.id,
       message: discardError.message,
       ms: discardMs,

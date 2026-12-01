@@ -4,7 +4,7 @@ import { sweepChatMediaCleanup, type CleanupCandidate, type CleanupCursor, type 
 const uuid = (n: number) => `00000000-0000-4000-9854-${String(n).padStart(12, "0")}`;
 const start = Date.parse("2026-10-28T00:00:00Z");
 function candidate(n = 1): CleanupCandidate {
-  return { bucket: "findback-chat-media", mediaId: uuid(n), generation: uuid(n + 10), objectKey: `attachments/${uuid(n + 20)}` };
+  return { bucket: "norfold-chat-media", mediaId: uuid(n), generation: uuid(n + 10), objectKey: `attachments/${uuid(n + 20)}` };
 }
 function row(n = 1) {
   return candidate(n);
@@ -137,7 +137,7 @@ Deno.test("a lost re-arm never fails the sweep", async () => {
 
 for (const bad of [
   { ...row(), bucket: "public" },
-  { ...row(), bucket: "findback-chat-moderation-evidence" },
+  { ...row(), bucket: "norfold-chat-moderation-evidence" },
   { ...row(), mediaId: "not-a-uuid" },
   { ...row(), objectKey: "evidence/00000000-0000-4000-9854-000000000021" },
   { ...row(), objectKey: "attachments/../escape" },
@@ -154,10 +154,10 @@ for (const bad of [
 Deno.test("evidence candidates address only the evidence namespace", async () => {
   const io = new MemoryCleanup();
   const key = `evidence/${uuid(31)}`;
-  io.batches = [[{ bucket: "findback-chat-moderation-evidence", mediaId: uuid(32), generation: uuid(33), objectKey: key }]];
+  io.batches = [[{ bucket: "norfold-chat-moderation-evidence", mediaId: uuid(32), generation: uuid(33), objectKey: key }]];
   io.objects = new Set([key]);
   const result = await sweepChatMediaCleanup(io, { now: () => start, settleMs: 0 });
-  equal(result.status, "ok"); equal(io.removed[0].bucket, "findback-chat-moderation-evidence");
+  equal(result.status, "ok"); equal(io.removed[0].bucket, "norfold-chat-moderation-evidence");
   equal(io.removed[0].objectKey, key);
 });
 
@@ -241,7 +241,7 @@ Deno.test("an unparseable row still advances the cursor", async () => {
   const io = new MemoryCleanup();
   // The first row can never be parsed, so it can never be removed. It must still
   // move the keyset position or it would be re-claimed in every batch.
-  io.batches = [[{ bucket: "findback-chat-media", mediaId: "bad", generation: "bad", objectKey: "not-a-uuid" }], [row(2)], []];
+  io.batches = [[{ bucket: "norfold-chat-media", mediaId: "bad", generation: "bad", objectKey: "not-a-uuid" }], [row(2)], []];
   io.objects = new Set([candidate(2).objectKey]);
   const result = await sweepChatMediaCleanup(io, { now: () => start, batchSize: 1, settleMs: 0 });
   equal(result.claimed, 1);

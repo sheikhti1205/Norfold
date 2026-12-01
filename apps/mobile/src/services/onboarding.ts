@@ -1,7 +1,7 @@
 /**
  * First-run onboarding state (Task B).
  *
- * Versioned persistence: localStorage key `findback.onboarding.version` holds
+ * Versioned persistence: localStorage key `norfold.onboarding.version` holds
  * the completed version (`2`). Completion is recorded on Skip OR Get started
  * and is never cleared — replaying onboarding finishes again without clearing.
  *
@@ -20,7 +20,7 @@ import { getPendingReportRoute } from "../utils/pendingReportLink";
 export const ONBOARDING_VERSION = 2 as const;
 
 /** Persistence key holding the completed onboarding version. */
-export const ONBOARDING_STORAGE_KEY = "findback.onboarding.version" as const;
+export const ONBOARDING_STORAGE_KEY = "norfold.onboarding.version" as const;
 
 /** Minimal storage surface (localStorage-compatible; fakes welcome in tests). */
 export interface OnboardingStore {

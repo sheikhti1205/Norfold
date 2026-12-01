@@ -255,7 +255,7 @@ describe("the account adapter", () => {
   it("answers true only when the account confirmed the save", async () => {
     rpcMock.mockResolvedValueOnce({ data: true, error: null });
     await expect(saveReportOnServer("p1")).resolves.toBe(true);
-    expect(rpcMock).toHaveBeenCalledWith("findback_save_post_client", { p_post_id: "p1" });
+    expect(rpcMock).toHaveBeenCalledWith("norfold_save_post_client", { p_post_id: "p1" });
   });
 
   it("degrades to local-only when the account call fails, and never throws", async () => {
@@ -282,7 +282,7 @@ describe("the account adapter", () => {
       error: null,
     });
     await expect(listSavedReportIdsFromServer()).resolves.toEqual(["p1", "p2"]);
-    expect(rpcMock).toHaveBeenCalledWith("findback_list_saved_posts_client");
+    expect(rpcMock).toHaveBeenCalledWith("norfold_list_saved_posts_client");
   });
 
   it("says the account could not be reached instead of pretending it is empty", async () => {

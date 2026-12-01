@@ -44,7 +44,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 it("a moderation invalidation conceals unverified media and keeps the reply target until the list answers", async () => {
-  posts.fetchComments.mockResolvedValueOnce([comment("c1", "Original comment\n![photo](https://fixture.supabase.co/storage/v1/object/public/findback-comment-media/author/photo.jpg)")]);
+  posts.fetchComments.mockResolvedValueOnce([comment("c1", "Original comment\n![photo](https://fixture.supabase.co/storage/v1/object/public/norfold-comment-media/author/photo.jpg)")]);
   const pending = deferred<ReturnType<typeof comment>[]>();
   render(tree()); await screen.findByText("Original comment");
   expect(screen.getByAltText(/Attached photo/)).toBeTruthy();
@@ -65,7 +65,7 @@ it("a moderation invalidation conceals unverified media and keeps the reply targ
 });
 
 it("a concealed comment gallery closes and cannot reopen itself when authorization returns", async () => {
-  const row = comment("c1", "Original comment\n![photo](https://fixture.supabase.co/storage/v1/object/public/findback-comment-media/author/photo.jpg)");
+  const row = comment("c1", "Original comment\n![photo](https://fixture.supabase.co/storage/v1/object/public/norfold-comment-media/author/photo.jpg)");
   posts.fetchComments.mockResolvedValueOnce([row]);
   render(tree());
   fireEvent.click(await screen.findByRole("button", { name: "Open attached photo 1" }));

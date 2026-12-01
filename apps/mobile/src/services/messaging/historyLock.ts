@@ -13,5 +13,5 @@ export async function withHistoryLock<T>(accountId: string, signal: AbortSignal,
     if (requiresMediaLock) return Promise.reject(new Error("Messaging media requires Web Locks"));
     return work();
   }
-  return locks.request(`findback-messaging:${accountId}`, { mode: "exclusive", signal }, work);
+  return locks.request(`norfold-messaging:${accountId}`, { mode: "exclusive", signal }, work);
 }

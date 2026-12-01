@@ -32,7 +32,7 @@ describe("consume staging upload migration", () => {
     const full = path.join(MIGRATIONS, CONSUME_FILE);
     expect(fs.existsSync(full)).toBe(true);
     const sql = fs.readFileSync(full, "utf8");
-    expect(sql).toMatch(/create or replace function public\.findback_create_post_client/i);
+    expect(sql).toMatch(/create or replace function public\.norfold_create_post_client/i);
     expect(sql).toMatch(/delete from public\.uploads/i);
     expect(sql).toMatch(/id = p_attachment_key/i);
     expect(sql).toMatch(/user_id = v_uid/i);
@@ -70,7 +70,7 @@ describe("calendar date validation migration (regression guard)", () => {
     // Forward-only: the fix must sort after the migration that introduced the bug.
     expect(CALENDAR_FIX_FILE > BUG_FILE).toBe(true);
     // Idempotent re-push, and the PostgreSQL-valid extraction + calendar check.
-    expect(fix?.sql).toMatch(/create or replace function public\.findback_is_valid_calendar_date/i);
+    expect(fix?.sql).toMatch(/create or replace function public\.norfold_is_valid_calendar_date/i);
     expect(fix?.sql).toMatch(/substring\(\s*p_date from 1 for 4\s*\)/i);
     expect(fix?.sql).toMatch(/substring\(\s*p_date from 6 for 2\s*\)/i);
     expect(fix?.sql).toMatch(/substring\(\s*p_date from 9 for 2\s*\)/i);
@@ -82,7 +82,7 @@ describe("calendar date validation migration (regression guard)", () => {
 
   it("makes the newest helper definition the corrected one, not a history rewrite", () => {
     const defs = readMigrations().filter((m) =>
-      /create or replace function public\.findback_is_valid_calendar_date/i.test(m.sql),
+      /create or replace function public\.norfold_is_valid_calendar_date/i.test(m.sql),
     );
     expect(defs.length).toBeGreaterThanOrEqual(2);
     const newest = defs[defs.length - 1] as { name: string; sql: string };

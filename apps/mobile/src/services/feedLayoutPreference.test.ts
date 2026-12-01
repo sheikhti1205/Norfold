@@ -108,7 +108,7 @@ describe("useFeedLayoutPreference", () => {
     act(() => {
       localStorage.setItem(FEED_LAYOUT_STORAGE_KEY, JSON.stringify("compact"));
       window.dispatchEvent(
-        new StorageEvent("storage", { key: "findback.appearance.v1", newValue: "{}" }),
+        new StorageEvent("storage", { key: "norfold.appearance.v1", newValue: "{}" }),
       );
     });
     expect(result.current.layout).toBe("masonry");

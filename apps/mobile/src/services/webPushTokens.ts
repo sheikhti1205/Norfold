@@ -25,7 +25,7 @@ export async function registerWebPushSubscription(subscription: WebPushSubscript
   if (!subscription.endpoint || !p256dh || !auth) {
     throw new ApiError("This browser did not provide a usable push subscription.", 422);
   }
-  const { error } = await getSupabase().rpc("findback_register_web_push_subscription_client", {
+  const { error } = await getSupabase().rpc("norfold_register_web_push_subscription_client", {
     p_endpoint: subscription.endpoint,
     p_p256dh: p256dh,
     p_auth: auth,
@@ -35,7 +35,7 @@ export async function registerWebPushSubscription(subscription: WebPushSubscript
 
 /** Release one endpoint for the caller. Returns rows removed. */
 export async function unregisterWebPushSubscription(endpoint: string): Promise<number> {
-  const { data, error } = await getSupabase().rpc("findback_unregister_web_push_subscription_client", {
+  const { data, error } = await getSupabase().rpc("norfold_unregister_web_push_subscription_client", {
     p_endpoint: endpoint,
   });
   if (error) throw new ApiError(error.message, tokenErrorStatus(error.code));

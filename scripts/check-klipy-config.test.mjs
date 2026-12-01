@@ -176,7 +176,7 @@ describe("CLI bundle mode", () => {
   }
 
   it("passes when the emitted JS carries the key, without leaking it", () => {
-    const dir = mkdtempSync(join(tmpdir(), "findback-klipy-bundle-"));
+    const dir = mkdtempSync(join(tmpdir(), "norfold-klipy-bundle-"));
     try {
       writeFileSync(join(dir, "index-abc.js"), `var KLIPY="${SECRET}";`);
       const result = run(["--assets", dir], { [KLIPY_ENV_KEY]: SECRET });
@@ -190,7 +190,7 @@ describe("CLI bundle mode", () => {
   });
 
   it("fails when the key is configured but absent from the bundle", () => {
-    const dir = mkdtempSync(join(tmpdir(), "findback-klipy-bundle-miss-"));
+    const dir = mkdtempSync(join(tmpdir(), "norfold-klipy-bundle-miss-"));
     try {
       writeFileSync(join(dir, "index-abc.js"), "var x=1;");
       const result = run(["--assets", dir], { [KLIPY_ENV_KEY]: SECRET });

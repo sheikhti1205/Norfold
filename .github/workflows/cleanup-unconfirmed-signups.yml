@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: findback-stale-signups
+  group: norfold-stale-signups
   cancel-in-progress: false
 jobs:
   purge:
@@ -22,7 +22,7 @@ jobs:
           node --input-type=module <<'JS'
           const ref=process.env.PROJECT_REF,key=process.env.SUPABASE_SECRET_KEY;
           if(!/^[a-z]{20}$/.test(ref??'')||!key){console.error('cleanup credential capability unavailable');process.exit(1);}
-          const response=await fetch(`https://${ref}.supabase.co/rest/v1/rpc/findback_purge_stale_unconfirmed_signups`,{
+          const response=await fetch(`https://${ref}.supabase.co/rest/v1/rpc/norfold_purge_stale_unconfirmed_signups`,{
             method:'POST',headers:{apikey:key,'Content-Type':'application/json'},
             body:JSON.stringify({p_limit:100}),signal:AbortSignal.timeout(60000),redirect:'error',
           });

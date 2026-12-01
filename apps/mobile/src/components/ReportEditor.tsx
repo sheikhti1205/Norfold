@@ -19,7 +19,7 @@ import { ImageOff } from "lucide-react";
  * The report fields, in one place.
  *
  * These bounds mirror the server validator
- * (`public.findback_validate_post_fields`): a title is 3-120 characters, a
+ * (`public.norfold_validate_post_fields`): a title is 3-120 characters, a
  * description is 10-3000 characters, a place label is at most 200
  * characters. The client checks them so the owner is told before the round
  * trip; the server still has the final word.

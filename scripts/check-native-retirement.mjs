@@ -19,7 +19,7 @@ export function checkNativeRetirement(root = resolve(import.meta.dirname, ".."))
   for (const name of ["fetchUseModel", "fetchNeedleEngine", "com.google.mediapipe:tasks-text"]) {
     if (!gradle.includes(name)) errors.push(`retained dependency/fetch missing: ${name}`);
   }
-  if (!/add_library\(findback_needle SHARED needle\/needle_bridge\.cpp\)/.test(cmake)) errors.push("retained Needle JNI target missing");
+  if (!/add_library\(norfold_needle SHARED needle\/needle_bridge\.cpp\)/.test(cmake)) errors.push("retained Needle JNI target missing");
   function walk(dir) {
     for (const entry of readdirSync(resolve(root, dir), { withFileTypes: true })) {
       const path = join(dir, entry.name);
@@ -27,7 +27,7 @@ export function checkNativeRetirement(root = resolve(import.meta.dirname, ".."))
       if (entry.isDirectory()) { if (entry.name !== "third_party") walk(path); continue; }
       if (!/\.(?:java|kt|cpp|c)$/.test(entry.name)) continue;
       const text = read(path);
-      if (/com\.google\.ai\.edge\.litertlm|System\.loadLibrary\("findback_(?:llama|probe)"\)|Java_com_norfold_app_(?:llama_LlamaBridge|vlm_NativeProbe)_|class\s+(?:QwenTextPlugin|SmolVlmPlugin)\b/.test(text)) errors.push(`retired engine owner in ${path}`);
+      if (/com\.google\.ai\.edge\.litertlm|System\.loadLibrary\("norfold_(?:llama|probe)"\)|Java_com_norfold_app_(?:llama_LlamaBridge|vlm_NativeProbe)_|class\s+(?:QwenTextPlugin|SmolVlmPlugin)\b/.test(text)) errors.push(`retired engine owner in ${path}`);
     }
   }
   walk(base);

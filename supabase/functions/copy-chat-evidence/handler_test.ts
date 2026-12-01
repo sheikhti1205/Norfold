@@ -9,8 +9,8 @@ const bytes = new TextEncoder().encode("trusted normalized source");
 const sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), b => b.toString(16).padStart(2, "0")).join("");
 const work = () => ({ id: uuid(1), reportId: uuid(2), sourceAttachmentId: uuid(3), generation: uuid(4), workToken: uuid(5),
   workExpiresAt: new Date(Date.now() + 300_000).toISOString(), expiresAt: new Date(Date.now() + 900_000).toISOString(),
-  sourceBucket: "findback-chat-media", sourceObjectKey: `attachments/${uuid(6)}`,
-  bucket: "findback-chat-moderation-evidence", objectKey: `evidence/${uuid(7)}`,
+  sourceBucket: "norfold-chat-media", sourceObjectKey: `attachments/${uuid(6)}`,
+  bucket: "norfold-chat-moderation-evidence", objectKey: `evidence/${uuid(7)}`,
   sha256: sha, mime: "image/png", bytes: bytes.length, width: 1920, height: 1080 });
 
 function fixture() {
@@ -20,12 +20,12 @@ function fixture() {
     const req = new Request(input, init); const path = new URL(req.url).pathname; paths.push(`${req.method} ${path}`);
     ok(req.signal instanceof AbortSignal);
     req.signal.throwIfAborted();
-    if (path.endsWith("/rpc/findback_claim_chat_media_evidence_job")) return Response.json(work());
-    if (path.endsWith("/rpc/findback_finish_chat_media_evidence_job")) {
+    if (path.endsWith("/rpc/norfold_claim_chat_media_evidence_job")) return Response.json(work());
+    if (path.endsWith("/rpc/norfold_finish_chat_media_evidence_job")) {
       finished.push(await req.json()); return new Response(null, { status: 204 });
     }
-    if (path === `/storage/v1/object/findback-chat-media/attachments/${uuid(6)}`) return new Response(bytes);
-    if (path === `/storage/v1/object/findback-chat-moderation-evidence/evidence/${uuid(7)}`) {
+    if (path === `/storage/v1/object/norfold-chat-media/attachments/${uuid(6)}`) return new Response(bytes);
+    if (path === `/storage/v1/object/norfold-chat-moderation-evidence/evidence/${uuid(7)}`) {
       if (req.method === "POST") {
         equal(req.headers.get("x-upsert"), "false"); equal(req.headers.get("content-type"), "image/png");
         equal(req.headers.get("cache-control"), "max-age=0");
@@ -98,7 +98,7 @@ Deno.test("modern NoSuchKey response permits immutable copy via actual SDK error
   const f = fixture(); let missing = true;
   const transport: typeof fetch = (input, init) => {
     const req = new Request(input, init);
-    if (missing && req.method === "GET" && new URL(req.url).pathname.includes("/findback-chat-moderation-evidence/")) {
+    if (missing && req.method === "GET" && new URL(req.url).pathname.includes("/norfold-chat-moderation-evidence/")) {
       missing = false;
       return Promise.resolve(Response.json({ code: "NoSuchKey", message: "Object not found" }, { status: 404 }));
     }
@@ -131,7 +131,7 @@ Deno.test("overlapping invocation is rejected before claim and capacity reopens 
   const started = new Promise<void>(r => { entered = r; });
   const hold = new Promise<void>(r => { release = r; }); let claimCount = 0;
   const transport: typeof fetch = async (input, init) => {
-    if (new URL(new Request(input, init).url).pathname.endsWith("/rpc/findback_claim_chat_media_evidence_job")) {
+    if (new URL(new Request(input, init).url).pathname.endsWith("/rpc/norfold_claim_chat_media_evidence_job")) {
       claimCount++; if (claimCount === 1) { entered(); await hold; }
     }
     return await f.transport(input, init);

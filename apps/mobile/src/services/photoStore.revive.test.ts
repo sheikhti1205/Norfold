@@ -146,7 +146,7 @@ describe("revive registry through the canonical native processor (FBX-030)", () 
   });
 
   it("revival order follows the draft request order, not registry storage order", async () => {
-    backing.set("findback:reportPhotos:v1:u1", JSON.stringify([
+    backing.set("norfold:reportPhotos:v1:u1", JSON.stringify([
       descriptor("r1", "content://r1", "jpg"),
       descriptor("r2", "content://r2", "jpg"),
     ]));

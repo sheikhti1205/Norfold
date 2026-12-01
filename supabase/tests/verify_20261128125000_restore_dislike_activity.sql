@@ -10,11 +10,11 @@ begin
   select pg_get_triggerdef(oid) into trigger_definition
   from pg_trigger
   where tgrelid = 'public.reactions'::regclass
-    and tgname = 'trg_findback_notify_reaction' and not tgisinternal;
+    and tgname = 'trg_norfold_notify_reaction' and not tgisinternal;
   if trigger_definition is null or trigger_definition ilike '%DISLIKE%'
      or trigger_definition not ilike '%after insert on%'
      or trigger_definition not ilike '%reactions%'
-     or trigger_definition not ilike '%findback_notify_reaction%' then
+     or trigger_definition not ilike '%norfold_notify_reaction%' then
     raise exception 'reaction notification trigger still suppresses DISLIKE';
   end if;
 end $$;

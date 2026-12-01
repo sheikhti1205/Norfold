@@ -20,7 +20,7 @@ public final class DataEpochPlugin extends Plugin {
         }
         getBridge().execute(() -> {
             try {
-                SharedPreferences marker = getContext().getSharedPreferences("findback.data.epoch", Context.MODE_PRIVATE);
+                SharedPreferences marker = getContext().getSharedPreferences("norfold.data.epoch", Context.MODE_PRIVATE);
                 boolean changed = DataEpochReset.prepare(new DataEpochReset.Store() {
                     public String epoch() { return marker.getString("epoch", null); }
                     public void commitEpoch(String value) {

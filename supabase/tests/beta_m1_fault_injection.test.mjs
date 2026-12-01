@@ -25,12 +25,12 @@ function pair(lane){
   sql(`insert into public.item_posts(id,user_id,type,title,description,category,status,event_date,moderation_visibility,created_at,updated_at)
     values('m1f-${lane}-l',${q(A)},'LOST','Wallet','Wallet test','Other','OPEN',current_date,'PUBLISHED',now(),now()),
           ('m1f-${lane}-f',${q(B)},'FOUND','Wallet','Wallet test','Other','OPEN',current_date,'PUBLISHED',now(),now());`);
-  return sql(owner(A,`select public.findback_propose_match('m1f-${lane}-l','m1f-${lane}-f')`)).split('\n').at(-1);
+  return sql(owner(A,`select public.norfold_propose_match('m1f-${lane}-l','m1f-${lane}-f')`)).split('\n').at(-1);
 }
 
 test('strict legacy consent preflight rejects an extra foreign acknowledgement without rewriting history',()=>{
   const mid=pair('legacy');
-  sql(owner(B,`select public.findback_confirm_match(${q(mid)})`));
+  sql(owner(B,`select public.norfold_confirm_match(${q(mid)})`));
   const legacy=splitSql(readFileSync('supabase/migrations/20261029010000_cf050_admission_occupancy.sql','utf8'))
     .find((s)=>/^do \$\$/i.test(s)&&s.includes('v_msg text'));
   const strict=splitSql(readFileSync('supabase/migrations/20261029060000_beta_m1_deletion_retention.sql','utf8'))
@@ -56,7 +56,7 @@ test('occupancy insert conflict rolls back tentative consent, first occupancy in
   // tentative occupancy and the accepting owner's acknowledgement must roll back.
   sql(`insert into public.report_match_occupancy(report_id,match_id) values('m1f-rollback-l',${q(other)});`);
   // Lexically the -f report is inserted first, then -l collides.
-  assert.throws(()=>runPsql(owner(B,`select public.findback_confirm_match(${q(target)})`)),/MATCH_STATUS_CONFLICT/);
+  assert.throws(()=>runPsql(owner(B,`select public.norfold_confirm_match(${q(target)})`)),/MATCH_STATUS_CONFLICT/);
   assert.equal(sql(`select count(*) from public.match_confirmations where match_id=${q(target)}`),'1');
   assert.equal(sql(`select status from public.report_matches where id=${q(target)}`),'PENDING');
   assert.equal(sql(`select count(*) from public.report_match_occupancy where match_id=${q(target)}`),'0');
@@ -65,6 +65,6 @@ test('occupancy insert conflict rolls back tentative consent, first occupancy in
   sql(`delete from public.report_match_occupancy where report_id='m1f-rollback-l';`);
   // Removing the injection must permit the SAME operation to complete exactly
   // once; otherwise a stale consent/status leak could be hidden by a refusal.
-  assert.equal(sql(owner(B,`select public.findback_confirm_match(${q(target)})`)).split('\n').at(-1),'MATCHED');
+  assert.equal(sql(owner(B,`select public.norfold_confirm_match(${q(target)})`)).split('\n').at(-1),'MATCHED');
   assert.equal(sql(`select count(*) from public.report_match_occupancy where match_id=${q(target)}`),'2');
 });

@@ -12,22 +12,22 @@ end $$;
 create function pg_temp.ack_enroll(p_user text,p_device text) returns void language plpgsql security definer as $$
 declare c jsonb; begin
  perform pg_temp.ack_identity(p_user,p_device);
- c:=public.findback_device_enrollment_challenge(p_device,'04'||repeat('ab',64),'Cursor fixture','web');
- perform public.findback_device_enrollment_commit(auth.uid()::text,(auth.jwt()->>'session_id')::uuid,(c->>'challengeId')::uuid);
+ c:=public.norfold_device_enrollment_challenge(p_device,'04'||repeat('ab',64),'Cursor fixture','web');
+ perform public.norfold_device_enrollment_commit(auth.uid()::text,(auth.jwt()->>'session_id')::uuid,(c->>'challengeId')::uuid);
 end $$;
 create function pg_temp.ack_exchange(p_user text,p_device text,p_action text,p_args jsonb default '{}'::jsonb)
 returns jsonb language plpgsql as $$ begin
  perform pg_temp.ack_identity(p_user,p_device);
  if p_action='REGISTER' then perform pg_temp.ack_enroll(p_user,p_device); end if;
- return public.findback_chat_exchange(p_user,p_device,p_action,
+ return public.norfold_chat_exchange(p_user,p_device,p_action,
   case when p_action='SEND' then p_args||jsonb_build_object('expectedHead',
-   public.findback_chat_exchange(p_user,p_device,'HEAD',p_args)) else p_args end);
+   public.norfold_chat_exchange(p_user,p_device,'HEAD',p_args)) else p_args end);
 end
 $$;
 create function pg_temp.ack_cursor(p_user text,p_device text,p_conversation text,p_through bigint)
 returns bigint language plpgsql as $$ begin
  perform pg_temp.ack_identity(p_user,p_device);
- return public.findback_chat_ack_conversation(p_device,p_conversation,p_through);
+ return public.norfold_chat_ack_conversation(p_device,p_conversation,p_through);
 end $$;
 -- Session and named installation are separate so a call can present one
 -- session while naming another installation's device.
@@ -35,7 +35,7 @@ create function pg_temp.ack_cursor_error(p_user text,p_session text,p_device tex
 returns text language plpgsql as $$ begin
  perform pg_temp.ack_identity(p_user,p_session);
  begin
-  perform public.findback_chat_ack_conversation(p_device,p_conversation,p_through);
+  perform public.norfold_chat_ack_conversation(p_device,p_conversation,p_through);
   return 'none';
  exception when others then return sqlstate;
  end;
@@ -44,7 +44,7 @@ create function pg_temp.ack_legacy_error(p_user text,p_session text,p_device tex
 returns text language plpgsql as $$ begin
  perform pg_temp.ack_identity(p_user,p_session);
  begin
-  perform public.findback_chat_exchange(p_user,p_device,'ACK',
+  perform public.norfold_chat_exchange(p_user,p_device,'ACK',
    jsonb_build_object('mailboxId',p_mailbox));
   return 'none';
  exception when others then return sqlstate;
@@ -85,18 +85,18 @@ do $$ begin
   raise exception 'cursor primary key missing'; end if;
  if not exists(select 1 from pg_constraint where conrelid='public.chat_conversation_acks'::regclass
    and contype='c' and pg_get_constraintdef(oid) like '%9007199254740991%') then raise exception 'cursor bounds check missing'; end if;
- if not (select prosecdef from pg_proc where oid='public.findback_chat_ack_conversation(text,text,bigint)'::regprocedure) then
+ if not (select prosecdef from pg_proc where oid='public.norfold_chat_ack_conversation(text,text,bigint)'::regprocedure) then
   raise exception 'cursor RPC is not security definer'; end if;
- if not has_function_privilege('authenticated','public.findback_chat_ack_conversation(text,text,bigint)','execute') then
+ if not has_function_privilege('authenticated','public.norfold_chat_ack_conversation(text,text,bigint)','execute') then
   raise exception 'cursor RPC is not callable by authenticated'; end if;
- if has_function_privilege('anon','public.findback_chat_ack_conversation(text,text,bigint)','execute') then
+ if has_function_privilege('anon','public.norfold_chat_ack_conversation(text,text,bigint)','execute') then
   raise exception 'cursor RPC is callable by anon'; end if;
  -- The legacy single-row acknowledgement is exchange-only: the explicit
  -- privilege surface in 20261029020000 revokes every chat-named routine and
  -- re-grants only the canonical exchange, so this one must not be directly
  -- callable by a client role. The exchange's ACK action still reaches it.
- if has_function_privilege('authenticated','public.findback_ack_chat_message(text,text)','execute')
-  or has_function_privilege('anon','public.findback_ack_chat_message(text,text)','execute') then
+ if has_function_privilege('authenticated','public.norfold_ack_chat_message(text,text)','execute')
+  or has_function_privilege('anon','public.norfold_ack_chat_message(text,text)','execute') then
   raise exception 'legacy acknowledgement escaped the canonical exchange boundary'; end if;
 end $$;
 
@@ -281,7 +281,7 @@ do $$ begin
  perform set_config('request.jwt.claim.sub','',true);
  perform set_config('request.jwt.claims','{"session_id":"00000000-0000-4000-9944-000000000021"}',true);
  begin
-  perform public.findback_chat_ack_conversation('00000000-0000-4000-9944-000000000021',
+  perform public.norfold_chat_ack_conversation('00000000-0000-4000-9944-000000000021',
    '00000000-0000-4000-9944-000000000099',1);
   raise exception 'unauthenticated cursor raise accepted';
  exception when sqlstate '28000' then null;

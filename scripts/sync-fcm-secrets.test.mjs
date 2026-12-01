@@ -7,8 +7,8 @@ test("FCM sync accepts only the dedicated sender and valid private key", async (
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const sender = {
     type: "service_account",
-    project_id: "findback-mobile-app",
-    client_email: "findback-push@findback-mobile-app.iam.gserviceaccount.com",
+    project_id: "norfold-mobile-app",
+    client_email: "norfold-push@findback-mobile-app.iam.gserviceaccount.com",
     private_key: privateKey.export({ type: "pkcs8", format: "pem" }),
   };
   const input = {
@@ -18,14 +18,14 @@ test("FCM sync accepts only the dedicated sender and valid private key", async (
   };
   assert.deepEqual(fcmSecretValues(input), {
     FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(sender),
-    FCM_PROJECT_ID: "findback-mobile-app",
+    FCM_PROJECT_ID: "norfold-mobile-app",
     PUBLIC_SHARE_ORIGIN: "https://findbackapp.social",
   });
   // The dispatch secret is optional, but when supplied it must be well-formed.
   const dispatchSecret = "A".repeat(48);
   assert.deepEqual(fcmSecretValues({ ...input, PUSH_DISPATCH_SECRET: dispatchSecret }), {
     FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(sender),
-    FCM_PROJECT_ID: "findback-mobile-app",
+    FCM_PROJECT_ID: "norfold-mobile-app",
     PUBLIC_SHARE_ORIGIN: "https://findbackapp.social",
     PUSH_DISPATCH_SECRET: dispatchSecret,
   });
@@ -45,10 +45,10 @@ test("FCM sync accepts only the dedicated sender and valid private key", async (
 
 test("FCM sync requires matching server digests for every stored value", async () => {
   const { verifyFcmDigests } = await import("./sync-fcm-secrets.mjs");
-  const values = { FCM_PROJECT_ID: "findback-mobile-app" };
-  // Independently computed SHA-256 of findback-mobile-app.
+  const values = { FCM_PROJECT_ID: "norfold-mobile-app" };
+  // Independently computed SHA-256 of norfold-mobile-app.
   const { createHash } = await import("node:crypto");
-  const digest = createHash("sha256").update("findback-mobile-app").digest("hex");
+  const digest = createHash("sha256").update("norfold-mobile-app").digest("hex");
   assert.doesNotThrow(() => verifyFcmDigests([{ name: "FCM_PROJECT_ID", value: digest }], values));
   assert.throws(() => verifyFcmDigests([{ name: "FCM_PROJECT_ID", value: "wrong" }], values));
   assert.throws(() => verifyFcmDigests([], values));

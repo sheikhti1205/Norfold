@@ -38,24 +38,24 @@ declare lane text; mid text;
 begin
   foreach lane in array array['cancel','handover','closed','hidden'] loop
     perform set_config('request.jwt.claim.sub','00000000-0000-4000-9860-000000000001',true);
-    mid:=public.findback_propose_match('m1-'||lane||'-l','m1-'||lane||'-f');
+    mid:=public.norfold_propose_match('m1-'||lane||'-l','m1-'||lane||'-f');
     perform set_config('m1.'||lane,mid,true);
     perform set_config('request.jwt.claim.sub','00000000-0000-4000-9860-000000000002',true);
-    if public.findback_confirm_match(mid)<>'MATCHED' then raise exception 'fixture did not confirm'; end if;
+    if public.norfold_confirm_match(mid)<>'MATCHED' then raise exception 'fixture did not confirm'; end if;
   end loop;
 end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9860-000000000003',true);
-select pg_temp.m1_error('cancel_missing', $$select public.findback_cancel_match('m1-absent')$$,'P0002','Match unavailable');
-select pg_temp.m1_error('cancel_foreign', format('select public.findback_cancel_match(%L)',current_setting('m1.cancel')),'P0002','Match unavailable');
-select pg_temp.m1_error('handover_missing', $$select public.findback_handover_match('m1-absent')$$,'P0002','Match unavailable');
-select pg_temp.m1_error('handover_foreign', format('select public.findback_handover_match(%L)',current_setting('m1.handover')),'P0002','Match unavailable');
+select pg_temp.m1_error('cancel_missing', $$select public.norfold_cancel_match('m1-absent')$$,'P0002','Match unavailable');
+select pg_temp.m1_error('cancel_foreign', format('select public.norfold_cancel_match(%L)',current_setting('m1.cancel')),'P0002','Match unavailable');
+select pg_temp.m1_error('handover_missing', $$select public.norfold_handover_match('m1-absent')$$,'P0002','Match unavailable');
+select pg_temp.m1_error('handover_foreign', format('select public.norfold_handover_match(%L)',current_setting('m1.handover')),'P0002','Match unavailable');
 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9860-000000000001',true);
-select pg_temp.m1_error('unlinked_matched', $$select public.findback_change_post_status_client('m1-status-l','MATCHED')$$,
+select pg_temp.m1_error('unlinked_matched', $$select public.norfold_change_post_status_client('m1-status-l','MATCHED')$$,
                        'P0001','Use a confirmed match to mark this report as matched');
-select public.findback_cancel_match(current_setting('m1.cancel'));
+select public.norfold_cancel_match(current_setting('m1.cancel'));
 -- Repeating the committed intent is a safe no-op, not another audit/action.
-select pg_temp.m1_error('recovered_guard_placeholder', $$select public.findback_change_post_status_client('m1-status-l','RECOVERED')$$,
+select pg_temp.m1_error('recovered_guard_placeholder', $$select public.norfold_change_post_status_client('m1-status-l','RECOVERED')$$,
                        'P0001','Use Mark recovered on the report to record a recovery');
 reset role;
 do $$
@@ -72,7 +72,7 @@ begin
 end $$;
 set local role authenticated;
 do $$ begin
-  begin perform public.findback_cancel_match(current_setting('m1.cancel'));
+  begin perform public.norfold_cancel_match(current_setting('m1.cancel'));
   exception when others then insert into m1_failures values('cancel_retry',sqlstate||' / '||sqlerrm); end;
 end $$;
 reset role;
@@ -83,7 +83,7 @@ values(current_setting('m1.handover'),current_setting('m1.handover'),
        '00000000-0000-4000-9860-000000000003','00000000-0000-4000-9860-000000000003');
 set local role authenticated;
 do $$ begin
-  if public.findback_handover_match(current_setting('m1.handover'))<>'PARTIAL' then
+  if public.norfold_handover_match(current_setting('m1.handover'))<>'PARTIAL' then
     insert into m1_failures values('handover_current_owners','foreign row completed recovery');
   end if;
 end $$;
@@ -97,8 +97,8 @@ delete from public.match_handovers where match_id=current_setting('m1.handover')
   and owner_id='00000000-0000-4000-9860-000000000003';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9860-000000000002',true);
-select public.findback_handover_match(current_setting('m1.handover'));
-select public.findback_handover_match(current_setting('m1.handover'));
+select public.norfold_handover_match(current_setting('m1.handover'));
+select public.norfold_handover_match(current_setting('m1.handover'));
 reset role;
 do $$ begin
   if (select count(*) from public.successful_returns where lost_post_id='m1-handover-l' and found_post_id='m1-handover-f')<>1
@@ -107,7 +107,7 @@ do $$ begin
   end if;
 end $$;
 set local role authenticated;
-select pg_temp.m1_error('cannot_undo_recovery',format('select public.findback_cancel_match(%L)',current_setting('m1.handover')),
+select pg_temp.m1_error('cannot_undo_recovery',format('select public.norfold_cancel_match(%L)',current_setting('m1.handover')),
                        'P0001','A completed recovery cannot be undone here');
 reset role;
 
@@ -116,9 +116,9 @@ update public.item_posts set status='CLOSED' where id='m1-closed-f';
 update public.item_posts set moderation_visibility='HIDDEN' where id='m1-hidden-f';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9860-000000000001',true);
-select pg_temp.m1_error('cancel_no_clobber_closed',format('select public.findback_cancel_match(%L)',current_setting('m1.closed')),
+select pg_temp.m1_error('cancel_no_clobber_closed',format('select public.norfold_cancel_match(%L)',current_setting('m1.closed')),
                        'P0001','MATCH_STATUS_CONFLICT');
-select pg_temp.m1_error('handover_hidden_peer',format('select public.findback_handover_match(%L)',current_setting('m1.hidden')),
+select pg_temp.m1_error('handover_hidden_peer',format('select public.norfold_handover_match(%L)',current_setting('m1.hidden')),
                        'P0002','Match unavailable');
 reset role;
 do $$

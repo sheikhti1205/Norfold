@@ -30,7 +30,7 @@ const code = sql
   .filter((line) => !line.trimStart().startsWith("--"))
   .join("\n");
 
-const FN = "findback_update_post_client";
+const FN = "norfold_update_post_client";
 const NEW_SIGNATURE =
   "text, text, text, text, text, text, double precision, double precision, text, text, text[]";
 // The SQL wraps the signature across lines, so the argument list is matched
@@ -50,7 +50,7 @@ const signaturePattern = (signature) =>
 describe("the update RPC keeps its contract and gains ONE explicit clear argument", () => {
   it("declares the ten original arguments, unchanged, plus p_clear_fields", () => {
     const declaration = sql.match(
-      /create function public\.findback_update_post_client\(([\s\S]*?)\)\s*returns boolean/i,
+      /create function public\.norfold_update_post_client\(([\s\S]*?)\)\s*returns boolean/i,
     );
     assert.ok(declaration, "the function is declared");
     const args = declaration[1];
@@ -79,15 +79,15 @@ describe("the update RPC keeps its contract and gains ONE explicit clear argumen
   it("drops the old ten-argument signature, guarded, before the re-create", () => {
     assert.match(
       sql,
-      /drop function if exists public\.findback_update_post_client\(\s*text, text, text, text, text, text, double precision, double precision, text, text\s*\);/i,
+      /drop function if exists public\.norfold_update_post_client\(\s*text, text, text, text, text, text, double precision, double precision, text, text\s*\);/i,
     );
-    const dropAt = code.search(/drop function if exists public\.findback_update_post_client/i);
-    const createAt = code.search(/create function public\.findback_update_post_client/i);
+    const dropAt = code.search(/drop function if exists public\.norfold_update_post_client/i);
+    const createAt = code.search(/create function public\.norfold_update_post_client/i);
     assert.ok(dropAt >= 0 && createAt > dropAt, "the drop comes before the create");
   });
 
   it("keeps the return type, the invoker security and the locked search_path", () => {
-    assert.match(sql, /create function public\.findback_update_post_client\([\s\S]*?\)\s*returns boolean/i);
+    assert.match(sql, /create function public\.norfold_update_post_client\([\s\S]*?\)\s*returns boolean/i);
     assert.match(sql, /security invoker/i);
     assert.match(sql, /set search_path = public, pg_temp/i);
     // The definer count and the locked-path count stay equal: this file adds
@@ -101,7 +101,7 @@ describe("the update RPC keeps its contract and gains ONE explicit clear argumen
 
 describe("clearing is opt-in and cannot happen by accident", () => {
   it("reads the clear request before the row is touched", () => {
-    const body = sql.match(/create function public\.findback_update_post_client[\s\S]*?\$\$;/i);
+    const body = sql.match(/create function public\.norfold_update_post_client[\s\S]*?\$\$;/i);
     assert.ok(body, "the function body");
     const readAt = body[0].search(/if p_clear_fields is not null then/i);
     const updateAt = body[0].search(/update public\.item_posts set/i);
@@ -117,7 +117,7 @@ describe("clearing is opt-in and cannot happen by accident", () => {
   });
 
   it("only the optional fields can be cleared", () => {
-    const body = sql.match(/create function public\.findback_update_post_client[\s\S]*?\$\$;/i);
+    const body = sql.match(/create function public\.norfold_update_post_client[\s\S]*?\$\$;/i);
     assert.ok(body, "the function body");
     for (const field of ["location_label", "latitude", "longitude"]) {
       assert.match(body[0], new RegExp(`'${field}'`), `${field} is clearable`);
@@ -139,7 +139,7 @@ describe("clearing is opt-in and cannot happen by accident", () => {
   });
 
   it("treats the coordinates as one field", () => {
-    const body = sql.match(/create function public\.findback_update_post_client[\s\S]*?\$\$;/i);
+    const body = sql.match(/create function public\.norfold_update_post_client[\s\S]*?\$\$;/i);
     assert.ok(body, "the function body");
     assert.match(body[0], /v_requested = 'latitude' or v_requested = 'longitude'/i);
     assert.match(body[0], /Cannot clear the location coordinates and set new coordinates/i);
@@ -148,7 +148,7 @@ describe("clearing is opt-in and cannot happen by accident", () => {
   });
 
   it("lets an explicit value beat a clear request for the same field", () => {
-    const body = sql.match(/create function public\.findback_update_post_client[\s\S]*?\$\$;/i);
+    const body = sql.match(/create function public\.norfold_update_post_client[\s\S]*?\$\$;/i);
     assert.ok(body, "the function body");
     assert.match(
       body[0],
@@ -157,7 +157,7 @@ describe("clearing is opt-in and cannot happen by accident", () => {
   });
 
   it("still validates the row it writes and still writes only the caller's row", () => {
-    assert.match(code, /perform public\.findback_validate_post_fields\(/i);
+    assert.match(code, /perform public\.norfold_validate_post_fields\(/i);
     assert.match(code, /where id = p_post_id and user_id = v_uid;/i);
     assert.match(code, /raise exception 'Post not found or you do not own it' using errcode = '42501'/i);
   });
@@ -170,14 +170,14 @@ describe("the validation rule is the DEPLOYED rule, unchanged", () => {
   // validated is the row that is written.
   const DEPLOYED = "20260919000000_validation_alignment.sql";
   const body = () => {
-    const match = sql.match(/create function public\.findback_update_post_client[\s\S]*?\$\$;/i);
+    const match = sql.match(/create function public\.norfold_update_post_client[\s\S]*?\$\$;/i);
     assert.ok(match, "the function body");
     return match[0];
   };
   const validatorArgs = (source, pattern) => {
     const fn = source.match(pattern);
     assert.ok(fn, "the function body");
-    const call = fn[0].match(/perform public\.findback_validate_post_fields\(([\s\S]*?)\);/i);
+    const call = fn[0].match(/perform public\.norfold_validate_post_fields\(([\s\S]*?)\);/i);
     assert.ok(call, "the validator call");
     return call[1]
       .split(",")
@@ -189,11 +189,11 @@ describe("the validation rule is the DEPLOYED rule, unchanged", () => {
     const deployed = read(join(ROOT, "migrations", DEPLOYED));
     const deployedArgs = validatorArgs(
       deployed,
-      /create or replace function public\.findback_update_post_client[\s\S]*?\$\$;/i,
+      /create or replace function public\.norfold_update_post_client[\s\S]*?\$\$;/i,
     );
     const migratedArgs = validatorArgs(
       sql,
-      /create function public\.findback_update_post_client[\s\S]*?\$\$;/i,
+      /create function public\.norfold_update_post_client[\s\S]*?\$\$;/i,
     );
     assert.deepEqual(
       migratedArgs,
@@ -215,7 +215,7 @@ describe("the validation rule is the DEPLOYED rule, unchanged", () => {
 
   it("builds the merged values FIRST, then validates them, then writes them", () => {
     const mergeAt = body().search(/v_merged_type\s*:=\s*coalesce\(/i);
-    const validateAt = body().search(/perform public\.findback_validate_post_fields\(/i);
+    const validateAt = body().search(/perform public\.norfold_validate_post_fields\(/i);
     const updateAt = body().search(/update public\.item_posts set/i);
     assert.ok(mergeAt >= 0, "the merge happens");
     assert.ok(validateAt > mergeAt, "the validation sees the merged values");
@@ -366,7 +366,7 @@ describe("the migration touches nothing but that one function", () => {
       const text = readFileSync(join(dir, file), "utf8").replace(/--[^\n]*/g, "");
       assert.doesNotMatch(
         text,
-        /create or replace function public\.findback_update_post_client\((?![\s\S]*p_clear_fields)/i,
+        /create or replace function public\.norfold_update_post_client\((?![\s\S]*p_clear_fields)/i,
         file,
       );
     }

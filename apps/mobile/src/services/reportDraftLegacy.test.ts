@@ -28,7 +28,7 @@ vi.mock("./storage", () => ({
 
 import { clearDraft, draftIsMeaningful, loadDraft, saveDraft, type ReportDraft } from "./reportDraft";
 
-const DRAFT_KEY = "findback:reportDraft:v1:u1";
+const DRAFT_KEY = "norfold:reportDraft:v1:u1";
 
 /**
  * The retired AI metadata, in the shapes a build in between could have written.

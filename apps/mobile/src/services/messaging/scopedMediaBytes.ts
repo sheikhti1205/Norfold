@@ -13,7 +13,7 @@ export type ScopedMediaBytesOptions = Omit<MediaBytesOptions, "databaseName">;
 /** A pre-media/text-only scope has no recoverable backend provenance. */
 export type MessagingStorageScope = Omit<MediaStorageOwner, "backendUrl"> & { backendUrl?: string };
 
-const REGISTRY = "findback-chat-media-owners-v1";
+const REGISTRY = "norfold-chat-media-owners-v1";
 const OWNERS = "owners";
 const DELETIONS = "deletions";
 const ownership = new WeakMap<object, { identity: string; closed: boolean }>();
@@ -181,7 +181,7 @@ export async function registerMessagingStorageScope(value: MessagingStorageScope
 async function withByteLock<T>(accountId: string, work: () => Promise<T>): Promise<T> {
   const locks = globalThis.navigator?.locks;
   if (!locks) throw new Error("Messaging media requires Web Locks");
-  return await locks.request(`findback-messaging-bytes:${accountId}`, { mode: "exclusive" }, work);
+  return await locks.request(`norfold-messaging-bytes:${accountId}`, { mode: "exclusive" }, work);
 }
 
 /** Order is history lock -> byte lock -> registry. Byte ports never take the
@@ -349,7 +349,7 @@ export async function openScopedMediaBytes(value: MediaStorageOwner, options: Sc
   if (!factory) throw new Error("Media ownership storage unavailable");
   await registerMessagingStorageScope(owner, factory);
   const raw = await openMediaBytes({ indexedDB: factory, now: options.now, budgetBytes: options.budgetBytes,
-    databaseName: `findback-chat-media-bytes-v1:${identity(owner)}` });
+    databaseName: `norfold-chat-media-bytes-v1:${identity(owner)}` });
   const state = { identity: identity(owner), closed: false };
   function admit(accountId = owner.accountId) {
     if (state.closed) throw new Error("Media byte storage closed");
@@ -412,7 +412,7 @@ export async function openMessagingCleanupBytes(value: MessagingStorageScope, fa
     });
   });
   const raw = await openMediaBytes({ indexedDB: dbFactory,
-    databaseName: `findback-chat-media-bytes-v1:${identity(owner)}` });
+    databaseName: `norfold-chat-media-bytes-v1:${identity(owner)}` });
   const refuse = async (): Promise<never> => { throw new Error("Messaging deletion cleanup only"); };
   const check = (accountId: string) => { if (accountId !== owner.accountId) throw new Error("Media byte storage scope mismatch"); };
   return Object.freeze({ put: refuse, get: refuse, has: refuse, delete: refuse, totalBytes: refuse,

@@ -32,7 +32,7 @@ test("accepts a well-formed web OAuth client ID", () => {
 });
 
 test("shell export wins over root .env", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-google-env-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-google-env-"));
   try {
     writeFileSync(join(dir, ".env.production"), "GOOGLE_WEB_CLIENT_ID=from-file.apps.googleusercontent.com\n");
     const saved = process.env.GOOGLE_WEB_CLIENT_ID;
@@ -51,7 +51,7 @@ test("shell export wins over root .env", () => {
 test("CLI reports MISSING without failing and never prints a secret-shaped value", () => {
   const result = spawnSync(process.execPath, [script], {
     encoding: "utf8",
-    env: { ...process.env, GOOGLE_WEB_CLIENT_ID: "", FINDBACK_ENV_DIR: tmpdir() },
+    env: { ...process.env, GOOGLE_WEB_CLIENT_ID: "", NORFOLD_ENV_DIR: tmpdir() },
   });
   assert.equal(result.status, 0);
   assert.match(result.stdout, /MISSING/);
@@ -64,13 +64,13 @@ test("refuses secret-shaped material outright (never required, never baked)", ()
   // Default CLI treats secret-shaped as a hard failure, not a silent skip.
   const result = spawnSync(process.execPath, [script], {
     encoding: "utf8",
-    env: { ...process.env, GOOGLE_WEB_CLIENT_ID: "GOCSPX-testsecretvalue123456", FINDBACK_ENV_DIR: tmpdir() },
+    env: { ...process.env, GOOGLE_WEB_CLIENT_ID: "GOCSPX-testsecretvalue123456", NORFOLD_ENV_DIR: tmpdir() },
   });
   assert.equal(result.status, 1);
 });
 
 test("requireGoogleConfig fails closed unless PROVIDED", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-google-require-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-google-require-"));
   try {
     assert.throws(() => requireGoogleConfig(dir), /GOOGLE_WEB_CLIENT_ID missing/);
     const saved = process.env.GOOGLE_WEB_CLIENT_ID;
@@ -89,7 +89,7 @@ test("requireGoogleConfig fails closed unless PROVIDED", () => {
 test("CLI --require exits non-zero when the ID is missing", () => {
   const result = spawnSync(process.execPath, [script, "--require"], {
     encoding: "utf8",
-    env: { ...process.env, GOOGLE_WEB_CLIENT_ID: "", FINDBACK_ENV_DIR: tmpdir() },
+    env: { ...process.env, GOOGLE_WEB_CLIENT_ID: "", NORFOLD_ENV_DIR: tmpdir() },
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /FAIL/);

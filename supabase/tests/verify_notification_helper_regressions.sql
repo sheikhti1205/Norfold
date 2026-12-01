@@ -67,10 +67,10 @@ where not exists (select 1 from public.notifications where post_id = 'dedupe-sel
 -- own retry idempotency (e.g. appeal_notifications' unique outcome key).
 do $$
 begin
-  perform public.findback_insert_notification('00000000-0000-4000-8000-00000000d201', null, 'MODERATION', 'dedupe-system', null, 'Outcome');
-  perform public.findback_insert_notification('00000000-0000-4000-8000-00000000d201', null, 'MODERATION', 'dedupe-system', null, 'Later outcome');
-  perform public.findback_insert_notification('00000000-0000-4000-8000-00000000d201', null, 'STATUS', 'dedupe-system', null, 'Status');
-  perform public.findback_insert_notification('00000000-0000-4000-8000-00000000d201', null, 'LIKE', 'dedupe-system', null, 'Forbidden actor');
+  perform public.norfold_insert_notification('00000000-0000-4000-8000-00000000d201', null, 'MODERATION', 'dedupe-system', null, 'Outcome');
+  perform public.norfold_insert_notification('00000000-0000-4000-8000-00000000d201', null, 'MODERATION', 'dedupe-system', null, 'Later outcome');
+  perform public.norfold_insert_notification('00000000-0000-4000-8000-00000000d201', null, 'STATUS', 'dedupe-system', null, 'Status');
+  perform public.norfold_insert_notification('00000000-0000-4000-8000-00000000d201', null, 'LIKE', 'dedupe-system', null, 'Forbidden actor');
 end;
 $$;
 select 'system events retain NULL actors without collapsing later outcomes' as probe

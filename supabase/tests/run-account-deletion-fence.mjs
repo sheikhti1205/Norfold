@@ -1,5 +1,5 @@
 // Disposable, real PostgreSQL boundary tests; never connect to a hosted project.
-// FINDBACK_TEST_PG_MODULE=/absolute/path/to/embedded-postgres/dist/index.js node supabase/tests/run-account-deletion-fence.mjs
+// NORFOLD_TEST_PG_MODULE=/absolute/path/to/embedded-postgres/dist/index.js node supabase/tests/run-account-deletion-fence.mjs
 //
 // Proves the storage write fence at the real final-write boundary:
 //   * a privileged (BYPASSRLS / owner) writer is refused while fenced — the
@@ -17,8 +17,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 
-const { default: EmbeddedPostgres } = await import(process.env.FINDBACK_TEST_PG_MODULE ?? "embedded-postgres");
-const directory = await mkdtemp(join(tmpdir(), "findback-deletion-fence-"));
+const { default: EmbeddedPostgres } = await import(process.env.NORFOLD_TEST_PG_MODULE ?? "embedded-postgres");
+const directory = await mkdtemp(join(tmpdir(), "norfold-deletion-fence-"));
 const pg = new EmbeddedPostgres({ databaseDir: join(directory, "db"), user: "postgres", password: randomBytes(16).toString("hex"), port: 15483, persistent: false, postgresFlags: ["-h", "127.0.0.1"], onLog: () => {}, onError: () => {} });
 const clients = [];
 let passed = 0;
@@ -58,59 +58,59 @@ try {
 
   // Privileged insert passes for a live, unfenced account; an unrecognized key
   // shape is refused fail-closed.
-  await accepted(admin, `insert into storage.objects(bucket_id,name) values ('findback-images','${A}/before.jpg')`);
-  await rejected(admin, `insert into storage.objects(bucket_id,name) values ('findback-images','root-placeholder.jpg')`, /account required/);
+  await accepted(admin, `insert into storage.objects(bucket_id,name) values ('norfold-images','${A}/before.jpg')`);
+  await rejected(admin, `insert into storage.objects(bucket_id,name) values ('norfold-images','root-placeholder.jpg')`, /account required/);
   // An unknown-but-well-formed owner is allowed: the fence targets deletions,
   // not arbitrary uid-shaped keys (no `users`-row requirement to break other
   // writers such as the API's namespace fallback).
-  await accepted(admin, `insert into storage.objects(bucket_id,name) values ('findback-images','99999999-9999-4999-8999-999999999999/x.jpg')`);
+  await accepted(admin, `insert into storage.objects(bucket_id,name) values ('norfold-images','99999999-9999-4999-8999-999999999999/x.jpg')`);
 
-  await admin.query(`select public.findback_begin_account_deletion('${A}')`);
+  await admin.query(`select public.norfold_begin_account_deletion('${A}')`);
   // Privileged (RLS-bypassing) writes and every registered namespace are refused.
-  await rejected(admin, `insert into storage.objects(bucket_id,name) values ('findback-images','${A}/after.jpg')`, /account deletion prevents storage writes/);
-  await rejected(admin, `insert into storage.objects(bucket_id,name) values ('findback-images','avatars/${A}/nested/avatar.jpg')`, /account deletion prevents storage writes/);
-  await rejected(admin, `insert into storage.objects(bucket_id,name) values ('findback-comment-media','${A}/nested/photo.jpg')`, /account deletion prevents storage writes/);
+  await rejected(admin, `insert into storage.objects(bucket_id,name) values ('norfold-images','${A}/after.jpg')`, /account deletion prevents storage writes/);
+  await rejected(admin, `insert into storage.objects(bucket_id,name) values ('norfold-images','avatars/${A}/nested/avatar.jpg')`, /account deletion prevents storage writes/);
+  await rejected(admin, `insert into storage.objects(bucket_id,name) values ('norfold-comment-media','${A}/nested/photo.jpg')`, /account deletion prevents storage writes/);
   // A rename reaching into the fenced account is refused on the destination.
-  await accepted(admin, `insert into storage.objects(bucket_id,name) values ('findback-images','${B}/sibling.jpg')`);
+  await accepted(admin, `insert into storage.objects(bucket_id,name) values ('norfold-images','${B}/sibling.jpg')`);
   await rejected(admin, `update storage.objects set name='${A}/moved.jpg' where name='${B}/sibling.jpg'`, /account deletion prevents storage writes/);
   // Versioning removals must pass while fenced, or the sweep wedges forever.
-  await accepted(admin, `insert into storage.objects(bucket_id,name,is_delete_marker) values ('findback-images','${A}/before.jpg',true)`);
+  await accepted(admin, `insert into storage.objects(bucket_id,name,is_delete_marker) values ('norfold-images','${A}/before.jpg',true)`);
   await accepted(admin, `update storage.objects set archived_at=now() where name='${A}/before.jpg' and is_delete_marker = false`);
-  await rejected(admin, `insert into storage.objects(bucket_id,name,is_delete_marker) values ('findback-images','${A}/after.jpg',false)`, /account deletion prevents storage writes/);
+  await rejected(admin, `insert into storage.objects(bucket_id,name,is_delete_marker) values ('norfold-images','${A}/after.jpg',false)`, /account deletion prevents storage writes/);
 
   // Reset the fence to emulate a rolled-back permission probe, then a delayed
   // privileged commit that must still be refused.
   await admin.query("delete from public.account_deletion_fences");
-  await admin.query(`begin; savepoint probe; insert into storage.objects(bucket_id,name) values ('findback-images','${A}/probe-race.jpg'); rollback to probe; commit`);
-  await admin.query(`select public.findback_begin_account_deletion('${A}')`);
-  await rejected(admin, `insert into storage.objects(bucket_id,name) values ('findback-images','${A}/probe-race.jpg')`, /account deletion prevents storage writes/);
+  await admin.query(`begin; savepoint probe; insert into storage.objects(bucket_id,name) values ('norfold-images','${A}/probe-race.jpg'); rollback to probe; commit`);
+  await admin.query(`select public.norfold_begin_account_deletion('${A}')`);
+  await rejected(admin, `insert into storage.objects(bucket_id,name) values ('norfold-images','${A}/probe-race.jpg')`, /account deletion prevents storage writes/);
 
   // In-flight write commits before the fence commits.
   await admin.query("delete from public.account_deletion_fences");
-  await admin.query(`begin; insert into storage.objects(bucket_id,name) values ('findback-images','${A}/in-flight.jpg')`);
+  await admin.query(`begin; insert into storage.objects(bucket_id,name) values ('norfold-images','${A}/in-flight.jpg')`);
   const monitor = await client(), deleter = await client();
   const { rows: [{ pid: deletionPid }] } = await deleter.query("select pg_backend_pid() pid");
-  const fence = deleter.query(`select public.findback_begin_account_deletion('${A}')`);
+  const fence = deleter.query(`select public.norfold_begin_account_deletion('${A}')`);
   await waitForLock(monitor, deletionPid);
   await admin.query("commit"); await fence; passed++;
 
   // A writer queued behind the fence must observe it after the lock wait even
   // though its statement began with a pre-fence snapshot.
-  await deleter.query(`begin; select public.findback_begin_account_deletion('${A}')`);
+  await deleter.query(`begin; select public.norfold_begin_account_deletion('${A}')`);
   const writer = await client();
   const { rows: [{ pid: writerPid }] } = await writer.query("select pg_backend_pid() pid");
-  const blockedWrite = assert.rejects(writer.query(`insert into storage.objects(bucket_id,name) values ('findback-images','${A}/waiting.jpg')`), /account deletion prevents storage writes/);
+  const blockedWrite = assert.rejects(writer.query(`insert into storage.objects(bucket_id,name) values ('norfold-images','${A}/waiting.jpg')`), /account deletion prevents storage writes/);
   await waitForLock(monitor, writerPid); await deleter.query("commit"); await blockedWrite; passed++;
 
   // The fence outlives the profile cascade: an old JWT cannot resurrect bytes.
   await admin.query(`delete from public.users where id='${A}'`);
-  await rejected(admin, `insert into storage.objects(bucket_id,name) values ('findback-images','${A}/old-jwt.jpg')`, /account deletion prevents storage writes/);
+  await rejected(admin, `insert into storage.objects(bucket_id,name) values ('norfold-images','${A}/old-jwt.jpg')`, /account deletion prevents storage writes/);
 
   // Client roles can neither read the fence nor begin a deletion.
   const caller = await client();
   await caller.query(`set role authenticated; select set_config('request.jwt.claim.sub','${A}',false)`);
   await rejected(caller, "select * from public.account_deletion_fences", /permission denied/);
-  await rejected(caller, `select public.findback_begin_account_deletion('${B}')`, /permission denied/);
+  await rejected(caller, `select public.norfold_begin_account_deletion('${B}')`, /permission denied/);
   console.log(`Account deletion fence: ${passed} real PostgreSQL boundary assertions passed`);
 } finally {
   await Promise.all(clients.map((connection) => connection.end().catch(() => {})));

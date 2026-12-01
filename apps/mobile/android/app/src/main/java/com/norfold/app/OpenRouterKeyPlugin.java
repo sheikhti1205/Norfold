@@ -31,8 +31,8 @@ import javax.crypto.spec.GCMParameterSpec;
  */
 @CapacitorPlugin(name = "OpenRouterKey")
 public final class OpenRouterKeyPlugin extends Plugin {
-    private static final String STORE = "findback.openrouter.credentials";
-    private static final String ALIAS = "findback.openrouter.key.v1";
+    private static final String STORE = "norfold.openrouter.credentials";
+    private static final String ALIAS = "norfold.openrouter.key.v1";
 
     /** Population reset:delete ciphertext and its master alias,never decrypt/read keys. */
     static void resetForDataEpoch(Context context) throws Exception {

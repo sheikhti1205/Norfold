@@ -297,7 +297,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (!apkPath) fail("--apk requires a path");
     let clientId = "";
     try {
-      clientId = requireGoogleConfig(process.env.FINDBACK_ENV_DIR || root);
+      clientId = requireGoogleConfig(process.env.NORFOLD_ENV_DIR || root);
     } catch (error) {
       fail(String(error.message ?? error));
     }
@@ -316,13 +316,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log("check-google-config: WIRING PASS (env→BuildConfig→bridge, canonical package, no hard-coded IDs)");
   } else if (require) {
     try {
-      const clientId = requireGoogleConfig(process.env.FINDBACK_ENV_DIR || root);
+      const clientId = requireGoogleConfig(process.env.NORFOLD_ENV_DIR || root);
       console.log(`check-google-config: PROVIDED (${clientId.length} chars)`);
     } catch (error) {
       fail(String(error.message ?? error));
     }
   } else {
-    const result = effectiveGoogleConfig(process.env.FINDBACK_ENV_DIR || root);
+    const result = effectiveGoogleConfig(process.env.NORFOLD_ENV_DIR || root);
     if (result.ok) console.log(`check-google-config: PROVIDED (${result.clientId.length} chars)`);
     else {
       console.log(`check-google-config: MISSING or INVALID (${result.reason}) — Google sign-in stays fail-closed`);

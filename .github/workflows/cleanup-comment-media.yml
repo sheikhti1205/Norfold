@@ -36,7 +36,7 @@ permissions:
 # One sweep at a time; never cancel a run mid-lease (an interrupted sweep
 # would just be reclaimed stale, but serializing keeps queue churn minimal).
 concurrency:
-  group: findback-cleanup-comment-media
+  group: norfold-cleanup-comment-media
   cancel-in-progress: false
 
 jobs:

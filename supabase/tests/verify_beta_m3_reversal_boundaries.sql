@@ -18,12 +18,12 @@ from generate_series(1,4)n;
 insert into public.comments(id,post_id,user_id,body,created_at,updated_at) values
  ('m3-boundary-comment','m3-boundary-1','00000000-0000-4000-9400-000000000004','Synthetic comment','2026-10-29T00:00:00Z','2026-10-29T00:00:00Z');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000001',true);
-select set_config('m3b.audit',public.findback_apply_moderation('COMMENT','m3-boundary-comment','HIDE','OTHER','Comment case'),true);
+select set_config('m3b.audit',public.norfold_apply_moderation('COMMENT','m3-boundary-comment','HIDE','OTHER','Comment case'),true);
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000004',true);
 set local role authenticated;
-select set_config('m3b.appeal',public.findback_submit_appeal('MODERATION_ACTION',current_setting('m3b.audit'),'Review comment action'),true);
+select set_config('m3b.appeal',public.norfold_submit_appeal('MODERATION_ACTION',current_setting('m3b.audit'),'Review comment action'),true);
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000002',true);
-select public.findback_resolve_appeal(current_setting('m3b.appeal'),'GRANTED','Restore original comment visibility');
+select public.norfold_resolve_appeal(current_setting('m3b.appeal'),'GRANTED','Restore original comment visibility');
 reset role;
 select pg_temp.m3_check((select moderation_visibility='PUBLISHED' from public.comments where id='m3-boundary-comment'),'comment appeal restores isolated COMMENT atom');
 select pg_temp.m3_check((select moderation_visibility='PUBLISHED' and status='OPEN' from public.item_posts where id='m3-boundary-1'),'comment appeal never changes parent POST');
@@ -41,22 +41,22 @@ end $$;
 -- Current-state drift, a newer NO_ACTION and deleted live targets cannot be
 -- overwritten by a granted old action. Grant is a receipt, not resurrection.
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000001',true);
-select set_config('m3b.deleted_audit',public.findback_apply_moderation('POST','m3-boundary-2','REMOVE','OTHER',null),true);
-select set_config('m3b.drift_audit',public.findback_apply_moderation('POST','m3-boundary-3','HIDE','OTHER',null),true);
-select set_config('m3b.noaction_audit',public.findback_apply_moderation('POST','m3-boundary-4','HIDE','OTHER',null),true);
+select set_config('m3b.deleted_audit',public.norfold_apply_moderation('POST','m3-boundary-2','REMOVE','OTHER',null),true);
+select set_config('m3b.drift_audit',public.norfold_apply_moderation('POST','m3-boundary-3','HIDE','OTHER',null),true);
+select set_config('m3b.noaction_audit',public.norfold_apply_moderation('POST','m3-boundary-4','HIDE','OTHER',null),true);
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000003',true);
-select set_config('m3b.deleted_appeal',public.findback_submit_appeal('MODERATION_ACTION',current_setting('m3b.deleted_audit'),'Review before deletion'),true);
-select set_config('m3b.drift_appeal',public.findback_submit_appeal('MODERATION_ACTION',current_setting('m3b.drift_audit'),'Review before drift'),true);
-select set_config('m3b.noaction_appeal',public.findback_submit_appeal('MODERATION_ACTION',current_setting('m3b.noaction_audit'),'Review before new dismissal'),true);
+select set_config('m3b.deleted_appeal',public.norfold_submit_appeal('MODERATION_ACTION',current_setting('m3b.deleted_audit'),'Review before deletion'),true);
+select set_config('m3b.drift_appeal',public.norfold_submit_appeal('MODERATION_ACTION',current_setting('m3b.drift_audit'),'Review before drift'),true);
+select set_config('m3b.noaction_appeal',public.norfold_submit_appeal('MODERATION_ACTION',current_setting('m3b.noaction_audit'),'Review before new dismissal'),true);
 delete from public.item_posts where id='m3-boundary-2';
 update public.item_posts set moderation_visibility='REMOVED' where id='m3-boundary-3';
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000001',true);
-select set_config('m3b.new_noaction',public.findback_apply_moderation('POST','m3-boundary-4','NO_ACTION','OTHER',null),true);
+select set_config('m3b.new_noaction',public.norfold_apply_moderation('POST','m3-boundary-4','NO_ACTION','OTHER',null),true);
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000002',true);
 set local role authenticated;
-select public.findback_resolve_appeal(current_setting('m3b.deleted_appeal'),'GRANTED','Do not resurrect deleted post');
-select public.findback_resolve_appeal(current_setting('m3b.drift_appeal'),'GRANTED','Do not overwrite drift');
-select public.findback_resolve_appeal(current_setting('m3b.noaction_appeal'),'GRANTED','Do not overwrite newer decision');
+select public.norfold_resolve_appeal(current_setting('m3b.deleted_appeal'),'GRANTED','Do not resurrect deleted post');
+select public.norfold_resolve_appeal(current_setting('m3b.drift_appeal'),'GRANTED','Do not overwrite drift');
+select public.norfold_resolve_appeal(current_setting('m3b.noaction_appeal'),'GRANTED','Do not overwrite newer decision');
 reset role;
 select pg_temp.m3_check(not exists(select 1 from public.item_posts where id='m3-boundary-2'),'deleted report is not resurrected');
 select pg_temp.m3_check((select moderation_visibility='REMOVED' from public.item_posts where id='m3-boundary-3'),'independent current state is not overwritten');
@@ -75,17 +75,17 @@ select pg_temp.m3_check((select count(*)=3 from public.admin_audit_log
  where action='APPEAL_RESOLVED' and new_state->>'reversal_applied'='false'),
   'resolution audit records that no reversal applied');
 set local role authenticated;
-select pg_temp.m3_check((public.findback_staff_appeal(current_setting('m3b.deleted_appeal'))->>'change_applied')::boolean=false,
+select pg_temp.m3_check((public.norfold_staff_appeal(current_setting('m3b.deleted_appeal'))->>'change_applied')::boolean=false,
  'staff detail distinguishes granted no-op from actual reversal');
-select pg_temp.m3_check((select count(*)=3 from jsonb_array_elements(public.findback_staff_appeals('RESOLVED')->'items') row
+select pg_temp.m3_check((select count(*)=3 from jsonb_array_elements(public.norfold_staff_appeals('RESOLVED')->'items') row
  where row->>'id' in(current_setting('m3b.deleted_appeal'),current_setting('m3b.drift_appeal'),current_setting('m3b.noaction_appeal'))
  and row->'change_applied'='false'::jsonb), 'staff history retains no-op outcome');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000003',true);
-select pg_temp.m3_check((select count(*)=3 from jsonb_array_elements(public.findback_my_appeals()->'items') row
+select pg_temp.m3_check((select count(*)=3 from jsonb_array_elements(public.norfold_my_appeals()->'items') row
  where row->'change_applied'='false'::jsonb and row->>'decision'='GRANTED'),
  'consumer receipts distinguish all three no-op grants');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000004',true);
-select pg_temp.m3_check((select count(*)=1 from jsonb_array_elements(public.findback_my_appeals()->'items') row
+select pg_temp.m3_check((select count(*)=1 from jsonb_array_elements(public.norfold_my_appeals()->'items') row
  where row->>'id'=current_setting('m3b.appeal') and row->'change_applied'='true'::jsonb),
  'consumer receipt records real reversal without disclosing audit text');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000002',true);
@@ -93,7 +93,7 @@ reset role;
 delete from public.user_role_capabilities where user_id='00000000-0000-4000-9400-000000000002';
 set local role authenticated;
 do $$ begin
- begin perform public.findback_resolve_appeal(current_setting('m3b.appeal'),'DENIED','Revoked role');
+ begin perform public.norfold_resolve_appeal(current_setting('m3b.appeal'),'DENIED','Revoked role');
   raise exception 'M3 BOUNDARY FAILED: revoked capability executable' using errcode='0A000';
  exception when insufficient_privilege then null; end;
 end $$;

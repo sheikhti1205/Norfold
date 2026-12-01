@@ -7,12 +7,12 @@ const source = (name) => readFileSync(new URL(`../migrations/${name}`, import.me
 const norm = (sql) => sql.replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const baseline = source('20261011010000_reaction_notification_fix.sql');
 const candidate = source('20261022173000_moderation_reports_sanctions_appeals.sql');
-const helper = (sql) => splitSql(sql).find((s) => norm(s).startsWith('create or replace function public.findback_insert_notification('));
+const helper = (sql) => splitSql(sql).find((s) => norm(s).startsWith('create or replace function public.norfold_insert_notification('));
 const expected = norm(helper(baseline)).replace("p_type <> 'status'", "p_type not in ('status', 'moderation')");
 function guard(sql) {
   assert.notEqual(expected, norm(helper(baseline)), 'baseline actor predicate matched');
   assert.equal(norm(helper(sql)), expected, 'the sole executable delta is NULL-actor MODERATION support');
-  assert.ok(splitSql(sql).map(norm).includes('revoke all on function public.findback_insert_notification(text, text, text, text, text, text, text) from public, anon, authenticated'));
+  assert.ok(splitSql(sql).map(norm).includes('revoke all on function public.norfold_insert_notification(text, text, text, text, text, text, text) from public, anon, authenticated'));
 }
 
 describe('D2 preserves the effective notification helper', () => {

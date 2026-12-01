@@ -52,9 +52,9 @@ describe("reaction kinds migration (W3.3)", () => {
     expect(text).toMatch(/create policy comment_reactions_select_authenticated/i);
   });
 
-  it("returns per-kind counts from findback_react_client and keeps legacy columns", () => {
+  it("returns per-kind counts from norfold_react_client and keeps legacy columns", () => {
     const text = sql();
-    expect(text).toMatch(/drop function if exists public\.findback_react_client\(text, text\)/i);
+    expect(text).toMatch(/drop function if exists public\.norfold_react_client\(text, text\)/i);
     expect(text).toMatch(/like_count bigint,/);
     expect(text).toMatch(/dislike_count bigint,/);
     expect(text).toMatch(/reaction_counts jsonb/);
@@ -64,21 +64,21 @@ describe("reaction kinds migration (W3.3)", () => {
   it("adds a SECURITY DEFINER comment react RPC with search_path and anon revoke", () => {
     const text = sql();
     expect(text).toMatch(
-      /create or replace function public\.findback_react_comment_client\(p_comment_id text, p_type text\)/i,
+      /create or replace function public\.norfold_react_comment_client\(p_comment_id text, p_type text\)/i,
     );
     expect(text).toMatch(/language plpgsql\s+security definer\s+set search_path = public, pg_temp/i);
     expect(text).toMatch(
-      /revoke all on function public\.findback_react_comment_client\(text, text\) from public, anon/i,
+      /revoke all on function public\.norfold_react_comment_client\(text, text\) from public, anon/i,
     );
     expect(text).toMatch(
-      /grant execute on function public\.findback_react_comment_client\(text, text\) to authenticated/i,
+      /grant execute on function public\.norfold_react_comment_client\(text, text\) to authenticated/i,
     );
     expect(text).toMatch(/cr\.user_id = v_uid/);
   });
 
   it("extends the comment list RPC, preserving every existing column", () => {
     const text = sql();
-    expect(text).toMatch(/drop function if exists public\.findback_list_comments_client\(text\)/i);
+    expect(text).toMatch(/drop function if exists public\.norfold_list_comments_client\(text\)/i);
     expect(text).toMatch(/parent_id text,/);
     expect(text).toMatch(/depth integer,/);
     expect(text).toMatch(/author_created_at text,\s+reaction_counts jsonb,\s+my_reaction text/i);
@@ -90,12 +90,12 @@ describe("reaction kinds migration (W3.3)", () => {
   it("broadcasts comment reaction changes on the post topic with commentId", () => {
     const text = sql();
     expect(text).toMatch(
-      /create or replace function public\.findback_broadcast_comment_reaction_change\(\)/i,
+      /create or replace function public\.norfold_broadcast_comment_reaction_change\(\)/i,
     );
     expect(text).toMatch(/'reaction:changed', 'post:' \|\| v_post, true/i);
     expect(text).toMatch(/'commentId', v_comment/);
     expect(text).toMatch(
-      /create trigger trg_findback_broadcast_comment_reaction[\s\S]*?on public\.comment_reactions/i,
+      /create trigger trg_norfold_broadcast_comment_reaction[\s\S]*?on public\.comment_reactions/i,
     );
   });
 

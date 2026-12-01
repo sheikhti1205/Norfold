@@ -58,7 +58,7 @@ import { CreateReport } from "./CreateReport";
 import { clearDraft } from "../services/reportDraft";
 import { clearPhotoStore } from "../services/photoStore";
 
-const DRAFT_KEY = "findback:reportDraft:v1:u1";
+const DRAFT_KEY = "norfold:reportDraft:v1:u1";
 
 afterEach(() => {
   cleanup();

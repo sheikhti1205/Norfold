@@ -200,7 +200,7 @@ export interface ModerationCaseSheetProps {
  * THE SERVER IS THE AUTHORITY FOR EVERY ACTION. The client hides an action
  * the account's permissions do not cover — a moderator with `content_hide`
  * may hide but is not offered a suspension — but the hiding is a courtesy:
- * `findback_apply_moderation` re-checks the permission on every call and
+ * `norfold_apply_moderation` re-checks the permission on every call and
  * refuses with 42501. A refusal is shown as a sentence.
  *
  * THE ACTION LIST IS CLOSED. The nine actions are the server's nine (MC

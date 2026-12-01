@@ -46,8 +46,8 @@ export interface ReportDraft {
   photoRefs?: ReportPhotoRef[];
 }
 
-const DRAFT_KEY_PREFIX = "findback:reportDraft:v1:";
-const DRAFT_ACCOUNT_INDEX_KEY = "findback:reportDraftAccounts:v1";
+const DRAFT_KEY_PREFIX = "norfold:reportDraft:v1:";
+const DRAFT_ACCOUNT_INDEX_KEY = "norfold:reportDraftAccounts:v1";
 const DEFAULT_ACCOUNT = "default";
 
 function draftKey(accountId?: string | null): string {

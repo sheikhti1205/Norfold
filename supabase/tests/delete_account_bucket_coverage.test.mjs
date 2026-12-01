@@ -48,15 +48,15 @@ function registeredBuckets() {
  * bucket escaped account deletion in the first place.
  */
 const OTHER_OWNER = new Map([
-  ["findback-chat-media", "the M7P chat-media erasure queue removes these bytes"],
-  ["findback-chat-moderation-evidence", "service-owned moderation copies"],
+  ["norfold-chat-media", "the M7P chat-media erasure queue removes these bytes"],
+  ["norfold-chat-moderation-evidence", "service-owned moderation copies"],
 ]);
 
 describe("account deletion covers every migrated Storage bucket", () => {
   it("sweeps the chat-file bucket", () => {
     assert.ok(
-      registeredBuckets().has("findback-chat-files"),
-      "findback-chat-files must be swept by delete-account",
+      registeredBuckets().has("norfold-chat-files"),
+      "norfold-chat-files must be swept by delete-account",
     );
   });
 
@@ -73,9 +73,9 @@ describe("account deletion covers every migrated Storage bucket", () => {
   });
 
   it("catches a bucket that a migration adds later", () => {
-    const created = new Set([...bucketsCreatedByMigrations(), "findback-unlisted-bucket"]);
+    const created = new Set([...bucketsCreatedByMigrations(), "norfold-unlisted-bucket"]);
     const registered = registeredBuckets();
     const missing = [...created].filter((bucket) => !registered.has(bucket) && !OTHER_OWNER.has(bucket));
-    assert.deepEqual(missing, ["findback-unlisted-bucket"], "an unlisted bucket is drift");
+    assert.deepEqual(missing, ["norfold-unlisted-bucket"], "an unlisted bucket is drift");
   });
 });

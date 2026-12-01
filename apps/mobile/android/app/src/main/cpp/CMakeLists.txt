@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22.1)
 
-project("findback_needle")
+project("norfold_needle")
 find_library(log-lib log)
 
 # Norfold Needle bridge over the pinned Cactus engine. The static engine
@@ -17,8 +17,8 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/needle/${ANDROID_ABI}/libneed
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/needle/${ANDROID_ABI}/libneedle.a"
         INTERFACE_INCLUDE_DIRECTORIES
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/needle/${ANDROID_ABI}")
-    add_library(findback_needle SHARED needle/needle_bridge.cpp)
-    target_link_libraries(findback_needle needle ${log-lib} dl)
+    add_library(norfold_needle SHARED needle/needle_bridge.cpp)
+    target_link_libraries(norfold_needle needle ${log-lib} dl)
 else()
-    message(STATUS "findback_needle skipped for ${ANDROID_ABI}: no fetched engine")
+    message(STATUS "norfold_needle skipped for ${ANDROID_ABI}: no fetched engine")
 endif()

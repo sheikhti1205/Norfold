@@ -12,7 +12,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
 cmd="${1:-list}"
-SERIAL_DEFAULT="${FINDBACK_SERIAL}"
+SERIAL_DEFAULT="${NORFOLD_SERIAL}"
 
 case "$cmd" in
   list)
@@ -44,7 +44,7 @@ case "$cmd" in
     # Norfold lab emulator. Foreground example (blocks); use -read-only / snapshot
     # flags per lab policy. NEVER run while an npm gate or another proof holds
     # the heavy lock (see docs/runbooks/device-harness.md).
-    avd="${FINDBACK_AVD}"
+    avd="${NORFOLD_AVD}"
     [[ "${2:-}" == "--avd" && -n "${3:-}" ]] && avd="$3"
     cat <<EOF
 device-harness: Norfold_API36 boot commands (run one at a time):

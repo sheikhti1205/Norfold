@@ -51,5 +51,5 @@ interrupted mid-upload.
 | Publish step says "already published; preserving its immutable assets" | Correct behaviour: numbered bytes never change |
 
 The Firebase client config is a write-only secret. Its source of truth is the
-Firebase console for project `findback-mobile-app`, Android app
+Firebase console for project `norfold-mobile-app`, Android app
 `com.norfold.app`. It cannot be read back from GitHub, only replaced.

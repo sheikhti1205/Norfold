@@ -12,16 +12,16 @@ insert into public.chat_message_audience(message_id,user_id) values
  ('delivery-message','00000000-0000-4000-9842-000000000001'),('delivery-message','00000000-0000-4000-9842-000000000002');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9842-000000000001',true);
-select public.findback_register_chat_device('00000000-0000-4000-9842-000000000011','web');
-select public.findback_register_chat_device('00000000-0000-4000-9842-000000000012','web');
+select public.norfold_register_chat_device('00000000-0000-4000-9842-000000000011','web');
+select public.norfold_register_chat_device('00000000-0000-4000-9842-000000000012','web');
 do $$ begin
  begin
-  perform public.findback_reserve_chat_media('00000000-0000-4000-9842-000000000001','delivery-message','00000000-0000-4000-9842-000000000101');
+  perform public.norfold_reserve_chat_media('00000000-0000-4000-9842-000000000001','delivery-message','00000000-0000-4000-9842-000000000101');
   raise exception 'REQUEST accepted media';
  exception when insufficient_privilege then null; end;
 end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9842-000000000002',true);
-select public.findback_register_chat_device('00000000-0000-4000-9842-000000000021','web');
+select public.norfold_register_chat_device('00000000-0000-4000-9842-000000000021','web');
 reset role;
 update public.chat_conversations set state='CONNECTED' where id='delivery-conv';
 update public.chat_messages set receipt_connection_epoch=(select receipt_connection_epoch from public.chat_conversations where id='delivery-conv') where id='delivery-message';
@@ -32,67 +32,67 @@ select id,'delivery-message','delivery-conv',clock_timestamp() from public.chat_
 select set_config('test.delivery.sequence',(select event_sequence::text from public.chat_messages where id='delivery-message'),true);
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9842-000000000001',true);
-select public.findback_reserve_chat_media('00000000-0000-4000-9842-000000000001','delivery-message','00000000-0000-4000-9842-000000000101');
+select public.norfold_reserve_chat_media('00000000-0000-4000-9842-000000000001','delivery-message','00000000-0000-4000-9842-000000000101');
 reset role;
 select set_config('test.delivery.key',(select object_key from public.chat_media_attachments where id='00000000-0000-4000-9842-000000000101'),true);
 select set_config('test.delivery.gen',(select generation from public.chat_media_attachments where id='00000000-0000-4000-9842-000000000101'),true);
 set local role service_role;
-select public.findback_commit_chat_media('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000101',current_setting('test.delivery.gen'),current_setting('test.delivery.key'),repeat('a',64),'image/jpeg',100,640,480);
+select public.norfold_commit_chat_media('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000101',current_setting('test.delivery.gen'),current_setting('test.delivery.key'),repeat('a',64),'image/jpeg',100,640,480);
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9842-000000000002',true);
 do $$ declare x jsonb; begin
- x:=public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000021');
+ x:=public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000021');
  if jsonb_array_length(x)<>1 or x->0->>'attachmentId'<>'00000000-0000-4000-9842-000000000101' then raise exception 'post-ACK delivery missing'; end if;
  if x::text ~* '(objectKey|bucket|generation)' then raise exception 'private metadata leaked'; end if;
- if x is distinct from public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000021') then raise exception 'fetch not idempotent'; end if;
+ if x is distinct from public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000021') then raise exception 'fetch not idempotent'; end if;
  begin
-  perform public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000011');
+  perform public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000011');
   raise exception 'cross-account fetch allowed';
   exception when insufficient_privilege then null; end;
  begin
-  perform public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000011');
+  perform public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000011');
   raise exception 'foreign device fetch allowed';
  exception when insufficient_privilege then null; end;
  begin
-  perform public.findback_ack_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000011','00000000-0000-4000-9842-000000000101');
+  perform public.norfold_ack_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000011','00000000-0000-4000-9842-000000000101');
   raise exception 'foreign account ACK allowed';
  exception when insufficient_privilege then null; end;
  begin
-  perform public.findback_ack_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000011','00000000-0000-4000-9842-000000000101');
+  perform public.norfold_ack_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000011','00000000-0000-4000-9842-000000000101');
   raise exception 'foreign device ACK allowed';
  exception when insufficient_privilege then null; end;
- perform public.findback_ack_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000021','00000000-0000-4000-9842-000000000101');
- perform public.findback_ack_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000021','00000000-0000-4000-9842-000000000101');
- if jsonb_array_length(public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000021'))<>0 then raise exception 'ACK reappeared'; end if;
+ perform public.norfold_ack_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000021','00000000-0000-4000-9842-000000000101');
+ perform public.norfold_ack_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000021','00000000-0000-4000-9842-000000000101');
+ if jsonb_array_length(public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000021'))<>0 then raise exception 'ACK reappeared'; end if;
 end $$;
-select public.findback_register_chat_device('00000000-0000-4000-9842-000000000021','web');
-select public.findback_register_chat_device('00000000-0000-4000-9842-000000000022','web');
+select public.norfold_register_chat_device('00000000-0000-4000-9842-000000000021','web');
+select public.norfold_register_chat_device('00000000-0000-4000-9842-000000000022','web');
 do $$ begin
- if jsonb_array_length(public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000021'))<>0 then raise exception 'reregistration resurrected ACK'; end if;
- if jsonb_array_length(public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022'))<>1 then raise exception 'late device did not catch up'; end if;
+ if jsonb_array_length(public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000021'))<>0 then raise exception 'reregistration resurrected ACK'; end if;
+ if jsonb_array_length(public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022'))<>1 then raise exception 'late device did not catch up'; end if;
 end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9842-000000000001',true);
-select public.findback_block_user('00000000-0000-4000-9842-000000000002');
+select public.norfold_block_user('00000000-0000-4000-9842-000000000002');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9842-000000000002',true);
 do $$ begin
- if jsonb_array_length(public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022'))<>0 then raise exception 'block did not suppress'; end if;
+ if jsonb_array_length(public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022'))<>0 then raise exception 'block did not suppress'; end if;
  begin
-  perform public.findback_ack_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022','00000000-0000-4000-9842-000000000101');
+  perform public.norfold_ack_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022','00000000-0000-4000-9842-000000000101');
   raise exception 'blocked ACK allowed';
  exception when insufficient_privilege then null; end;
 end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9842-000000000001',true);
-select public.findback_unblock_user('00000000-0000-4000-9842-000000000002');
+select public.norfold_unblock_user('00000000-0000-4000-9842-000000000002');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9842-000000000002',true);
 do $$ begin
- if jsonb_array_length(public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022'))<>1 then raise exception 'unblock erased history'; end if;
+ if jsonb_array_length(public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022'))<>1 then raise exception 'unblock erased history'; end if;
 end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9842-000000000001',true);
-select set_config('test.delivery.clear',public.findback_chat_exchange('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012','CLEAR_FOR_ME',jsonb_build_object('conversationId','delivery-conv','throughSequence',current_setting('test.delivery.sequence')::bigint))#>>'{}',true);
+select set_config('test.delivery.clear',public.norfold_chat_exchange('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012','CLEAR_FOR_ME',jsonb_build_object('conversationId','delivery-conv','throughSequence',current_setting('test.delivery.sequence')::bigint))#>>'{}',true);
 do $$ begin
- if public.findback_chat_exchange('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012','CLEAR_FOR_ME',jsonb_build_object('conversationId','delivery-conv','throughSequence',current_setting('test.delivery.sequence')::bigint))#>>'{}' <> current_setting('test.delivery.clear') then raise exception 'clear retry not idempotent'; end if;
- if jsonb_array_length(public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012'))<>0 then raise exception 'clear did not suppress'; end if;
+ if public.norfold_chat_exchange('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012','CLEAR_FOR_ME',jsonb_build_object('conversationId','delivery-conv','throughSequence',current_setting('test.delivery.sequence')::bigint))#>>'{}' <> current_setting('test.delivery.clear') then raise exception 'clear retry not idempotent'; end if;
+ if jsonb_array_length(public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012'))<>0 then raise exception 'clear did not suppress'; end if;
 end $$;
 reset role;
 do $$ begin
@@ -103,13 +103,13 @@ end $$;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9842-000000000002',true);
 do $$ begin
- if jsonb_array_length(public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022'))<>1 then raise exception 'peer clear suppressed recipient'; end if;
+ if jsonb_array_length(public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022'))<>1 then raise exception 'peer clear suppressed recipient'; end if;
 end $$;
-select public.findback_chat_exchange('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022','DELETE_FOR_ME','{"conversationId":"delivery-conv","messageId":"delivery-message"}'::jsonb);
+select public.norfold_chat_exchange('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022','DELETE_FOR_ME','{"conversationId":"delivery-conv","messageId":"delivery-message"}'::jsonb);
 do $$ begin
- if jsonb_array_length(public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022'))<>0 then raise exception 'delete did not suppress'; end if;
+ if jsonb_array_length(public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022'))<>0 then raise exception 'delete did not suppress'; end if;
  begin
-  perform public.findback_ack_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022','00000000-0000-4000-9842-000000000101');
+  perform public.norfold_ack_chat_media_delivery('00000000-0000-4000-9842-000000000002','00000000-0000-4000-9842-000000000022','00000000-0000-4000-9842-000000000101');
   raise exception 'suppressed ACK allowed';
  exception when insufficient_privilege then null; end;
 end $$;
@@ -118,34 +118,34 @@ delete from public.chat_state_events where id=current_setting('test.delivery.cle
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9842-000000000001',true);
 do $$ begin
- if jsonb_array_length(public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012'))<>1 then raise exception 'author device missing'; end if;
+ if jsonb_array_length(public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012'))<>1 then raise exception 'author device missing'; end if;
 end $$;
 reset role;
 update public.chat_media_attachments set expires_at=clock_timestamp()-interval '1 second' where id='00000000-0000-4000-9842-000000000101';
 set local role authenticated;
 do $$ begin
- if jsonb_array_length(public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012'))<>0 then raise exception 'expired delivery visible'; end if;
+ if jsonb_array_length(public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012'))<>0 then raise exception 'expired delivery visible'; end if;
  begin
-  perform public.findback_ack_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012','00000000-0000-4000-9842-000000000101');
+  perform public.norfold_ack_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012','00000000-0000-4000-9842-000000000101');
   raise exception 'expired ACK allowed';
  exception when insufficient_privilege then null; end;
 end $$;
 reset role;
 update public.chat_media_attachments set expires_at=clock_timestamp()+interval '1 day' where id='00000000-0000-4000-9842-000000000101';
 set local role authenticated;
-select public.findback_unsend_chat_message('delivery-message');
+select public.norfold_unsend_chat_message('delivery-message');
 do $$ begin
- if jsonb_array_length(public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012'))<>0 then raise exception 'unsend did not suppress'; end if;
+ if jsonb_array_length(public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000012'))<>0 then raise exception 'unsend did not suppress'; end if;
 end $$;
 reset role;
 set local role anon;
 do $$ begin
  begin
-  perform public.findback_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000011');
+  perform public.norfold_fetch_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000011');
   raise exception 'anonymous fetch allowed';
  exception when insufficient_privilege then null; end;
  begin
-  perform public.findback_ack_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000011','00000000-0000-4000-9842-000000000101');
+  perform public.norfold_ack_chat_media_delivery('00000000-0000-4000-9842-000000000001','00000000-0000-4000-9842-000000000011','00000000-0000-4000-9842-000000000101');
   raise exception 'anonymous ACK allowed';
  exception when insufficient_privilege then null; end;
 end $$;

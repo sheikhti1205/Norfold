@@ -12,8 +12,8 @@
  * (MC D18), so there is no client path that reads a direction. The two
  * surfaces this service uses are:
  *
- *   findback_my_blocks()            the caller's OWN outgoing blocks;
- *   findback_is_blocked_with_me(u)  one direction-free bit about a named user,
+ *   norfold_my_blocks()            the caller's OWN outgoing blocks;
+ *   norfold_is_blocked_with_me(u)  one direction-free bit about a named user,
  *                                   computed only from rows the caller is a
  *                                   party to.
  *
@@ -64,7 +64,7 @@ function requireUserId(userId: string): string {
 
 /** The caller's own outgoing blocks (Settings → Privacy → Blocked users). */
 export async function listMyBlocks(): Promise<BlockedUser[]> {
-  const { data, error } = await getSupabase().rpc("findback_my_blocks", {});
+  const { data, error } = await getSupabase().rpc("norfold_my_blocks", {});
   if (error) throw blockError(error.message, error.code);
   return ((data ?? []) as Record<string, unknown>[])
     .map((row) => ({
@@ -82,7 +82,7 @@ export async function listMyBlocks(): Promise<BlockedUser[]> {
  */
 export async function blockUser(userId: string): Promise<void> {
   const target = requireUserId(userId);
-  const { error } = await getSupabase().rpc("findback_block_user", { p_user_id: target });
+  const { error } = await getSupabase().rpc("norfold_block_user", { p_user_id: target });
   if (error) throw blockError(error.message, error.code);
 }
 
@@ -96,7 +96,7 @@ export async function blockUser(userId: string): Promise<void> {
  */
 export async function unblockUser(userId: string): Promise<{ stillHidden: boolean }> {
   const target = requireUserId(userId);
-  const { data, error } = await getSupabase().rpc("findback_unblock_user", { p_user_id: target });
+  const { data, error } = await getSupabase().rpc("norfold_unblock_user", { p_user_id: target });
   if (error) throw blockError(error.message, error.code);
   return { stillHidden: data === true };
 }
@@ -110,7 +110,7 @@ export async function unblockUser(userId: string): Promise<{ stillHidden: boolea
  */
 export async function isBlockedWithMe(userId: string): Promise<boolean> {
   const target = requireUserId(userId);
-  const { data, error } = await getSupabase().rpc("findback_is_blocked_with_me", { p_other: target });
+  const { data, error } = await getSupabase().rpc("norfold_is_blocked_with_me", { p_other: target });
   if (error) throw blockError(error.message, error.code);
   return data === true;
 }

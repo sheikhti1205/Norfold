@@ -56,7 +56,7 @@
 --      carry RLS with no policy (D36);
 --   2. the audit log is append-only — no UPDATE, no DELETE, no write grant
 --      (D37);
---   3. findback_has_role and findback_can are definer, stable, granted to
+--   3. norfold_has_role and norfold_can are definer, stable, granted to
 --      authenticated and revoked from anon (D35, A2.2);
 --   4. an ordinary authenticated caller is refused with 42501 by every
 --      privileged RPC, and an ANONYMOUS caller is refused with 42501 by
@@ -121,9 +121,9 @@ where 10 = (
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
     and p.proname in (
-      'findback_has_role','findback_can','findback_my_role','findback_bootstrap_admin',
-      'findback_role_grant','findback_role_set_capabilities','findback_role_revoke',
-      'findback_role_assignments','findback_role_invitations','findback_audit_log'
+      'norfold_has_role','norfold_can','norfold_my_role','norfold_bootstrap_admin',
+      'norfold_role_grant','norfold_role_set_capabilities','norfold_role_revoke',
+      'norfold_role_assignments','norfold_role_invitations','norfold_audit_log'
     )
     and p.prosecdef
     and p.provolatile in ('s','v')
@@ -135,9 +135,9 @@ and not exists (
   where g.routine_schema = 'public'
     and g.grantee in ('anon','PUBLIC')
     and p.proname in (
-      'findback_has_role','findback_can','findback_my_role','findback_bootstrap_admin',
-      'findback_role_grant','findback_role_set_capabilities','findback_role_revoke',
-      'findback_role_assignments','findback_role_invitations','findback_audit_log'
+      'norfold_has_role','norfold_can','norfold_my_role','norfold_bootstrap_admin',
+      'norfold_role_grant','norfold_role_set_capabilities','norfold_role_revoke',
+      'norfold_role_assignments','norfold_role_invitations','norfold_audit_log'
     )
 );
 
@@ -183,13 +183,13 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001
 
 do $$
 begin
-  if public.findback_has_role('MODERATOR') is not false then
+  if public.norfold_has_role('MODERATOR') is not false then
     raise exception 'B1 FAILED: the reader holds the moderator role';
   end if;
-  if public.findback_has_role('ADMIN') is not false then
+  if public.norfold_has_role('ADMIN') is not false then
     raise exception 'B1 FAILED: the reader holds the admin role';
   end if;
-  if public.findback_can('reports_review') is not false then
+  if public.norfold_can('reports_review') is not false then
     raise exception 'B1 FAILED: the reader holds a capability';
   end if;
   raise notice 'B1 ok: the reader holds no role and no capability';
@@ -199,7 +199,7 @@ $$;
 -- B2. The reader is refused by every privileged RPC, each with 42501.
 do $$
 begin
-  perform public.findback_role_assignments();
+  perform public.norfold_role_assignments();
   raise exception 'B2a FAILED: the reader read the team list';
 exception
   when insufficient_privilege then
@@ -209,7 +209,7 @@ $$;
 
 do $$
 begin
-  perform public.findback_role_invitations();
+  perform public.norfold_role_invitations();
   raise exception 'B2b FAILED: the reader read the invitation list';
 exception
   when insufficient_privilege then
@@ -219,7 +219,7 @@ $$;
 
 do $$
 begin
-  perform public.findback_audit_log(10);
+  perform public.norfold_audit_log(10);
   raise exception 'B2c FAILED: the reader read the audit log';
 exception
   when insufficient_privilege then
@@ -229,7 +229,7 @@ $$;
 
 do $$
 begin
-  perform public.findback_role_grant('x@example.com', 'MODERATOR', array['reports_review']);
+  perform public.norfold_role_grant('x@example.com', 'MODERATOR', array['reports_review']);
   raise exception 'B2d FAILED: the reader granted a role';
 exception
   when insufficient_privilege then
@@ -239,7 +239,7 @@ $$;
 
 do $$
 begin
-  perform public.findback_role_set_capabilities('x@example.com', array['reports_review']);
+  perform public.norfold_role_set_capabilities('x@example.com', array['reports_review']);
   raise exception 'B2e FAILED: the reader changed a capability set';
 exception
   when insufficient_privilege then
@@ -249,7 +249,7 @@ $$;
 
 do $$
 begin
-  perform public.findback_role_revoke('x@example.com');
+  perform public.norfold_role_revoke('x@example.com');
   raise exception 'B2f FAILED: the reader revoked a role';
 exception
   when insufficient_privilege then
@@ -262,19 +262,19 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000002
 
 do $$
 begin
-  if public.findback_has_role('MODERATOR') is not true then
+  if public.norfold_has_role('MODERATOR') is not true then
     raise exception 'B3 FAILED: the moderator does not hold the role';
   end if;
-  if public.findback_can('reports_review') is not true then
+  if public.norfold_can('reports_review') is not true then
     raise exception 'B3 FAILED: the moderator lost reports_review';
   end if;
-  if public.findback_can('content_hide') is not true then
+  if public.norfold_can('content_hide') is not true then
     raise exception 'B3 FAILED: the moderator lost content_hide';
   end if;
-  if public.findback_can('members_suspend') is not false then
+  if public.norfold_can('members_suspend') is not false then
     raise exception 'B3 FAILED: the moderator holds a capability it was not given';
   end if;
-  if public.findback_can('roles_manage') is not false then
+  if public.norfold_can('roles_manage') is not false then
     raise exception 'B3 FAILED: the moderator holds an admin-only capability';
   end if;
   raise notice 'B3 ok: the moderator holds exactly the two invited capabilities';
@@ -284,7 +284,7 @@ $$;
 -- B4. The moderator is refused an action outside the capability set.
 do $$
 begin
-  perform public.findback_role_grant('x@example.com', 'MODERATOR', array['reports_review']);
+  perform public.norfold_role_grant('x@example.com', 'MODERATOR', array['reports_review']);
   raise exception 'B4a FAILED: the moderator granted a role';
 exception
   when insufficient_privilege then
@@ -294,7 +294,7 @@ $$;
 
 do $$
 begin
-  perform public.findback_audit_log(10);
+  perform public.norfold_audit_log(10);
   raise exception 'B4b FAILED: the moderator read the audit log';
 exception
   when insufficient_privilege then
@@ -307,16 +307,16 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000003
 
 do $$
 begin
-  if public.findback_has_role('ADMIN') is not true then
+  if public.norfold_has_role('ADMIN') is not true then
     raise exception 'B5 FAILED: the admin does not hold the role';
   end if;
-  if public.findback_can('roles_manage') is not true then
+  if public.norfold_can('roles_manage') is not true then
     raise exception 'B5 FAILED: the admin lost roles_manage';
   end if;
-  if public.findback_can('data_export') is not true then
+  if public.norfold_can('data_export') is not true then
     raise exception 'B5 FAILED: the admin lost data_export';
   end if;
-  if public.findback_can('reports_review') is not true then
+  if public.norfold_can('reports_review') is not true then
     raise exception 'B5 FAILED: the admin lost a moderator capability';
   end if;
   raise notice 'B5 ok: the admin holds every capability';
@@ -335,18 +335,18 @@ declare
   v_log  integer;
   v_newest text;
 begin
-  perform public.findback_role_grant('b6-audit@example.invalid', 'MODERATOR', array['reports_review']);
+  perform public.norfold_role_grant('b6-audit@example.invalid', 'MODERATOR', array['reports_review']);
 
-  select count(*) into v_team from public.findback_role_assignments();
+  select count(*) into v_team from public.norfold_role_assignments();
   if v_team < 2 then
     raise exception 'B6 FAILED: the admin read only % team rows', v_team;
   end if;
 
-  select count(*) into v_log from public.findback_audit_log(50);
+  select count(*) into v_log from public.norfold_audit_log(50);
   if v_log < 1 then
     raise exception 'B6 FAILED: the mutation wrote no readable audit row';
   end if;
-  select l.action into v_newest from public.findback_audit_log(50) l limit 1;
+  select l.action into v_newest from public.norfold_audit_log(50) l limit 1;
   if v_newest <> 'ROLE_INVITED' then
     raise exception 'B6 FAILED: the newest audit row is %, not the invitation just written', v_newest;
   end if;
@@ -358,7 +358,7 @@ $$;
 -- explicit acceptance must refuse the last-admin demotion atomically.
 do $$
 begin
-  perform public.findback_role_revoke('admin_one@example.com');
+  perform public.norfold_role_revoke('admin_one@example.com');
   raise exception 'B7a FAILED: the last admin was revoked';
 exception
   when insufficient_privilege then
@@ -371,13 +371,13 @@ insert into auth.users(id,email,email_confirmed_at)
 values('00000000-0000-0000-0000-000000000003','admin_one@example.com',now());
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000003', true);
-select public.findback_role_grant('admin_one@example.com', 'MODERATOR', array['reports_review']);
+select public.norfold_role_grant('admin_one@example.com', 'MODERATOR', array['reports_review']);
 do $$
 begin
-  if not public.findback_has_role('ADMIN') or public.findback_my_role_offer()->>'role' is distinct from 'MODERATOR' then
+  if not public.norfold_has_role('ADMIN') or public.norfold_my_role_offer()->>'role' is distinct from 'MODERATOR' then
     raise exception 'B7b FAILED: proposal changed authority or was not discoverable';
   end if;
-  perform public.findback_accept_role_offer(public.findback_my_role_offer()->>'token');
+  perform public.norfold_accept_role_offer(public.norfold_my_role_offer()->>'token');
   raise exception 'B7b FAILED: the last admin was demoted';
 exception
   when insufficient_privilege then
@@ -385,7 +385,7 @@ exception
 end;
 $$;
 do $$begin
-  if not public.findback_has_role('ADMIN') or public.findback_my_role_offer()->>'role' is distinct from 'MODERATOR' then
+  if not public.norfold_has_role('ADMIN') or public.norfold_my_role_offer()->>'role' is distinct from 'MODERATOR' then
     raise exception 'B7b FAILED: refused acceptance consumed offer or authority';
   end if;
 end$$;
@@ -395,7 +395,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001
 
 do $$
 begin
-  perform public.findback_bootstrap_admin();
+  perform public.norfold_bootstrap_admin();
   raise exception 'B8 FAILED: an address outside the allowlist claimed the admin role';
 exception
   when insufficient_privilege then
@@ -443,7 +443,7 @@ do $$begin
 end$$;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',true);
-select public.findback_accept_role_offer(public.findback_my_role_offer()->>'token');
+select public.norfold_accept_role_offer(public.norfold_my_role_offer()->>'token');
 reset role;
 select set_config('request.jwt.claim.sub','',true);
 
@@ -533,7 +533,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000003
 
 do $$
 begin
-  perform public.findback_role_revoke('mod_one@example.com');
+  perform public.norfold_role_revoke('mod_one@example.com');
   raise notice 'B11 setup: the moderator role was revoked';
 end;
 $$;
@@ -542,16 +542,16 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000002
 
 do $$
 begin
-  if public.findback_can('reports_review') is not false then
+  if public.norfold_can('reports_review') is not false then
     raise exception 'B11 FAILED: the revoked moderator still holds reports_review';
   end if;
-  if public.findback_has_role('MODERATOR') is not false then
+  if public.norfold_has_role('MODERATOR') is not false then
     raise exception 'B11 FAILED: the revoked moderator still holds the role';
   end if;
-  if (public.findback_my_role() ->> 'role') is not null then
+  if (public.norfold_my_role() ->> 'role') is not null then
     raise exception 'B11 FAILED: the revoked moderator is still reported as staff';
   end if;
-  if jsonb_array_length(public.findback_my_role() -> 'capabilities') <> 0 then
+  if jsonb_array_length(public.norfold_my_role() -> 'capabilities') <> 0 then
     raise exception 'B11 FAILED: the revoked moderator is still reported with capabilities';
   end if;
   raise notice 'B11 ok: the revoked account lost its role and its capabilities';
@@ -565,7 +565,7 @@ set local role anon;
 
 do $$
 begin
-  perform public.findback_role_assignments();
+  perform public.norfold_role_assignments();
   raise exception 'B12a FAILED: anon read the team list';
 exception
   when insufficient_privilege then
@@ -575,7 +575,7 @@ $$;
 
 do $$
 begin
-  perform public.findback_role_invitations();
+  perform public.norfold_role_invitations();
   raise exception 'B12b FAILED: anon read the invitation list';
 exception
   when insufficient_privilege then
@@ -585,7 +585,7 @@ $$;
 
 do $$
 begin
-  perform public.findback_audit_log(10);
+  perform public.norfold_audit_log(10);
   raise exception 'B12c FAILED: anon read the audit log';
 exception
   when insufficient_privilege then
@@ -595,7 +595,7 @@ $$;
 
 do $$
 begin
-  perform public.findback_role_grant('x@example.com', 'MODERATOR', array['reports_review']);
+  perform public.norfold_role_grant('x@example.com', 'MODERATOR', array['reports_review']);
   raise exception 'B12d FAILED: anon granted a role';
 exception
   when insufficient_privilege then
@@ -605,7 +605,7 @@ $$;
 
 do $$
 begin
-  perform public.findback_role_set_capabilities('x@example.com', array['reports_review']);
+  perform public.norfold_role_set_capabilities('x@example.com', array['reports_review']);
   raise exception 'B12e FAILED: anon changed a capability set';
 exception
   when insufficient_privilege then
@@ -615,7 +615,7 @@ $$;
 
 do $$
 begin
-  perform public.findback_role_revoke('x@example.com');
+  perform public.norfold_role_revoke('x@example.com');
   raise exception 'B12f FAILED: anon revoked a role';
 exception
   when insufficient_privilege then
@@ -625,7 +625,7 @@ $$;
 
 do $$
 begin
-  perform public.findback_bootstrap_admin();
+  perform public.norfold_bootstrap_admin();
   raise exception 'B12g FAILED: anon claimed the admin role';
 exception
   when insufficient_privilege then

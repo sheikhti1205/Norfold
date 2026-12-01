@@ -58,7 +58,7 @@ async function withPlatform(platform: "web" | "android",
  */
 function dropWatermarks(factory: IDBFactory): Promise<void> {
   return new Promise((resolve, reject) => {
-    const request = factory.open(`findback-human-history-v1:${scope.accountId}:${scope.deviceId}`);
+    const request = factory.open(`norfold-human-history-v1:${scope.accountId}:${scope.deviceId}`);
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const db = request.result, tx = db.transaction("conversations", "readwrite");

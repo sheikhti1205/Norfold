@@ -84,8 +84,8 @@ describe("real monitoring init", () => {
 
   it("does not mistake a request URL and a separate release field for URL credentials", async () => {
     const { sanitizeSentryEvent } = await import("./sentry");
-    expect(sanitizeSentryEvent({ request: { url: "http://127.0.0.1:4197/" }, release: "findback-mobile@0.11.0-beta.2+ffbbd4f73a7b" })).toMatchObject({
-      request: { url: "http://127.0.0.1:4197/" }, release: "findback-mobile@0.11.0-beta.2+ffbbd4f73a7b",
+    expect(sanitizeSentryEvent({ request: { url: "http://127.0.0.1:4197/" }, release: "norfold-mobile@0.11.0-beta.2+ffbbd4f73a7b" })).toMatchObject({
+      request: { url: "http://127.0.0.1:4197/" }, release: "norfold-mobile@0.11.0-beta.2+ffbbd4f73a7b",
     });
     expect(sanitizeSentryEvent({ unexpected: "https://user:pass@host.example/" })).toBeNull();
     expect(sanitizeSentryEvent({ unexpected: "https://host.example/?private=value" })).toBeNull();

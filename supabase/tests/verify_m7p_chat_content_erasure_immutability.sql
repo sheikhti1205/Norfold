@@ -11,8 +11,8 @@ grant execute on function pg_temp.fixture_claim(text,text) to authenticated;
 -- Current-client admission; canonical immutable-payload checks are unchanged.
 create function pg_temp.ready_send(p_account text,p_device text,p_action text,p_args jsonb)
 returns jsonb language plpgsql as $$ begin
- return public.findback_chat_exchange(p_account,p_device,p_action,p_args||jsonb_build_object('expectedHead',
-  public.findback_chat_exchange(p_account,p_device,'HEAD',jsonb_build_object('conversationId',p_args->>'conversationId'))));
+ return public.norfold_chat_exchange(p_account,p_device,p_action,p_args||jsonb_build_object('expectedHead',
+  public.norfold_chat_exchange(p_account,p_device,'HEAD',jsonb_build_object('conversationId',p_args->>'conversationId'))));
 end $$;
 grant execute on function pg_temp.ready_send(text,text,text,jsonb) to authenticated;
 insert into public.users(id,username,email,phone,created_at,updated_at) values
@@ -27,8 +27,8 @@ insert into auth.sessions(id,user_id) values
 do $$ declare s record; c jsonb; begin
  for s in select id,user_id from auth.sessions where id::text like '00000000-0000-4000-9900-%' loop
   perform pg_temp.fixture_claim(s.user_id::text,s.id::text);
-  c:=public.findback_device_enrollment_challenge(s.id::text,'04'||repeat('ab',64),'Erasure fixture','web');
-  perform public.findback_device_enrollment_commit(s.user_id::text,s.id,(c->>'challengeId')::uuid);
+  c:=public.norfold_device_enrollment_challenge(s.id::text,'04'||repeat('ab',64),'Erasure fixture','web');
+  perform public.norfold_device_enrollment_commit(s.user_id::text,s.id,(c->>'challengeId')::uuid);
  end loop;
 end $$;
 insert into public.item_posts(id,user_id,type,title,description,category,status,event_date,latitude,longitude,
@@ -38,17 +38,17 @@ values('00000000-0000-4000-9900-000000000101','00000000-0000-4000-9900-000000000
  '2026-10-30T00:00:00Z','2026-10-30T00:00:00Z');
 
 create function pg_temp.era_view(p_device text) returns jsonb language sql as $$
- select value from jsonb_array_elements(public.findback_chat_exchange(auth.uid()::text,p_device,'VIEWS','{}')) value
+ select value from jsonb_array_elements(public.norfold_chat_exchange(auth.uid()::text,p_device,'VIEWS','{}')) value
  where value->>'conversationId'=current_setting('era.conversation')
 $$;
 grant execute on function pg_temp.era_view(text) to authenticated;
 
 set local role authenticated;
 select pg_temp.fixture_claim('00000000-0000-4000-9900-000000000002','00000000-0000-4000-9900-000000000021');
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9900-000000000021','REGISTER','{"platform":"android"}');
+select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9900-000000000021','REGISTER','{"platform":"android"}');
 select pg_temp.fixture_claim('00000000-0000-4000-9900-000000000001','00000000-0000-4000-9900-000000000011');
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9900-000000000011','REGISTER','{"platform":"web"}');
-select set_config('era.conversation',public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9900-000000000011',
+select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9900-000000000011','REGISTER','{"platform":"web"}');
+select set_config('era.conversation',public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9900-000000000011',
  'CREATE','{"otherId":"00000000-0000-4000-9900-000000000002"}')#>>'{}',true);
 select pg_temp.ready_send(auth.uid()::text,'00000000-0000-4000-9900-000000000011','SEND',jsonb_build_object(
  'conversationId',current_setting('era.conversation'),'recipientId','00000000-0000-4000-9900-000000000002',
@@ -58,7 +58,7 @@ select pg_temp.ready_send(auth.uid()::text,'00000000-0000-4000-9900-000000000011
 
 -- Connect, then share one explicit static location.
 select pg_temp.fixture_claim('00000000-0000-4000-9900-000000000002','00000000-0000-4000-9900-000000000021');
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9900-000000000021','ACCEPT',jsonb_build_object(
+select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9900-000000000021','ACCEPT',jsonb_build_object(
  'conversationId',current_setting('era.conversation'),'expectedEpoch',pg_temp.era_view('00000000-0000-4000-9900-000000000021')->>'epoch'));
 select pg_temp.fixture_claim('00000000-0000-4000-9900-000000000001','00000000-0000-4000-9900-000000000011');
 select pg_temp.ready_send(auth.uid()::text,'00000000-0000-4000-9900-000000000011','SEND',jsonb_build_object(
@@ -74,7 +74,7 @@ reset role;
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 select pg_temp.fixture_claim('00000000-0000-4000-9900-000000000001','00000000-0000-4000-9900-000000000011');
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9900-000000000011','UNSEND',jsonb_build_object(
+select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9900-000000000011','UNSEND',jsonb_build_object(
  'conversationId',current_setting('era.conversation'),'messageId','00000000-0000-4000-9900-000000000202'));
 reset role;
 do $$ declare m public.chat_messages%rowtype; begin
@@ -99,7 +99,7 @@ select pg_temp.ready_send(auth.uid()::text,'00000000-0000-4000-9900-000000000011
 reset role;
 update public.chat_mailbox set expires_at=clock_timestamp()-interval '1 minute'
  where message_id='00000000-0000-4000-9900-000000000203';
-select public.findback_cleanup_chat_mailbox();
+select public.norfold_cleanup_chat_mailbox();
 do $$ declare m public.chat_messages%rowtype; begin
  select * into m from public.chat_messages where id='00000000-0000-4000-9900-000000000203';
  assert m.location_lat is null and m.location_lng is null and m.location_accuracy_m is null,
@@ -239,7 +239,7 @@ reset role;
 -- columns remain. Require the identity-conflict error, not merely invalid shape.
 update public.chat_mailbox set expires_at=clock_timestamp()-interval '1 minute'
  where message_id in('00000000-0000-4000-9900-000000000206','00000000-0000-4000-9900-000000000207');
-select public.findback_cleanup_chat_mailbox();
+select public.norfold_cleanup_chat_mailbox();
 create function pg_temp.era_expect_conflict(p_id text,p_body text,p_type text,p_extra jsonb)
  returns boolean language plpgsql as $$ declare message text; begin
  perform pg_temp.ready_send(auth.uid()::text,'00000000-0000-4000-9900-000000000011','SEND',
@@ -277,7 +277,7 @@ reset role;
 -- in durable local history. Only bounded report evidence is reintroduced.
 update public.chat_mailbox set acked_at=clock_timestamp()
  where message_id='00000000-0000-4000-9900-000000000204';
-select public.findback_cleanup_chat_mailbox();
+select public.norfold_cleanup_chat_mailbox();
 do $$ begin
  assert (select body='' and context_report_id is null from public.chat_messages
   where id='00000000-0000-4000-9900-000000000204'),'all-ACK clears context and body';
@@ -285,11 +285,11 @@ end $$;
 set local role authenticated;
 select pg_temp.fixture_claim('00000000-0000-4000-9900-000000000002','00000000-0000-4000-9900-000000000021');
 do $$ declare v_id text; begin
- v_id:=public.findback_submit_message_report(auth.uid()::text,
+ v_id:=public.norfold_submit_message_report(auth.uid()::text,
   '00000000-0000-4000-9900-000000000204','OTHER',null,'About the second report');
  assert v_id is not null,'a report-linked message can be reported';
  begin
-  perform public.findback_submit_message_report(auth.uid()::text,
+  perform public.norfold_submit_message_report(auth.uid()::text,
    '00000000-0000-4000-9900-000000000203','OTHER',null,'a body that was never delivered');
   raise exception 'a mismatched body was accepted as the report subject';
  exception when no_data_found then null; end;

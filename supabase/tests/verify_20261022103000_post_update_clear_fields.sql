@@ -43,7 +43,7 @@ where exists (
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
-    and p.proname = 'findback_update_post_client'
+    and p.proname = 'norfold_update_post_client'
     and p.pronargs = 11
     and p.proargnames[11] = 'p_clear_fields'
     -- oidvector is ZERO-based; proargnames is ONE-based.
@@ -54,13 +54,13 @@ where exists (
 -- EXPECT: 1 row.
 
 -- P2. The OLD ten-argument signature is gone: there is exactly ONE
---     `findback_update_post_client` in the schema.
+--     `norfold_update_post_client` in the schema.
 select 'P2 no leftover overload' as probe
 where (
   select count(*)
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_update_post_client'
+  where n.nspname = 'public' and p.proname = 'norfold_update_post_client'
 ) = 1;
 -- EXPECT: 1 row.
 
@@ -71,7 +71,7 @@ where exists (
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
-    and p.proname = 'findback_update_post_client'
+    and p.proname = 'norfold_update_post_client'
     and p.proargnames[1:10] = array[
       'p_post_id', 'p_type', 'p_title', 'p_description', 'p_category',
       'p_event_date', 'p_latitude', 'p_longitude', 'p_location_label',
@@ -88,7 +88,7 @@ where exists (
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
-    and p.proname = 'findback_update_post_client'
+    and p.proname = 'norfold_update_post_client'
     and not p.prosecdef
     and p.proconfig @> array['search_path=public, pg_temp']::text[]
     and p.prorettype = 'boolean'::regtype
@@ -102,7 +102,7 @@ where exists (
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
-    and p.proname = 'findback_update_post_client'
+    and p.proname = 'norfold_update_post_client'
     and has_function_privilege('authenticated', p.oid, 'EXECUTE')
     and not has_function_privilege('anon', p.oid, 'EXECUTE')
     and not exists (
@@ -120,11 +120,11 @@ where exists (
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
-    and p.proname = 'findback_update_post_client'
+    and p.proname = 'norfold_update_post_client'
     and position('Unknown field to clear' in pg_get_functiondef(p.oid)) > 0
     and position('is required on every report and cannot be cleared' in pg_get_functiondef(p.oid)) > 0
     and position('user_id = v_uid' in pg_get_functiondef(p.oid)) > 0
-    and position('findback_validate_post_fields' in pg_get_functiondef(p.oid)) > 0
+    and position('norfold_validate_post_fields' in pg_get_functiondef(p.oid)) > 0
 );
 -- EXPECT: 1 row.
 
@@ -134,49 +134,49 @@ where exists (
 --    location label 'Old place' and coordinates (1.5, 2.5).
 -- ---------------------------------------------------------------------------
 
--- (a) AS A: findback_update_post_client(P_A, p_title => 'A new title')
+-- (a) AS A: norfold_update_post_client(P_A, p_title => 'A new title')
 --     changes the title and leaves everything else exactly as it was.
 -- EXPECT: true; title = 'A new title'; location_label and coordinates
 -- unchanged. This is the EXISTING CALLER contract — it must not change.
 
--- (b) AS A: findback_update_post_client(P_A, p_clear_fields => NULL)
+-- (b) AS A: norfold_update_post_client(P_A, p_clear_fields => NULL)
 --     changes nothing at all.
 -- EXPECT: true; every stored column identical to the state before the call.
 
--- (c) AS A: findback_update_post_client(P_A, p_clear_fields =>
+-- (c) AS A: norfold_update_post_client(P_A, p_clear_fields =>
 --     array['location_label']) empties the label and KEEPS the coordinates.
 -- EXPECT: true; location_label IS NULL; latitude/longitude unchanged.
 
--- (d) AS A: findback_update_post_client(P_A, p_clear_fields =>
+-- (d) AS A: norfold_update_post_client(P_A, p_clear_fields =>
 --     array['latitude']) empties BOTH coordinates (they are one field).
 -- EXPECT: true; latitude IS NULL AND longitude IS NULL; location_label
 -- unchanged (still NULL from probe (c) if it was not re-set).
 
--- (e) AS A: findback_update_post_client(P_A, p_clear_fields =>
+-- (e) AS A: norfold_update_post_client(P_A, p_clear_fields =>
 --     array['category']) is REFUSED.
 -- EXPECT: SQLSTATE 22023 with the message naming the field; no column of
 -- the row changed.
 
--- (f) AS A: findback_update_post_client(P_A, p_clear_fields =>
+-- (f) AS A: norfold_update_post_client(P_A, p_clear_fields =>
 --     array['nonsense']) is REFUSED.
 -- EXPECT: SQLSTATE 22023; no column of the row changed.
 
--- (g) AS A: findback_update_post_client(P_A, p_clear_fields =>
+-- (g) AS A: norfold_update_post_client(P_A, p_clear_fields =>
 --     array['latitude'], p_latitude => 3.5) is REFUSED (the coordinates may
 --     be cleared or set, never both in one call).
 -- EXPECT: SQLSTATE 22023; no column of the row changed.
 
--- (h) AS A: findback_update_post_client(P_A, p_location_label => 'New place',
+-- (h) AS A: norfold_update_post_client(P_A, p_location_label => 'New place',
 --     p_clear_fields => array['location_label']) keeps 'New place' — an
 --     explicit value beats a clear request for the same field.
 -- EXPECT: true; location_label = 'New place'.
 
--- (i) AS A: findback_update_post_client(P_A, p_title => 'x') is REFUSED by
+-- (i) AS A: norfold_update_post_client(P_A, p_title => 'x') is REFUSED by
 --     the shared validator (a title needs 3-120 characters), and the stored
 --     title is unchanged.
 -- EXPECT: SQLSTATE 22023.
 
--- (j) AS B (a different account): findback_update_post_client(P_A, ...)
+-- (j) AS B (a different account): norfold_update_post_client(P_A, ...)
 --     is REFUSED — a report that is not the caller's cannot be edited.
 -- EXPECT: SQLSTATE 42501; P_A is unchanged.
 
@@ -209,7 +209,7 @@ select p.proname,
        p.proconfig as function_settings
 from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
-where n.nspname = 'public' and p.proname = 'findback_update_post_client';
+where n.nspname = 'public' and p.proname = 'norfold_update_post_client';
 -- EXPECT: exactly one row; the identity arguments end with
 -- `p_clear_fields text[]`; returns boolean; security_definer = false;
 -- function_settings contains {search_path=public, pg_temp}.
@@ -219,7 +219,7 @@ select p.proargnames, p.proargtypes, p.pronargdefaults,
        pg_get_function_arguments(p.oid) as arguments_with_defaults
 from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
-where n.nspname = 'public' and p.proname = 'findback_update_post_client';
+where n.nspname = 'public' and p.proname = 'norfold_update_post_client';
 -- EXPECT: eleven names ending in p_clear_fields; the eleventh default is
 -- NULL (a null array clears nothing).
 
@@ -227,7 +227,7 @@ where n.nspname = 'public' and p.proname = 'findback_update_post_client';
 select routine_name, grantee, privilege_type
 from information_schema.routine_privileges
 where specific_schema = 'public'
-  and routine_name = 'findback_update_post_client'
+  and routine_name = 'norfold_update_post_client'
 order by grantee, privilege_type;
 -- EXPECT: authenticated has EXECUTE; the function owner may also appear.
 -- No row for anon and no row for PUBLIC.
@@ -236,11 +236,11 @@ order by grantee, privilege_type;
 select pg_get_functiondef(p.oid) as definition
 from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
-where n.nspname = 'public' and p.proname = 'findback_update_post_client';
+where n.nspname = 'public' and p.proname = 'norfold_update_post_client';
 -- EXPECT: the body refuses an unknown clear name, refuses a required field,
 -- refuses clearing and setting the coordinates together, keeps the
 -- ownership guard (`where id = p_post_id and user_id = v_uid`) and still
--- calls findback_validate_post_fields on the MERGED row — the values the row
+-- calls norfold_validate_post_fields on the MERGED row — the values the row
 -- will have after the clear request is honoured — and it does so BEFORE the
 -- update. It must NOT contain the old weaker form (a validation of the
 -- incoming arguments only, guarded by `if p_type is not null`).

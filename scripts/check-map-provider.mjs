@@ -229,7 +229,7 @@ export function checkMapLibrePin(read = readFileSync) {
   if (!buildGradle.includes('buildConfigField "String", "MAP_STYLE_URL"')) {
     errors.push("MAP_STYLE_URL BuildConfig wiring missing in app/build.gradle");
   }
-  const styleDefault = /FINDBACK_MAP_STYLE_URL"\) \?: "(https:\/\/[^"]+)"/.exec(buildGradle)?.[1];
+  const styleDefault = /NORFOLD_MAP_STYLE_URL"\) \?: "(https:\/\/[^"]+)"/.exec(buildGradle)?.[1];
   if (!styleDefault) {
     errors.push("MAP_STYLE_URL must carry an https default style URL");
   }

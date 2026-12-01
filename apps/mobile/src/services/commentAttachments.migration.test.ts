@@ -15,11 +15,11 @@ const REPORT_BUCKET_SQL = migration("20260914062145_create_findback_images_bucke
 describe("comment media bucket migration (FBX-013)", () => {
   it("creates a dedicated public bucket sized exactly to the client pre-upload cap", () => {
     const text = COMMENT_MEDIA_BUCKET_SQL;
-    expect(text).toMatch(/findback-comment-media/);
-    expect(COMMENT_MEDIA_BUCKET).toBe("findback-comment-media");
+    expect(text).toMatch(/norfold-comment-media/);
+    expect(COMMENT_MEDIA_BUCKET).toBe("norfold-comment-media");
     // id, name, public=true in that order — the bucket must be public so
     // comment bodies can render these URLs for every viewer.
-    expect(text).toMatch(/'findback-comment-media',\s*'findback-comment-media',\s*true,/);
+    expect(text).toMatch(/'norfold-comment-media',\s*'norfold-comment-media',\s*true,/);
     expect(text).toMatch(new RegExp(String(COMMENT_ATTACH_MAX_BYTES)));
   });
 
@@ -32,16 +32,16 @@ describe("comment media bucket migration (FBX-013)", () => {
 
   it("adds owner-path Storage policies for the new bucket only", () => {
     const text = COMMENT_MEDIA_BUCKET_SQL;
-    expect(text).toMatch(/bucket_id = 'findback-comment-media'/);
+    expect(text).toMatch(/bucket_id = 'norfold-comment-media'/);
     expect(text).toMatch(/\(storage\.foldername\(name\)\)\[1\] = \(select auth\.uid\(\)\)::text/);
     for (const command of ["select", "insert", "delete"]) {
-      expect(text).toMatch(new RegExp(`findback_comment_media_${command}_own`, "i"));
+      expect(text).toMatch(new RegExp(`norfold_comment_media_${command}_own`, "i"));
     }
   });
 
   it("never touches the report image bucket (stays 8 MB, images only)", () => {
     // The bucket migration file must not alter the report bucket.
-    expect(COMMENT_MEDIA_BUCKET_SQL).not.toMatch(/findback-images/);
+    expect(COMMENT_MEDIA_BUCKET_SQL).not.toMatch(/norfold-images/);
     // And the original bucket DDL is byte-still the images-only 8 MB policy.
     const report = REPORT_BUCKET_SQL;
     expect(report).toMatch(/8388608/);

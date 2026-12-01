@@ -12,11 +12,11 @@ export type PushPermissionState = "granted" | "denied" | "prompt" | "unsupported
  * created before the first push so Android Settings shows them immediately.
  * The JS layer deliberately does not create channels.
  */
-export const FINDBACK_PUSH_CHANNEL_GROUP = "findback";
-export const FINDBACK_PUSH_CHANNELS = {
-  comments: "findback.comments.v1",
-  activity: "findback.activity.v1",
-  updates: "findback.updates.v1",
+export const NORFOLD_PUSH_CHANNEL_GROUP = "norfold";
+export const NORFOLD_PUSH_CHANNELS = {
+  comments: "norfold.comments.v1",
+  activity: "norfold.activity.v1",
+  updates: "norfold.updates.v1",
 } as const;
 
 /** Window event fired when a push arrives while the app is foregrounded. */

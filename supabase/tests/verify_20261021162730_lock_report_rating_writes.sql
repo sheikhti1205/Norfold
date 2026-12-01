@@ -12,7 +12,7 @@
 -- Expected results (hosted project, schema `public`):
 --   P1  policies on `ratings` → only `ratings_select_authenticated`
 --   P2  table privileges     → `authenticated` holds SELECT only
---   P3  function privileges  → `findback_rate_client` is NOT executable by
+--   P3  function privileges  → `norfold_rate_client` is NOT executable by
 --                              `authenticated`/`anon`/`public`; `service_role`
 --                              and `postgres` still are
 --   P4  the ratings rows are still there (nothing was deleted)
@@ -37,7 +37,7 @@ order by grantee, privilege_type;
 -- P3: the rating RPC is closed to clients.
 select routine_name, grantee, privilege_type
 from information_schema.routine_privileges
-where routine_schema = 'public' and routine_name = 'findback_rate_client'
+where routine_schema = 'public' and routine_name = 'norfold_rate_client'
 order by grantee;
 -- EXPECT: no `authenticated` and no `anon` row; `postgres` and `service_role`
 -- rows are present.

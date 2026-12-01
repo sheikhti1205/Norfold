@@ -130,7 +130,7 @@ function notificationErrorStatus(code: string | undefined): number {
 export async function fetchNotifications(
   options: { deleted?: boolean } = {},
 ): Promise<NotificationItem[]> {
-  const { data, error } = await getSupabase().rpc("findback_list_notifications_client", {
+  const { data, error } = await getSupabase().rpc("norfold_list_notifications_client", {
     p_deleted: options.deleted ?? false,
   });
   if (error) throw new ApiError(error.message, notificationErrorStatus(error.code));
@@ -139,7 +139,7 @@ export async function fetchNotifications(
 
 /** Count of unread notifications for the signed-in user. */
 export async function fetchUnreadCount(): Promise<number> {
-  const { data, error } = await getSupabase().rpc("findback_notification_count_client", {});
+  const { data, error } = await getSupabase().rpc("norfold_notification_count_client", {});
   if (error) throw new ApiError(error.message, notificationErrorStatus(error.code));
   return Number(data ?? 0);
 }
@@ -149,7 +149,7 @@ export async function fetchUnreadCount(): Promise<number> {
  * the whole owned inbox. Returns the number of rows updated.
  */
 export async function markNotificationsRead(ids?: readonly string[]): Promise<number> {
-  const { data, error } = await getSupabase().rpc("findback_mark_notifications_read_client", {
+  const { data, error } = await getSupabase().rpc("norfold_mark_notifications_read_client", {
     p_ids: ids ? [...ids] : null,
   });
   if (error) throw new ApiError(error.message, notificationErrorStatus(error.code));
@@ -158,7 +158,7 @@ export async function markNotificationsRead(ids?: readonly string[]): Promise<nu
 
 /** Mark notifications unread. With ids, only those (owned) rows; without, all. */
 export async function markNotificationsUnread(ids?: readonly string[]): Promise<number> {
-  const { data, error } = await getSupabase().rpc("findback_mark_notifications_unread_client", {
+  const { data, error } = await getSupabase().rpc("norfold_mark_notifications_unread_client", {
     p_ids: ids ? [...ids] : null,
   });
   if (error) throw new ApiError(error.message, notificationErrorStatus(error.code));
@@ -170,7 +170,7 @@ export async function markNotificationsUnread(ids?: readonly string[]): Promise<
  * whole active inbox. Rows stay recoverable through {@link restoreNotifications}.
  */
 export async function deleteNotifications(ids?: readonly string[]): Promise<number> {
-  const { data, error } = await getSupabase().rpc("findback_delete_notifications_client", {
+  const { data, error } = await getSupabase().rpc("norfold_delete_notifications_client", {
     p_ids: ids ? [...ids] : null,
   });
   if (error) throw new ApiError(error.message, notificationErrorStatus(error.code));
@@ -179,7 +179,7 @@ export async function deleteNotifications(ids?: readonly string[]): Promise<numb
 
 /** Restore soft-deleted notifications. With ids, only those; without, all. */
 export async function restoreNotifications(ids?: readonly string[]): Promise<number> {
-  const { data, error } = await getSupabase().rpc("findback_restore_notifications_client", {
+  const { data, error } = await getSupabase().rpc("norfold_restore_notifications_client", {
     p_ids: ids ? [...ids] : null,
   });
   if (error) throw new ApiError(error.message, notificationErrorStatus(error.code));

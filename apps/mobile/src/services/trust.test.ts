@@ -66,14 +66,14 @@ describe("the trust contract", () => {
     await fetchActiveSanctionKind("user-1").catch(() => undefined);
 
     expect(callNames()).toEqual([
-      "findback_mark_recovered",
-      "findback_my_recoveries",
-      "findback_rate_return",
-      "findback_return_ratings",
-      "findback_standing",
-      "findback_reputation_tier",
-      "findback_post_limit",
-      "findback_active_sanction_kind",
+      "norfold_mark_recovered",
+      "norfold_my_recoveries",
+      "norfold_rate_return",
+      "norfold_return_ratings",
+      "norfold_standing",
+      "norfold_reputation_tier",
+      "norfold_post_limit",
+      "norfold_active_sanction_kind",
     ]);
   });
 
@@ -92,7 +92,7 @@ describe("marking a report recovered", () => {
       markRecovered({ postId: "  post-1  ", helperKind: "FINDBACK_USER", helperUserId: "  user-2  " }),
     ).resolves.toBe("ret-9");
 
-    expect(lastCall("findback_mark_recovered")).toEqual({
+    expect(lastCall("norfold_mark_recovered")).toEqual({
       p_post_id: "post-1",
       p_helper_kind: "FINDBACK_USER",
       p_helper_user_id: "user-2",
@@ -103,7 +103,7 @@ describe("marking a report recovered", () => {
     clientMock.rpc.mockResolvedValue({ data: "ret-9", error: null });
 
     await markRecovered({ postId: "post-1", helperKind: "OUTSIDE" });
-    expect(lastCall("findback_mark_recovered")).toEqual({
+    expect(lastCall("norfold_mark_recovered")).toEqual({
       p_post_id: "post-1",
       p_helper_kind: "OUTSIDE",
       p_helper_user_id: null,
@@ -207,7 +207,7 @@ describe("the caller's own recoveries", () => {
         counterpartRating: 4,
       },
     ]);
-    expect(lastCall("findback_my_recoveries")).toEqual({});
+    expect(lastCall("norfold_my_recoveries")).toEqual({});
   });
 
   it("keeps an unnamed counterpart unnamed instead of inventing one", async () => {
@@ -259,10 +259,10 @@ describe("rating the other participant", () => {
 
     await expect(rateReturn({ returnId: "  ret-1  ", score: 4 })).resolves.toBe("rating-1");
 
-    expect(lastCall("findback_rate_return")).toEqual({ p_return_id: "ret-1", p_score: 4 });
+    expect(lastCall("norfold_rate_return")).toEqual({ p_return_id: "ret-1", p_score: 4 });
     // There is no rated-user parameter to fill: the server derives the
     // counterpart, so a rating can never name a target.
-    expect(Object.keys(lastCall("findback_rate_return"))).toEqual(["p_return_id", "p_score"]);
+    expect(Object.keys(lastCall("norfold_rate_return"))).toEqual(["p_return_id", "p_score"]);
   });
 
   it("refuses a score outside the server's 1–5 range", async () => {
@@ -370,7 +370,7 @@ describe("reading a recovery's ratings", () => {
       { raterUserId: "user-1", ratedUserId: "user-2", score: 5, createdAt: "2026-10-22T10:00:00.000Z" },
       { raterUserId: "user-2", ratedUserId: "user-1", score: 4, createdAt: "2026-10-22T11:00:00.000Z" },
     ]);
-    expect(lastCall("findback_return_ratings")).toEqual({ p_return_id: "ret-1" });
+    expect(lastCall("norfold_return_ratings")).toEqual({ p_return_id: "ret-1" });
   });
 
   it("computes no average and no total of its own", async () => {
@@ -385,7 +385,7 @@ describe("reading a recovery's ratings", () => {
     const ratings = await listReturnRatings("ret-1");
     expect(ratings).toHaveLength(2);
     // The only average that exists is the server's own derivation inside
-    // findback_reputation_tier(); a second one on the phone would drift.
+    // norfold_reputation_tier(); a second one on the phone would drift.
     for (const rating of ratings) {
       expect(Object.keys(rating).sort()).toEqual(["createdAt", "ratedUserId", "raterUserId", "score"]);
     }
@@ -416,7 +416,7 @@ describe("standing", () => {
   it("asks for the caller's own standing, with no argument", async () => {
     clientMock.rpc.mockResolvedValue({ data: "GOOD", error: null });
     await expect(fetchStanding()).resolves.toBe("GOOD");
-    expect(lastCall("findback_standing")).toEqual({});
+    expect(lastCall("norfold_standing")).toEqual({});
   });
 
   it("carries the server's refusal to talk about somebody else", async () => {
@@ -441,7 +441,7 @@ describe("reputation", () => {
   it("asks the server for the tier of the named account", async () => {
     clientMock.rpc.mockResolvedValue({ data: "TRUSTED", error: null });
     await expect(fetchReputationTier("  user-1  ")).resolves.toBe("TRUSTED");
-    expect(lastCall("findback_reputation_tier")).toEqual({ p_user: "user-1" });
+    expect(lastCall("norfold_reputation_tier")).toEqual({ p_user: "user-1" });
   });
 
   it("never caches the tier: every call asks the server again", async () => {
@@ -450,7 +450,7 @@ describe("reputation", () => {
     await fetchReputationTier("user-1");
     await fetchReputationTier("user-1");
 
-    expect(clientMock.rpc.mock.calls.filter((entry) => entry[0] === "findback_reputation_tier")).toHaveLength(2);
+    expect(clientMock.rpc.mock.calls.filter((entry) => entry[0] === "norfold_reputation_tier")).toHaveLength(2);
   });
 
   it("exports no local score, average or cache of its own", () => {
@@ -480,12 +480,12 @@ describe("the interaction limits", () => {
     });
 
     await expect(fetchPostLimit()).resolves.toEqual({ limitPerDay: 10, burstCooldownSeconds: 60 });
-    expect(lastCall("findback_post_limit")).toEqual({});
+    expect(lastCall("norfold_post_limit")).toEqual({});
   });
 
   it("reads the base number and the derived limit together", async () => {
     clientMock.rpc.mockImplementation(async (name: string) => {
-      if (name === "findback_base_interaction_limit") return { data: 5, error: null };
+      if (name === "norfold_base_interaction_limit") return { data: 5, error: null };
       return { data: [{ limit_per_day: 10, burst_cooldown_seconds: 60 }], error: null };
     });
 
@@ -517,7 +517,7 @@ describe("the sanction kind", () => {
   it("is answered as unavailable, because the server grants it to nobody", async () => {
     clientMock.rpc.mockResolvedValue({
       data: null,
-      error: { message: "permission denied for function findback_active_sanction_kind", code: "42501" },
+      error: { message: "permission denied for function norfold_active_sanction_kind", code: "42501" },
     });
 
     await expect(fetchActiveSanctionKind("user-1")).rejects.toMatchObject({
@@ -548,7 +548,7 @@ describe("the unavailable outcome", () => {
   it("is typed, so a screen can tell it from an empty answer", async () => {
     clientMock.rpc.mockResolvedValue({
       data: null,
-      error: { message: "Could not find the function public.findback_my_recoveries in the schema cache", code: "PGRST202" },
+      error: { message: "Could not find the function public.norfold_my_recoveries in the schema cache", code: "PGRST202" },
     });
 
     const error = await listMyRecoveries().catch((caught: unknown) => caught);

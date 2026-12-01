@@ -15,12 +15,12 @@ insert into public.user_blocks(blocker_user_id,blocked_user_id,created_at) value
 insert into public.account_deletion_fences(user_id) values ('00000000-0000-4000-9300-000000000007');
 
 do $$ begin
-  assert not has_function_privilege('anon','public.findback_search_people(text,jsonb,integer)','execute'), 'anon cannot enumerate people';
+  assert not has_function_privilege('anon','public.norfold_search_people(text,jsonb,integer)','execute'), 'anon cannot enumerate people';
 end $$;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9300-000000000001',true);
 do $$ declare page jsonb; cursor jsonb; ids text[]='{}'; more jsonb; n integer=0; begin
-  page:=public.findback_search_people(' @RiVeR ',null,2);
+  page:=public.norfold_search_people(' @RiVeR ',null,2);
   assert page->'items'->0->>'username'='river', 'exact username first after normalization';
   assert jsonb_array_length(page->'items')=2, 'requested page bound';
   assert page->'nextCursor' is not null and page->'nextCursor'<>'null'::jsonb,'more page cursor';
@@ -33,40 +33,40 @@ do $$ declare page jsonb; cursor jsonb; ids text[]='{}'; more jsonb; n integer=0
     end loop;
     cursor:=page->'nextCursor'; exit when cursor='null'::jsonb;
     n:=n+1; assert n<30,'bounded pagination terminates';
-    page:=public.findback_search_people('river',cursor,2);
+    page:=public.norfold_search_people('river',cursor,2);
   end loop;
   assert cardinality(ids)=40,'all visible matches paginated without omission';
   assert page->'items'->(jsonb_array_length(page->'items')-1)->>'username'='different','display name follows username-prefix matches';
-  assert jsonb_array_length(public.findback_search_people('r',null,30)->'items')=1,'one character permits exact only';
-  assert jsonb_array_length(public.findback_search_people('',null,30)->'items')=0,'empty does not enumerate';
-  assert jsonb_array_length(public.findback_search_people('%',null,30)->'items')=0,'wildcard is literal';
-  assert jsonb_array_length(public.findback_search_people('people_viewer',null,30)->'items')=0,'own account is not a discovery result';
-  assert jsonb_array_length(public.findback_search_people('private_',null,30)->'items')=0,'contact fields are not searchable';
-  assert jsonb_array_length(public.findback_search_people('river',null,999)->'items')=30,'server caps page size';
+  assert jsonb_array_length(public.norfold_search_people('r',null,30)->'items')=1,'one character permits exact only';
+  assert jsonb_array_length(public.norfold_search_people('',null,30)->'items')=0,'empty does not enumerate';
+  assert jsonb_array_length(public.norfold_search_people('%',null,30)->'items')=0,'wildcard is literal';
+  assert jsonb_array_length(public.norfold_search_people('people_viewer',null,30)->'items')=0,'own account is not a discovery result';
+  assert jsonb_array_length(public.norfold_search_people('private_',null,30)->'items')=0,'contact fields are not searchable';
+  assert jsonb_array_length(public.norfold_search_people('river',null,999)->'items')=30,'server caps page size';
   begin
-    perform public.findback_search_people(repeat('r',81),null,2);
+    perform public.norfold_search_people(repeat('r',81),null,2);
     raise exception 'oversized query accepted';
   exception when invalid_parameter_value then null; end;
   begin
-    perform public.findback_search_people('different',public.findback_search_people('river',null,2)->'nextCursor',2);
+    perform public.norfold_search_people('different',public.norfold_search_people('river',null,2)->'nextCursor',2);
     raise exception 'cursor from another query accepted';
   exception when invalid_parameter_value then null; end;
   begin
-    perform public.findback_search_people('river','{"rank":0}'::jsonb,2);
+    perform public.norfold_search_people('river','{"rank":0}'::jsonb,2);
     raise exception 'malformed cursor accepted';
   exception when invalid_parameter_value then null; end;
 end $$;
 select set_config('request.jwt.claim.sub','',true);
 do $$ begin
   begin
-    perform public.findback_search_people('river',null,2);
+    perform public.norfold_search_people('river',null,2);
     raise exception 'missing session accepted';
   exception when insufficient_privilege then null; end;
 end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9300-000000000007',true);
 do $$ begin
   begin
-    perform public.findback_search_people('river',null,2);
+    perform public.norfold_search_people('river',null,2);
     raise exception 'deleting caller accepted';
   exception when insufficient_privilege then null; end;
 end $$;

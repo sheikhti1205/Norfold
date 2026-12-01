@@ -14,7 +14,7 @@ import { hasStoredAuthSession } from "./supabaseClient";
  * This module is deliberately dependency-light (storage only) so any consumer
  * can read the sentence without pulling in the Supabase client.
  */
-const EXPIRED_KEY = "findback.auth.sessionExpired";
+const EXPIRED_KEY = "norfold.auth.sessionExpired";
 
 export function sessionExpiryCandidate(): boolean {
   try { return hasStoredAuthSession(); } catch { return false; }

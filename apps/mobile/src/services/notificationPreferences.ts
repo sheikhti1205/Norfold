@@ -50,14 +50,14 @@ export function mapPreferences(row: PreferenceRow | undefined): NotificationPref
 
 /** The signed-in user's notification preferences (defaults when unset). */
 export async function fetchNotificationPreferences(): Promise<NotificationPreferences> {
-  const { data, error } = await getSupabase().rpc("findback_get_notification_preferences_client", {});
+  const { data, error } = await getSupabase().rpc("norfold_get_notification_preferences_client", {});
   if (error) throw new ApiError(error.message, preferenceErrorStatus(error.code));
   return mapPreferences(((data ?? []) as PreferenceRow[])[0]);
 }
 
 /** Persist the signed-in user's notification preferences. */
 export async function saveNotificationPreferences(prefs: NotificationPreferences): Promise<void> {
-  const { error } = await getSupabase().rpc("findback_set_notification_preferences_client", {
+  const { error } = await getSupabase().rpc("norfold_set_notification_preferences_client", {
     p_push_enabled: prefs.pushEnabled,
     p_likes: prefs.likes,
     p_comments: prefs.comments,

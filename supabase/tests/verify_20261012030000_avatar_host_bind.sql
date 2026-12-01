@@ -19,46 +19,46 @@ where exists (
 -- P2. Lookalike host rejected (pure SQL, no auth needed for the predicate).
 select 'P2 lookalike' as probe
 where public.is_own_avatar_public_url(
-  'https://nfjhpigbsyyoaaktfaev.supabase.co.evil.example/storage/v1/object/public/findback-images/avatars/UID/x.jpg',
+  'https://nfjhpigbsyyoaaktfaev.supabase.co.evil.example/storage/v1/object/public/norfold-images/avatars/UID/x.jpg',
   'UID'
 ) = false;
 
 -- P3. Multi-label subdomain rejected.
 select 'P3 subdomain' as probe
 where public.is_own_avatar_public_url(
-  'https://a.b.supabase.co/storage/v1/object/public/findback-images/avatars/UID/x.jpg',
+  'https://a.b.supabase.co/storage/v1/object/public/norfold-images/avatars/UID/x.jpg',
   'UID'
 ) = false;
 
 -- P4. Plain http rejected.
 select 'P4 http' as probe
 where public.is_own_avatar_public_url(
-  'http://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-images/avatars/UID/x.jpg',
+  'http://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-images/avatars/UID/x.jpg',
   'UID'
 ) = false;
 
 -- P5. Other uid rejected.
 select 'P5 other-uid' as probe
 where public.is_own_avatar_public_url(
-  'https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-images/avatars/OTHER/x.jpg',
+  'https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-images/avatars/OTHER/x.jpg',
   'UID'
 ) = false;
 
 -- P6. Bare prefix (no object name) rejected.
 select 'P6 bare-prefix' as probe
 where public.is_own_avatar_public_url(
-  'https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-images/avatars/UID/',
+  'https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-images/avatars/UID/',
   'UID'
 ) = false;
 
 -- P7. Traversal rejected (raw and encoded).
 select 'P7 traversal' as probe
 where public.is_own_avatar_public_url(
-  'https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-images/avatars/UID/../x.jpg',
+  'https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-images/avatars/UID/../x.jpg',
   'UID'
 ) = false
 and public.is_own_avatar_public_url(
-  'https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-images/avatars/UID/%2e%2e/x.jpg',
+  'https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-images/avatars/UID/%2e%2e/x.jpg',
   'UID'
 ) = false;
 
@@ -66,13 +66,13 @@ and public.is_own_avatar_public_url(
 -- additionally require the Storage object to exist where applicable).
 select 'P8 well-formed' as probe
 where public.is_own_avatar_public_url(
-  'https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-images/avatars/UID/photo-1.jpg',
+  'https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-images/avatars/UID/photo-1.jpg',
   'UID'
 ) = true;
 
 -- P9 (live, authenticated as TEST_USER_A_JWT). update_my_avatar with a
 -- lookalike-host URL must raise 22023 and persist nothing:
---   select public.update_my_avatar('https://evil.example/findback-images/avatars/<uid>/x.jpg');
+--   select public.update_my_avatar('https://evil.example/norfold-images/avatars/<uid>/x.jpg');
 -- expect: ERROR 22023 'invalid avatar url'; avatar_url unchanged afterwards.
 -- P10 (live). update_my_avatar_by_key with a lookalike-host URL must raise
 -- 22023 likewise (needs an existing owned object for the positive path;

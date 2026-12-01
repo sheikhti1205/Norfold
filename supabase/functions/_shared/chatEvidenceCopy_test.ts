@@ -8,8 +8,8 @@ const start = Date.parse("2026-10-28T00:00:00Z");
 function job(): EvidenceJob {
   return { id: uuid(1), reportId: uuid(2), sourceAttachmentId: uuid(3), generation: uuid(4), workToken: uuid(5),
     workExpiresAt: new Date(start + 300_000).toISOString(), expiresAt: new Date(start + 900_000).toISOString(),
-    sourceBucket: "findback-chat-media", sourceObjectKey: `attachments/${uuid(6)}`,
-    bucket: "findback-chat-moderation-evidence", objectKey: `evidence/${uuid(7)}`,
+    sourceBucket: "norfold-chat-media", sourceObjectKey: `attachments/${uuid(6)}`,
+    bucket: "norfold-chat-moderation-evidence", objectKey: `evidence/${uuid(7)}`,
     sha256: sha, mime: "image/webp", bytes: bytes.length, width: 1280, height: 960 };
 }
 function stream(value: Uint8Array) {

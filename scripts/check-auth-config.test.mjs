@@ -48,7 +48,7 @@ test("the real auth sources satisfy the contract", () => {
 });
 
 test("the contract catches a missing callback path and origin check", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-authcfg-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-authcfg-"));
   try {
     writeSources(dir, {
       "apps/mobile/src/utils/authRedirect.ts": 'export const RECOVERY_PATH = "/recovery";',
@@ -62,7 +62,7 @@ test("the contract catches a missing callback path and origin check", () => {
 });
 
 test("the contract rejects a Google web client secret or Firebase Auth", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-authcfg-secret-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-authcfg-secret-"));
   try {
     writeSources(dir, {
       "apps/mobile/src/services/auth/googleSignIn.ts": [
@@ -80,7 +80,7 @@ test("the contract rejects a Google web client secret or Firebase Auth", () => {
 });
 
 test("the contract requires one PKCE strategy and a manual session bridge", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-authcfg-pkce-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-authcfg-pkce-"));
   try {
     writeSources(dir, {
       "apps/mobile/src/services/supabaseClient.ts": "createClient(url, key, { auth: {} });",

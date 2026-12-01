@@ -332,7 +332,7 @@ export function buildChatFcmMessage(
 async function issueReplyToken(admin: ChatWakeAdmin, claim: ChatClaim): Promise<string | undefined> {
   try {
     const raw = generateReplyToken();
-    const issued = await admin.rpc("findback_chat_issue_reply_token", {
+    const issued = await admin.rpc("norfold_chat_issue_reply_token", {
       p_wake_id: claim.wake_id,
       p_device_id: claim.device_id,
       p_claim_token: claim.claim_token,
@@ -388,7 +388,7 @@ export async function deliverClaimedChatWake(
     }
   })();
   try {
-    const result = await admin.rpc("findback_chat_external_wake_delivery", {
+    const result = await admin.rpc("norfold_chat_external_wake_delivery", {
       p_wake_id: claim.wake_id,
       p_device_id: claim.device_id,
       p_claim_token: claim.claim_token,
@@ -407,7 +407,7 @@ export async function deliverClaimedChatWake(
       if (!accessToken) fail("oauth");
       if (tokenCache) tokenCache.token = accessToken;
       // Recheck after OAuth, immediately before the device send.
-      const recheck = await admin.rpc("findback_chat_external_wake_delivery", {
+      const recheck = await admin.rpc("norfold_chat_external_wake_delivery", {
         p_wake_id: claim.wake_id,
         p_device_id: claim.device_id,
         p_claim_token: claim.claim_token,
@@ -451,7 +451,7 @@ export async function deliverClaimedChatWake(
   // the invocation and be counted against the next one. Awaiting a settled
   // promise is free, and the exchange is bounded by its own 30s timeout.
   if (pendingToken) await pendingToken;
-  const finish = await admin.rpc("findback_finish_chat_external_wake", {
+  const finish = await admin.rpc("norfold_finish_chat_external_wake", {
     p_wake_id: claim.wake_id,
     p_device_id: claim.device_id,
     p_claim_token: claim.claim_token,

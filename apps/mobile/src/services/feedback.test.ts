@@ -25,7 +25,7 @@ describe("app experience rating", () => {
     await expect(fetchAppRatingContext()).resolves.toEqual({ myScore: null, average: null, count: 0 });
     clientMock.rpc.mockResolvedValueOnce({ data: { my_score: 4, average: 3.5, count: 2 }, error: null });
     await expect(rateApp(4)).resolves.toEqual({ myScore: 4, average: 3.5, count: 2 });
-    expect(lastCall("findback_rate_app_client")).toEqual({ p_score: 4 });
+    expect(lastCall("norfold_rate_app_client")).toEqual({ p_score: 4 });
   });
   it.each([null, [], {}, { my_score: 6, average: 3, count: 2 }, { my_score: null, average: null, count: 1 }, { my_score: null, average: 4, count: 0 }, { my_score: 2, average: "3", count: 2 }])("rejects unexpected response %j", async (data) => {
     clientMock.rpc.mockResolvedValue({ data, error: null });
@@ -96,7 +96,7 @@ describe("submitting feedback", () => {
       }),
     ).resolves.toBe("feedback-1");
 
-    expect(lastCall("findback_submit_feedback")).toEqual({
+    expect(lastCall("norfold_submit_feedback")).toEqual({
       p_category: "BUG",
       p_message: "the feed flickers when I scroll",
       p_include_technical_info: true,
@@ -106,7 +106,7 @@ describe("submitting feedback", () => {
       p_device_class: null,
     });
     // There is no argument a log, a token or a context object could travel in.
-    expect(Object.keys(lastCall("findback_submit_feedback"))).toHaveLength(7);
+    expect(Object.keys(lastCall("norfold_submit_feedback"))).toHaveLength(7);
   });
 
   it("turns a blank scalar into null instead of an empty string", async () => {
@@ -118,7 +118,7 @@ describe("submitting feedback", () => {
       appVersion: "   ",
       platform: "",
     });
-    expect(lastCall("findback_submit_feedback")).toMatchObject({
+    expect(lastCall("norfold_submit_feedback")).toMatchObject({
       p_app_version: null,
       p_platform: null,
       p_screen: null,

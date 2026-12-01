@@ -15,7 +15,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 async function putRow(row: object, version?: number) {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = version ? factory.open("findback-chat-media-owners-v1", version) : factory.open("findback-chat-media-owners-v1");
+    const request = version ? factory.open("norfold-chat-media-owners-v1", version) : factory.open("norfold-chat-media-owners-v1");
     request.onupgradeneeded = () => {
       request.result.createObjectStore("owners", { keyPath: "metadataKey" });
       request.result.createObjectStore("deletions", { keyPath: "accountId" });

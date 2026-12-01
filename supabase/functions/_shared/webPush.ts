@@ -3,7 +3,7 @@
  *
  * The Android path sends a content-free data message through FCM. This is the
  * web equivalent: the same eligible wakes, the same eligibility rules (checked
- * again server-side in `findback_web_push_wakes`), delivered to the browser's
+ * again server-side in `norfold_web_push_wakes`), delivered to the browser's
  * own push endpoint with a payload that carries ids only.
  *
  * Two deliberate safety properties:
@@ -105,7 +105,7 @@ export async function drainWebWakes(
   if (!sender) return { configured: false, sent: 0, pruned: 0, failed: 0 };
   sender.setVapidDetails(config.subject, config.publicKey, config.privateKey);
 
-  const { data, error } = await admin.rpc("findback_web_push_wakes", { p_limit: limit });
+  const { data, error } = await admin.rpc("norfold_web_push_wakes", { p_limit: limit });
   if (error || !Array.isArray(data)) {
     throw new Error("Web push wakes unavailable");
   }
@@ -129,7 +129,7 @@ export async function drainWebWakes(
       const status = (cause as { statusCode?: number }).statusCode;
       if (status === 404 || status === 410) {
         // The browser is permanently gone; drop the endpoint.
-        const removal = await admin.rpc("findback_prune_web_push_subscription", { p_endpoint: row.endpoint });
+        const removal = await admin.rpc("norfold_prune_web_push_subscription", { p_endpoint: row.endpoint });
         if (!removal.error) pruned += 1;
       } else {
         tally.failed += 1;
@@ -143,7 +143,7 @@ export async function drainWebWakes(
     // Mark a wake handled only when at least one endpoint accepted it or every
     // failure was a dead browser; a transient failure leaves it for the next run.
     if (tally.sent + 0 === 0 && tally.failed > 0) continue;
-    const finished = await admin.rpc("findback_finish_web_push_wake", { p_wake_id: wakeId });
+    const finished = await admin.rpc("norfold_finish_web_push_wake", { p_wake_id: wakeId });
     if (finished.error) console.error("web-push: could not mark wake delivered.");
   }
 

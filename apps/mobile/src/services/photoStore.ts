@@ -45,8 +45,8 @@ export interface StoredPhotoDescriptor {
   savedAt: number;
 }
 
-const PHOTOS_KEY_PREFIX = "findback:reportPhotos:v1:";
-const PHOTOS_ACCOUNT_INDEX_KEY = "findback:reportPhotoAccounts:v1";
+const PHOTOS_KEY_PREFIX = "norfold:reportPhotos:v1:";
+const PHOTOS_ACCOUNT_INDEX_KEY = "norfold:reportPhotoAccounts:v1";
 const DEFAULT_ACCOUNT = "default";
 
 /** Data-URL fallback limit when IndexedDB is unavailable. */

@@ -48,7 +48,7 @@ const MAX_LOCATION = 60;
  */
 const MIN_PREFIX_SEARCH_LENGTH = 2;
 
-/** Row shape returned by `findback_search_profiles_client` (public columns only). */
+/** Row shape returned by `norfold_search_profiles_client` (public columns only). */
 interface SearchedProfileRow {
   id: string;
   username: string;
@@ -75,7 +75,7 @@ export async function searchProfilesByPrefix(prefix: string): Promise<SearchedPr
   const trimmed = prefix.trim();
   if (trimmed.length < MIN_PREFIX_SEARCH_LENGTH) return [];
 
-  const { data, error } = await getSupabase().rpc("findback_search_profiles_client", {
+  const { data, error } = await getSupabase().rpc("norfold_search_profiles_client", {
     p_prefix: trimmed,
   });
   if (error) throw new ApiError("Those profiles could not be searched. Check your connection and try again.", 400);

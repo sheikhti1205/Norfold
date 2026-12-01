@@ -60,7 +60,7 @@ describe("friendlyError", () => {
 
   it("turns a server fault into the server's own copy, not the server's text", () => {
     const error = new ApiError(
-      "Could not find the function public.findback_update_post_client in the schema cache",
+      "Could not find the function public.norfold_update_post_client in the schema cache",
       500,
       "PGRST202",
     );
@@ -103,7 +103,7 @@ describe("friendlyError", () => {
   });
 
   it("says an absent contract is unavailable, not that the server is unwell", () => {
-    const error = new ApiError("Could not find the function public.findback_mark_recovered", 501, "RPC_UNAVAILABLE");
+    const error = new ApiError("Could not find the function public.norfold_mark_recovered", 501, "RPC_UNAVAILABLE");
     const friendly = friendlyError(error);
     expect(friendly.code).toBe("UNAVAILABLE");
     expect(friendly.message).toBe("This feature is not available in this build.");

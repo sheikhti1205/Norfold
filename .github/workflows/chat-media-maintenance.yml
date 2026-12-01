@@ -42,7 +42,7 @@ permissions:
 # One sweep at a time. An interrupted sweep is reclaimed by lease expiry, but
 # serializing keeps queue churn and Storage API calls minimal.
 concurrency:
-  group: findback-chat-media-maintenance
+  group: norfold-chat-media-maintenance
   cancel-in-progress: false
 
 jobs:

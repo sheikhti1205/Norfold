@@ -104,16 +104,16 @@ describe("deriveAppVersion (injected reader, asserts sync)", () => {
 });
 
 describe("sentryRelease (pinned namespace@version+short12 shape)", () => {
-  it("mints findback-mobile@<version>+<short12> by default", () => {
-    assert.equal(sentryRelease({ version: "1.0.0", short12: SHORT12 }), `findback-mobile@1.0.0+${SHORT12}`);
+  it("mints norfold-mobile@<version>+<short12> by default", () => {
+    assert.equal(sentryRelease({ version: "1.0.0", short12: SHORT12 }), `norfold-mobile@1.0.0+${SHORT12}`);
   });
 
   it("mints ONE scheme only — no second namespace exists", () => {
-    assert.equal(SENTRY_RELEASE_MOBILE_NAMESPACE, "findback-mobile");
+    assert.equal(SENTRY_RELEASE_MOBILE_NAMESPACE, "norfold-mobile");
     // A caller-supplied namespace is rejected: lanes differ by dist, never
-    // by namespace (web uses dist web-production under findback-mobile@).
+    // by namespace (web uses dist web-production under norfold-mobile@).
     assert.throws(
-      () => sentryRelease({ version: "1.0.0", short12: SHORT12, namespace: "findback-web" }),
+      () => sentryRelease({ version: "1.0.0", short12: SHORT12, namespace: "norfold-web" }),
       /build-context: /,
     );
   });
@@ -126,7 +126,7 @@ describe("sentryRelease (pinned namespace@version+short12 shape)", () => {
       { version: "1.0.0", short12: "xyz" },
       { version: "1.0.0", short12: evil },
       { version: evil, short12: SHORT12 },
-      { version: "1.0.0", short12: SHORT12, namespace: "findback-evil" },
+      { version: "1.0.0", short12: SHORT12, namespace: "norfold-evil" },
     ]) {
       assert.throws(() => sentryRelease(input), /build-context: /, `expected reject: ${JSON.stringify(Object.keys(input))}`);
     }

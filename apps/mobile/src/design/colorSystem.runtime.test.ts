@@ -7,7 +7,7 @@ beforeEach(() => {
   localStorage.clear();
   document.documentElement.className = "";
   document.documentElement.removeAttribute("style");
-  document.getElementById("findback-color-system")?.remove();
+  document.getElementById("norfold-color-system")?.remove();
 });
 afterEach(() => { localStorage.clear(); });
 
@@ -15,7 +15,7 @@ describe("canonical palette installed through the shipping appearance/theme owne
   it("bootstraps exactly one canonical stylesheet before content, even after repeated applies", () => {
     bootstrapAppearance();
     bootstrapAppearance();
-    const styles = document.querySelectorAll("#findback-color-system");
+    const styles = document.querySelectorAll("#norfold-color-system");
     expect(styles).toHaveLength(1);
     expect(styles[0]?.textContent).toBe(colorSystemCss());
     expect(document.documentElement.dataset.accent).toBe("blue");

@@ -407,7 +407,7 @@ export function createPasswordRecovery(): PasswordRecovery {
       getSupabase(); // Validate the canonical publishable-only build config.
       client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false,
-          storageKey: `findback-password-recovery-${++recoveryClientSequence}` },
+          storageKey: `norfold-password-recovery-${++recoveryClientSequence}` },
         global: { fetch: async (input, init) => {
           const inherited = init?.signal ?? (input instanceof Request ? input.signal : undefined);
           if (!inherited) return fetch(input, { ...init, signal: lifetime.signal });

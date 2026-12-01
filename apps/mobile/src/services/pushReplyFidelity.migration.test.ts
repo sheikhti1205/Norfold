@@ -31,10 +31,10 @@ describe("reply mention and read migration", () => {
   it("keeps the consume RPC service-role only", () => {
     const text = sql();
     expect(text).toMatch(
-      /revoke all on function public\.findback_consume_reply_token_and_add_comment\(text, text\)\s*from public, anon, authenticated/i,
+      /revoke all on function public\.norfold_consume_reply_token_and_add_comment\(text, text\)\s*from public, anon, authenticated/i,
     );
     expect(text).toMatch(
-      /grant execute on function public\.findback_consume_reply_token_and_add_comment\(text, text\) to service_role/i,
+      /grant execute on function public\.norfold_consume_reply_token_and_add_comment\(text, text\) to service_role/i,
     );
   });
 });

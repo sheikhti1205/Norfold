@@ -1,11 +1,11 @@
 /**
  * cleanup-report-media — Supabase Edge Function (report-photo sweep).
  *
- * P11. Report photos moved to the private `findback-report-media` bucket and
+ * P11. Report photos moved to the private `norfold-report-media` bucket and
  * deleting a report (or its account) cascades the attachment rows, never the
  * Storage bytes. Two producers feed `public.report_media_cleanup_queue`:
  *   - the `attachments_report_media_cleanup` AFTER DELETE trigger;
- *   - `findback_discard_staged_upload` (editor discards a staged photo).
+ *   - `norfold_discard_staged_upload` (editor discards a staged photo).
  * This worker drains that queue and also purges abandoned staged uploads whose
  * 24h grace period has passed, so an abandoned editor run cannot accumulate
  * bytes forever.
@@ -29,7 +29,7 @@
 import { withSupabase, type SupabaseEnv } from "npm:@supabase/server@1.6.0";
 
 /** Bucket holding report photos (sweep target, never listed wholesale). */
-export const CLEANUP_BUCKET = "findback-report-media";
+export const CLEANUP_BUCKET = "norfold-report-media";
 
 /** Keys claimed per batch (fits the SQL clamp of 1..1000). */
 export const CLAIM_BATCH_SIZE = 100;

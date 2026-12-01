@@ -7,8 +7,8 @@ returns table(id text, category text, total_count bigint)
 language plpgsql security invoker as $$
 begin
   return query execute format('select id, category, total_count from public.%I($1,$2)',
-    case when to_regprocedure('public.findback_match_candidates_v2(text,integer)') is not null
-    then 'findback_match_candidates_v2' else 'findback_match_candidates_client' end)
+    case when to_regprocedure('public.norfold_match_candidates_v2(text,integer)') is not null
+    then 'norfold_match_candidates_v2' else 'norfold_match_candidates_client' end)
     using p_target, p_limit;
 end $$;
 
@@ -33,7 +33,7 @@ from generate_series(1,1000) i;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-00000000f101',true);
 select 'R0 historical newest20 loses the old correct report behind1000 unrelated newer ones' as probe
-where not exists(select 1 from public.findback_match_candidates_client('fit-target',20) where id='fit-older');
+where not exists(select 1 from public.norfold_match_candidates_client('fit-target',20) where id='fit-older');
 select 'R1 relevance BEFORE cap keeps older correct match first' as probe
 where (select id from pg_temp.fit_candidates('fit-target',1))='fit-older';
 select 'R2 missing location and long-running loss stay in plausible pool; category beats irrelevant recency' as probe
@@ -47,21 +47,21 @@ and (select count(*) from pg_temp.fit_candidates('fit-target',0))=1
 and (select count(*) from pg_temp.fit_candidates('fit-target',-1))=1;
 
 -- Synthetic cost evidence only, NOT a hosted latency/corpus acceptance claim.
-explain (analyze,buffers) select count(*) from public.findback_match_candidates_v2('fit-target',80);
+explain (analyze,buffers) select count(*) from public.norfold_match_candidates_v2('fit-target',80);
 reset role;
 savepoint boundary_pool;
 delete from public.item_posts where id like 'fit-noise-%' and id>'fit-noise-0076';
 set local role authenticated;
 select 'R3a exactly80 candidates are retained' as probe where
  (select count(*)=80 and min(total_count)=80 from pg_temp.fit_candidates('fit-target',80));
-explain (analyze,buffers) select count(*) from public.findback_match_candidates_v2('fit-target',80);
+explain (analyze,buffers) select count(*) from public.norfold_match_candidates_v2('fit-target',80);
 reset role;
 insert into public.item_posts(id,user_id,type,title,description,category,status,event_date,created_at,updated_at)
 values('fit-noise-0077','00000000-0000-4000-8000-00000000f102','FOUND','gym card','paper','Documents & IDs','OPEN','','2026-10-31','2026-10-31');
 set local role authenticated;
 select 'R3b eighty-first row is bounded after scoring, count remains81' as probe where
  (select count(*)=80 and min(total_count)=81 from pg_temp.fit_candidates('fit-target',80));
-explain (analyze,buffers) select count(*) from public.findback_match_candidates_v2('fit-target',80);
+explain (analyze,buffers) select count(*) from public.norfold_match_candidates_v2('fit-target',80);
 reset role;
 rollback to boundary_pool;
 
@@ -122,7 +122,7 @@ insert into public.reactions(id,post_id,user_id,type,created_at) values
  ('fit-love','fit-older','00000000-0000-4000-8000-00000000f101','LOVE','2020-01-01');
 set local role authenticated;
 select 'R6f projection actually carries media, author and own reaction' as probe where exists
- (select 1 from public.findback_match_candidates_v2('fit-target',1)
+ (select 1 from public.norfold_match_candidates_v2('fit-target',1)
  where id='fit-older' and author_username='fit_partner' and my_reaction='LOVE'
  and reaction_counts='{"LOVE":1}'::jsonb and reaction_total=1
  and attachments->0->>'id'='fit-photo' and (attachments->0->>'width')::integer=400);
@@ -173,20 +173,20 @@ select 'R12 no subject returns nothing' as probe where not exists
 reset role;
 
 select 'R13 versioned stable definer, authenticated only, pinned path and both visibility arms' as probe
-where exists(select 1 from pg_proc where oid=to_regprocedure('public.findback_match_candidates_v2(text,integer)')
+where exists(select 1 from pg_proc where oid=to_regprocedure('public.norfold_match_candidates_v2(text,integer)')
  and prosecdef and provolatile='s' and proconfig @> array['search_path=public, pg_temp']
- and pg_get_functiondef(oid) ~ 'findback_can_read_post\(t.id\)'
- and pg_get_functiondef(oid) ~ 'findback_can_read_post\(c.id\)')
-and has_function_privilege('authenticated','public.findback_match_candidates_v2(text,integer)','EXECUTE')
-and not has_function_privilege('anon','public.findback_match_candidates_v2(text,integer)','EXECUTE')
+ and pg_get_functiondef(oid) ~ 'norfold_can_read_post\(t.id\)'
+ and pg_get_functiondef(oid) ~ 'norfold_can_read_post\(c.id\)')
+and has_function_privilege('authenticated','public.norfold_match_candidates_v2(text,integer)','EXECUTE')
+and not has_function_privilege('anon','public.norfold_match_candidates_v2(text,integer)','EXECUTE')
 and not exists(select 1 from pg_proc p,lateral aclexplode(p.proacl) a
- where p.oid=to_regprocedure('public.findback_match_candidates_v2(text,integer)')
+ where p.oid=to_regprocedure('public.norfold_match_candidates_v2(text,integer)')
  and a.grantee=0 and a.privilege_type='EXECUTE');
 select 'R14 mapper OUT columns unchanged, no block signal projected' as probe where
  (select array_agg(p.proargnames[i]||':'||p.proallargtypes[i]::regtype::text order by i)
  from pg_proc p,lateral generate_subscripts(p.proallargtypes,1) i
- where p.oid='public.findback_match_candidates_v2(text,integer)'::regprocedure and p.proargmodes[i]='t')=
+ where p.oid='public.norfold_match_candidates_v2(text,integer)'::regprocedure and p.proargmodes[i]='t')=
  (select array_agg(p.proargnames[i]||':'||p.proallargtypes[i]::regtype::text order by i)
  from pg_proc p,lateral generate_subscripts(p.proallargtypes,1) i
- where p.oid='public.findback_match_candidates_client(text,integer)'::regprocedure and p.proargmodes[i]='t');
+ where p.oid='public.norfold_match_candidates_client(text,integer)'::regprocedure and p.proargmodes[i]='t');
 rollback;

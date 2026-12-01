@@ -35,10 +35,10 @@ anonymous callers to use the RPC instead of reading `users` directly.
 
 ### 2. Feed — authenticated, client-safe RPC
 
-The app's post service reads the feed using `findback_query_posts_client`.
+The app's post service reads the feed using `norfold_query_posts_client`.
 
 ```bash
-curl -X POST "$SUPABASE_URL/rest/v1/rpc/findback_query_posts_client" \
+curl -X POST "$SUPABASE_URL/rest/v1/rpc/norfold_query_posts_client" \
   -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
   -H "Authorization: Bearer <access_token>" \
   -H "Content-Type: application/json" \
@@ -88,7 +88,7 @@ caller's privileges; they have not been checked live for this revision.
 
 ## Reporting (request #20)
 
-The activity bundle is a JSONB RPC, `public.findback_report(p_days,
+The activity bundle is a JSONB RPC, `public.norfold_report(p_days,
 p_top_limit)`, returning summary, byDay, byType, byStatus, byCategory and
 topContributors data. Its migration grants execution only to `service_role`,
 not `anon` or `authenticated`. The RPC can be called through PostgREST from a
@@ -97,7 +97,7 @@ consumer was found in the repository. The licensed Crystal `.rpt` design file
 remains `DEFERRED_EXTERNAL_TOOL`.
 
 ```bash
-curl -X POST "$SUPABASE_URL/rest/v1/rpc/findback_report" \
+curl -X POST "$SUPABASE_URL/rest/v1/rpc/norfold_report" \
   -H "apikey: $SUPABASE_SECRET_KEY" -H "Authorization: Bearer $SUPABASE_SECRET_KEY" \
   -H "Content-Type: application/json" -d '{"p_days":7,"p_top_limit":5}'
 ```
@@ -121,7 +121,7 @@ Function in the repository.
 The migration-defined intent below is not a live deployment audit. Actual
 access depends on deployed grants, policies and any privileged function used.
 
-| Caller | Feed | `users` | `findback_report` |
+| Caller | Feed | `users` | `norfold_report` |
 | --- | --- | --- | --- |
 | `anon` | Client feed RPC not granted | Availability boolean RPC | Execution not granted |
 | `authenticated` | Client feed RPC granted; RLS applies | Granted public-profile columns | Execution not granted |

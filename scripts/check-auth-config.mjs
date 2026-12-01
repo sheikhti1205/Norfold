@@ -89,7 +89,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       for (const v of violations) console.error(`check-auth-config: ${v}`);
       process.exitCode = 1;
     } else if (process.argv.includes("--env")) {
-      const { host, keyLen } = checkAuthEnv({ envDir: process.env.FINDBACK_ENV_DIR || root });
+      const { host, keyLen } = checkAuthEnv({ envDir: process.env.NORFOLD_ENV_DIR || root });
       console.log(`check-auth-config: PASS (source contracts + env; host=${host}; key_len=${keyLen})`);
     } else {
       console.log("check-auth-config: PASS (source contracts)");

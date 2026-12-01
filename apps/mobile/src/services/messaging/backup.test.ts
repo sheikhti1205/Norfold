@@ -19,7 +19,7 @@ function emptySnapshot(): HistorySnapshot {
 
 async function sealed(snapshot: HistorySnapshot = emptySnapshot(), overrides: Record<string, unknown> = {}) {
   const envelope = {
-    format: "findback.chat.backup" as const, version: 1, accountId: ACCOUNT,
+    format: "norfold.chat.backup" as const, version: 1, accountId: ACCOUNT,
     deviceId: DEVICE, exportedAt: 1_700_000_000_000, snapshot, ...overrides,
   };
   return { ...envelope, digest: await digestOf(envelope as Parameters<typeof digestOf>[0]) };
@@ -151,8 +151,8 @@ describe("portable history backup envelope", () => {
       [null, "backup: not an object"],
       [{}, "backup: unsupported format"],
       [{ format: "other" }, "backup: unsupported format"],
-      [{ format: "findback.chat.backup", version: 7 }, "backup: unsupported version"],
-      [{ format: "findback.chat.backup", version: 0 }, "backup: unsupported version"],
+      [{ format: "norfold.chat.backup", version: 7 }, "backup: unsupported version"],
+      [{ format: "norfold.chat.backup", version: 0 }, "backup: unsupported version"],
     ] as const) {
       await expect(decodeBackup(raw)).rejects.toMatchObject({ code });
     }
@@ -399,7 +399,7 @@ describe("portable history backup envelope", () => {
     const snapshot = { ...emptySnapshot(), conversations: revocable.proxy } as unknown as HistorySnapshot;
     expect(() => validateSnapshot(snapshot, ACCOUNT)).toThrow(BackupError);
     const envelope = {
-      format: "findback.chat.backup" as const, version: 1, accountId: ACCOUNT,
+      format: "norfold.chat.backup" as const, version: 1, accountId: ACCOUNT,
       deviceId: DEVICE, exportedAt: 1_700_000_000_000, snapshot, digest: "0".repeat(64),
     };
     await expect(decodeBackup(envelope)).rejects.toBeInstanceOf(BackupError);

@@ -44,7 +44,7 @@ const SIGN_KEY = "files/11111111-1111-4111-8111-111111111111/"
   + "22222222-2222-4222-8222-222222222222/"
   + "33333333-3333-4333-8333-333333333333-report.pdf";
 const SIGNED_URL = "https://project.supabase.co/storage/v1/object/sign/"
-  + "findback-chat-files/files/11111111-1111-4111-8111-111111111111/"
+  + "norfold-chat-files/files/11111111-1111-4111-8111-111111111111/"
   + "22222222-2222-4222-8222-222222222222/"
   + "33333333-3333-4333-8333-333333333333-report.pdf?token=scoped";
 const PDF_BYTES = "%PDF-1.7";

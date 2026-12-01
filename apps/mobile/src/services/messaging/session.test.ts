@@ -335,7 +335,7 @@ describe("human messaging session delivery",()=>{
   const history=await openWebMessagingHistory(scope,{indexedDB:factory}); handles.push(history);
   const actions:string[]=[]; const heads:number[]=[];
   let position=0;
-  // The one head the gateway discloses, in the shape findback_chat_head_internal
+  // The one head the gateway discloses, in the shape norfold_chat_head_internal
   // publishes. Advancing a position is a message arriving after our checkpoint.
   const liveHead=()=>({accountId:A,conversationId:CONV,streamId:"fixture-stream",epoch:"fixture-epoch",
    revision:1+position,position,messageHead:position,stateHead:0,serverTime:1_000});
@@ -576,7 +576,7 @@ describe("human messaging session delivery",()=>{
   await session.send(message);
   // The lane key both sessions of one installation share; here the other session
   // is held open for the whole test.
-  const key=`findback-messaging-send:${scope.accountId}:${scope.deviceId}`;
+  const key=`norfold-messaging-send:${scope.accountId}:${scope.deviceId}`;
   let release!:()=>void; const held=new Promise<void>((resolve)=>{ release=resolve; });
   const holding=navigator.locks.request(key,{mode:"exclusive"},()=>held);
   try{
@@ -1696,18 +1696,18 @@ describe("human messaging session delivery",()=>{
   exchange.rpc.mockImplementation((name:string,args:Record<string,unknown>)=>({
    abortSignal:async()=>{
     calls.push({name,args});
-    if(name==="findback_chat_ack_conversation") return {data:args.p_applied_through,error:null,status:200};
-    return {data:name==="findback_chat_exchange"
+    if(name==="norfold_chat_ack_conversation") return {data:args.p_applied_through,error:null,status:200};
+    return {data:name==="norfold_chat_exchange"
      ? (args.p_action==="SYNC" ? rows : [])
      : null,error:null,status:200};
    },
   }));
   const session=createSupabaseMessagingSession(scope,f.history,{sessionId:DEVICE,platform:"web"});
   await session.sync();
-  const settled=calls.filter(call=>call.name==="findback_chat_ack_conversation");
+  const settled=calls.filter(call=>call.name==="norfold_chat_ack_conversation");
   expect(settled).toHaveLength(1);
   expect(settled[0]!.args).toEqual({p_device_id:DEVICE,p_conversation_id:CONV,p_applied_through:4});
   // No per-row exchange was issued for the page.
-  expect(calls.filter(call=>call.name==="findback_chat_exchange"&&call.args.p_action==="ACK")).toEqual([]);
+  expect(calls.filter(call=>call.name==="norfold_chat_exchange"&&call.args.p_action==="ACK")).toEqual([]);
  });
 });

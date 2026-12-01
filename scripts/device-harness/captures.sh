@@ -28,7 +28,7 @@ source "$SCRIPT_DIR/common.sh"
 
 area="${1:-}"
 shift || true
-SERIAL="${ANDROID_SERIAL:-$FINDBACK_SERIAL}"
+SERIAL="${ANDROID_SERIAL:-$NORFOLD_SERIAL}"
 OUT="$HARNESS_OUT"
 while (($#)); do
   case "$1" in

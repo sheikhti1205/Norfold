@@ -6,8 +6,8 @@ import { corsHeaders, corsJson, preflight } from "../_shared/cors.js";
 
 type Database = { public: { Tables: Record<string, never>; Views: Record<string, never>;
   Functions: {
-    findback_device_enrollment_proof: { Args: { p_challenge: string }; Returns: unknown };
-    findback_device_enrollment_commit: { Args: { p_uid: string; p_session: string; p_challenge: string }; Returns: unknown };
+    norfold_device_enrollment_proof: { Args: { p_challenge: string }; Returns: unknown };
+    norfold_device_enrollment_commit: { Args: { p_uid: string; p_session: string; p_challenge: string }; Returns: unknown };
   }; Enums: Record<string, never>; CompositeTypes: Record<string, never> } };
 
 /** Narrow existing-key possession verifier; normal history/SEND stays canonical
@@ -43,12 +43,12 @@ export function createDeviceEnrollmentEndpoint(env?: Partial<SupabaseEnv>) {
           backendUrl: env?.url ?? Deno.env.get("SUPABASE_URL") ?? "", accountId, sessionId,
           readChallenge: async id => {
             // This USER-scoped RPC retains the original verified JWT/session.
-            const { data, error } = await ctx.supabase.rpc("findback_device_enrollment_proof", { p_challenge: id });
+            const { data, error } = await ctx.supabase.rpc("norfold_device_enrollment_proof", { p_challenge: id });
             if (error) throw error; return data;
           },
           commit: async id => {
             // Service-only effect carries ONLY verified context, never body fields.
-            const { data, error } = await ctx.supabaseAdmin.rpc("findback_device_enrollment_commit",
+            const { data, error } = await ctx.supabaseAdmin.rpc("norfold_device_enrollment_commit",
               { p_uid: accountId, p_session: sessionId, p_challenge: id });
             if (error) throw error; return data;
           },

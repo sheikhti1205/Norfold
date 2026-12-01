@@ -16,18 +16,18 @@ silently orphan an object.
 
 ## Per-candidate protocol
 
-1. `findback_chat_media_cleanup_candidates(p_limit)` — canonical due work.
+1. `norfold_chat_media_cleanup_candidates(p_limit)` — canonical due work.
 2. `storage.remove([objectKey])` on the candidate's own bucket.
 3. `storage.exists(objectKey)` — absence is accepted only on an exact 404. A
    400, 403, 5xx, proxy response or malformed error **defers** the candidate.
 4. If bytes are still present: wait briefly, remove once more, verify again.
-5. Only after verified absence: `findback_chat_media_cleanup_done(...)`.
+5. Only after verified absence: `norfold_chat_media_cleanup_done(...)`.
 6. If bytes reappear immediately after the acknowledgement,
-   `findback_chat_media_cleanup_recheck(...)` re-arms the tombstone.
+   `norfold_chat_media_cleanup_recheck(...)` re-arms the tombstone.
 
 ## Tombstones
 
-`findback_chat_media_cleanup_done` no longer deletes the provenance row on the
+`norfold_chat_media_cleanup_done` no longer deletes the provenance row on the
 first success. It records `removed_at`, re-checks once a day for seven days
 (`next_check_at`, `purge_after`) and purges the row after that window. This is
 what makes a late upload visible instead of orphaned. Object keys are random
@@ -35,13 +35,13 @@ UUIDs and are never reused.
 
 ## Scheduling
 
-`public.findback_schedule_chat_media_workers()` (migration
+`public.norfold_schedule_chat_media_workers()` (migration
 `20261028060000_chat_media_worker_schedule.sql`) registers:
 
 | job | cadence | endpoint |
 | --- | --- | --- |
-| `findback_chat_evidence_copy` | every minute | `/functions/v1/copy-chat-evidence` |
-| `findback_chat_media_cleanup` | every 10 minutes | `/functions/v1/cleanup-chat-media` |
+| `norfold_chat_evidence_copy` | every minute | `/functions/v1/copy-chat-evidence` |
+| `norfold_chat_media_cleanup` | every 10 minutes | `/functions/v1/cleanup-chat-media` |
 
 Registration is idempotent, deletes any prior job of the same name, and is
 secret-free: the cron command reads the API key from Supabase Vault
@@ -55,8 +55,8 @@ Operator runbook (hosted, not yet performed):
 ```sql
 select vault.create_secret('https://<project-ref>.supabase.co', 'chat_media_worker_url');
 select vault.create_secret('<server-secret-api-key>', 'chat_media_worker_secret');
-select public.findback_schedule_chat_media_workers();  -- expect 'scheduled'
-select jobname, schedule, active from cron.job where jobname like 'findback_chat_%';
+select public.norfold_schedule_chat_media_workers();  -- expect 'scheduled'
+select jobname, schedule, active from cron.job where jobname like 'norfold_chat_%';
 ```
 
 ## Verification performed locally

@@ -54,7 +54,7 @@ final class NativeImageProcessor {
         try {
             if (motion != null) {
                 if (cache.getUsableSpace() < stillLength + 8_000_000L) throw new MediaPolicy.Failure("Not enough device space to prepare this photo.");
-                stillFile = File.createTempFile("findback-media-still-", ".jpg", cache);
+                stillFile = File.createTempFile("norfold-media-still-", ".jpg", cache);
                 try (InputStream input = open(uri); FileOutputStream output = new FileOutputStream(stillFile)) {
                     MediaStreams.copyStill(input, output, stillLength);
                 }

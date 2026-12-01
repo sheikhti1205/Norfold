@@ -11,20 +11,20 @@ returns jsonb language plpgsql as $$
 begin
  perform set_config('request.jwt.claim.sub',p_uid,true);
  if p_action='SEND' then p_args:=p_args||jsonb_build_object('expectedHead',
-  public.findback_chat_exchange(p_uid,p_device,'HEAD',p_args)); end if;
- return public.findback_chat_exchange(p_uid,p_device,p_action,p_args);
+  public.norfold_chat_exchange(p_uid,p_device,'HEAD',p_args)); end if;
+ return public.norfold_chat_exchange(p_uid,p_device,p_action,p_args);
 end $$;
 create function pg_temp.m2_view(p_uid text,p_device text,p_conversation text,p_ids jsonb default '[]'::jsonb)
 returns jsonb language plpgsql as $$
 begin
  perform set_config('request.jwt.claim.sub',p_uid,true);
- return public.findback_chat_receipt_view(p_uid,p_device,p_conversation,p_ids);
+ return public.norfold_chat_receipt_view(p_uid,p_device,p_conversation,p_ids);
 end $$;
 create function pg_temp.m2_observe(p_uid text,p_device text,p_conversation text,p_context text,p_message text)
 returns boolean language plpgsql as $$
 begin
  perform set_config('request.jwt.claim.sub',p_uid,true);
- return public.findback_chat_receipt_observe(p_uid,p_device,p_conversation,p_context,p_message);
+ return public.norfold_chat_receipt_observe(p_uid,p_device,p_conversation,p_context,p_message);
 end $$;
 create function pg_temp.m2_epoch(p_uid text,p_device text,p_conversation text)
 returns text language sql as $$
@@ -108,13 +108,13 @@ begin
  denied:=false;
  begin
   perform set_config('request.jwt.claim.sub',c,true);
-  perform public.findback_chat_receipt_view(a,a1,conversation,jsonb_build_array(connected_message));
+  perform public.norfold_chat_receipt_view(a,a1,conversation,jsonb_build_array(connected_message));
  exception when insufficient_privilege then denied:=true; end;
  perform pg_temp.m2_check('spoofed account is denied',denied);
  denied:=false;
  begin
   perform set_config('request.jwt.claim.sub',a,true);
-  perform public.findback_chat_receipt_observe(a,b1,conversation,refreshed,connected_message);
+  perform public.norfold_chat_receipt_observe(a,b1,conversation,refreshed,connected_message);
  exception when insufficient_privilege then denied:=true; end;
  perform pg_temp.m2_check('foreign device is denied',denied);
 

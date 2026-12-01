@@ -84,7 +84,7 @@ describe("redaction", () => {
     diag(
       "publish.rpc.start",
       {
-        rpc: "findback_create_post_client",
+        rpc: "norfold_create_post_client",
         LLM_API_KEY: "sk-abc123",
         Authorization: "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
         apiKey: "sb_publishable_stuff",
@@ -169,7 +169,7 @@ describe("model-output digest", () => {
 describe("traceId + ring", () => {
   it("propagates the caller traceId into ring and bridge payload", () => {
     setDiagEnabled(true);
-    diag("publish.rpc.start", { rpc: "findback_create_post_client" }, { traceId: "trace-123" });
+    diag("publish.rpc.start", { rpc: "norfold_create_post_client" }, { traceId: "trace-123" });
     const [event] = getDiagEvents();
     expect(event!.traceId).toBe("trace-123");
     expect(String(logEventMock.mock.calls[0]?.[0]?.json ?? "")).toContain("trace-123");

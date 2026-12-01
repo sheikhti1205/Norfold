@@ -67,7 +67,7 @@ describe.each(["sqlite", "web"] as const)("%s complete history purge", (backend)
       } finally { db.close(); }
     }
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = factory.open(`findback-human-history-v1:${A}:${DEVICE}`);
+      const request = factory.open(`norfold-human-history-v1:${A}:${DEVICE}`);
       request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
     });
     try {

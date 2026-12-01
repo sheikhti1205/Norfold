@@ -14,15 +14,15 @@ values('00000000-0000-4000-9873-000000000002','content_hide','00000000-0000-4000
 do $$ declare role_name text; signature text; begin
  foreach role_name in array array['anon','authenticated','service_role'] loop
   foreach signature in array array[
-   'public.findback_order_report_lifecycle_write()',
-   'public.findback_mark_recovered_declared_helper(text,text,text)',
-   'public.findback_apply_moderation_before_lifecycle_order(text,text,text,text,text,text,text)'] loop
+   'public.norfold_order_report_lifecycle_write()',
+   'public.norfold_mark_recovered_declared_helper(text,text,text)',
+   'public.norfold_apply_moderation_before_lifecycle_order(text,text,text,text,text,text,text)'] loop
    if has_function_privilege(role_name,signature,'EXECUTE') then
     raise exception 'Private ordering delegate exposed to %: %',role_name,signature;
    end if;
   end loop;
  end loop;
- if (select prosecdef from pg_proc where oid='public.findback_update_post_client(text,text,text,text,text,text,double precision,double precision,text,text,text[])'::regprocedure) then
+ if (select prosecdef from pg_proc where oid='public.norfold_update_post_client(text,text,text,text,text,text,double precision,double precision,text,text,text[])'::regprocedure) then
   raise exception 'Invoker report edit was promoted to a definer';
  end if;
 end $$;
@@ -30,7 +30,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9873-000000000001',true);
 do $$ begin
  begin
-  perform public.findback_apply_moderation('POST','m1entry-post','HIDE','OTHER','Unauthorized owner');
+  perform public.norfold_apply_moderation('POST','m1entry-post','HIDE','OTHER','Unauthorized owner');
   raise exception 'Owner without staff capability moderated a post' using errcode='ZB001';
  exception when insufficient_privilege then null; end;
 end $$;
@@ -43,7 +43,7 @@ do $$ begin
 end $$;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9873-000000000002',true);
-select public.findback_apply_moderation('POST','m1entry-post','HIDE','OTHER','Authorized moderator');
+select public.norfold_apply_moderation('POST','m1entry-post','HIDE','OTHER','Authorized moderator');
 reset role;
 do $$ begin
  if (select moderation_visibility from public.item_posts where id='m1entry-post')<>'HIDDEN'
@@ -58,7 +58,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9873-000000000001',true);
 do $$ begin
  begin
-  perform public.findback_mark_recovered('m1entry-post',' findback_user ',' 00000000-0000-4000-9873-000000000003 ');
+  perform public.norfold_mark_recovered('m1entry-post',' norfold_user ',' 00000000-0000-4000-9873-000000000003 ');
   raise exception 'Deleting helper obtained a new recovery' using errcode='ZB001';
  exception when no_data_found then
   if sqlerrm<>'Recovery unavailable' then raise; end if;
@@ -71,7 +71,7 @@ do $$ begin
  end if;
 end $$;
 set local role authenticated;
-select public.findback_mark_recovered('m1entry-post','SELF_OR_PRIVATE');
+select public.norfold_mark_recovered('m1entry-post','SELF_OR_PRIVATE');
 reset role;
 do $$ begin
  if (select status from public.item_posts where id='m1entry-post')<>'RECOVERED'

@@ -163,11 +163,11 @@ if (isMainModule()) {
   if (!sentry.ok) fail(`VITE_SENTRY_DSN ${sentry.reason} (signed builds require a real https DSN)`);
 
   // Hard Google gate: a release must name its Web OAuth audience, and must
-  // never accept (or require) client-secret material. FINDBACK_ENV_DIR isolates
+  // never accept (or require) client-secret material. NORFOLD_ENV_DIR isolates
   // the env-file root for hermetic tests; shell exports win over files. The
   // candidate is re-resolved here (shell first, then the effective file value)
   // so malformed vs missing vs secret-shaped keep their distinct reasons.
-  const effective = effectiveGoogleConfig(process.env.FINDBACK_ENV_DIR || REPO_ROOT);
+  const effective = effectiveGoogleConfig(process.env.NORFOLD_ENV_DIR || REPO_ROOT);
   const candidate =
     (process.env.GOOGLE_WEB_CLIENT_ID ?? "").trim() || (effective.ok ? effective.clientId : "");
   const gate = candidate

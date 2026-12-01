@@ -58,17 +58,17 @@ export interface FeedFilters {
 }
 
 /**
- * Post reads go straight to Supabase via `findback_query_posts_client`.
+ * Post reads go straight to Supabase via `norfold_query_posts_client`.
  * The SQL function independently caps the page size at 20; the client asks for
  * one extra row to detect whether another page exists.
  */
 const PAGE_LIMIT = 10;
-const CLIENT_FEED_RPC = "findback_query_posts_client";
+const CLIENT_FEED_RPC = "norfold_query_posts_client";
 /**
  * Additive Nearby feed RPC (UXN-1). The normal feed RPC above is untouched;
  * this route is taken only when all three nearby filters are numeric.
  */
-export const NEARBY_FEED_RPC = "findback_query_posts_nearby_client";
+export const NEARBY_FEED_RPC = "norfold_query_posts_nearby_client";
 
 /** Relevance-selected open opposite-type pool; display cap stays independent. */
 export const MATCH_CANDIDATE_LIMIT = 80;
@@ -351,7 +351,7 @@ export async function fetchPost(id: string): Promise<PostItem> {
 }
 
 export async function updatePostStatus(id: string, status: PostStatus): Promise<PostItem> {
-  const { error } = await getSupabase().rpc("findback_change_post_status_client", {
+  const { error } = await getSupabase().rpc("norfold_change_post_status_client", {
     p_post_id: id,
     p_status: status,
   });
@@ -401,7 +401,7 @@ export interface UpdatePostInput {
 /**
  * Update one of the caller's own reports and return the stored row.
  *
- * The write goes through `findback_update_post_client`, the ONE update path
+ * The write goes through `norfold_update_post_client`, the ONE update path
  * the backend offers: it validates the MERGED row — the values the row will
  * have once the arguments you send are coalesced with the stored ones — it
  * is scoped to the caller's own post, and it refuses a report the caller
@@ -434,7 +434,7 @@ export async function updatePost(id: string, input: UpdatePostInput): Promise<Po
   if (clearFields.length > 0) {
     args.p_clear_fields = [...clearFields];
   }
-  const { error } = await getSupabase().rpc("findback_update_post_client", args);
+  const { error } = await getSupabase().rpc("norfold_update_post_client", args);
   if (error) {
     // 42501 is the server's "not your report" refusal; 22023 is a validation
     // refusal. Both are real answers and both are shown as they are.
@@ -472,7 +472,7 @@ export async function updatePost(id: string, input: UpdatePostInput): Promise<Po
  * undo (see the delayed-delete flow on the My Reports screen).
  */
 export async function deletePost(id: string): Promise<void> {
-  const { error } = await getSupabase().rpc("findback_delete_post_client", {
+  const { error } = await getSupabase().rpc("norfold_delete_post_client", {
     p_post_id: id,
   });
   if (error) {
@@ -555,7 +555,7 @@ export const COMMENT_POST_TIMEOUT_MS = 15_000;
 
 /** Comments for a post, read directly from Supabase. */
 export async function fetchComments(postId: string): Promise<CommentItem[]> {
-  const { data, error } = await getSupabase().rpc("findback_list_comments_client", {
+  const { data, error } = await getSupabase().rpc("norfold_list_comments_client", {
     p_post_id: postId,
   });
   if (error) throw new ApiError(error.message, socialErrorStatus(error.code, error.message), error.code);
@@ -564,7 +564,7 @@ export async function fetchComments(postId: string): Promise<CommentItem[]> {
 
 /**
  * Ordered attachment descriptor for the atomic comment-create RPC
- * `findback_add_comment_with_attachments(p_post_id, p_body, p_parent_id,
+ * `norfold_add_comment_with_attachments(p_post_id, p_body, p_parent_id,
  * p_attachments)` (migration 20261012020000_comment_attachments_parity).
  * Field names mirror the RPC's descriptor shape exactly: STORAGE picks carry
  * `storage_key` (a caller-owned `<uid>/…` key, never a URL); Klipy picks
@@ -613,13 +613,13 @@ export async function addComment(
   // Atomic path (FB-AUD-02): comment + staged descriptors persist in one
   // transaction. A body-only call sends `[]`, which the RPC treats exactly
   // like the legacy single-row create — so the legacy
-  // `findback_add_comment_client` stays server-side for older clients but
+  // `norfold_add_comment_client` stays server-side for older clients but
   // this client no longer calls it. Timeout semantics unchanged: a hang
   // fails visibly and the composer keeps the text for manual retry.
   const { data, error } = await withTimeout(
     () =>
       Promise.resolve(
-        getSupabase().rpc("findback_add_comment_with_attachments", {
+        getSupabase().rpc("norfold_add_comment_with_attachments", {
           p_post_id: postId,
           p_body: body,
           p_parent_id: parentId ?? null,
@@ -657,7 +657,7 @@ export async function addComment(
 }
 
 export async function deleteComment(_postId: string, commentId: string): Promise<void> {
-  const { error } = await getSupabase().rpc("findback_delete_comment_client", {
+  const { error } = await getSupabase().rpc("norfold_delete_comment_client", {
     p_comment_id: commentId,
   });
   if (error) throw new ApiError(error.message, socialErrorStatus(error.code, error.message), error.code);
@@ -691,7 +691,7 @@ export async function reactToPost(
   // Posts accept the exclusive Like/Dislike pair; comments remain Like-only.
   // Historical LOVE/HELPFUL/SUPPORT/WOW kinds are rejected, not coerced.
   assertWritablePostReactionKind(type);
-  const { data, error } = await getSupabase().rpc("findback_react_client", {
+  const { data, error } = await getSupabase().rpc("norfold_react_client", {
     p_post_id: postId,
     p_type: type,
   });
@@ -727,7 +727,7 @@ export async function reactToPost(
 /*
  * There is no client writer for a report rating (D1 / O4): an
  * arbitrary score on a report was never backed by a confirmed relationship,
- * so the app stopped writing one. The server-side `findback_rate_client` RPC
+ * so the app stopped writing one. The server-side `norfold_rate_client` RPC
  * still exists and is frozen by the backend phase; only the client writer is
  * gone. Ratings that already exist stay readable through the post row and
  * `fetchSocialState` (the caller's own historical score).
@@ -737,7 +737,7 @@ export async function reactToPost(
 export async function fetchSocialState(
   postId: string,
 ): Promise<{ myReaction: ReactionKind | null; myRating: number | null }> {
-  const { data, error } = await getSupabase().rpc("findback_post_social_state_client", {
+  const { data, error } = await getSupabase().rpc("norfold_post_social_state_client", {
     p_post_id: postId,
   });
   if (error) throw new ApiError(error.message, socialErrorStatus(error.code, error.message), error.code);
@@ -770,7 +770,7 @@ export async function fetchMyPosts(): Promise<FeedPage> {
  * Relevance-selected pool for on-device possible-matches: OPEN
  * opposite-type reports FOR A TARGET REPORT.
  *
- * THE SERVER DOES THE FILTERING. `findback_match_candidates_v2` reads the
+ * THE SERVER DOES THE FILTERING. `norfold_match_candidates_v2` reads the
  * target from the visible view — so the client cannot lie about the target's
  * type to widen the pool — and EXCLUDES a candidate whose author the reader
  * is blocked with in its WHERE clause. Nothing about a block is projected
@@ -788,7 +788,7 @@ export async function fetchMatchCandidates(
   const boundedLimit = Number.isFinite(limit)
     ? Math.min(MATCH_CANDIDATE_LIMIT, Math.max(1, Math.floor(limit)))
     : MATCH_CANDIDATE_LIMIT;
-  const { data, error } = await getSupabase().rpc("findback_match_candidates_v2", {
+  const { data, error } = await getSupabase().rpc("norfold_match_candidates_v2", {
     p_target_id: targetId,
     p_limit: boundedLimit,
   });

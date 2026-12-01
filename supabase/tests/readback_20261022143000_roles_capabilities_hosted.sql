@@ -21,11 +21,11 @@ select p.proname, pg_get_function_identity_arguments(p.oid) as args, p.provolati
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public'
   and p.proname in (
-    'findback_has_role','findback_can','findback_my_role','findback_bootstrap_admin',
-    'findback_role_grant','findback_role_set_capabilities','findback_role_revoke',
-    'findback_role_assignments','findback_role_invitations','findback_audit_log',
-    'findback_attach_pending_role','findback_write_audit',
-    'findback_capability_vocabulary','findback_admin_capabilities'
+    'norfold_has_role','norfold_can','norfold_my_role','norfold_bootstrap_admin',
+    'norfold_role_grant','norfold_role_set_capabilities','norfold_role_revoke',
+    'norfold_role_assignments','norfold_role_invitations','norfold_audit_log',
+    'norfold_attach_pending_role','norfold_write_audit',
+    'norfold_capability_vocabulary','norfold_admin_capabilities'
   )
 order by p.proname;
 
@@ -33,8 +33,8 @@ order by p.proname;
 select routine_name, grantee, privilege_type
 from information_schema.role_routine_grants
 where routine_schema = 'public'
-  and (routine_name like 'findback_%role%'
-       or routine_name in ('findback_can','findback_has_role','findback_my_role','findback_audit_log','findback_bootstrap_admin'))
+  and (routine_name like 'norfold_%role%'
+       or routine_name in ('norfold_can','norfold_has_role','norfold_my_role','norfold_audit_log','norfold_bootstrap_admin'))
 order by routine_name, grantee;
 
 -- R5. Seed identifiers only, never credentials.

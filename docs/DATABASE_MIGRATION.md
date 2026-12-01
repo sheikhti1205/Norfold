@@ -44,8 +44,8 @@ The domain services talk to a typed `Store` seam (`db/store/types.ts`).
 `SupabaseStore` uses the backend-only **secret key** (`SUPABASE_SECRET_KEY`,
 service role). It bypasses RLS and must never reach the mobile app, any
 `VITE_*` variable, API responses, logs, or build output. Backend-only aggregate
-reads use the `SECURITY INVOKER` RPCs `findback_query_posts` and
-`findback_report`, whose `EXECUTE` is granted only to `service_role`.
+reads use the `SECURITY INVOKER` RPCs `norfold_query_posts` and
+`norfold_report`, whose `EXECUTE` is granted only to `service_role`.
 
 Configure the app through a single gitignored root `.env` (see `.env.example`):
 
@@ -211,13 +211,13 @@ Direct Supabase today:
 - signup / login / logout / session restore / emailed signup OTP
 - own profile read (`public.users`: safe public columns + Auth session identity)
 - username availability (`public.users`, anon, `username` column only)
-- feed / single post / My Posts reads (`findback_query_posts_client`, authenticated)
-- create post / change post status (`findback_create_post_client`,
-  `findback_change_post_status_client`, authenticated)
-- comments list/add/delete-own (`findback_list_comments_client`,
-  `findback_add_comment_client`, `findback_delete_comment_client`)
-- like/dislike/remove + rating + caller hydration (`findback_react_client`,
-  `findback_rate_client`, `findback_post_social_state_client`)
+- feed / single post / My Posts reads (`norfold_query_posts_client`, authenticated)
+- create post / change post status (`norfold_create_post_client`,
+  `norfold_change_post_status_client`, authenticated)
+- comments list/add/delete-own (`norfold_list_comments_client`,
+  `norfold_add_comment_client`, `norfold_delete_comment_client`)
+- like/dislike/remove + rating + caller hydration (`norfold_react_client`,
+  `norfold_rate_client`, `norfold_post_social_state_client`)
 - live comments / reactions / ratings / post changes (Supabase Realtime
   Broadcast, private channels)
 - image upload to Supabase Storage (client-side normalization, then a staging
@@ -242,10 +242,10 @@ Migrations:
   path still works.
 - `20260914140000_auth_profile_delete_cascade.sql` — deleting an auth user
   deletes the profile, cascading to the user's posts/comments/reactions/ratings.
-- `20260914150000_tighten_function_security.sql` — pins `findback_uid()`'s
+- `20260914150000_tighten_function_security.sql` — pins `norfold_uid()`'s
   `search_path`.
 - `20260914160000_drop_username_login_resolver.sql` — drops
-  `public.findback_login_email(text)`. Login is **email-only**: a username is the
+  `public.norfold_login_email(text)`. Login is **email-only**: a username is the
   unique public profile identity, not an authentication identifier, so the
   anonymous `SECURITY DEFINER` resolver (an account-enumeration surface) is gone.
 - `20260914170000_username_availability_lookup.sql` — grants `anon` SELECT on the
@@ -262,14 +262,14 @@ Migrations:
   (`comments(id,post_id)`, `reactions(id,post_id,type)`, `ratings(id,post_id,score)`)
   are granted SELECT to `authenticated` with SELECT-only policies — no writes.
   `verification_challenges`/`uploads` keep zero client access. The client-safe
-  RPC `findback_query_posts_client` (SECURITY INVOKER, EXECUTE `authenticated`
+  RPC `norfold_query_posts_client` (SECURITY INVOKER, EXECUTE `authenticated`
   only) returns public author fields without email/phone, supports exact post
   lookup and keyset pagination, and clamps the page size to 20 in SQL. The
-  original `findback_query_posts` (which still returns `author_email`/
+  original `norfold_query_posts` (which still returns `author_email`/
   `author_phone`) stays `service_role`-only.
 - `20260914190000_post_mutations.sql` — direct authenticated post writes.
-  `findback_create_post_client` / `findback_update_post_client` /
-  `findback_change_post_status_client` / `findback_delete_post_client`
+  `norfold_create_post_client` / `norfold_update_post_client` /
+  `norfold_change_post_status_client` / `norfold_delete_post_client`
   (SECURITY INVOKER, EXECUTE `authenticated` only) always use `auth.uid()` as the
   actor, never a caller-supplied owner; create starts `OPEN` and atomically binds
   a staging upload that must belong to the caller. Grants: `authenticated` may
@@ -280,14 +280,14 @@ Migrations:
   (`auth_rls_initplan` advisor cleared).
 - `20260914200000_social_client_rpcs.sql` — direct social reads/writes for
   Block 10F, all SECURITY INVOKER and EXECUTE `authenticated` only. Comments are
-  public content: `findback_list_comments_client` / `findback_add_comment_client`
-  / `findback_delete_comment_client` return a `PublicProfile` author and never
+  public content: `norfold_list_comments_client` / `norfold_add_comment_client`
+  / `norfold_delete_comment_client` return a `PublicProfile` author and never
   email/phone; insert/delete are owner-scoped (a post owner may also delete a
   comment on their own post, matching the Node moderation rule). Reactions and
   ratings stay **aggregate-only** to clients — `authenticated` never receives
-  `user_id`, so `findback_react_client` / `findback_rate_client` scope writes by
+  `user_id`, so `norfold_react_client` / `norfold_rate_client` scope writes by
   RLS policy and locate the caller's own row by a deterministic id
-  (`md5('<kind>|<post_id>|<uid>')`); `findback_post_social_state_client` hydrates
+  (`md5('<kind>|<post_id>|<uid>')`); `norfold_post_social_state_client` hydrates
   the caller's own reaction/rating from that same id without reading `user_id`.
 - `20260914210000_realtime_broadcast.sql` — Supabase Realtime cutover for Block
   10G. Mobile subscribes to **private Broadcast** channels instead of the Node
@@ -301,7 +301,7 @@ Migrations:
   `REPLICA IDENTITY` changes are needed.
 - `20260914220000_direct_storage_uploads.sql` — direct Storage uploads for Block
   10H. `authenticated` may INSERT/DELETE `storage.objects` in
-  `findback-images` only when the first path segment is `auth.uid()`
+  `norfold-images` only when the first path segment is `auth.uid()`
   (`(storage.foldername(name))[1] = (select auth.uid())::text`); a matching
   owner-scoped SELECT policy is added because Storage's `remove()` reads the row
   before deleting (it grants access to the caller's own objects only, never a
@@ -332,7 +332,7 @@ untouched). Confirmed: `anon` cannot read posts or execute the client RPC;
 reads are allowed; safe profile columns are readable for all users while
 `email`/`phone`/`password_hash` return `42501`; comment bodies and reaction/rating
 user ids are not readable; `authenticated` cannot insert posts (writes stay on
-Node); the private `findback_query_posts` still returns email/phone to
+Node); the private `norfold_query_posts` still returns email/phone to
 `service_role` only. The mobile UI rendered the feed, search, post detail (with
 Node-served comments) and My Posts, and Profile still showed the signed-in user's
 own email (Auth session) and phone (signup metadata).
@@ -392,7 +392,7 @@ temporary account (created by exact id, then deleted): the anon username lookup
 returned only the `username` column, `select=email` and `item_posts` reads were
 `401` for anon, the authenticated feed RPC returned the post with no
 email/phone column, `item_postsCollection` resolved for `authenticated` but not
-`anon`, `users { email }` was not a field, and `findback_report` worked for
+`anon`, `users { email }` was not a field, and `norfold_report` worked for
 `service_role` and was denied to `anon`. Details and reproducible examples are in
 `docs/API_DEMO.md`.
 
@@ -435,7 +435,7 @@ The legacy Node path (`POST /uploads` → `sharp` → `StorageProvider`) is reta
 for the Docker/reference API and its tests but is no longer used by the mobile
 app.
 
-- Bucket `findback-images` is **public** (reads use plain public URLs, no signed
+- Bucket `norfold-images` is **public** (reads use plain public URLs, no signed
   URLs), `file_size_limit` 8 MB (hard safety ceiling) and `allowed_mime_types`
   `image/png`, `image/jpeg`, `image/webp`, `image/gif`. It is created/updated by
   a migration through `storage.buckets`, not the dashboard.
@@ -500,7 +500,7 @@ intentionally not used — it would also block the owner.
 - `services/api/src/storage/*` — `StorageProvider` seam, local + Supabase adapters, selector, `sharp` normalizer.
 - `services/api/src/domain/storageService.ts` — `recordUpload` (normalize → persist → record → rollback).
 - `apps/mobile/src/services/image.ts` — client-side image normalization (injectable decode/encode) used by the direct-Storage upload.
-- `supabase/migrations/*.sql` — schema, RLS hardening, RPCs, and the `findback-images` bucket.
+- `supabase/migrations/*.sql` — schema, RLS hardening, RPCs, and the `norfold-images` bucket.
 - `supabase/migrations/20261006120000_auth_phone_verification_sync.sql` — phone
   verification badge sync: normalizes `auth.users.phone`, mirrors
   `phone`/`phone_verified` onto `public.users` via insert/update triggers, and

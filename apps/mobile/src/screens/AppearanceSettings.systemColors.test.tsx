@@ -78,11 +78,11 @@ describe("actual System colors Settings and theme integration (synthetic bridge,
     expect(document.documentElement.classList.contains("amoled")).toBe(true);
     await act(async () => { changed(); });
     expect(bridge.getColors).toHaveBeenCalledTimes(4);
-    const canonical = document.getElementById("findback-color-system")!.textContent;
+    const canonical = document.getElementById("norfold-color-system")!.textContent;
     for (const key of ["--fb-found-bg", "--fb-lost-bg", "--fb-error", "--fb-mention", "--fb-reaction-love"]) {
       expect(document.documentElement.style.getPropertyValue(key)).toBe("");
     }
-    expect(document.getElementById("findback-color-system")!.textContent).toBe(canonical);
+    expect(document.getElementById("norfold-color-system")!.textContent).toBe(canonical);
     cleanup();
     await act(async () => { changed(); });
     expect(bridge.getColors).toHaveBeenCalledTimes(4);

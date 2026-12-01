@@ -149,7 +149,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
   hoisted.storedSession = false;
   clearSessionExpired();
-  storage.removeItem("findback.auth.deletedAccountCleanup");
+  storage.removeItem("norfold.auth.deletedAccountCleanup");
   hoisted.stopPush.mockResolvedValue(undefined);
   hoisted.releaseWebPush.mockClear();
   hoisted.apiLogout.mockResolvedValue(undefined);
@@ -171,7 +171,7 @@ afterEach(async () => {
   await aiCredentials.removeAccountCredentials(USER_A.id);
   await aiCredentials.removeAccountCredentials(USER_B_ID);
   aiCredentials.clearSession();
-  storage.removeItem("findback.auth.deletedAccountCleanup");
+  storage.removeItem("norfold.auth.deletedAccountCleanup");
   vi.unstubAllGlobals();
 });
 
@@ -247,7 +247,7 @@ it("keeps a dismissed password prompt closed for the session", async () => {
   await waitFor(() => expect(capture.current?.needsPasswordSetup).toBe(true));
   act(() => capture.current!.dismissPasswordSetup());
   expect(capture.current?.needsPasswordSetup).toBe(false);
-  expect(sessionStorage.getItem(`findback.auth.passwordPromptDismissed:${USER_A.id}`)).toBe("1");
+  expect(sessionStorage.getItem(`norfold.auth.passwordPromptDismissed:${USER_A.id}`)).toBe("1");
   act(() => hoisted.authCallback!("INITIAL_SESSION", { user: { id: USER_A.id, email: "alice@example.com" }, access_token: "token" }));
   await waitFor(() => expect(capture.current?.passwordSetupSettled).toBe(true));
   expect(capture.current?.needsPasswordSetup).toBe(false);
@@ -297,11 +297,11 @@ describe("F08 AuthProvider logout purges AI provider credentials", () => {
     act(() => capture.current!.setUser(userB));
     const set = Storage.prototype.setItem, remove = Storage.prototype.removeItem;
     const setSpy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
-      if (key === "findback.rememberedAccounts") throw new Error("denied");
+      if (key === "norfold.rememberedAccounts") throw new Error("denied");
       set.call(this, key, value);
     });
     const removeSpy = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key) {
-      if (key === "findback.rememberedAccounts") throw new Error("denied");
+      if (key === "norfold.rememberedAccounts") throw new Error("denied");
       remove.call(this, key);
     });
     await act(async () => { await expect(capture.current!.finishAccountDeletion(USER_A.id)).rejects.toThrow(); });
@@ -526,7 +526,7 @@ describe("F08 AuthProvider logout purges AI provider credentials", () => {
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("stored AI keys were removed"));
     expect(hoisted.apiLogout).toHaveBeenLastCalledWith(USER_A.id);
     expect(purge).toHaveBeenLastCalledWith(USER_A.id);
-    expect(storage.getItem("findback.auth.deletedAccountCleanup")).toBeNull();
+    expect(storage.getItem("norfold.auth.deletedAccountCleanup")).toBeNull();
     purge.mockRestore();
   });
 
@@ -565,14 +565,14 @@ describe("F08 AuthProvider logout purges AI provider credentials", () => {
   });
 
   it("migrates legacy unfinished deletion cleanup and automatically retries after restart", async () => {
-    storage.setItem("findback.auth.deletedAccountCleanup", USER_A.id);
+    storage.setItem("norfold.auth.deletedAccountCleanup", USER_A.id);
     hoisted.restoreSession.mockResolvedValue(null);
     const capture: { current: AuthState | null } = { current: null };
     render(probeHarness(capture)({ children: <AccountDeletionFeedback /> }));
     await waitFor(() => expect(capture.current?.booting).toBe(false));
     await waitFor(() => expect(capture.current?.deletionCompletion?.state).toBe("complete"));
     expect(hoisted.apiLogout).toHaveBeenCalledWith(USER_A.id);
-    expect(storage.getItem("findback.auth.deletedAccountCleanup")).toBeNull();
+    expect(storage.getItem("norfold.auth.deletedAccountCleanup")).toBeNull();
     expect((await deletionRegistry.inspectPendingAccountDeletions()).pending).toEqual([]);
   });
 
@@ -596,12 +596,12 @@ describe("F08 AuthProvider logout purges AI provider credentials", () => {
     expect(capture.current?.deletionCompletion).toBeNull();
     expect(capture.current?.user).toBeNull();
     expect(hoisted.apiLogout).not.toHaveBeenCalled();
-    expect(storage.getItem("findback.auth.deletedAccountCleanup")).toBeNull();
+    expect(storage.getItem("norfold.auth.deletedAccountCleanup")).toBeNull();
     purge.mockRestore();
   });
 
   it("dismissing failed feedback never cancels durable cleanup, including after restart", async () => {
-    storage.setItem("findback.auth.deletedAccountCleanup", USER_A.id);
+    storage.setItem("norfold.auth.deletedAccountCleanup", USER_A.id);
     hoisted.restoreSession.mockResolvedValue(null);
     const purge = vi.spyOn(aiCredentials, "removeAccountCredentials").mockRejectedValue(new Error("vault down"));
     const capture: { current: AuthState | null } = { current: null };
@@ -610,7 +610,7 @@ describe("F08 AuthProvider logout purges AI provider credentials", () => {
     await waitFor(() => expect(capture.current?.deletionCompletion?.state).toBe("cleanup-failed"));
     act(() => capture.current!.dismissDeletionCompletion());
     expect(capture.current?.deletionCompletion).toBeNull();
-    expect(storage.getItem("findback.auth.deletedAccountCleanup")).toBeNull();
+    expect(storage.getItem("norfold.auth.deletedAccountCleanup")).toBeNull();
     expect((await deletionRegistry.inspectPendingAccountDeletions()).pending).toEqual([
       expect.objectContaining({ accountId: USER_A.id, authPending: true, messagingPending: false }),
     ]);
@@ -673,14 +673,14 @@ describe("F08 AuthProvider logout purges AI provider credentials", () => {
   });
 
   it("retains a legacy hint when durable migration fails and retries only after admission works", async () => {
-    storage.setItem("findback.auth.deletedAccountCleanup", USER_A.id);
+    storage.setItem("norfold.auth.deletedAccountCleanup", USER_A.id);
     hoisted.restoreSession.mockResolvedValue(null);
     const admit = vi.spyOn(deletionRegistry, "beginConfirmedAccountDeletion").mockRejectedValue(new Error("IDB down"));
     const keys = vi.spyOn(aiCredentials, "removeAccountCredentials");
     const capture: { current: AuthState | null } = { current: null };
     render(probeHarness(capture)({ children: <AccountDeletionFeedback /> }));
     await waitFor(() => expect(admit).toHaveBeenCalledWith(USER_A.id));
-    expect(storage.getItem("findback.auth.deletedAccountCleanup")).toBe(USER_A.id);
+    expect(storage.getItem("norfold.auth.deletedAccountCleanup")).toBe(USER_A.id);
     expect(keys).not.toHaveBeenCalled();
     expect(capture.current?.deletionCompletion?.state).not.toBe("complete");
     admit.mockRestore();
@@ -730,7 +730,7 @@ describe("F08 AuthProvider logout purges AI provider credentials", () => {
         await capture.current!.finishAccountDeletion(USER_A.id);
       });
       const db = await new Promise<IDBDatabase>((resolve) => {
-        const request = indexedDB.open(`findback-human-history-v1:${USER_A.id}:${deviceId}`);
+        const request = indexedDB.open(`norfold-human-history-v1:${USER_A.id}:${deviceId}`);
         request.onsuccess = () => resolve(request.result);
       });
       try {
@@ -744,7 +744,7 @@ describe("F08 AuthProvider logout purges AI provider credentials", () => {
       } finally { db.close(); }
       expect(await b.history.listMessages(conversationId)).toHaveLength(1);
       expect(await b.history.listOutbox()).toHaveLength(1);
-      const raw = await openMediaBytes({ databaseName: `findback-chat-media-bytes-v1:${JSON.stringify(["web", USER_A.id, deviceId, owner.backendUrl])}` });
+      const raw = await openMediaBytes({ databaseName: `norfold-chat-media-bytes-v1:${JSON.stringify(["web", USER_A.id, deviceId, owner.backendUrl])}` });
       try { expect(await raw.totalBytes(USER_A.id)).toBe(0); expect(await raw.keys(USER_A.id)).toEqual([]); }
       finally { await raw.close(); }
       expect(await bBytes.get(USER_B_ID, attachmentId)).toEqual(payload);
@@ -813,7 +813,7 @@ describe("F08 AuthProvider logout purges AI provider credentials", () => {
     await act(async () => { await expect(capture.current!.finishAccountDeletion(USER_A.id)).rejects.toThrow(/registry down/); });
     expect(keys).not.toHaveBeenCalled();
     expect(capture.current?.deletionCompletion?.state).toBe("cleanup-failed");
-    expect(storage.getItem("findback.auth.deletedAccountCleanup")).toBe(USER_A.id);
+    expect(storage.getItem("norfold.auth.deletedAccountCleanup")).toBe(USER_A.id);
     expect((await deletionRegistry.inspectPendingAccountDeletions()).pending).toEqual([]);
     admit.mockRestore();
     await act(async () => { await capture.current!.retryDeletionCleanup(); });

@@ -16,7 +16,7 @@ describe("registerDeviceToken", () => {
   it("sends the token and platform to the client RPC", async () => {
     clientMock.rpc.mockResolvedValue({ error: null });
     await registerDeviceToken("fcm-token-123", "android");
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_register_device_token_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_register_device_token_client", {
       p_token: "fcm-token-123",
       p_platform: "android",
     });
@@ -32,7 +32,7 @@ describe("unregisterDeviceToken", () => {
   it("returns the number of removed tokens", async () => {
     clientMock.rpc.mockResolvedValue({ data: 1, error: null });
     expect(await unregisterDeviceToken("fcm-token-123")).toBe(1);
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_unregister_device_token_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_unregister_device_token_client", {
       p_token: "fcm-token-123",
     });
   });

@@ -49,7 +49,7 @@ describe("fetchNotificationPreferences", () => {
       status: false,
       messages: true,
     });
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_get_notification_preferences_client", {});
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_get_notification_preferences_client", {});
   });
 
   it("falls back to defaults when the RPC returns no rows", async () => {
@@ -69,7 +69,7 @@ describe("saveNotificationPreferences", () => {
       status: false,
       messages: true,
     });
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_set_notification_preferences_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_set_notification_preferences_client", {
       p_push_enabled: true,
       p_likes: false,
       p_comments: true,

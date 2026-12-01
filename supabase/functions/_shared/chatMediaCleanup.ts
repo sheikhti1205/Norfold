@@ -2,7 +2,7 @@
  * absence is verified twice, and a bounded tombstone keeps re-checking for a
  * late write that lands after the acknowledgement. No listing, signed URL,
  * metadata edit, or direct storage.objects delete lives here. */
-export type CleanupBucket = "findback-chat-media" | "findback-chat-moderation-evidence";
+export type CleanupBucket = "norfold-chat-media" | "norfold-chat-moderation-evidence";
 
 export interface CleanupCandidate {
   bucket: CleanupBucket;
@@ -25,11 +25,11 @@ export interface CleanupPorts {
   remove(candidate: CleanupCandidate, signal: AbortSignal): Promise<void>;
   /** Must throw on permission/proxy/malformed failures; only real 404 is false. */
   exists(candidate: CleanupCandidate, signal: AbortSignal): Promise<boolean>;
-  /** findback_chat_media_cleanup_done, after absence was verified. Resolves
+  /** norfold_chat_media_cleanup_done, after absence was verified. Resolves
    * true only when the database actually advanced or purged the row; a
    * declined acknowledgement (lost lock, blocked source) is not success. */
   confirm(candidate: CleanupCandidate, signal: AbortSignal): Promise<boolean>;
-  /** findback_chat_media_cleanup_recheck, when bytes reappear after confirmation. */
+  /** norfold_chat_media_cleanup_recheck, when bytes reappear after confirmation. */
   recheck(candidate: CleanupCandidate, signal: AbortSignal): Promise<void>;
 }
 
@@ -73,7 +73,7 @@ function parseCandidate(value: unknown): CleanupCandidate {
   if (!value || typeof value !== "object") throw new Error("Invalid cleanup work");
   const v = value as Record<string, unknown>;
   const bucket = v.bucket;
-  if (bucket !== "findback-chat-media" && bucket !== "findback-chat-moderation-evidence") {
+  if (bucket !== "norfold-chat-media" && bucket !== "norfold-chat-moderation-evidence") {
     throw new Error("Invalid cleanup work");
   }
   if (typeof v.mediaId !== "string" || !UUID.test(v.mediaId)
@@ -81,7 +81,7 @@ function parseCandidate(value: unknown): CleanupCandidate {
     || typeof v.objectKey !== "string") throw new Error("Invalid cleanup work");
   // The key prefix is bound to the bucket, so one bucket can never address the
   // other bucket's namespace even if a caller-controlled row were malformed.
-  const prefix = bucket === "findback-chat-media" ? "attachments/" : "evidence/";
+  const prefix = bucket === "norfold-chat-media" ? "attachments/" : "evidence/";
   if (!v.objectKey.startsWith(prefix) || !UUID.test(v.objectKey.slice(prefix.length))) {
     throw new Error("Invalid cleanup work");
   }

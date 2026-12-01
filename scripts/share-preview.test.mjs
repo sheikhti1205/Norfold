@@ -25,7 +25,7 @@ test('HTML and JSON use only the same safe projection; no visitor credentials re
   const json = await handleShare(request('?format=json'), config, net.fetch);
   assert.deepEqual(JSON.parse(json.body), preview);
   for (const c of net.calls) {
-    assert.equal(c.url, `${config.url}/rest/v1/rpc/findback_shared_report_preview`);
+    assert.equal(c.url, `${config.url}/rest/v1/rpc/norfold_shared_report_preview`);
     assert.deepEqual(JSON.parse(c.init.body), {p_post_id:id});
     assert.equal(c.init.headers.apikey, config.key);
     assert.equal(c.init.headers.Authorization, undefined); assert.equal(c.init.headers.cookie, undefined);

@@ -319,7 +319,7 @@ describe("setCommentReaction", () => {
 
     const summary = await setCommentReaction("c1", "LIKE");
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_react_comment_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_react_comment_client", {
       p_comment_id: "c1",
       p_type: "LIKE",
     });

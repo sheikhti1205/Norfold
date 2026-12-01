@@ -40,23 +40,23 @@
 -- 1. Catalog: exact singleton signature, posture, ACL and comment.
 select 'P1 singleton signature, definer, stable, locked path' as probe
 where (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-       where n.nspname='public' and p.proname='findback_bootstrap_claim_status') = 1
+       where n.nspname='public' and p.proname='norfold_bootstrap_claim_status') = 1
 and exists(select 1 from pg_proc p
- where p.oid=to_regprocedure('public.findback_bootstrap_claim_status()')
+ where p.oid=to_regprocedure('public.norfold_bootstrap_claim_status()')
  and p.pronargs=0 and p.pronargdefaults=0
  and pg_get_function_result(p.oid)='jsonb'
  and p.prosecdef and p.provolatile='s'
  and p.proconfig @> array['search_path=public, pg_temp']);
 
 select 'P2 authenticated-only ACL' as probe
-where has_function_privilege('authenticated','public.findback_bootstrap_claim_status()','EXECUTE')
-and not has_function_privilege('anon','public.findback_bootstrap_claim_status()','EXECUTE')
+where has_function_privilege('authenticated','public.norfold_bootstrap_claim_status()','EXECUTE')
+and not has_function_privilege('anon','public.norfold_bootstrap_claim_status()','EXECUTE')
 and not exists(select 1 from pg_proc p, lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
- where p.oid=to_regprocedure('public.findback_bootstrap_claim_status()')
+ where p.oid=to_regprocedure('public.norfold_bootstrap_claim_status()')
  and a.grantee=0 and a.privilege_type='EXECUTE');
 
 select 'P3 the function carries its own comment' as probe
-where (select obj_description(to_regprocedure('public.findback_bootstrap_claim_status()'), 'pg_proc')) is not null;
+where (select obj_description(to_regprocedure('public.norfold_bootstrap_claim_status()'), 'pg_proc')) is not null;
 
 -- 2. DISPOSABLE LOCAL behaviour assertions.
 begin;
@@ -84,7 +84,7 @@ where (select (s->>'can_claim')::boolean
          and (s->>'reason') is null
          and (s->>'already_admin')::boolean is false
          and (s->>'has_admin')::boolean is false
-       from public.findback_bootstrap_claim_status() s);
+       from public.norfold_bootstrap_claim_status() s);
 
 -- A2. A caller OUTSIDE the allowlist may not, and is told the allowlist
 --     sentence — the very sentence the claim itself raises.
@@ -94,41 +94,41 @@ where (select (s->>'can_claim')::boolean is false
          and s->>'reason' = 'This account is not in the admin bootstrap list'
          and (s->>'already_admin')::boolean is false
          and (s->>'has_admin')::boolean is false
-       from public.findback_bootstrap_claim_status() s);
+       from public.norfold_bootstrap_claim_status() s);
 
 -- A3. That answer leaks NOTHING: exactly the four contract keys, no address,
 --     no username, no id, no allowlist content, no other account.
 select 'A3 the refusal reveals nothing about the allowlist or any other account' as probe
 where (select array_agg(k order by k)
-         from jsonb_object_keys(public.findback_bootstrap_claim_status()) k
+         from jsonb_object_keys(public.norfold_bootstrap_claim_status()) k
        ) = array['already_admin','can_claim','has_admin','reason']
-and (select public.findback_bootstrap_claim_status())::text not like '%@%'
-and (select public.findback_bootstrap_claim_status())::text not like '%sheikhti%'
-and (select public.findback_bootstrap_claim_status())::text not like '%claimer%'
-and (select public.findback_bootstrap_claim_status())::text not like '%outsider%'
-and (select public.findback_bootstrap_claim_status())::text not like '%b001%'
-and (select public.findback_bootstrap_claim_status())::text not like '%b003%'
-and (select public.findback_bootstrap_claim_status())::text not like '%bootstrap_admins%';
+and (select public.norfold_bootstrap_claim_status())::text not like '%@%'
+and (select public.norfold_bootstrap_claim_status())::text not like '%sheikhti%'
+and (select public.norfold_bootstrap_claim_status())::text not like '%claimer%'
+and (select public.norfold_bootstrap_claim_status())::text not like '%outsider%'
+and (select public.norfold_bootstrap_claim_status())::text not like '%b001%'
+and (select public.norfold_bootstrap_claim_status())::text not like '%b003%'
+and (select public.norfold_bootstrap_claim_status())::text not like '%bootstrap_admins%';
 
 -- A4. An UNVERIFIED allowlisted caller is told the confirm sentence.
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-00000000b002',true);
 select 'A4 unverified allowlisted caller is told to confirm the address' as probe
 where (select (s->>'can_claim')::boolean is false
          and s->>'reason' = 'Confirm your email address before claiming the admin role'
-       from public.findback_bootstrap_claim_status() s);
+       from public.norfold_bootstrap_claim_status() s);
 
 -- A5. An account with no address is told the no-address sentence.
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-00000000b004',true);
 select 'A5 an account with no address is told so' as probe
 where (select (s->>'can_claim')::boolean is false
          and s->>'reason' = 'This account has no email address, so it cannot claim the admin role'
-       from public.findback_bootstrap_claim_status() s);
+       from public.norfold_bootstrap_claim_status() s);
 
 -- B1. THE CLAIM PATH IS UNCHANGED: the allowlisted verified caller claims
 --     and the role lands.
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-00000000b005',true);
 select 'B1 the one-time claim succeeds for the allowlisted verified caller' as probe
-where (select public.findback_bootstrap_admin()) is true;
+where (select public.norfold_bootstrap_admin()) is true;
 
 -- B1b. The claim wrote exactly one audit row and one admin role. The audit
 --      log is ungranted to every client role BY DESIGN, so this read is
@@ -147,7 +147,7 @@ declare
   v_message text;
 begin
   begin
-    perform public.findback_bootstrap_admin();
+    perform public.norfold_bootstrap_admin();
     raise exception 'B2 FAILED: a second claim was allowed';
   exception
     when insufficient_privilege then
@@ -167,7 +167,7 @@ declare
   v_message text;
 begin
   begin
-    perform public.findback_bootstrap_admin();
+    perform public.norfold_bootstrap_admin();
     raise exception 'B3 FAILED: an address outside the allowlist claimed the admin role';
   exception
     when insufficient_privilege then
@@ -186,7 +186,7 @@ declare
   v_message text;
 begin
   begin
-    perform public.findback_bootstrap_admin();
+    perform public.norfold_bootstrap_admin();
     raise exception 'B4 FAILED: an unverified account claimed the admin role';
   exception
     when insufficient_privilege then
@@ -206,7 +206,7 @@ declare
   v_state text;
 begin
   begin
-    perform public.findback_bootstrap_admin();
+    perform public.norfold_bootstrap_admin();
     raise exception 'B5 FAILED: an account with no address claimed the admin role';
   exception
     when invalid_parameter_value then
@@ -229,7 +229,7 @@ where (select (s->>'can_claim')::boolean is false
          and s->>'reason' = 'An admin already exists'
          and (s->>'already_admin')::boolean is true
          and (s->>'has_admin')::boolean is true
-       from public.findback_bootstrap_claim_status() s);
+       from public.norfold_bootstrap_claim_status() s);
 
 -- C1. ANOTHER allowlisted verified caller, while an admin exists, is told
 --     "An admin already exists" — never the allowlist, never anything else.
@@ -239,14 +239,14 @@ where (select (s->>'can_claim')::boolean is false
          and s->>'reason' = 'An admin already exists'
          and (s->>'already_admin')::boolean is false
          and (s->>'has_admin')::boolean is true
-       from public.findback_bootstrap_claim_status() s);
+       from public.norfold_bootstrap_claim_status() s);
 
 -- C2. The status answer for that caller still leaks nothing.
 select 'C2 the refusal still reveals nothing about any other account' as probe
-where (select public.findback_bootstrap_claim_status())::text not like '%@%'
-and (select public.findback_bootstrap_claim_status())::text not like '%sheikhti%'
-and (select public.findback_bootstrap_claim_status())::text not like '%claimer%'
-and (select public.findback_bootstrap_claim_status())::text not like '%b005%';
+where (select public.norfold_bootstrap_claim_status())::text not like '%@%'
+and (select public.norfold_bootstrap_claim_status())::text not like '%sheikhti%'
+and (select public.norfold_bootstrap_claim_status())::text not like '%claimer%'
+and (select public.norfold_bootstrap_claim_status())::text not like '%b005%';
 
 -- D1. An anonymous caller may not call either the status or the claim.
 reset role;
@@ -254,11 +254,11 @@ set local role anon;
 do $$
 begin
   begin
-    perform public.findback_bootstrap_claim_status();
+    perform public.norfold_bootstrap_claim_status();
     raise exception 'D1 FAILED: anon read the claim status';
   exception when insufficient_privilege then null; end;
   begin
-    perform public.findback_bootstrap_admin();
+    perform public.norfold_bootstrap_admin();
     raise exception 'D1 FAILED: anon claimed the admin role';
   exception when insufficient_privilege then null; end;
 end;
@@ -272,7 +272,7 @@ declare
   v_message text;
 begin
   begin
-    perform public.findback_bootstrap_claim_status();
+    perform public.norfold_bootstrap_claim_status();
     raise exception 'D2 FAILED: a caller with no session was answered';
   exception
     when invalid_authorization_specification then

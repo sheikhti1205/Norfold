@@ -12,18 +12,18 @@ create temp table chat031_results(label text primary key, passed boolean not nul
 grant select,insert on chat031_results to authenticated;
 create function pg_temp.chat031_try_accept(p_id text) returns text language plpgsql as $$
 begin
-  perform public.findback_accept_conversation(p_id);
+  perform public.norfold_accept_conversation(p_id);
   return 'OK';
 exception when others then return sqlstate || '|' || sqlerrm;
 end;
 $$;
 
 insert into chat031_results values
- ('A01 authenticated execute granted',has_function_privilege('authenticated','public.findback_accept_conversation(text)','execute'),null),
- ('A02 anon execute denied',not has_function_privilege('anon','public.findback_accept_conversation(text)','execute'),null),
+ ('A01 authenticated execute granted',has_function_privilege('authenticated','public.norfold_accept_conversation(text)','execute'),null),
+ ('A02 anon execute denied',not has_function_privilege('anon','public.norfold_accept_conversation(text)','execute'),null),
  ('A03 PUBLIC execute denied',not exists (
     select 1 from pg_proc p, lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
-    where p.oid='public.findback_accept_conversation(text)'::regprocedure and a.grantee=0 and a.privilege_type='EXECUTE'
+    where p.oid='public.norfold_accept_conversation(text)'::regprocedure and a.grantee=0 and a.privilege_type='EXECUTE'
   ),null);
 
 set local role authenticated;

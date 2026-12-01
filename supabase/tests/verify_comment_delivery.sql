@@ -29,10 +29,10 @@ values('cd-token','00000000-0000-4000-9300-000000000003','cd-post','cd-comment',
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9300-000000000003',true);
 select 'CD1 visible stored comment notification is in recipient inbox' as probe
-where exists(select 1 from public.findback_list_notifications_client(false) where id='cd-notification');
-select public.findback_submit_report('COMMENT','cd-comment','HARASSMENT',null) as receipt;
+where exists(select 1 from public.norfold_list_notifications_client(false) where id='cd-notification');
+select public.norfold_submit_report('COMMENT','cd-comment','HARASSMENT',null) as receipt;
 select 'CD2 recipient-local report removes stored snippet from inbox' as probe
-where not exists(select 1 from public.findback_list_notifications_client(false) where id='cd-notification');
+where not exists(select 1 from public.norfold_list_notifications_client(false) where id='cd-notification');
 reset role;
 select 'CD2 report concealment signals only the private recipient topic without content' as probe
 where exists(select 1 from pg_temp.comment_delivery_broadcasts b
@@ -41,7 +41,7 @@ where exists(select 1 from pg_temp.comment_delivery_broadcasts b
  and b.payload - array['postId','entity','invalidate']::text[]='{}'::jsonb);
 select set_config('cd.notification_count',(select count(*)::text from public.notifications where comment_id='cd-comment'
  and user_id='00000000-0000-4000-9300-000000000003'),true);
-select public.findback_insert_notification('00000000-0000-4000-9300-000000000003',
+select public.norfold_insert_notification('00000000-0000-4000-9300-000000000003',
  '00000000-0000-4000-9300-000000000002','COMMENT','cd-post','cd-comment','Do not deliver');
 select 'CD3 new notification creation rechecks recipient-local eligibility' as probe
 where (select count(*) from public.notifications where comment_id='cd-comment'
@@ -49,10 +49,10 @@ where (select count(*) from public.notifications where comment_id='cd-comment'
 
 set local role service_role;
 select 'CD4 dispatcher resolves stored recipient, not a supplied actor' as probe
-where not public.findback_notification_delivery_allowed('cd-notification')
- and not public.findback_notification_delivery_allowed('cd-missing');
+where not public.norfold_notification_delivery_allowed('cd-notification')
+ and not public.norfold_notification_delivery_allowed('cd-missing');
 select 'CD5 a concealed parent rejects a trusted token without burning it' as probe
-from public.findback_consume_reply_token_and_add_comment(repeat('a',64),'Not sent') r
+from public.norfold_consume_reply_token_and_add_comment(repeat('a',64),'Not sent') r
 where not r.ok and r.reason='parent_unavailable' and r.comment_id is null;
 reset role;
 select 'CD5 rejected reply leaves token and notification unchanged' as probe
@@ -64,12 +64,12 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9300-000000000003',true);
 do $$ begin
  begin
-  perform public.findback_notification_delivery_allowed('cd-notification');
+  perform public.norfold_notification_delivery_allowed('cd-notification');
   raise exception 'CD6 consumer could use service delivery oracle' using errcode='0A000';
  exception when insufficient_privilege then null; end;
 end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9300-000000000004',true);
-select public.findback_apply_moderation('COMMENT','cd-comment','NO_ACTION','HARASSMENT',null) as audit;
+select public.norfold_apply_moderation('COMMENT','cd-comment','NO_ACTION','HARASSMENT',null) as audit;
 reset role;
 select 'CD7 dismissal invalidates authorized lists even without a visibility-row change' as probe
 where exists(select 1 from pg_temp.comment_delivery_broadcasts b where b.event='comment:invalidate'
@@ -77,14 +77,14 @@ where exists(select 1 from pg_temp.comment_delivery_broadcasts b where b.event='
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9300-000000000003',true);
 select 'CD7 dismissal removes local concealment' as probe
-where exists(select 1 from public.findback_list_notifications_client(false) where id='cd-notification');
-select public.findback_block_user('00000000-0000-4000-9300-000000000002') as blocked;
+where exists(select 1 from public.norfold_list_notifications_client(false) where id='cd-notification');
+select public.norfold_block_user('00000000-0000-4000-9300-000000000002') as blocked;
 reset role;
 set local role service_role;
 select 'CD8 blocked recipient is not eligible for dispatch or token reply' as probe
-where not public.findback_notification_delivery_allowed('cd-notification');
+where not public.norfold_notification_delivery_allowed('cd-notification');
 select 'CD8 blocked token reply is neutral' as probe
-from public.findback_consume_reply_token_and_add_comment(repeat('a',64),'Blocked reply') r
+from public.norfold_consume_reply_token_and_add_comment(repeat('a',64),'Blocked reply') r
 where not r.ok and r.reason='parent_unavailable' and r.comment_id is null;
 reset role;
 select 'CD8 blocked reply did not consume token' as probe
@@ -92,13 +92,13 @@ where (select used_at from public.push_reply_tokens where id='cd-token') is null
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9300-000000000003',true);
-select public.findback_unblock_user('00000000-0000-4000-9300-000000000002') as unblocked;
+select public.norfold_unblock_user('00000000-0000-4000-9300-000000000002') as unblocked;
 reset role;
 set local role service_role;
 select 'CD9 unblocked visible recipient is eligible' as probe
-where public.findback_notification_delivery_allowed('cd-notification');
+where public.norfold_notification_delivery_allowed('cd-notification');
 select 'CD9 trusted token succeeds as its server-owned user' as probe
-from public.findback_consume_reply_token_and_add_comment(repeat('a',64),'Valid reply') r where r.ok;
+from public.norfold_consume_reply_token_and_add_comment(repeat('a',64),'Valid reply') r where r.ok;
 reset role;
 select 'CD9 success consumes token and attributes reply correctly' as probe
 where (select used_at from public.push_reply_tokens where id='cd-token') is not null
@@ -108,7 +108,7 @@ where (select used_at from public.push_reply_tokens where id='cd-token') is not 
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9300-000000000004',true);
-select public.findback_apply_moderation('COMMENT','cd-comment','HIDE','HARASSMENT',null) as audit;
+select public.norfold_apply_moderation('COMMENT','cd-comment','HIDE','HARASSMENT',null) as audit;
 reset role;
 insert into public.comment_reactions(id,comment_id,user_id,type,created_at)
 values('cd-reaction','cd-comment','00000000-0000-4000-9300-000000000001','LOVE','2026-10-24T00:00:00.000Z');
@@ -132,12 +132,12 @@ where exists(select 1 from pg_temp.comment_delivery_broadcasts where event='comm
 
 set local role service_role;
 select 'CD11 queued dispatch rechecks global hide' as probe
-where not public.findback_notification_delivery_allowed('cd-notification');
+where not public.norfold_notification_delivery_allowed('cd-notification');
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9300-000000000003',true);
 select 'CD11 stored recipient inbox also rechecks global hide' as probe
-where not exists(select 1 from public.findback_list_notifications_client(false) where id='cd-notification');
+where not exists(select 1 from public.norfold_list_notifications_client(false) where id='cd-notification');
 reset role;
 
 -- CD12. "Private channel" is only private when the subscriber is authorized.
@@ -147,7 +147,7 @@ select 'CD12 realtime receive policy is topic-scoped, not blanket' as probe
 where exists(
   select 1 from pg_policies p
   where p.schemaname='realtime' and p.tablename='messages'
-    and p.policyname='findback_realtime_receive_authenticated'
+    and p.policyname='norfold_realtime_receive_authenticated'
     and p.cmd='SELECT' and 'authenticated'=any(p.roles)
     and p.qual like '%notification:%'
     and p.qual like '%post:%'
@@ -156,7 +156,7 @@ and not exists(
   select 1 from pg_policies p
   where p.schemaname='realtime' and p.tablename='messages'
     and p.qual in ('true','(true)')
-    and p.policyname<>'findback_realtime_receive_authenticated'
+    and p.policyname<>'norfold_realtime_receive_authenticated'
 );
 
 -- CD13. Row-level authorization outcome, not just the policy text: the shim

@@ -32,8 +32,8 @@ test("native build removes rejected acquisition/dependencies without removing Ne
   assert.match(gradle, /fetchNeedleEngine/);
   assert.match(gradle, /fetchUseModel/);
   assert.match(gradle, /com\.google\.mediapipe:tasks-text/);
-  assert.match(cmake, /add_library\(findback_needle SHARED needle\/needle_bridge\.cpp\)/);
-  assert.match(cmake, /target_link_libraries\(findback_needle needle/);
+  assert.match(cmake, /add_library\(norfold_needle SHARED needle\/needle_bridge\.cpp\)/);
+  assert.match(cmake, /target_link_libraries\(norfold_needle needle/);
 });
 
 test("strict package scanner rejects retired payloads instead of requiring LiteRT-LM", () => {
@@ -114,7 +114,7 @@ function storedZip(files) {
 }
 
 function scanSyntheticApk(files) {
-  const directory = mkdtempSync(join(tmpdir(), "findback-scan-apk-"));
+  const directory = mkdtempSync(join(tmpdir(), "norfold-scan-apk-"));
   try {
     const apk = join(directory, "synthetic.apk");
     writeFileSync(apk, storedZip(files));

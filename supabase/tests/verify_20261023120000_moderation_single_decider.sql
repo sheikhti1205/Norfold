@@ -146,7 +146,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f104
 
 do $$
 begin
-  if public.findback_submit_report('POST', 'p-sd-case', 'HARASSMENT', 'First report') is null then
+  if public.norfold_submit_report('POST', 'p-sd-case', 'HARASSMENT', 'First report') is null then
     raise exception 'S2 FAILED: the first report was not accepted';
   end if;
 end;
@@ -158,7 +158,7 @@ do $$
 declare
   v_audit text;
 begin
-  v_audit := public.findback_apply_moderation('POST', 'p-sd-case', 'HIDE', 'HARASSMENT', 'A decides', null, null);
+  v_audit := public.norfold_apply_moderation('POST', 'p-sd-case', 'HIDE', 'HARASSMENT', 'A decides', null, null);
   if v_audit is null then
     raise exception 'S2 FAILED: moderator A could not decide';
   end if;
@@ -188,7 +188,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 do $$
 begin
   begin
-    perform public.findback_apply_moderation('POST', 'p-sd-case', 'HIDE', 'SPAM_OR_DUPLICATE', 'B tries', null, null);
+    perform public.norfold_apply_moderation('POST', 'p-sd-case', 'HIDE', 'SPAM_OR_DUPLICATE', 'B tries', null, null);
     raise exception 'S2b FAILED: a second moderator reversed a final decision' using errcode = '0A000';
   exception when sqlstate 'P0001' then
     if sqlerrm <> 'MODERATION_DECISION_FINAL' then
@@ -219,7 +219,7 @@ do $$
 declare
   v_audit text;
 begin
-  v_audit := public.findback_apply_moderation('POST', 'p-sd-case', 'PUBLISH', 'HARASSMENT', 'A reconsiders', null, null);
+  v_audit := public.norfold_apply_moderation('POST', 'p-sd-case', 'PUBLISH', 'HARASSMENT', 'A reconsiders', null, null);
   if v_audit is null then
     raise exception 'S3 FAILED: the original decider could not revise';
   end if;
@@ -253,7 +253,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 do $$
 begin
   begin
-    perform public.findback_apply_moderation('POST', 'p-sd-case', 'HIDE', 'OTHER', 'B again', null, null);
+    perform public.norfold_apply_moderation('POST', 'p-sd-case', 'HIDE', 'OTHER', 'B again', null, null);
     raise exception 'S3b FAILED: a second moderator acted after a revision' using errcode = '0A000';
   exception when sqlstate 'P0001' then
     raise notice 'S3b ok: the revised decision is still A''s';
@@ -272,7 +272,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_appeal(
+  v_id := public.norfold_submit_appeal(
     'MODERATION_ACTION', current_setting('probe.sd_audit_a2', true), 'Please look at this again.'
   );
   if v_id is null then
@@ -299,21 +299,21 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103', true);
 
 select 'S4 the reopened case re-enters the moderation queue' as probe
-from public.findback_moderation_queue(200) q
+from public.norfold_moderation_queue(200) q
 where q.target_type = 'POST' and q.target_id = 'p-sd-case' and q.status = 'OPEN';
 
 select 'S4 the target reader exposes the request without the decider id' as probe
-where (public.findback_moderation_target('POST', 'p-sd-case')->'reopen'->>'message') = 'Please look at this again.'
-  and (public.findback_moderation_target('POST', 'p-sd-case')->'reopen'->>'appeal_id') = current_setting('probe.sd_appeal', true)
-  and (public.findback_moderation_target('POST', 'p-sd-case')->'decision'->>'generation') = '2'
-  and not (public.findback_moderation_target('POST', 'p-sd-case') ? 'decider_user_id');
+where (public.norfold_moderation_target('POST', 'p-sd-case')->'reopen'->>'message') = 'Please look at this again.'
+  and (public.norfold_moderation_target('POST', 'p-sd-case')->'reopen'->>'appeal_id') = current_setting('probe.sd_appeal', true)
+  and (public.norfold_moderation_target('POST', 'p-sd-case')->'decision'->>'generation') = '2'
+  and not (public.norfold_moderation_target('POST', 'p-sd-case') ? 'decider_user_id');
 
 -- Any capability holder may now decide, as a NEW generation.
 do $$
 declare
   v_audit text;
 begin
-  v_audit := public.findback_apply_moderation('POST', 'p-sd-case', 'HIDE', 'HARASSMENT', 'B after re-evaluation', null, null);
+  v_audit := public.norfold_apply_moderation('POST', 'p-sd-case', 'HIDE', 'HARASSMENT', 'B after re-evaluation', null, null);
   if v_audit is null then
     raise exception 'S4b FAILED: another moderator could not decide a reopened case';
   end if;
@@ -338,7 +338,7 @@ and (select moderation_visibility from public.item_posts where id = 'p-sd-case')
 
 select 'S4b the queue no longer lists the decided case' as probe
 where not exists (
-  select 1 from public.findback_moderation_queue(200) q
+  select 1 from public.norfold_moderation_queue(200) q
    where q.target_type = 'POST' and q.target_id = 'p-sd-case'
 );
 
@@ -349,7 +349,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102
 do $$
 begin
   begin
-    perform public.findback_apply_moderation('POST', 'p-sd-case', 'PUBLISH', 'OTHER', 'A tries again', null, null);
+    perform public.norfold_apply_moderation('POST', 'p-sd-case', 'PUBLISH', 'OTHER', 'A tries again', null, null);
     raise exception 'S4c FAILED: the previous decider reversed the new decision' using errcode = '0A000';
   exception when sqlstate 'P0001' then
     raise notice 'S4c ok: ownership moved to the new decider';
@@ -366,7 +366,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f101
 
 do $$
 begin
-  if public.findback_submit_appeal(
+  if public.norfold_submit_appeal(
        'MODERATION_ACTION', current_setting('probe.sd_audit_a', true), 'The first decision was wrong too.'
      ) is null then
     raise exception 'S5 FAILED: the older decision could not be appealed';
@@ -388,7 +388,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 
 select 'S5 the decided case is still absent from the queue' as probe
 where not exists (
-  select 1 from public.findback_moderation_queue(200) q
+  select 1 from public.norfold_moderation_queue(200) q
    where q.target_type = 'POST' and q.target_id = 'p-sd-case'
 );
 
@@ -403,7 +403,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 
 do $$
 begin
-  if public.findback_apply_moderation('POST', 'p-sd-case', 'PUBLISH', 'OTHER', 'B restores it', null, null) is null then
+  if public.norfold_apply_moderation('POST', 'p-sd-case', 'PUBLISH', 'OTHER', 'B restores it', null, null) is null then
     raise exception 'S6 FAILED: the current decider could not restore visibility';
   end if;
 end;
@@ -414,7 +414,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f105
 
 do $$
 begin
-  if public.findback_submit_report('POST', 'p-sd-case', 'SPAM_OR_DUPLICATE', 'A new problem') is null then
+  if public.norfold_submit_report('POST', 'p-sd-case', 'SPAM_OR_DUPLICATE', 'A new problem') is null then
     raise exception 'S6 FAILED: a new report against the decided post was not accepted';
   end if;
 end;
@@ -425,13 +425,13 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102', true);
 
 select 'S6 a new report reopens the case for any moderator' as probe
-from public.findback_moderation_queue(200) q
+from public.norfold_moderation_queue(200) q
 where q.target_type = 'POST' and q.target_id = 'p-sd-case' and q.status = 'OPEN';
 
 -- A DIFFERENT moderator may act on that new report without any approval step.
 do $$
 begin
-  if public.findback_apply_moderation('POST', 'p-sd-case', 'HIDE', 'SPAM_OR_DUPLICATE', 'A handles the new report', null, null) is null then
+  if public.norfold_apply_moderation('POST', 'p-sd-case', 'HIDE', 'SPAM_OR_DUPLICATE', 'A handles the new report', null, null) is null then
     raise exception 'S6b FAILED: the new case could not be decided';
   end if;
 end;
@@ -466,7 +466,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f106
 
 do $$
 begin
-  if public.findback_submit_report('COMMENT', 'c-sd-1', 'HARASSMENT', 'Reported comment') is null then
+  if public.norfold_submit_report('COMMENT', 'c-sd-1', 'HARASSMENT', 'Reported comment') is null then
     raise exception 'S7 FAILED: the comment report was not accepted';
   end if;
 end;
@@ -478,7 +478,7 @@ do $$
 declare
   v_audit text;
 begin
-  v_audit := public.findback_apply_moderation('COMMENT', 'c-sd-1', 'HIDE', 'HARASSMENT', 'A hides the comment', null, null);
+  v_audit := public.norfold_apply_moderation('COMMENT', 'c-sd-1', 'HIDE', 'HARASSMENT', 'A hides the comment', null, null);
   if v_audit is null then
     raise exception 'S7 FAILED: the comment decision was not recorded';
   end if;
@@ -519,7 +519,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 
 do $$
 begin
-  if public.findback_apply_moderation('POST', 'p-sd-comment', 'HIDE', 'OTHER', 'B hides the carrier post', null, null) is null then
+  if public.norfold_apply_moderation('POST', 'p-sd-comment', 'HIDE', 'OTHER', 'B hides the carrier post', null, null) is null then
     raise exception 'S7b FAILED: an independent post decision was refused';
   end if;
 end;
@@ -541,7 +541,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102
 
 do $$
 begin
-  if public.findback_apply_moderation('COMMENT', 'c-sd-1', 'PUBLISH', 'OTHER', 'A restores the comment', null, null) is null then
+  if public.norfold_apply_moderation('COMMENT', 'c-sd-1', 'PUBLISH', 'OTHER', 'A restores the comment', null, null) is null then
     raise exception 'S7c FAILED: the comment decider could not revise the comment';
   end if;
 end;
@@ -567,7 +567,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 
 do $$
 begin
-  if public.findback_apply_moderation('POST', 'p-sd-comment', 'PUBLISH', 'OTHER', 'B restores the carrier post', null, null) is null then
+  if public.norfold_apply_moderation('POST', 'p-sd-comment', 'PUBLISH', 'OTHER', 'B restores the carrier post', null, null) is null then
     raise exception 'S7d FAILED: the post decider could not restore the post';
   end if;
 end;
@@ -606,7 +606,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 do $$
 begin
   begin
-    perform public.findback_apply_moderation('POST', 'p-sd-case', 'PUBLISH', 'OTHER', 'B takes over', null, null);
+    perform public.norfold_apply_moderation('POST', 'p-sd-case', 'PUBLISH', 'OTHER', 'B takes over', null, null);
     raise exception 'S8 FAILED: a deleted decider''s case was taken over' using errcode = '0A000';
   exception when sqlstate 'P0001' then
     raise notice 'S8 ok: a deleted decider still owns the decision';
@@ -630,7 +630,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102
 
 do $$
 begin
-  if public.findback_apply_moderation(
+  if public.norfold_apply_moderation(
        'USER', '00000000-0000-4000-8000-00000000f107', 'WARN', 'HARASSMENT', 'First warning', null, null
      ) is null then
     raise exception 'S9 FAILED: the warning was not recorded';
@@ -660,7 +660,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f107
 
 do $$
 begin
-  if public.findback_submit_appeal(
+  if public.norfold_submit_appeal(
        'SANCTION', current_setting('probe.sd_sanction', true), 'This warning is a mistake.'
      ) is null then
     raise exception 'S9 FAILED: the sanctioned user could not ask for re-evaluation';
@@ -678,12 +678,12 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103', true);
 
 select 'S9 the reopened sanction case re-enters the queue' as probe
-from public.findback_moderation_queue(200) q
+from public.norfold_moderation_queue(200) q
 where q.target_type = 'USER' and q.target_id = '00000000-0000-4000-8000-00000000f107' and q.status = 'OPEN';
 
 do $$
 begin
-  if public.findback_apply_moderation(
+  if public.norfold_apply_moderation(
        'USER', '00000000-0000-4000-8000-00000000f107', 'WARN', 'HARASSMENT', 'B after re-evaluation', null, null
      ) is null then
     raise exception 'S9b FAILED: another moderator could not decide the reopened sanction case';
@@ -720,7 +720,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_report('POST', 'p-sd-stale', 'SPAM_OR_DUPLICATE', 'Older post report');
+  v_id := public.norfold_submit_report('POST', 'p-sd-stale', 'SPAM_OR_DUPLICATE', 'Older post report');
   if v_id is null then
     raise exception 'S10 FAILED: the post report was not accepted';
   end if;
@@ -732,7 +732,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102
 
 do $$
 begin
-  if public.findback_apply_moderation('COMMENT', 'c-sd-2', 'HIDE', 'OTHER', 'A hides the comment', null, null) is null then
+  if public.norfold_apply_moderation('COMMENT', 'c-sd-2', 'HIDE', 'OTHER', 'A hides the comment', null, null) is null then
     raise exception 'S10 FAILED: the comment decision was not recorded';
   end if;
 end;
@@ -763,7 +763,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 
 do $$
 begin
-  if public.findback_apply_moderation('POST', 'p-sd-stale', 'HIDE', 'SPAM_OR_DUPLICATE', 'B decides the older post report', null, null) is null then
+  if public.norfold_apply_moderation('POST', 'p-sd-stale', 'HIDE', 'SPAM_OR_DUPLICATE', 'B decides the older post report', null, null) is null then
     raise exception 'S10b FAILED: the independent post decision was refused';
   end if;
 end;
@@ -799,7 +799,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102
 do $$
 begin
   begin
-    perform public.findback_apply_moderation('POST', 'p-sd-stale', 'PUBLISH', 'OTHER', 'A tries the post atom', null, null);
+    perform public.norfold_apply_moderation('POST', 'p-sd-stale', 'PUBLISH', 'OTHER', 'A tries the post atom', null, null);
     raise exception 'S10c FAILED: the comment owner rewrote the post decision' using errcode = '0A000';
   exception when sqlstate 'P0001' then
     if sqlerrm <> 'MODERATION_DECISION_FINAL' then
@@ -832,7 +832,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f109', true);
 do $$
 begin
-  if public.findback_submit_report('COMMENT', 'c-sd-3', 'HARASSMENT', 'First comment report') is null then
+  if public.norfold_submit_report('COMMENT', 'c-sd-3', 'HARASSMENT', 'First comment report') is null then
     raise exception 'S11 FAILED: the first comment report was not accepted';
   end if;
 end;
@@ -841,7 +841,7 @@ $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f110', true);
 do $$
 begin
-  if public.findback_submit_report('COMMENT', 'c-sd-4', 'SPAM_OR_DUPLICATE', 'Second comment report') is null then
+  if public.norfold_submit_report('COMMENT', 'c-sd-4', 'SPAM_OR_DUPLICATE', 'Second comment report') is null then
     raise exception 'S11 FAILED: the second comment report was not accepted';
   end if;
 end;
@@ -850,7 +850,7 @@ $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102', true);
 do $$
 begin
-  if public.findback_apply_moderation('COMMENT', 'c-sd-3', 'NO_ACTION', 'OTHER', 'A dismisses the comment', null, null) is null then
+  if public.norfold_apply_moderation('COMMENT', 'c-sd-3', 'NO_ACTION', 'OTHER', 'A dismisses the comment', null, null) is null then
     raise exception 'S11 FAILED: A could not dismiss the comment';
   end if;
 end;
@@ -886,7 +886,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 do $$
 begin
   begin
-    perform public.findback_apply_moderation('COMMENT', 'c-sd-3', 'HIDE', 'HARASSMENT', 'B overrides the dismissal', null, null);
+    perform public.norfold_apply_moderation('COMMENT', 'c-sd-3', 'HIDE', 'HARASSMENT', 'B overrides the dismissal', null, null);
     raise exception 'S11b FAILED: B reversed A''s comment dismissal' using errcode = '0A000';
   exception when sqlstate 'P0001' then
     if sqlerrm <> 'MODERATION_DECISION_FINAL' then
@@ -900,7 +900,7 @@ $$;
 -- S11c: the parent post is a separate case and may be decided independently.
 do $$
 begin
-  if public.findback_apply_moderation('POST', 'p-sd-dismiss', 'HIDE', 'HARASSMENT', 'B hides the parent independently', null, null) is null then
+  if public.norfold_apply_moderation('POST', 'p-sd-dismiss', 'HIDE', 'HARASSMENT', 'B hides the parent independently', null, null) is null then
     raise exception 'S11c FAILED: the independent post decision was refused';
   end if;
 end;
@@ -920,7 +920,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102', true);
 do $$
 begin
-  if public.findback_apply_moderation('COMMENT', 'c-sd-3', 'HIDE', 'HARASSMENT', 'A revises their own decision', null, null) is null then
+  if public.norfold_apply_moderation('COMMENT', 'c-sd-3', 'HIDE', 'HARASSMENT', 'A revises their own decision', null, null) is null then
     raise exception 'S11d FAILED: the original decider could not revise';
   end if;
 end;
@@ -954,7 +954,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 -- Reverse direction: after A's HIDE, B cannot dismiss the SAME COMMENT.
 do $$ begin
   begin
-    perform public.findback_apply_moderation('COMMENT','c-sd-3','NO_ACTION','OTHER','B tries to dismiss the hide',null,null);
+    perform public.norfold_apply_moderation('COMMENT','c-sd-3','NO_ACTION','OTHER','B tries to dismiss the hide',null,null);
     raise exception 'S11 reverse FAILED: B dismissed another decider''s hidden comment' using errcode='0A000';
   exception when sqlstate 'P0001' then
     if sqlerrm<>'MODERATION_DECISION_FINAL' then raise; end if;
@@ -972,7 +972,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 
 do $$
 begin
-  if public.findback_apply_moderation('COMMENT', 'c-sd-4', 'NO_ACTION', 'OTHER', 'B dismisses the second comment', null, null) is null then
+  if public.norfold_apply_moderation('COMMENT', 'c-sd-4', 'NO_ACTION', 'OTHER', 'B dismisses the second comment', null, null) is null then
     raise exception 'S11e FAILED: an independent comment case was refused';
   end if;
 end;
@@ -1002,7 +1002,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102
 do $$
 begin
   begin
-    perform public.findback_apply_moderation('COMMENT', 'c-sd-4', 'HIDE', 'HARASSMENT', 'A reverses B''s dismissal', null, null);
+    perform public.norfold_apply_moderation('COMMENT', 'c-sd-4', 'HIDE', 'HARASSMENT', 'A reverses B''s dismissal', null, null);
     raise exception 'S11f FAILED: a comment decision was reversed by another moderator' using errcode = '0A000';
   exception when sqlstate 'P0001' then
     raise notice 'S11f ok: the reverse ordering is refused';
@@ -1011,10 +1011,10 @@ end;
 $$;
 
 select 'S11g the comment reader shows the comment atom decision' as probe
-where (public.findback_moderation_target('COMMENT', 'c-sd-3')->'decision'->>'action') = 'HIDE'
-  and (public.findback_moderation_target('COMMENT', 'c-sd-3')->'decision'->>'generation')::int = 2
-  and (public.findback_moderation_target('COMMENT', 'c-sd-4')->'decision'->>'action') = 'NO_ACTION'
-  and (public.findback_moderation_target('COMMENT', 'c-sd-4')->'decision'->>'generation')::int = 1;
+where (public.norfold_moderation_target('COMMENT', 'c-sd-3')->'decision'->>'action') = 'HIDE'
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-3')->'decision'->>'generation')::int = 2
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-4')->'decision'->>'action') = 'NO_ACTION'
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-4')->'decision'->>'generation')::int = 1;
 
 -- ---------------------------------------------------------------------------
 -- S12. A reopened comment-origin case keeps its report evidence and history.
@@ -1029,7 +1029,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_report('COMMENT', 'c-sd-5', 'HARASSMENT', 'The comment that was hidden');
+  v_id := public.norfold_submit_report('COMMENT', 'c-sd-5', 'HARASSMENT', 'The comment that was hidden');
   if v_id is null then
     raise exception 'S12 FAILED: the comment report was not accepted';
   end if;
@@ -1042,7 +1042,7 @@ do $$
 declare
   v_audit text;
 begin
-  v_audit := public.findback_apply_moderation('COMMENT', 'c-sd-5', 'HIDE', 'HARASSMENT', 'A hides only the comment', null, null);
+  v_audit := public.norfold_apply_moderation('COMMENT', 'c-sd-5', 'HIDE', 'HARASSMENT', 'A hides only the comment', null, null);
   if v_audit is null then
     raise exception 'S12 FAILED: the comment decision was not recorded';
   end if;
@@ -1070,7 +1070,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f101', true);
 do $$
 begin
-  if public.findback_submit_appeal(
+  if public.norfold_submit_appeal(
        'MODERATION_ACTION', current_setting('probe.sd_reopen_audit', true), 'Please re-evaluate this.'
      ) is null then
     raise exception 'S12 FAILED: the author could not ask for re-evaluation';
@@ -1081,7 +1081,7 @@ $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103', true);
 
 select 'S12 the queue counts the comment report on the COMMENT case' as probe
-from public.findback_moderation_queue(200) q
+from public.norfold_moderation_queue(200) q
 where q.target_type = 'COMMENT' and q.target_id = 'c-sd-5'
   and q.status = 'OPEN'
   and q.current_visibility = 'HIDDEN'
@@ -1090,7 +1090,7 @@ where q.target_type = 'COMMENT' and q.target_id = 'c-sd-5'
 
 select 'S12 the COMMENT reader projects its evidence and audit' as probe
 where exists (
-  select 1 from jsonb_array_elements(public.findback_moderation_target('COMMENT', 'c-sd-5')->'reports') e
+  select 1 from jsonb_array_elements(public.norfold_moderation_target('COMMENT', 'c-sd-5')->'reports') e
    where e->>'id' = current_setting('probe.sd_reopen_report', true)
      and e->>'reason' = 'HARASSMENT'
      and e->>'status' = 'ACTIONED'
@@ -1098,20 +1098,20 @@ where exists (
      and e->'evidence'->>'post_id' = 'p-sd-reopen'
 )
 and exists (
-  select 1 from jsonb_array_elements(public.findback_moderation_target('COMMENT', 'c-sd-5')->'outcomes') e
+  select 1 from jsonb_array_elements(public.norfold_moderation_target('COMMENT', 'c-sd-5')->'outcomes') e
    where e->>'action' = 'HIDE'
      and e->>'reason' = 'HARASSMENT'
 )
-and (public.findback_moderation_target('COMMENT', 'c-sd-5')->'decision'->>'action') = 'HIDE'
-and (public.findback_moderation_target('COMMENT', 'c-sd-5')->'target'->>'moderation_visibility') = 'HIDDEN'
-and (public.findback_moderation_target('COMMENT', 'c-sd-5')->'decision'->>'generation')::int = 1
-and (public.findback_moderation_target('COMMENT', 'c-sd-5')->'reopen'->>'message') = 'Please re-evaluate this.'
-and jsonb_array_length(public.findback_moderation_target('POST', 'p-sd-reopen')->'reports') = 0
-and (public.findback_moderation_target('POST', 'p-sd-reopen')->'decision') = 'null'::jsonb;
+and (public.norfold_moderation_target('COMMENT', 'c-sd-5')->'decision'->>'action') = 'HIDE'
+and (public.norfold_moderation_target('COMMENT', 'c-sd-5')->'target'->>'moderation_visibility') = 'HIDDEN'
+and (public.norfold_moderation_target('COMMENT', 'c-sd-5')->'decision'->>'generation')::int = 1
+and (public.norfold_moderation_target('COMMENT', 'c-sd-5')->'reopen'->>'message') = 'Please re-evaluate this.'
+and jsonb_array_length(public.norfold_moderation_target('POST', 'p-sd-reopen')->'reports') = 0
+and (public.norfold_moderation_target('POST', 'p-sd-reopen')->'decision') = 'null'::jsonb;
 
 do $$
 begin
-  if public.findback_apply_moderation('COMMENT', 'c-sd-5', 'PUBLISH', 'HARASSMENT', 'B reconsiders the comment', null, null) is null then
+  if public.norfold_apply_moderation('COMMENT', 'c-sd-5', 'PUBLISH', 'HARASSMENT', 'B reconsiders the comment', null, null) is null then
     raise exception 'S12b FAILED: B could not decide the reopened case';
   end if;
 end;
@@ -1135,7 +1135,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f112', true);
 do $$
 begin
-  if public.findback_submit_report('COMMENT', 'c-sd-6', 'INAPPROPRIATE_CONTENT', 'Comment report') is null then
+  if public.norfold_submit_report('COMMENT', 'c-sd-6', 'INAPPROPRIATE_CONTENT', 'Comment report') is null then
     raise exception 'S12c FAILED: the mixed comment report was not accepted';
   end if;
 end;
@@ -1144,7 +1144,7 @@ $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f113', true);
 do $$
 begin
-  if public.findback_submit_report('POST', 'p-sd-mixed', 'SCAM_OR_MISLEADING', 'Direct report') is null then
+  if public.norfold_submit_report('POST', 'p-sd-mixed', 'SCAM_OR_MISLEADING', 'Direct report') is null then
     raise exception 'S12c FAILED: the direct report was not accepted';
   end if;
 end;
@@ -1155,7 +1155,7 @@ do $$
 declare
   v_audit text;
 begin
-  v_audit := public.findback_apply_moderation('POST', 'p-sd-mixed', 'HIDE', 'SCAM_OR_MISLEADING', 'A hides the mixed atom', null, null);
+  v_audit := public.norfold_apply_moderation('POST', 'p-sd-mixed', 'HIDE', 'SCAM_OR_MISLEADING', 'A hides the mixed atom', null, null);
   if v_audit is null then
     raise exception 'S12c FAILED: the mixed decision was not recorded';
   end if;
@@ -1166,7 +1166,7 @@ $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f101', true);
 do $$
 begin
-  if public.findback_submit_appeal(
+  if public.norfold_submit_appeal(
        'MODERATION_ACTION', current_setting('probe.sd_mixed_audit', true), 'Reconsider the whole post.'
      ) is null then
     raise exception 'S12c FAILED: the mixed case could not be reopened';
@@ -1177,19 +1177,19 @@ $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103', true);
 
 select 'S12c the reopened post case counts only its direct report' as probe
-from public.findback_moderation_queue(200) q
+from public.norfold_moderation_queue(200) q
 where q.target_type = 'POST' and q.target_id = 'p-sd-mixed'
   and q.status = 'OPEN'
   and q.report_count = 1
   and q.reasons = array['SCAM_OR_MISLEADING']::text[];
 
 select 'S12c the mixed readers keep their reports separate' as probe
-where jsonb_array_length(public.findback_moderation_target('POST', 'p-sd-mixed')->'reports') = 1
-  and jsonb_array_length(public.findback_moderation_target('POST', 'p-sd-mixed')->'outcomes') = 1
-  and (public.findback_moderation_target('POST', 'p-sd-mixed')->'reopen'->>'message') = 'Reconsider the whole post.'
-  and jsonb_array_length(public.findback_moderation_target('COMMENT', 'c-sd-6')->'reports') = 1
-  and (public.findback_moderation_target('COMMENT', 'c-sd-6')->'reports'->0->>'status') = 'OPEN'
-  and (public.findback_moderation_target('COMMENT', 'c-sd-6')->'decision') = 'null'::jsonb;
+where jsonb_array_length(public.norfold_moderation_target('POST', 'p-sd-mixed')->'reports') = 1
+  and jsonb_array_length(public.norfold_moderation_target('POST', 'p-sd-mixed')->'outcomes') = 1
+  and (public.norfold_moderation_target('POST', 'p-sd-mixed')->'reopen'->>'message') = 'Reconsider the whole post.'
+  and jsonb_array_length(public.norfold_moderation_target('COMMENT', 'c-sd-6')->'reports') = 1
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-6')->'reports'->0->>'status') = 'OPEN'
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-6')->'decision') = 'null'::jsonb;
 
 
 -- ---------------------------------------------------------------------------
@@ -1206,7 +1206,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_report('COMMENT', 'c-sd-7', 'HARASSMENT', 'Reported before deletion');
+  v_id := public.norfold_submit_report('COMMENT', 'c-sd-7', 'HARASSMENT', 'Reported before deletion');
   if v_id is null then
     raise exception 'S13 FAILED: the first report was not accepted';
   end if;
@@ -1219,7 +1219,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_report('COMMENT', 'c-sd-8', 'SPAM_OR_DUPLICATE', 'Reported before its own deletion');
+  v_id := public.norfold_submit_report('COMMENT', 'c-sd-8', 'SPAM_OR_DUPLICATE', 'Reported before its own deletion');
   if v_id is null then
     raise exception 'S13 FAILED: the second report was not accepted';
   end if;
@@ -1236,34 +1236,34 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103', true);
 
 select 'S13 the deleted comment report stays on the queue atom' as probe
-from public.findback_moderation_queue(200) q
+from public.norfold_moderation_queue(200) q
 where q.target_type = 'COMMENT' and q.target_id = 'c-sd-7'
   and q.status = 'OPEN'
   and q.report_count = 1
   and q.reasons = array['HARASSMENT']::text[];
 
 select 'S13 each COMMENT reader keeps only its own report after deletion' as probe
-where jsonb_array_length(public.findback_moderation_target('COMMENT', 'c-sd-7')->'reports') = 1
-  and jsonb_array_length(public.findback_moderation_target('COMMENT', 'c-sd-8')->'reports') = 1
-  and jsonb_array_length(public.findback_moderation_target('POST', 'p-sd-deleted')->'reports') = 0
+where jsonb_array_length(public.norfold_moderation_target('COMMENT', 'c-sd-7')->'reports') = 1
+  and jsonb_array_length(public.norfold_moderation_target('COMMENT', 'c-sd-8')->'reports') = 1
+  and jsonb_array_length(public.norfold_moderation_target('POST', 'p-sd-deleted')->'reports') = 0
   and exists (
-    select 1 from jsonb_array_elements(public.findback_moderation_target('COMMENT', 'c-sd-7')->'reports') e
+    select 1 from jsonb_array_elements(public.norfold_moderation_target('COMMENT', 'c-sd-7')->'reports') e
      where e->>'id' = current_setting('probe.sd_deleted_report', true)
        and e->>'status' = 'OPEN'
        and e->'evidence'->>'target_type' = 'COMMENT'
        and e->'evidence'->>'post_id' = 'p-sd-deleted'
   )
-  and (public.findback_moderation_target('COMMENT', 'c-sd-7')->'decision'->>'action') is null
-  and (public.findback_moderation_target('COMMENT', 'c-sd-7')->>'target_exists')::boolean = false;
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-7')->'decision'->>'action') is null
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-7')->>'target_exists')::boolean = false;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102', true);
 do $$
 begin
-  if public.findback_apply_moderation('COMMENT', 'c-sd-7', 'NO_ACTION', 'HARASSMENT', 'The target was deleted', null, null) is null then
+  if public.norfold_apply_moderation('COMMENT', 'c-sd-7', 'NO_ACTION', 'HARASSMENT', 'The target was deleted', null, null) is null then
     raise exception 'S13b FAILED: the deleted comment report could not be dismissed';
   end if;
-  if public.findback_apply_moderation('COMMENT', 'c-sd-8', 'HIDE', 'SPAM_OR_DUPLICATE', 'A hides the second comment', null, null) is null then
+  if public.norfold_apply_moderation('COMMENT', 'c-sd-8', 'HIDE', 'SPAM_OR_DUPLICATE', 'A hides the second comment', null, null) is null then
     raise exception 'S13b FAILED: the second comment could not be decided';
   end if;
 end;
@@ -1299,13 +1299,13 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103', true);
 
 select 'S13c the deleted comment audit survives through the decision' as probe
-where jsonb_array_length(public.findback_moderation_target('COMMENT', 'c-sd-8')->'reports') = 1
-  and jsonb_array_length(public.findback_moderation_target('COMMENT', 'c-sd-8')->'outcomes') = 1
-  and (public.findback_moderation_target('COMMENT', 'c-sd-8')->'decision'->>'action') = 'HIDE'
-  and (public.findback_moderation_target('COMMENT', 'c-sd-8')->'decision'->>'generation')::int = 1
-  and jsonb_array_length(public.findback_moderation_target('POST', 'p-sd-deleted')->'outcomes') = 0
+where jsonb_array_length(public.norfold_moderation_target('COMMENT', 'c-sd-8')->'reports') = 1
+  and jsonb_array_length(public.norfold_moderation_target('COMMENT', 'c-sd-8')->'outcomes') = 1
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-8')->'decision'->>'action') = 'HIDE'
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-8')->'decision'->>'generation')::int = 1
+  and jsonb_array_length(public.norfold_moderation_target('POST', 'p-sd-deleted')->'outcomes') = 0
   and exists (
-    select 1 from jsonb_array_elements(public.findback_moderation_target('COMMENT', 'c-sd-8')->'outcomes') e
+    select 1 from jsonb_array_elements(public.norfold_moderation_target('COMMENT', 'c-sd-8')->'outcomes') e
      where e->>'action' = 'HIDE'
   );
 
@@ -1326,7 +1326,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_report('COMMENT', 'c-sd-9', 'HARASSMENT', 'Reported then erased');
+  v_id := public.norfold_submit_report('COMMENT', 'c-sd-9', 'HARASSMENT', 'Reported then erased');
   if v_id is null then
     raise exception 'S14 FAILED: the report was not accepted';
   end if;
@@ -1340,28 +1340,28 @@ delete from public.comments where id = 'c-sd-9';
 
 -- The approved physical erasure, forced with its test seam. This wipes every
 -- snapshot and detail in the fixture database; S14 is the final section.
-select public.findback_expire_report_evidence(5000, '2099-01-01T00:00:00.000Z');
+select public.norfold_expire_report_evidence(5000, '2099-01-01T00:00:00.000Z');
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103', true);
 
 select 'S14 an OPEN receipt survives erasure on the queue' as probe
-from public.findback_moderation_queue(200) q
+from public.norfold_moderation_queue(200) q
 where q.target_type = 'COMMENT' and q.target_id = 'c-sd-9'
   and q.status = 'OPEN'
   and q.report_count = 1
   and q.reasons @> array['HARASSMENT']::text[];
 
 select 'S14 the reader keeps the receipt with null evidence' as probe
-where jsonb_array_length(public.findback_moderation_target('COMMENT', 'c-sd-9')->'reports') = 1
+where jsonb_array_length(public.norfold_moderation_target('COMMENT', 'c-sd-9')->'reports') = 1
   and exists (
-    select 1 from jsonb_array_elements(public.findback_moderation_target('COMMENT', 'c-sd-9')->'reports') e
+    select 1 from jsonb_array_elements(public.norfold_moderation_target('COMMENT', 'c-sd-9')->'reports') e
      where e->>'id' = current_setting('probe.sd_erased_report', true)
        and e->>'status' = 'OPEN'
        and (e->'evidence') = 'null'::jsonb
   )
-  and (public.findback_moderation_target('COMMENT', 'c-sd-9')->'decision'->>'action') is null
-  and jsonb_array_length(public.findback_moderation_target('POST', 'p-sd-erased')->'reports') = 0;
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-9')->'decision'->>'action') is null
+  and jsonb_array_length(public.norfold_moderation_target('POST', 'p-sd-erased')->'reports') = 0;
 
 -- A proactive comment action (no report at all), then deletion, then a parent
 -- decision. The deleted COMMENT keeps its own history; the new parent decision
@@ -1370,7 +1370,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102', true);
 do $$
 begin
-  if public.findback_apply_moderation('COMMENT', 'c-sd-10', 'HIDE', 'OTHER', 'A proactive comment hide', null, null) is null then
+  if public.norfold_apply_moderation('COMMENT', 'c-sd-10', 'HIDE', 'OTHER', 'A proactive comment hide', null, null) is null then
     raise exception 'S14b FAILED: the proactive comment action was not recorded';
   end if;
 end;
@@ -1384,7 +1384,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102', true);
 do $$
 begin
-  if public.findback_apply_moderation('POST', 'p-sd-erased-2', 'PUBLISH', 'OTHER', 'A revises the parent', null, null) is null then
+  if public.norfold_apply_moderation('POST', 'p-sd-erased-2', 'PUBLISH', 'OTHER', 'A revises the parent', null, null) is null then
     raise exception 'S14b FAILED: the parent revision was not recorded';
   end if;
 end;
@@ -1395,12 +1395,12 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 set local role authenticated;
 
 select 'S14b a proactive COMMENT action survives deletion independently' as probe
-where jsonb_array_length(public.findback_moderation_target('POST', 'p-sd-erased-2')->'outcomes') = 1
-  and (public.findback_moderation_target('POST', 'p-sd-erased-2')->'decision'->>'action') = 'PUBLISH'
-  and (public.findback_moderation_target('POST', 'p-sd-erased-2')->'decision'->>'generation')::int = 1
-  and (public.findback_moderation_target('COMMENT', 'c-sd-10')->'decision'->>'action') = 'HIDE'
-  and (public.findback_moderation_target('COMMENT', 'c-sd-10')->'decision'->>'generation')::int = 1
-  and jsonb_array_length(public.findback_moderation_target('COMMENT', 'c-sd-10')->'outcomes') = 1;
+where jsonb_array_length(public.norfold_moderation_target('POST', 'p-sd-erased-2')->'outcomes') = 1
+  and (public.norfold_moderation_target('POST', 'p-sd-erased-2')->'decision'->>'action') = 'PUBLISH'
+  and (public.norfold_moderation_target('POST', 'p-sd-erased-2')->'decision'->>'generation')::int = 1
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-10')->'decision'->>'action') = 'HIDE'
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-10')->'decision'->>'generation')::int = 1
+  and jsonb_array_length(public.norfold_moderation_target('COMMENT', 'c-sd-10')->'outcomes') = 1;
 
 -- A reported comment, a current appeal, deletion and erasure, then a parent
 -- dismissal. The receipt, COMMENT audit and decision remain on the COMMENT
@@ -1411,7 +1411,7 @@ do $$
 declare
   v_id text;
 begin
-  v_id := public.findback_submit_report('COMMENT', 'c-sd-11', 'INAPPROPRIATE_CONTENT', 'Reported before erasure');
+  v_id := public.norfold_submit_report('COMMENT', 'c-sd-11', 'INAPPROPRIATE_CONTENT', 'Reported before erasure');
   if v_id is null then
     raise exception 'S14c FAILED: the report was not accepted';
   end if;
@@ -1424,7 +1424,7 @@ do $$
 declare
   v_audit text;
 begin
-  v_audit := public.findback_apply_moderation('COMMENT', 'c-sd-11', 'HIDE', 'INAPPROPRIATE_CONTENT', 'A hides the reported comment', null, null);
+  v_audit := public.norfold_apply_moderation('COMMENT', 'c-sd-11', 'HIDE', 'INAPPROPRIATE_CONTENT', 'A hides the reported comment', null, null);
   if v_audit is null then
     raise exception 'S14c FAILED: the comment decision was not recorded';
   end if;
@@ -1435,7 +1435,7 @@ $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f101', true);
 do $$
 begin
-  if public.findback_submit_appeal(
+  if public.norfold_submit_appeal(
        'MODERATION_ACTION', current_setting('probe.sd_erased_audit', true), 'Please look again.'
      ) is null then
     raise exception 'S14c FAILED: the appeal was not recorded';
@@ -1446,18 +1446,18 @@ $$;
 reset role;
 
 delete from public.comments where id = 'c-sd-11';
-select public.findback_expire_report_evidence(5000, '2099-01-01T00:00:00.000Z');
+select public.norfold_expire_report_evidence(5000, '2099-01-01T00:00:00.000Z');
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103', true);
 do $$
 begin
   begin
-    perform public.findback_apply_moderation('COMMENT', 'c-sd-11', 'PUBLISH', 'INAPPROPRIATE_CONTENT', 'No live row to publish', null, null);
+    perform public.norfold_apply_moderation('COMMENT', 'c-sd-11', 'PUBLISH', 'INAPPROPRIATE_CONTENT', 'No live row to publish', null, null);
     raise exception 'S14c FAILED: a deleted comment was published' using errcode = '0A000';
   exception when no_data_found then null;
   end;
-  if public.findback_apply_moderation('COMMENT', 'c-sd-11', 'NO_ACTION', 'INAPPROPRIATE_CONTENT', 'B after erasure', null, null) is null then
+  if public.norfold_apply_moderation('COMMENT', 'c-sd-11', 'NO_ACTION', 'INAPPROPRIATE_CONTENT', 'B after erasure', null, null) is null then
     raise exception 'S14c FAILED: B could not decide the reopened case';
   end if;
 end;
@@ -1468,18 +1468,18 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 set local role authenticated;
 
 select 'S14c the erased receipt and COMMENT audit stay on the case' as probe
-where jsonb_array_length(public.findback_moderation_target('COMMENT', 'c-sd-11')->'reports') = 1
+where jsonb_array_length(public.norfold_moderation_target('COMMENT', 'c-sd-11')->'reports') = 1
   and exists (
-    select 1 from jsonb_array_elements(public.findback_moderation_target('COMMENT', 'c-sd-11')->'reports') e
+    select 1 from jsonb_array_elements(public.norfold_moderation_target('COMMENT', 'c-sd-11')->'reports') e
      where e->>'id' = current_setting('probe.sd_erased_report_2', true)
        and (e->'evidence') = 'null'::jsonb
   )
-  and jsonb_array_length(public.findback_moderation_target('COMMENT', 'c-sd-11')->'outcomes') = 2
-  and (public.findback_moderation_target('COMMENT', 'c-sd-11')->'decision'->>'action') = 'NO_ACTION'
-  and (public.findback_moderation_target('COMMENT', 'c-sd-11')->'decision'->>'generation')::int = 2
-  and (public.findback_moderation_target('COMMENT', 'c-sd-11')->'reopen') = 'null'::jsonb
-  and (public.findback_moderation_target('POST', 'p-sd-erased-3')->'decision') = 'null'::jsonb
-  and jsonb_array_length(public.findback_moderation_target('POST', 'p-sd-erased-3')->'reports') = 0;
+  and jsonb_array_length(public.norfold_moderation_target('COMMENT', 'c-sd-11')->'outcomes') = 2
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-11')->'decision'->>'action') = 'NO_ACTION'
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-11')->'decision'->>'generation')::int = 2
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-11')->'reopen') = 'null'::jsonb
+  and (public.norfold_moderation_target('POST', 'p-sd-erased-3')->'decision') = 'null'::jsonb
+  and jsonb_array_length(public.norfold_moderation_target('POST', 'p-sd-erased-3')->'reports') = 0;
 
 reset role;
 
@@ -1500,7 +1500,7 @@ insert into public.admin_audit_log (
   '2026-10-20T00:00:00.000Z'
 );
 
-select public.findback_backfill_moderation_case_audits();
+select public.norfold_backfill_moderation_case_audits();
 
 select 'S15 a comment audit maps to the exact comment' as probe
 where exists (
@@ -1516,7 +1516,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f102', true);
 do $$
 begin
-  if public.findback_apply_moderation('POST', 'p-sd-legacy', 'PUBLISH', 'OTHER', 'A revises the legacy parent', null, null) is null then
+  if public.norfold_apply_moderation('POST', 'p-sd-legacy', 'PUBLISH', 'OTHER', 'A revises the legacy parent', null, null) is null then
     raise exception 'S15 FAILED: the parent revision was not recorded';
   end if;
 end;
@@ -1527,9 +1527,9 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 set local role authenticated;
 
 select 'S15 parent and comment histories are separate before deletion' as probe
-where jsonb_array_length(public.findback_moderation_target('POST', 'p-sd-legacy')->'outcomes') = 1
-  and jsonb_array_length(public.findback_moderation_target('COMMENT', 'c-sd-legacy')->'outcomes') = 1
-  and (public.findback_moderation_target('POST', 'p-sd-legacy')->'decision'->>'generation')::int = 1;
+where jsonb_array_length(public.norfold_moderation_target('POST', 'p-sd-legacy')->'outcomes') = 1
+  and jsonb_array_length(public.norfold_moderation_target('COMMENT', 'c-sd-legacy')->'outcomes') = 1
+  and (public.norfold_moderation_target('POST', 'p-sd-legacy')->'decision'->>'generation')::int = 1;
 
 reset role;
 delete from public.comments where id = 'c-sd-legacy';
@@ -1538,10 +1538,10 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000f103
 set local role authenticated;
 
 select 'S15 deleted COMMENT retains only its exact audit history' as probe
-where (public.findback_moderation_target('COMMENT', 'c-sd-legacy')->'decision') = 'null'::jsonb
-  and (public.findback_moderation_target('COMMENT', 'c-sd-legacy')->>'target_exists')::boolean = false
-  and jsonb_array_length(public.findback_moderation_target('COMMENT', 'c-sd-legacy')->'outcomes') = 1
-  and (public.findback_moderation_target('POST', 'p-sd-legacy')->'decision'->>'generation')::int = 1;
+where (public.norfold_moderation_target('COMMENT', 'c-sd-legacy')->'decision') = 'null'::jsonb
+  and (public.norfold_moderation_target('COMMENT', 'c-sd-legacy')->>'target_exists')::boolean = false
+  and jsonb_array_length(public.norfold_moderation_target('COMMENT', 'c-sd-legacy')->'outcomes') = 1
+  and (public.norfold_moderation_target('POST', 'p-sd-legacy')->'decision'->>'generation')::int = 1;
 
 reset role;
 select set_config('request.jwt.claim.sub', '', true);

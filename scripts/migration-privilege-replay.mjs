@@ -19,7 +19,7 @@
  * loopback-only disposable database. Platform stub, never hosted acceptance
  * evidence.
  *
- * Run: PGHOST=127.0.0.1 PGDATABASE=findback_sql_test PGUSER=postgres \
+ * Run: PGHOST=127.0.0.1 PGDATABASE=norfold_sql_test PGUSER=postgres \
  *      node scripts/migration-privilege-replay.mjs [--latest N | --files a.sql,b.sql]
  */
 import { readFileSync, readdirSync } from "node:fs";

@@ -5,7 +5,7 @@ import { getSupabase } from "../supabaseClient";
  * Private report media addresses.
  *
  * P11 made report photos non-public: the object lives in the private
- * `findback-report-media` bucket and Storage only signs it while the caller can
+ * `norfold-report-media` bucket and Storage only signs it while the caller can
  * currently read the owning report. New rows therefore carry a Storage *key*
  * (for example `<uid>/<uuid>.jpg`) where older rows carried a permanent public
  * URL, and the UI resolves a short-lived signed URL here.
@@ -15,7 +15,7 @@ import { getSupabase } from "../supabaseClient";
  * shortly before it expires.
  */
 
-export const PRIVATE_MEDIA_BUCKET = "findback-report-media";
+export const PRIVATE_MEDIA_BUCKET = "norfold-report-media";
 
 /** Supabase Storage maximum is one week; an hour is plenty for a page view. */
 const SIGNED_URL_TTL_SECONDS = 60 * 60;
@@ -49,7 +49,7 @@ function observeAuth() {
 
 /** Stable new addresses and legacy public addresses in the now-private bucket. */
 export function privateCommentMediaKey(value?: string | null): string | undefined {
-  const match = /^https:\/\/[a-zA-Z0-9-]+\.supabase\.co\/storage\/v1\/object\/(?:public|authenticated)\/findback-comment-media\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)$/.exec(value ?? "");
+  const match = /^https:\/\/[a-zA-Z0-9-]+\.supabase\.co\/storage\/v1\/object\/(?:public|authenticated)\/norfold-comment-media\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)$/.exec(value ?? "");
   return match?.[1] && !match[1].includes("..") ? match[1] : undefined;
 }
 
@@ -113,7 +113,7 @@ export async function resolveMediaUrl(value?: string | null): Promise<string | u
       const sdk = getSupabase();
       const before = (await sdk.auth.getSession()).data.session?.user.id;
       if (!before) return undefined;
-      const { data, error } = await sdk.storage.from("findback-comment-media").createSignedUrl(commentKey, 60);
+      const { data, error } = await sdk.storage.from("norfold-comment-media").createSignedUrl(commentKey, 60);
       const after = (await sdk.auth.getSession()).data.session?.user.id;
       return !error && before === after ? data?.signedUrl : undefined;
     } catch { return undefined; }

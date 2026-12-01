@@ -3,7 +3,7 @@
 -- container) BEFORE the migration; never applied to any hosted database.
 --
 -- It does not duplicate the migration's trigger logic: the migration under
--- test still owns findback_normalize_bd_phone + handle_auth_user_updated and
+-- test still owns norfold_normalize_bd_phone + handle_auth_user_updated and
 -- the auth.users triggers. This harness only provides the ambient schema and
 -- the signup-provisioning trigger that the real project supplies elsewhere.
 

@@ -12,8 +12,8 @@ grant execute on function pg_temp.fixture_claim(text,text) to authenticated;
 -- behavior is exercised directly by verify_norfold_conversation_head.sql.
 create function pg_temp.ready_send(p_account text,p_device text,p_action text,p_args jsonb)
 returns jsonb language plpgsql as $$ begin
- return public.findback_chat_exchange(p_account,p_device,p_action,p_args||jsonb_build_object('expectedHead',
-  public.findback_chat_exchange(p_account,p_device,'HEAD',jsonb_build_object('conversationId',p_args->>'conversationId'))));
+ return public.norfold_chat_exchange(p_account,p_device,p_action,p_args||jsonb_build_object('expectedHead',
+  public.norfold_chat_exchange(p_account,p_device,'HEAD',jsonb_build_object('conversationId',p_args->>'conversationId'))));
 end $$;
 grant execute on function pg_temp.ready_send(text,text,text,jsonb) to authenticated;
 create temp table r4_checks(name text primary key, passed boolean not null) on commit drop;
@@ -23,7 +23,7 @@ grant all on r4_checks to authenticated;
 create function pg_temp.r4_epoch(p_conversation text,p_device text) returns text
 language sql as $$
  select e->>'epoch' from jsonb_array_elements(
-  public.findback_chat_exchange(auth.uid()::text,p_device,'VIEWS','{}'::jsonb)) e
+  public.norfold_chat_exchange(auth.uid()::text,p_device,'VIEWS','{}'::jsonb)) e
  where e->>'conversationId'=p_conversation
 $$;
 grant execute on function pg_temp.r4_epoch(text,text) to authenticated;
@@ -35,10 +35,10 @@ select pg_temp.r4_check('canonical modes exclude BLOCKED and ENDED',not exists(
  select 1 from pg_constraint where conrelid='public.chat_conversations'::regclass
  and contype='c' and pg_get_constraintdef(oid) ~ '(BLOCKED|ENDED)'));
 select pg_temp.r4_check('exchange has no active historical compatibility chain',
- to_regprocedure('public.findback_chat_exchange_041(text,text,text,jsonb)') is null
- and to_regprocedure('public.findback_send_chat_message_044_internal(text,text,text)') is null
- and to_regprocedure('public.findback_send_chat_message(text,text,text)') is null
- and to_regprocedure('public.findback_send_chat_message(text,text,text,text)') is null);
+ to_regprocedure('public.norfold_chat_exchange_041(text,text,text,jsonb)') is null
+ and to_regprocedure('public.norfold_send_chat_message_044_internal(text,text,text)') is null
+ and to_regprocedure('public.norfold_send_chat_message(text,text,text)') is null
+ and to_regprocedure('public.norfold_send_chat_message(text,text,text,text)') is null);
 select pg_temp.r4_check('no redundant server-side client outbox',to_regclass('public.chat_outbox') is null);
 select pg_temp.r4_check('one member owner holds projection, private state and receipt progress',
  to_regclass('public.chat_member_state') is not null
@@ -51,22 +51,22 @@ select pg_temp.r4_check('personal suppression uses canonical state events, not a
 select pg_temp.r4_check('only documented chat RPCs are callable by ordinary accounts',not exists(
  select 1 from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like '%chat%'
  and has_function_privilege('authenticated',p.oid,'execute')
- and p.proname not in('findback_chat_exchange','findback_chat_receipt_view',
-  'findback_chat_receipt_observe','findback_reserve_chat_media',
-    'findback_fetch_chat_media_delivery','findback_ack_chat_media_delivery','findback_chat_set_muted',
-   'findback_chat_media_target_client','findback_register_chat_device',
-   'findback_chat_history_authority','findback_chat_set_pin',
+ and p.proname not in('norfold_chat_exchange','norfold_chat_receipt_view',
+  'norfold_chat_receipt_observe','norfold_reserve_chat_media',
+    'norfold_fetch_chat_media_delivery','norfold_ack_chat_media_delivery','norfold_chat_set_muted',
+   'norfold_chat_media_target_client','norfold_register_chat_device',
+   'norfold_chat_history_authority','norfold_chat_set_pin',
    -- Applied-position cursor for a caught-up mailbox page: one device-scoped
    -- call replaces one ACK exchange per row. It acknowledges only the caller's
    -- own installation, added by 20261129130000_chat_ack_cursor.sql.
-   'findback_chat_ack_conversation',
+   'norfold_chat_ack_conversation',
    -- Photo transport participant test: a boolean relationship read for the
    -- signed-in caller only, added by 20261112170000_chat_file_transport.sql.
-   'findback_chat_file_participant',
+   'norfold_chat_file_participant',
    -- Cumulative 100 MB chat-file budget predicate: the Storage insert policy
    -- runs as the caller, so 20261115140000_chat_file_budget.sql grants this
    -- boolean self-check to authenticated. It refuses any id but auth.uid().
-   'findback_chat_file_budget_ok')));
+   'norfold_chat_file_budget_ok')));
 select pg_temp.r4_check('private chat tables stay closed to clients',
  not has_table_privilege('authenticated','public.chat_conversations','select')
  and not has_table_privilege('authenticated','public.chat_messages','select')
@@ -88,8 +88,8 @@ insert into auth.sessions(id,user_id) values
 do $$ declare s record; c jsonb; begin
  for s in select id,user_id from auth.sessions where id::text like '00000000-0000-4000-9940-%' loop
   perform pg_temp.fixture_claim(s.user_id::text,s.id::text);
-  c:=public.findback_device_enrollment_challenge(s.id::text,'04'||repeat('ab',64),'R4 fixture','web');
-  perform public.findback_device_enrollment_commit(s.user_id::text,s.id,(c->>'challengeId')::uuid);
+  c:=public.norfold_device_enrollment_challenge(s.id::text,'04'||repeat('ab',64),'R4 fixture','web');
+  perform public.norfold_device_enrollment_commit(s.user_id::text,s.id,(c->>'challengeId')::uuid);
  end loop;
 end $$;
 
@@ -98,13 +98,13 @@ end $$;
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 select pg_temp.fixture_claim('00000000-0000-4000-9940-000000000001','00000000-0000-4000-9940-000000000011');
-select public.findback_chat_exchange('00000000-0000-4000-9940-000000000001',
+select public.norfold_chat_exchange('00000000-0000-4000-9940-000000000001',
  '00000000-0000-4000-9940-000000000011','REGISTER','{"platform":"web"}');
 select pg_temp.fixture_claim('00000000-0000-4000-9940-000000000001','00000000-0000-4000-9940-000000000012');
-select public.findback_chat_exchange('00000000-0000-4000-9940-000000000001',
+select public.norfold_chat_exchange('00000000-0000-4000-9940-000000000001',
  '00000000-0000-4000-9940-000000000012','REGISTER','{"platform":"android"}');
 select pg_temp.fixture_claim('00000000-0000-4000-9940-000000000001','00000000-0000-4000-9940-000000000011');
-select set_config('r4.conversation',public.findback_chat_exchange(
+select set_config('r4.conversation',public.norfold_chat_exchange(
  '00000000-0000-4000-9940-000000000001','00000000-0000-4000-9940-000000000011',
  'CREATE','{"otherId":"00000000-0000-4000-9940-000000000002"}')#>>'{}',true);
 select set_config('r4.epoch',pg_temp.r4_epoch(current_setting('r4.conversation'),
@@ -114,7 +114,7 @@ do $$
 declare denied boolean:=false;
 begin
  begin
-  perform public.findback_chat_exchange('00000000-0000-4000-9940-000000000001',
+  perform public.norfold_chat_exchange('00000000-0000-4000-9940-000000000001',
    '00000000-0000-4000-9940-000000000011','CREATE',
    '{"otherId":"00000000-0000-4000-9940-000000000001"}');
  exception when others then denied:=true;
@@ -162,7 +162,7 @@ do $$
 declare own_accept boolean:=false; media_denied boolean:=false;
 begin
  begin
-  perform public.findback_chat_exchange('00000000-0000-4000-9940-000000000001',
+  perform public.norfold_chat_exchange('00000000-0000-4000-9940-000000000001',
    '00000000-0000-4000-9940-000000000011','ACCEPT',jsonb_build_object(
    'conversationId',current_setting('r4.conversation'),'expectedEpoch',current_setting('r4.epoch')));
  exception when others then own_accept:=true;
@@ -183,9 +183,9 @@ end $$;
 -- Recipient side
 -- ---------------------------------------------------------------------------
 select pg_temp.fixture_claim('00000000-0000-4000-9940-000000000002','00000000-0000-4000-9940-000000000021');
-select public.findback_chat_exchange('00000000-0000-4000-9940-000000000002',
+select public.norfold_chat_exchange('00000000-0000-4000-9940-000000000002',
  '00000000-0000-4000-9940-000000000021','REGISTER','{"platform":"web"}');
-select pg_temp.r4_check('unordered pair has one conversation',public.findback_chat_exchange(
+select pg_temp.r4_check('unordered pair has one conversation',public.norfold_chat_exchange(
  '00000000-0000-4000-9940-000000000002','00000000-0000-4000-9940-000000000021',
  'CREATE','{"otherId":"00000000-0000-4000-9940-000000000001"}')#>>'{}'=current_setting('r4.conversation'));
 select set_config('r4.epoch',pg_temp.r4_epoch(current_setting('r4.conversation'),
@@ -194,14 +194,14 @@ do $$
 declare stale_accept boolean:=false;
 begin
  begin
-  perform public.findback_chat_exchange('00000000-0000-4000-9940-000000000002',
+  perform public.norfold_chat_exchange('00000000-0000-4000-9940-000000000002',
    '00000000-0000-4000-9940-000000000021','ACCEPT',jsonb_build_object(
    'conversationId',current_setting('r4.conversation'),'expectedEpoch',repeat('1',64)));
  exception when others then stale_accept:=true;
  end;
  perform pg_temp.r4_check('stale ACCEPT cannot accept a newer request epoch',stale_accept);
 end $$;
-select public.findback_chat_exchange('00000000-0000-4000-9940-000000000002',
+select public.norfold_chat_exchange('00000000-0000-4000-9940-000000000002',
  '00000000-0000-4000-9940-000000000021','ACCEPT',jsonb_build_object(
  'conversationId',current_setting('r4.conversation'),'expectedEpoch',current_setting('r4.epoch')));
 reset role;
@@ -218,7 +218,7 @@ select pg_temp.r4_check('multiple request messages retain stable identity',
 set local role authenticated;
 select pg_temp.fixture_claim('00000000-0000-4000-9940-000000000002','00000000-0000-4000-9940-000000000021');
 select set_config('r4.epoch_before_end',current_setting('r4.epoch'),true);
-select public.findback_chat_exchange('00000000-0000-4000-9940-000000000002',
+select public.norfold_chat_exchange('00000000-0000-4000-9940-000000000002',
  '00000000-0000-4000-9940-000000000021','END',jsonb_build_object(
  'conversationId',current_setting('r4.conversation')));
 reset role;
@@ -254,7 +254,7 @@ set local role authenticated;
 select pg_temp.fixture_claim('00000000-0000-4000-9940-000000000002','00000000-0000-4000-9940-000000000021');
 select set_config('r4.epoch',pg_temp.r4_epoch(current_setting('r4.conversation'),
  '00000000-0000-4000-9940-000000000021'),true);
-select public.findback_chat_exchange('00000000-0000-4000-9940-000000000002',
+select public.norfold_chat_exchange('00000000-0000-4000-9940-000000000002',
  '00000000-0000-4000-9940-000000000021','ACCEPT',jsonb_build_object(
  'conversationId',current_setting('r4.conversation'),'expectedEpoch',current_setting('r4.epoch')));
 reset role;
@@ -289,13 +289,13 @@ select '00000000-0000-4000-9940-000000000201','00000000-0000-4000-9940-000000000
  from public.chat_conversations c where c.id=current_setting('r4.conversation');
 
 select pg_temp.r4_check('media reads are authorized for both participants only',
- public.findback_chat_media_visible_internal('00000000-0000-4000-9940-000000000001','00000000-0000-4000-9940-000000000201')
- and public.findback_chat_media_visible_internal('00000000-0000-4000-9940-000000000002','00000000-0000-4000-9940-000000000201')
- and not public.findback_chat_media_visible_internal('00000000-0000-4000-9940-000000000003','00000000-0000-4000-9940-000000000201'));
+ public.norfold_chat_media_visible_internal('00000000-0000-4000-9940-000000000001','00000000-0000-4000-9940-000000000201')
+ and public.norfold_chat_media_visible_internal('00000000-0000-4000-9940-000000000002','00000000-0000-4000-9940-000000000201')
+ and not public.norfold_chat_media_visible_internal('00000000-0000-4000-9940-000000000003','00000000-0000-4000-9940-000000000201'));
 
 set local role authenticated;
 select pg_temp.fixture_claim('00000000-0000-4000-9940-000000000003','00000000-0000-4000-9940-000000000031');
-select public.findback_chat_exchange('00000000-0000-4000-9940-000000000003',
+select public.norfold_chat_exchange('00000000-0000-4000-9940-000000000003',
  '00000000-0000-4000-9940-000000000031','REGISTER','{"platform":"web"}');
 do $$
 declare denied boolean:=false;
@@ -319,20 +319,20 @@ do $$
 declare denied boolean:=false;
 begin
  begin
-  perform public.findback_chat_exchange('00000000-0000-4000-9940-000000000002',
+  perform public.norfold_chat_exchange('00000000-0000-4000-9940-000000000002',
    '00000000-0000-4000-9940-000000000021','UNSEND',jsonb_build_object(
    'conversationId',current_setting('r4.conversation'),'messageId','00000000-0000-4000-9940-000000000105'));
   exception when others then denied:=true;
  end;
  perform pg_temp.r4_check('a non-author cannot unsend the message',denied);
 end $$;
-select public.findback_chat_exchange('00000000-0000-4000-9940-000000000002',
+select public.norfold_chat_exchange('00000000-0000-4000-9940-000000000002',
  '00000000-0000-4000-9940-000000000021','DELETE_FOR_ME',jsonb_build_object(
  'conversationId',current_setting('r4.conversation'),'messageId','00000000-0000-4000-9940-000000000105'));
 reset role;
 select pg_temp.r4_check('delete-for-me hides the media only for the acting account',
- not public.findback_chat_media_visible_internal('00000000-0000-4000-9940-000000000002','00000000-0000-4000-9940-000000000201')
- and public.findback_chat_media_visible_internal('00000000-0000-4000-9940-000000000001','00000000-0000-4000-9940-000000000201')
+ not public.norfold_chat_media_visible_internal('00000000-0000-4000-9940-000000000002','00000000-0000-4000-9940-000000000201')
+ and public.norfold_chat_media_visible_internal('00000000-0000-4000-9940-000000000001','00000000-0000-4000-9940-000000000201')
  and (select count(*)=1 from public.chat_state_events
   where kind='DELETE_FOR_ME' and message_id='00000000-0000-4000-9940-000000000105'));
 
@@ -354,13 +354,13 @@ select set_config('r4.clear_through',(select max(event_sequence)::text from publ
  where conversation_id=current_setting('r4.conversation')),true);
 set local role authenticated;
 select pg_temp.fixture_claim('00000000-0000-4000-9940-000000000001','00000000-0000-4000-9940-000000000011');
-select public.findback_chat_exchange('00000000-0000-4000-9940-000000000001',
+select public.norfold_chat_exchange('00000000-0000-4000-9940-000000000001',
  '00000000-0000-4000-9940-000000000011','CLEAR_FOR_ME',jsonb_build_object(
  'conversationId',current_setting('r4.conversation'),
  'throughSequence',current_setting('r4.clear_through')::bigint));
 reset role;
 select pg_temp.r4_check('clear-for-me erases only the acting account view',
- not public.findback_chat_media_visible_internal('00000000-0000-4000-9940-000000000001','00000000-0000-4000-9940-000000000201')
+ not public.norfold_chat_media_visible_internal('00000000-0000-4000-9940-000000000001','00000000-0000-4000-9940-000000000201')
  and (select count(*)=1 from public.chat_state_events
   where kind='CLEAR_FOR_ME' and actor_id='00000000-0000-4000-9940-000000000001'));
 
@@ -387,7 +387,7 @@ language sql stable as $$
 $$;
 create function pg_temp.r4_pair_epoch() returns text
 language sql stable as $$
- select public.findback_chat_relationship_epoch(c) from public.chat_conversations c
+ select public.norfold_chat_relationship_epoch(c) from public.chat_conversations c
   where c.id=current_setting('r4.conversation')
 $$;
 select set_config('r4.a_rev',(select pg_temp.r4_member_rev('00000000-0000-4000-9940-000000000001')::text),true);
@@ -397,7 +397,7 @@ set local role authenticated;
 -- Pin the actor: the preceding sections deliberately leave different identities
 -- in place, and a block must never be proven with an ambiguous caller.
 select pg_temp.fixture_claim('00000000-0000-4000-9940-000000000002','00000000-0000-4000-9940-000000000021');
-select public.findback_block_user('00000000-0000-4000-9940-000000000001');
+select public.norfold_block_user('00000000-0000-4000-9940-000000000001');
 reset role;
 select pg_temp.r4_check('block ends the connection without a third mode',
  (select state='REQUEST' from public.chat_conversations where id=current_setting('r4.conversation')));
@@ -410,7 +410,7 @@ select pg_temp.r4_check('block moves the blocked peer revision with its changed 
   > current_setting('r4.b_rev')::bigint);
 set local role authenticated;
 select pg_temp.fixture_claim('00000000-0000-4000-9940-000000000002','00000000-0000-4000-9940-000000000021');
-select public.findback_unblock_user('00000000-0000-4000-9940-000000000001');
+select public.norfold_unblock_user('00000000-0000-4000-9940-000000000001');
 reset role;
 select pg_temp.r4_check('global unblock does not silently restore CONNECTED',
  (select state='REQUEST' from public.chat_conversations where id=current_setting('r4.conversation')));
@@ -422,7 +422,7 @@ select set_config('r4.b_rev',(select pg_temp.r4_member_rev('00000000-0000-4000-9
 select set_config('r4.epoch',(select pg_temp.r4_pair_epoch()),true);
 set local role authenticated;
 select pg_temp.fixture_claim('00000000-0000-4000-9940-000000000001','00000000-0000-4000-9940-000000000011');
-select public.findback_block_user('00000000-0000-4000-9940-000000000002');
+select public.norfold_block_user('00000000-0000-4000-9940-000000000002');
 reset role;
 select pg_temp.r4_check('a REQUEST-state block also moves the peer revision and epoch',
  (select state='REQUEST' from public.chat_conversations where id=current_setting('r4.conversation'))

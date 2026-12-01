@@ -90,7 +90,7 @@ describe("FeedLoveProvider batch hydration", () => {
     expect(screen.getByTestId("reaction-p2").textContent).toBe("none");
     expect(screen.getByTestId("reaction-p3").textContent).toBe("DISLIKE");
     expect(clientMock.rpc).toHaveBeenCalledTimes(1);
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_feed_reaction_state_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_feed_reaction_state_client", {
       p_post_ids: ["p1", "p2", "p3"],
     });
   });
@@ -102,7 +102,7 @@ describe("FeedLoveProvider batch hydration", () => {
     await waitFor(() => expect(clientMock.rpc).toHaveBeenCalledTimes(1));
 
     const names = clientMock.rpc.mock.calls.map((c) => c[0] as string);
-    expect(names).not.toContain("findback_post_social_state_client");
+    expect(names).not.toContain("norfold_post_social_state_client");
     expect(names).not.toContain("fetchSocialState");
   });
 
@@ -118,10 +118,10 @@ describe("FeedLoveProvider batch hydration", () => {
     );
 
     await waitFor(() => expect(clientMock.rpc).toHaveBeenCalledTimes(2));
-    expect(clientMock.rpc).toHaveBeenNthCalledWith(1, "findback_feed_reaction_state_client", {
+    expect(clientMock.rpc).toHaveBeenNthCalledWith(1, "norfold_feed_reaction_state_client", {
       p_post_ids: items.slice(0, 20).map((p) => p.id),
     });
-    expect(clientMock.rpc).toHaveBeenNthCalledWith(2, "findback_feed_reaction_state_client", {
+    expect(clientMock.rpc).toHaveBeenNthCalledWith(2, "norfold_feed_reaction_state_client", {
       p_post_ids: items.slice(20).map((p) => p.id),
     });
   });
@@ -170,7 +170,7 @@ describe("FeedLoveProvider optimistic Love toggle", () => {
     expect(screen.getByTestId("reaction-p1").textContent).toBe("LIKE");
     expect(patchItem).toHaveBeenCalledWith("p1", { likeCount: 5, dislikeCount: 1 });
     // The toggle goes through the existing react RPC (LIKE, never LOVE).
-    expect(clientMock.rpc).toHaveBeenLastCalledWith("findback_react_client", {
+    expect(clientMock.rpc).toHaveBeenLastCalledWith("norfold_react_client", {
       p_post_id: "p1",
       p_type: "LIKE",
     });
@@ -197,7 +197,7 @@ describe("FeedLoveProvider optimistic Love toggle", () => {
 
     expect(screen.getByTestId("reaction-p1").textContent).toBe("none");
     expect(patchItem).toHaveBeenCalledWith("p1", { likeCount: 3, dislikeCount: 1 });
-    expect(clientMock.rpc).toHaveBeenLastCalledWith("findback_react_client", {
+    expect(clientMock.rpc).toHaveBeenLastCalledWith("norfold_react_client", {
       p_post_id: "p1",
       p_type: null,
     });
@@ -223,7 +223,7 @@ describe("FeedLoveProvider optimistic Love toggle", () => {
 
     expect(screen.getByTestId("reaction-p1").textContent).toBe("LIKE");
     expect(patchItem).toHaveBeenCalledWith("p1", { likeCount: 5, dislikeCount: 0 });
-    expect(clientMock.rpc).toHaveBeenLastCalledWith("findback_react_client", {
+    expect(clientMock.rpc).toHaveBeenLastCalledWith("norfold_react_client", {
       p_post_id: "p1",
       p_type: "LIKE",
     });
@@ -376,7 +376,7 @@ describe("FeedLoveProvider Like-only reactions (§2)", () => {
       screen.getByTestId("toggle-p1").click();
     });
 
-    expect(clientMock.rpc).toHaveBeenLastCalledWith("findback_react_client", {
+    expect(clientMock.rpc).toHaveBeenLastCalledWith("norfold_react_client", {
       p_post_id: "p1",
       p_type: "LIKE",
     });
@@ -406,7 +406,7 @@ describe("FeedLoveProvider Like-only reactions (§2)", () => {
       screen.getByTestId("toggle-p1").click();
     });
 
-    expect(clientMock.rpc).toHaveBeenLastCalledWith("findback_react_client", {
+    expect(clientMock.rpc).toHaveBeenLastCalledWith("norfold_react_client", {
       p_post_id: "p1",
       p_type: null,
     });
@@ -746,7 +746,7 @@ describe("FeedLoveProvider summary reconciliation (CF-030 code review I1 M1/M2)"
     // Empty heart ⇒ the tap adds one (4 → 5). Un-liking a row the server says
     // does not exist would have shown 5 → 6 against the snapshot's count.
     expect(screen.getByTestId("likes-p1").textContent).toBe("5");
-    expect(clientMock.rpc).toHaveBeenLastCalledWith("findback_react_client", {
+    expect(clientMock.rpc).toHaveBeenLastCalledWith("norfold_react_client", {
       p_post_id: "p1",
       p_type: "LIKE",
     });
@@ -810,7 +810,7 @@ describe("FeedLoveProvider summary reconciliation (CF-030 code review I1 M1/M2)"
     await act(async () => {
       screen.getByTestId("toggle-p1").click();
     });
-    expect(clientMock.rpc).toHaveBeenLastCalledWith("findback_react_client", {
+    expect(clientMock.rpc).toHaveBeenLastCalledWith("norfold_react_client", {
       p_post_id: "p1",
       p_type: null,
     });
@@ -846,7 +846,7 @@ describe("FeedLoveProvider summary reconciliation (CF-030 code review I1 M1/M2)"
     });
 
     // ...and the tap clears that same row instead of writing a second Like.
-    expect(clientMock.rpc).toHaveBeenLastCalledWith("findback_react_client", {
+    expect(clientMock.rpc).toHaveBeenLastCalledWith("norfold_react_client", {
       p_post_id: "p1",
       p_type: null,
     });

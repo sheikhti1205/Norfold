@@ -414,7 +414,7 @@ describe("PostDetail emoji-only comment bodies", () => {
   // ZWJ family, skin tone, regional-indicator flag and keycap, with the
   // whitespace a phone keyboard or a paste can leave around them.
   const SEQUENCES = "\n\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466} \u{1F44D}\u{1F3FD} \u{1F1EC}\u{1F1E7} 1\uFE0F\u20E3 \n";
-  const MEDIA_URL = "https://fixture.supabase.co/storage/v1/object/public/findback-comment-media/author/photo.jpg";
+  const MEDIA_URL = "https://fixture.supabase.co/storage/v1/object/public/norfold-comment-media/author/photo.jpg";
 
   beforeEach(() => {
     authState.user = { id: "u2", username: "owner" };

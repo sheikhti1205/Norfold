@@ -2,7 +2,7 @@
 -- after reserve only the exact opaque generation and metadata may complete it.
 begin;
 do $$ begin
- if to_regprocedure('public.findback_commit_chat_media_report_evidence(text,text,text,text,text,integer,integer,integer)') is null then
+ if to_regprocedure('public.norfold_commit_chat_media_report_evidence(text,text,text,text,text,integer,integer,integer)') is null then
   raise exception 'Missing actor-independent evidence completion boundary';
  end if;
 end $$;
@@ -23,22 +23,22 @@ insert into public.chat_message_audience(message_id,user_id) values
  ('media047-message','00000000-0000-4000-9847-000000000002');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9847-000000000001',true);
-select public.findback_reserve_chat_media('00000000-0000-4000-9847-000000000001','media047-message','00000000-0000-4000-9847-000000000101');
+select public.norfold_reserve_chat_media('00000000-0000-4000-9847-000000000001','media047-message','00000000-0000-4000-9847-000000000101');
 reset role;
 select set_config('test.media047.source_key',(select object_key from public.chat_media_attachments where id='00000000-0000-4000-9847-000000000101'),true);
 select set_config('test.media047.source_gen',(select generation from public.chat_media_attachments where id='00000000-0000-4000-9847-000000000101'),true);
 set local role service_role;
-select public.findback_commit_chat_media('00000000-0000-4000-9847-000000000001','00000000-0000-4000-9847-000000000101',current_setting('test.media047.source_gen'),current_setting('test.media047.source_key'),repeat('c',64),'image/png',300,1024,768);
+select public.norfold_commit_chat_media('00000000-0000-4000-9847-000000000001','00000000-0000-4000-9847-000000000101',current_setting('test.media047.source_gen'),current_setting('test.media047.source_key'),repeat('c',64),'image/png',300,1024,768);
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9847-000000000002',true);
-select set_config('test.media047.report_id',public.findback_submit_message_report(
+select set_config('test.media047.report_id',public.norfold_submit_message_report(
  '00000000-0000-4000-9847-000000000002','media047-message','OTHER',null,'delete race'),true);
 reset role;
 set local role service_role;
 do $$ begin
  begin
-  perform public.findback_reserve_chat_media_report_evidence(
+  perform public.norfold_reserve_chat_media_report_evidence(
    null,current_setting('test.media047.report_id'),
    '00000000-0000-4000-9847-000000000101','00000000-0000-4000-9847-000000000201');
   raise exception 'NULL service authority bypassed a still-linked reporter';
@@ -49,40 +49,40 @@ delete from public.users where id='00000000-0000-4000-9847-000000000002';
 set local role service_role;
 do $$ begin
  begin
-  perform public.findback_reserve_chat_media_report_evidence(
+  perform public.norfold_reserve_chat_media_report_evidence(
    '00000000-0000-4000-9847-000000000001',current_setting('test.media047.report_id'),
    '00000000-0000-4000-9847-000000000101','00000000-0000-4000-9847-000000000201');
   raise exception 'Guessed actor reserved evidence after reporter unlinking';
  exception when sqlstate '42501' then null; end;
 end $$;
-select set_config('test.media047.reservation',(public.findback_reserve_chat_media_report_evidence(
+select set_config('test.media047.reservation',(public.norfold_reserve_chat_media_report_evidence(
  null,current_setting('test.media047.report_id'),
  '00000000-0000-4000-9847-000000000101','00000000-0000-4000-9847-000000000201'))::text,true);
 select set_config('test.media047.evidence_key',current_setting('test.media047.reservation')::jsonb->>'objectKey',true);
 select set_config('test.media047.evidence_gen',current_setting('test.media047.reservation')::jsonb->>'generation',true);
 do $$ begin
  begin
-  perform public.findback_commit_chat_media_report_evidence(
+  perform public.norfold_commit_chat_media_report_evidence(
    '00000000-0000-4000-9847-000000000201',gen_random_uuid()::text,current_setting('test.media047.evidence_key'),
    repeat('c',64),'image/png',300,1024,768);
   raise exception 'Guessed generation completed evidence';
  exception when sqlstate '42501' then null; end;
  begin
-  perform public.findback_commit_chat_media_report_evidence(
+  perform public.norfold_commit_chat_media_report_evidence(
    '00000000-0000-4000-9847-000000000201',current_setting('test.media047.evidence_gen'),'evidence/guessed',
    repeat('c',64),'image/png',300,1024,768);
   raise exception 'Guessed object key completed evidence';
  exception when sqlstate '42501' then null; end;
 end $$;
-select public.findback_commit_chat_media_report_evidence(
+select public.norfold_commit_chat_media_report_evidence(
  '00000000-0000-4000-9847-000000000201',current_setting('test.media047.evidence_gen'),current_setting('test.media047.evidence_key'),
  repeat('c',64),'image/png',300,1024,768);
 -- Exact retry is idempotent after the reporter is gone.
-select public.findback_commit_chat_media_report_evidence(
+select public.norfold_commit_chat_media_report_evidence(
  '00000000-0000-4000-9847-000000000201',current_setting('test.media047.evidence_gen'),current_setting('test.media047.evidence_key'),
  repeat('c',64),'image/png',300,1024,768);
 do $$ declare payload jsonb; begin
- payload:=public.findback_read_chat_media_report_evidence(
+ payload:=public.norfold_read_chat_media_report_evidence(
   '00000000-0000-4000-9847-000000000003','00000000-0000-4000-9847-000000000201');
  if payload is null or payload->>'reportId'<>current_setting('test.media047.report_id') then
   raise exception 'Moderator could not read evidence completed after reporter deletion';

@@ -154,7 +154,7 @@ Deno.test("the RPC is called with the hashed token and the trimmed body", async 
     }),
   );
   assertEquals(calls.length, 1);
-  assertEquals(calls[0].name, "findback_consume_reply_token_and_add_comment");
+  assertEquals(calls[0].name, "norfold_consume_reply_token_and_add_comment");
   assertEquals(calls[0].args, { p_token_hash: "hashed", p_body: "silver zipper" });
 });
 

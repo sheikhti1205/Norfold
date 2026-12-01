@@ -2,7 +2,7 @@
 import {Capacitor,registerPlugin} from '@capacitor/core';
 
 export const DATA_EPOCH = 'product-fit-2026-11-01';
-export const DATA_EPOCH_KEY = 'findback.data-epoch';
+export const DATA_EPOCH_KEY = 'norfold.data-epoch';
 interface NativeEpochReceipt {epoch:string;changed:boolean}
 interface NativeEpochPlugin {prepare(options:{epoch:string}):Promise<NativeEpochReceipt>}
 const nativeEpoch=registerPlugin<NativeEpochPlugin>('NorfoldDataEpoch');
@@ -44,5 +44,5 @@ export async function prepareLocalDataEpoch():Promise<boolean>{
     local:localStorage,session:sessionStorage,
     nativeReset:Capacitor.isNativePlatform()?()=>nativeEpoch.prepare({epoch:DATA_EPOCH}):undefined,
   });
-  return navigator.locks?navigator.locks.request('findback-data-epoch',{mode:'exclusive'},prepare):prepare();
+  return navigator.locks?navigator.locks.request('norfold-data-epoch',{mode:'exclusive'},prepare):prepare();
 }

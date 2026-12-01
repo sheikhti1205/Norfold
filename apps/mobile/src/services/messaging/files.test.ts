@@ -245,7 +245,7 @@ describe("bucket allowlist parity", () => {
 
   it("changes only the MIME array: the 20 MB ceiling stays in the transport migration", () => {
     const sql = wideningMigrationSql();
-    expect(sql).toMatch(/where id = 'findback-chat-files'/);
+    expect(sql).toMatch(/where id = 'norfold-chat-files'/);
     expect(sql).not.toMatch(/file_size_limit\s*=/i);
     expect(sql).not.toMatch(/drop\s+(table|column)|delete\s+from|truncate/i);
   });
@@ -254,7 +254,7 @@ describe("bucket allowlist parity", () => {
 const SIGN_KEY = "files/11111111-1111-4111-8111-111111111111/"
   + "22222222-2222-4222-8222-222222222222/"
   + "33333333-3333-4333-8333-333333333333-report.pdf";
-const SIGNED_PREFIX = "https://project.supabase.co/storage/v1/object/sign/findback-chat-files/";
+const SIGNED_PREFIX = "https://project.supabase.co/storage/v1/object/sign/norfold-chat-files/";
 
 function signedUrlFor(key: string, query = "token=jwt.token.value"): string {
   return `${SIGNED_PREFIX}${encodeURI(key)}?${query}`;
@@ -317,7 +317,7 @@ describe("signed chat-file URLs", () => {
   it.each([
     ["a different origin", SIGN_KEY, signedUrlFor(SIGN_KEY).replace("project.supabase.co", "evil.example")],
     ["plain http", SIGN_KEY, signedUrlFor(SIGN_KEY).replace("https://", "http://")],
-    ["a different bucket", SIGN_KEY, signedUrlFor(SIGN_KEY).replace("findback-chat-files", "other-bucket")],
+    ["a different bucket", SIGN_KEY, signedUrlFor(SIGN_KEY).replace("norfold-chat-files", "other-bucket")],
     ["a missing token", SIGN_KEY, `${SIGNED_PREFIX}${encodeURI(SIGN_KEY)}`],
     ["an empty token", SIGN_KEY, `${SIGNED_PREFIX}${encodeURI(SIGN_KEY)}?token=`],
     ["an extra query parameter", SIGN_KEY, `${SIGNED_PREFIX}${encodeURI(SIGN_KEY)}?token=x&download=true`],

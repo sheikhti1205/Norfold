@@ -16,7 +16,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { FeedLayout } from "../components/responsive";
 
 /** Storage key; versioned like the other owner-local preference keys. */
-export const FEED_LAYOUT_STORAGE_KEY = "findback.feedLayout.v1";
+export const FEED_LAYOUT_STORAGE_KEY = "norfold.feedLayout.v1";
 
 /** Window event fired on every save so other tabs/mounts re-apply. */
 export const FEED_LAYOUT_EVENT = "norfold:feedLayout";

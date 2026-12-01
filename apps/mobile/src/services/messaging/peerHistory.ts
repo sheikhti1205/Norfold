@@ -5,7 +5,7 @@ export interface PeerHistoryScope { accountId: string; peerAccountId: string; co
 export interface HistoryCandidate { messageId: string; payloadIdentity: string }
 interface Payload { body: string; messageType: MessageType; contextReportId: string | null; location: StaticLocation | null }
 /** The reply reference rides beside the payload: it is deliberately absent from
- * `findback_chat_payload_identity`, so adding it here can never change an
+ * `norfold_chat_payload_identity`, so adding it here can never change an
  * already-accepted message's identity. */
 interface WireMessage extends Payload { messageId: string; replyToId?: string | null }
 type Authority = (candidates: HistoryCandidate[]) => Promise<unknown>;
@@ -44,7 +44,7 @@ function float(value: number | null | undefined): string {
   const bytes=new Uint8Array(8);new DataView(bytes.buffer).setFloat64(0,value,false);
   return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
 }
-/** Exactly findback_chat_payload_identity v2 (UTF8 octets + network-order float8).
+/** Exactly norfold_chat_payload_identity v2 (UTF8 octets + network-order float8).
  * Body-only moderation hashes and global sequence watermarks are NOT identity. */
 export async function historyPayloadIdentity(input: Payload): Promise<string> {
   const p=payload(input), encode=new TextEncoder();

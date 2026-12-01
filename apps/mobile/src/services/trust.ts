@@ -17,7 +17,7 @@
  * therefore never averages the ratings it reads, never stores a reputation
  * number and never serves one from memory: every call asks the server.
  *
- * A RATING CANNOT NAME ITS TARGET. `findback_rate_return()` takes no
+ * A RATING CANNOT NAME ITS TARGET. `norfold_rate_return()` takes no
  * rated-user parameter — the counterpart is derived from the recovery row — so
  * a client cannot submit a rating about an arbitrary person and cannot submit
  * one about itself at all. The client's own guards mirror the server's own
@@ -31,52 +31,52 @@
  * (D3-TRUST). The line numbers below are that file's.
  *
  *   markRecovered(draft)
- *     -> findback_mark_recovered(p_post_id text, p_helper_kind text,
+ *     -> norfold_mark_recovered(p_post_id text, p_helper_kind text,
  *                                 p_helper_user_id text default null)
  *        returns text — the successful_returns row id            [lines 283-288]
  *
  *   listMyRecoveries()
- *     -> findback_my_recoveries()
+ *     -> norfold_my_recoveries()
  *        returns table (successful_return_id text, lost_post_id text,
  *                       counterpart_user_id text, external_helper boolean,
  *                       recovered_at text, my_rating integer,
  *                       counterpart_rating integer)                [lines 392-401]
  *
  *   rateReturn(draft)
- *     -> findback_rate_return(p_return_id text, p_score integer)
+ *     -> norfold_rate_return(p_return_id text, p_score integer)
  *        returns text — the return_ratings row id                 [lines 499-500]
  *
  *   listReturnRatings(returnId)
- *     -> findback_return_ratings(p_return_id text)
+ *     -> norfold_return_ratings(p_return_id text)
  *        returns table (rater_user_id text, rated_user_id text,
  *                       score integer, created_at text)           [lines 575-581]
  *
  *   fetchStanding()
- *     -> findback_standing(p_user text default null)
+ *     -> norfold_standing(p_user text default null)
  *        returns text — GOOD | PROBATION | RESTRICTED | SUSPENDED | BANNED
  *                                                                   [lines 692-694]
  *
  *   fetchReputationTier(userId)
- *     -> findback_reputation_tier(p_user text)
+ *     -> norfold_reputation_tier(p_user text)
  *        returns text — NEW | NORMAL | TRUSTED                     [lines 744-745]
  *
  *   fetchPostLimit()
- *     -> findback_post_limit()
+ *     -> norfold_post_limit()
  *        returns table (limit_per_day integer,
  *                       burst_cooldown_seconds integer)            [lines 800-801]
  *
  *   fetchInteractionLimits()
- *     -> findback_base_interaction_limit() returns integer        [lines 84-85]
- *      + findback_post_limit()    returns the table above         [lines 800-801]
+ *     -> norfold_base_interaction_limit() returns integer        [lines 84-85]
+ *      + norfold_post_limit()    returns the table above         [lines 800-801]
  *
  *   fetchActiveSanctionKind(userId)
- *     -> findback_active_sanction_kind(p_user text) returns text  [lines 645-646]
+ *     -> norfold_active_sanction_kind(p_user text) returns text  [lines 645-646]
  *        REVOKED from `public, anon, authenticated` [line 679], so it is NOT a
  *        client surface: the call is answered with the typed unavailable
  *        outcome, never with an invented kind. `fetchStanding()` is the
  *        client-visible surface.
  *
- *   NOT a client surface: findback_enforce_interaction_limit() — a BEFORE
+ *   NOT a client surface: norfold_enforce_interaction_limit() — a BEFORE
  *   INSERT trigger on item_posts and comments, revoked from every client role
  *   [line 928] and returning `trigger` [line 875]. The client never calls it:
  *   the guard fires on the write itself and refuses with P0001
@@ -362,7 +362,7 @@ export async function markRecovered(input: MarkRecoveredInput): Promise<string> 
     throw new ApiError("An outside or private helper has no account.", 400, "HELPER_HAS_NO_ACCOUNT");
   }
 
-  const { data, error } = await getSupabase().rpc("findback_mark_recovered", {
+  const { data, error } = await getSupabase().rpc("norfold_mark_recovered", {
     p_post_id: postId,
     p_helper_kind: input.helperKind,
     p_helper_user_id: helper,
@@ -385,7 +385,7 @@ export async function markRecovered(input: MarkRecoveredInput): Promise<string> 
  * than rendered as an empty entry.
  */
 export async function listMyRecoveries(): Promise<MyRecovery[]> {
-  const { data, error } = await getSupabase().rpc("findback_my_recoveries", {});
+  const { data, error } = await getSupabase().rpc("norfold_my_recoveries", {});
   if (error) throw trustError(error.message, error.code);
   return ((data ?? []) as Record<string, unknown>[])
     .map((row) => ({
@@ -435,7 +435,7 @@ export async function rateReturn(draft: ReturnRatingDraft): Promise<string> {
     }
   }
 
-  const { data, error } = await getSupabase().rpc("findback_rate_return", {
+  const { data, error } = await getSupabase().rpc("norfold_rate_return", {
     p_return_id: returnId,
     p_score: draft.score,
   });
@@ -463,7 +463,7 @@ export function canRateReturn(recovery: MyRecovery): boolean {
  *
  * The rows come back as the server assembles them and are NOT reduced here:
  * no average, no total, no "four stars" count. The only average that exists
- * is the server's own derivation inside findback_reputation_tier(), and a
+ * is the server's own derivation inside norfold_reputation_tier(), and a
  * second one computed on the phone would be a second truth.
  *
  * Only the two participants of the recovery may read this; anybody else is
@@ -472,7 +472,7 @@ export function canRateReturn(recovery: MyRecovery): boolean {
 export async function listReturnRatings(returnId: string): Promise<ReturnRating[]> {
   const id = returnId.trim();
   if (!id) throw new ApiError("A recovery is required.", 400, "MISSING_RETURN_ID");
-  const { data, error } = await getSupabase().rpc("findback_return_ratings", { p_return_id: id });
+  const { data, error } = await getSupabase().rpc("norfold_return_ratings", { p_return_id: id });
   if (error) throw trustError(error.message, error.code);
   const ratings: ReturnRating[] = [];
   for (const row of (data ?? []) as Record<string, unknown>[]) {
@@ -498,7 +498,7 @@ export async function listReturnRatings(returnId: string): Promise<ReturnRating[
  */
 export async function fetchStanding(): Promise<Standing> {
   // No argument: the server's parameter defaults to the caller.
-  const { data, error } = await getSupabase().rpc("findback_standing", {});
+  const { data, error } = await getSupabase().rpc("norfold_standing", {});
   if (error) throw trustError(error.message, error.code);
   if (!isStanding(data)) {
     // A word this build does not know is not a standing, and "GOOD" is not a
@@ -520,7 +520,7 @@ export async function fetchStanding(): Promise<Standing> {
 export async function fetchReputationTier(userId: string): Promise<ReputationTier> {
   const target = optionalId(userId);
   if (!target) throw new ApiError("A user is required.", 400, "MISSING_USER_ID");
-  const { data, error } = await getSupabase().rpc("findback_reputation_tier", { p_user: target });
+  const { data, error } = await getSupabase().rpc("norfold_reputation_tier", { p_user: target });
   if (error) throw trustError(error.message, error.code);
   if (!isReputationTier(data)) {
     throw new ApiError("The server did not name a known reputation tier.", 500, "UNEXPECTED_SHAPE");
@@ -536,7 +536,7 @@ export async function fetchReputationTier(userId: string): Promise<ReputationTie
  * is a standing fact rather than a spent day (R3 F-1).
  */
 export async function fetchPostLimit(): Promise<InteractionLimit> {
-  const { data, error } = await getSupabase().rpc("findback_post_limit", {});
+  const { data, error } = await getSupabase().rpc("norfold_post_limit", {});
   if (error) throw trustError(error.message, error.code);
   const row = ((data ?? []) as Record<string, unknown>[])[0];
   const limitPerDay = optionalCount(row?.limit_per_day);
@@ -565,7 +565,7 @@ export async function fetchInteractionLimits(): Promise<InteractionLimits> {
 
 /** The ONE base number, read straight from the server. */
 async function fetchBaseLimit(): Promise<number> {
-  const { data, error } = await getSupabase().rpc("findback_base_interaction_limit", {});
+  const { data, error } = await getSupabase().rpc("norfold_base_interaction_limit", {});
   if (error) throw trustError(error.message, error.code);
   const base = optionalCount(data);
   if (base === null) {
@@ -577,7 +577,7 @@ async function fetchBaseLimit(): Promise<number> {
 /**
  * The effective sanction kind of an account.
  *
- * READ-ONLY, AND NOT A CLIENT SURFACE. `findback_active_sanction_kind()` is
+ * READ-ONLY, AND NOT A CLIENT SURFACE. `norfold_active_sanction_kind()` is
  * created `security definer` and revoked from `public, anon, authenticated`:
  * it is an internal helper of the standing and tier derivations, so a client
  * call is refused. This function therefore exists so the app can ASK and be
@@ -591,7 +591,7 @@ async function fetchBaseLimit(): Promise<number> {
 export async function fetchActiveSanctionKind(userId: string): Promise<SanctionKind | null> {
   const target = optionalId(userId);
   if (!target) throw new ApiError("A user is required.", 400, "MISSING_USER_ID");
-  const { data, error } = await getSupabase().rpc("findback_active_sanction_kind", { p_user: target });
+  const { data, error } = await getSupabase().rpc("norfold_active_sanction_kind", { p_user: target });
   if (error) {
     // The refusal is structural, not situational: this function is not granted
     // to a client role at all, so it is reported as "not available" instead of

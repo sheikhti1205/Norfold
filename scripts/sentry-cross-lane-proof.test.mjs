@@ -39,17 +39,17 @@ describe("resolveRelease — exactly-12 hex", () => {
   it("derives the canonical shape from version + short12", () => {
     const result = resolveRelease({ version: VERSION, short12: SHA12 });
     assert.equal(result.ok, true);
-    assert.equal(result.release, `findback-mobile@${VERSION}+${SHA12}`);
+    assert.equal(result.release, `norfold-mobile@${VERSION}+${SHA12}`);
     assert.match(result.release, SENTRY_RELEASE_SHAPE);
     assert.equal(/\+([0-9a-f]{12})$/i.exec(result.release)[1].length, 12);
   });
 
   it("accepts a baked release only when it is exactly-12 hex shaped", () => {
-    assert.equal(resolveRelease({ env: { SENTRY_RELEASE: `findback-mobile@1.0.0+${SHA12}` } }).ok, true);
+    assert.equal(resolveRelease({ env: { SENTRY_RELEASE: `norfold-mobile@1.0.0+${SHA12}` } }).ok, true);
     for (const bad of [
-      "findback-mobile@1.0.0+short",
-      `findback-mobile@1.0.0+${SHA12}extra`,
-      "findback-web@1.0.0+0123456789ab",
+      "norfold-mobile@1.0.0+short",
+      `norfold-mobile@1.0.0+${SHA12}extra`,
+      "norfold-web@1.0.0+0123456789ab",
       "",
     ]) {
       const result = resolveRelease({ env: { SENTRY_RELEASE: bad } });
@@ -140,7 +140,7 @@ describe("buildCrossLaneProof + formatProof never leak credentials", () => {
         SENTRY_AUTH_TOKEN: TOKEN,
         VITE_SENTRY_DSN: DSN,
         SENTRY_DIST: "web-production",
-        SENTRY_RELEASE: `findback-mobile@${VERSION}+${SHA12}`,
+        SENTRY_RELEASE: `norfold-mobile@${VERSION}+${SHA12}`,
       },
       artifactPath: "/build/dist",
       version: VERSION,
@@ -152,7 +152,7 @@ describe("buildCrossLaneProof + formatProof never leak credentials", () => {
   it("produces coherent, credential-free fields", () => {
     const result = proof();
     assert.deepEqual(result.errors, []);
-    assert.equal(result.release, `findback-mobile@${VERSION}+${SHA12}`);
+    assert.equal(result.release, `norfold-mobile@${VERSION}+${SHA12}`);
     assert.equal(result.dist, "web-production");
     assert.equal(result.dsnHost, DSN_HOST);
     assert.equal(result.maps, 2);
@@ -177,7 +177,7 @@ describe("buildCrossLaneProof + formatProof never leak credentials", () => {
 
   it("reports a baked-vs-derived release mismatch", () => {
     const result = buildCrossLaneProof({
-      env: { SENTRY_RELEASE: "findback-mobile@9.9.9+ffffffffffff", SENTRY_DIST: "android-debug" },
+      env: { SENTRY_RELEASE: "norfold-mobile@9.9.9+ffffffffffff", SENTRY_DIST: "android-debug" },
       version: VERSION,
       short12: SHA12,
       listFiles: () => [],

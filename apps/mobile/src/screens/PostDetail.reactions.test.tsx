@@ -306,7 +306,7 @@ describe("PostDetail comment Like (§2 — Like-only)", () => {
     fireEvent.click(control);
 
     await waitFor(() =>
-      expect(rpcMock).toHaveBeenCalledWith("findback_react_comment_client", {
+      expect(rpcMock).toHaveBeenCalledWith("norfold_react_comment_client", {
         p_comment_id: "c1",
         p_type: "LIKE",
       }),
@@ -329,7 +329,7 @@ describe("PostDetail comment Like (§2 — Like-only)", () => {
     fireEvent.click(control);
 
     await waitFor(() =>
-      expect(rpcMock).toHaveBeenLastCalledWith("findback_react_comment_client", {
+      expect(rpcMock).toHaveBeenLastCalledWith("norfold_react_comment_client", {
         p_comment_id: "c2",
         p_type: null,
       }),

@@ -24,7 +24,7 @@ it("restores all five large web photos from the report store after a fresh modul
     { accountId: account },
   ));
   await store.persistStashedPhotos(account);
-  expect(localStorage.getItem(`findback:reportPhotos:v1:${account}`)).not.toContain("data:");
+  expect(localStorage.getItem(`norfold:reportPhotos:v1:${account}`)).not.toContain("data:");
   vi.resetModules();
   const restarted = await import("./photoStore");
   expect(await restarted.restoreStashedPhotos(account)).toEqual(ids);
@@ -38,7 +38,7 @@ it("restores an 8MB gallery file after a draft restart without a native URI", as
   const file = new File([new Uint8Array(8 * 1024 * 1024).fill(73)], "large.jpg", { type: "image/jpeg" });
   const id = store.stashPhotoFile(file, { accountId: account });
   await store.persistStashedPhotos(account);
-  expect(localStorage.getItem(`findback:reportPhotos:v1:${account}`)).not.toContain("data:");
+  expect(localStorage.getItem(`norfold:reportPhotos:v1:${account}`)).not.toContain("data:");
   vi.resetModules();
   const restarted = await import("./photoStore");
   expect(await restarted.restoreStashedPhotos(account)).toEqual([id]);
@@ -81,7 +81,7 @@ it("global sign-out deletes photo bytes even if the localStorage account index w
   const store = await import("./photoStore");
   const id = store.stashPhotoFile(new File(["private"], "p.jpg", { type: "image/jpeg" }), { accountId: account });
   await store.persistStashedPhotos(account);
-  localStorage.removeItem("findback:reportPhotoAccounts:v1");
+  localStorage.removeItem("norfold:reportPhotoAccounts:v1");
   store.clearPhotoStore();
   const activeBytes = await import("./photoBytes");
   expect(await activeBytes.readPhotoBytes(account, id)).toBeNull();
@@ -116,7 +116,7 @@ it("reports descriptor write failure without dropping the live photo", async () 
   const id = store.stashPhotoFile(new File(["photo"], "p.jpg", { type: "image/jpeg" }), { accountId: account });
   const original = Storage.prototype.setItem;
   const failed = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
-    if (key.startsWith("findback:reportPhotos:")) throw new Error("storage blocked");
+    if (key.startsWith("norfold:reportPhotos:")) throw new Error("storage blocked");
     original.call(this, key, value);
   });
   try {

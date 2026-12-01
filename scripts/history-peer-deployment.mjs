@@ -4,10 +4,10 @@ import { fileURLToPath } from 'node:url';
 const AUTH='20261107010000_norfold_history_authority.sql';
 const PEER='20261107020000_norfold_scoped_history_peers.sql';
 export const historyPeerContracts=[
-  {file:AUTH,name:'findback_chat_history_authority',args:'text,text,text,jsonb',public:true},
-  {file:PEER,name:'findback_history_peer_context_internal',args:'uuid',public:false},
-  {file:PEER,name:'findback_history_peer',args:'text,jsonb',public:true},
-  {file:PEER,name:'findback_peer_history_authority',args:'uuid,jsonb',public:true},
+  {file:AUTH,name:'norfold_chat_history_authority',args:'text,text,text,jsonb',public:true},
+  {file:PEER,name:'norfold_history_peer_context_internal',args:'uuid',public:false},
+  {file:PEER,name:'norfold_history_peer',args:'text,jsonb',public:true},
+  {file:PEER,name:'norfold_peer_history_authority',args:'uuid,jsonb',public:true},
 ];
 export function assertHistoryPeerPlan(text){
   const files=[...new Set(text.match(/\d{14}_[a-zA-Z0-9_]+\.sql/g)??[])];

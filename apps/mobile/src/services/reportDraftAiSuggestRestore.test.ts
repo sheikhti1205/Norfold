@@ -15,7 +15,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const ACCOUNT = "u1";
-const KEY = `findback:reportDraft:v1:${ACCOUNT}`;
+const KEY = `norfold:reportDraft:v1:${ACCOUNT}`;
 
 const STORED = {
   type: "LOST",

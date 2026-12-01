@@ -187,7 +187,7 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
   let statePass: { synced: boolean } | null = null;
   const assertOpen = () => { if (controller.signal.aborted) throw new Error("Messaging session closed"); };
   const withOutgoingTurn = <T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> => {
-    const key = `findback-messaging-send:${scope.accountId}:${scope.deviceId}`;
+    const key = `norfold-messaging-send:${scope.accountId}:${scope.deviceId}`;
     // The bound starts before the lane is taken, because waiting for the lane is
     // part of the wait a person sees. Bounding only the work inside the turn let
     // an attempt the network never answered keep the exclusive turn — and every

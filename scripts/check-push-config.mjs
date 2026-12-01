@@ -8,7 +8,7 @@
  *   PUSH_DISPATCH_SECRET
  *
  * Additionally cross-checks that the server `FCM_PROJECT_ID` equals the
- * canonical Firebase *client* project (`FINDBACK_FIREBASE_PROJECT_ID`, the id
+ * canonical Firebase *client* project (`NORFOLD_FIREBASE_PROJECT_ID`, the id
  * the Android google-services.json is materialized for). A client/server
  * project mismatch fails preflight (exit 1) because it makes every push
  * silently undeliverable.
@@ -33,7 +33,7 @@
 
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FINDBACK_FIREBASE_PROJECT_ID } from "./firebase-project-id.mjs";
+import { NORFOLD_FIREBASE_PROJECT_ID } from "./firebase-project-id.mjs";
 
 export const PUSH_ENV_KEYS = [
   "FIREBASE_SERVICE_ACCOUNT_JSON",
@@ -67,7 +67,7 @@ export function pushConfigExitCode(results) {
 
 /**
  * Cross-check the server `FCM_PROJECT_ID` against the canonical Firebase
- * *client* project (`FINDBACK_FIREBASE_PROJECT_ID`). The Android client built
+ * *client* project (`NORFOLD_FIREBASE_PROJECT_ID`). The Android client built
  * from `materialize-google-services.mjs` mints FCM tokens for that project; if
  * the server service account targets a different project, every push silently
  * fails. Names/status only — the project id is compared, never echoed beyond
@@ -75,7 +75,7 @@ export function pushConfigExitCode(results) {
  *
  * Returns { status: "ALIGNED" | "MISMATCH" | "ABSENT" }.
  */
-export function checkProjectAlignment(env = process.env, expected = FINDBACK_FIREBASE_PROJECT_ID) {
+export function checkProjectAlignment(env = process.env, expected = NORFOLD_FIREBASE_PROJECT_ID) {
   const raw = env?.["FCM_PROJECT_ID"];
   const present = typeof raw === "string" && raw.trim().length > 0;
   if (!present) return { status: "ABSENT" };

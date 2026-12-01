@@ -40,12 +40,12 @@ beforeEach(() => {
 });
 
 describe("private comment media addresses", () => {
-  const address = (mode = "authenticated") => `https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/${mode}/findback-comment-media/${key("comment")}`;
+  const address = (mode = "authenticated") => `https://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/${mode}/norfold-comment-media/${key("comment")}`;
   it.each(["authenticated", "public"])("signs %s comment addresses with a short TTL, never as a permanent URL", async (mode) => {
     expect(isPrivateMediaKey(address(mode))).toBe(true);
     expect(peekMediaUrl(address(mode))).toBeUndefined();
     await expect(resolveMediaUrl(address(mode))).resolves.toBe("https://signed.test/photo.jpg");
-    expect(fromBucket).toHaveBeenCalledWith("findback-comment-media");
+    expect(fromBucket).toHaveBeenCalledWith("norfold-comment-media");
     expect(createSignedUrlMock).toHaveBeenCalledWith(key("comment"), 60);
     // No cross-account/global comment cache: each request checks current authority.
     expect(peekMediaUrl(address(mode))).toBeUndefined();
@@ -101,7 +101,7 @@ describe("private report media addresses", () => {
     expect(createSignedUrlMock).toHaveBeenCalledTimes(1);
     expect(createSignedUrlMock).toHaveBeenCalledWith(key("signed"), expect.any(Number));
     // The bucket is never spelled out by a caller: one module owns it.
-    expect(PRIVATE_MEDIA_BUCKET).toBe("findback-report-media");
+    expect(PRIVATE_MEDIA_BUCKET).toBe("norfold-report-media");
 
     // Second read is served from the cache, not another round trip.
     await expect(resolveMediaUrl(key("signed"))).resolves.toBe("https://signed.test/photo.jpg");

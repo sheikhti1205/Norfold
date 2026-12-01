@@ -19,7 +19,7 @@ it.each(["https://evil.example", "//evil.example", "/\\evil", "/%2fevil", "/post
 });
 
 it("expires protected intent and does not consume it before arrival", () => {
-  sessionStorage.setItem("findback.authReturnTo", JSON.stringify({ route: "/chats/c1", expiresAt: Date.now() - 1 }));
+  sessionStorage.setItem("norfold.authReturnTo", JSON.stringify({ route: "/chats/c1", expiresAt: Date.now() - 1 }));
   expect(getAuthReturnRoute()).toBe("/");
   rememberAuthReturnTo("/chats/c2");
   expect(getAuthReturnRoute()).toBe("/chats/c2");

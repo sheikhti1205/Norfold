@@ -72,11 +72,11 @@ it("leaves non-SELECT statements untouched and unprinted", () => {
 });
 
 it("will only connect to explicitly named loopback disposable databases", () => {
-  assert.doesNotThrow(() => assertLocalDatabase({ PGHOST: "127.0.0.1", PGDATABASE: "findback_sql_test" }));
+  assert.doesNotThrow(() => assertLocalDatabase({ PGHOST: "127.0.0.1", PGDATABASE: "norfold_sql_test" }));
   for (const env of [
-    {}, { PGHOST: "db.example.invalid", PGDATABASE: "findback_sql_test" },
+    {}, { PGHOST: "db.example.invalid", PGDATABASE: "norfold_sql_test" },
     { PGHOST: "localhost", PGDATABASE: "postgres" },
-    { PGHOST: "localhost", PGDATABASE: "findback_sql_test", PGHOSTADDR: "198.51.100.1" },
-    { PGHOST: "localhost", PGDATABASE: "findback_sql_test", PGSERVICE: "hosted" },
+    { PGHOST: "localhost", PGDATABASE: "norfold_sql_test", PGHOSTADDR: "198.51.100.1" },
+    { PGHOST: "localhost", PGDATABASE: "norfold_sql_test", PGSERVICE: "hosted" },
   ]) assert.throws(() => assertLocalDatabase(env), /disposable/i);
 });

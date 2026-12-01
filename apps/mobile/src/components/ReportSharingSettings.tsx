@@ -13,7 +13,7 @@ export function ReportSharingSettings({ postId, disabled = false }: { postId: st
     setState({ id: postId, enabled: null, busy: true, error: false });
     void (async () => {
       try {
-        const { data, error } = await getSupabase().rpc("findback_report_sharing", { p_post_id: postId, p_enabled: null });
+        const { data, error } = await getSupabase().rpc("norfold_report_sharing", { p_post_id: postId, p_enabled: null });
         if (epoch.current !== started) return;
         setState({ id: postId, enabled: !error && typeof data === "boolean" ? data : null, busy: false, error: !!error || typeof data !== "boolean" });
       } catch {
@@ -28,7 +28,7 @@ export function ReportSharingSettings({ postId, disabled = false }: { postId: st
     const started = epoch.current;
     setState(s => ({ ...s, busy: true, error: false }));
     try {
-      const { data, error } = await getSupabase().rpc("findback_report_sharing", { p_post_id: postId, p_enabled: enabled });
+      const { data, error } = await getSupabase().rpc("norfold_report_sharing", { p_post_id: postId, p_enabled: enabled });
       if (epoch.current !== started) return;
       if (error || typeof data !== "boolean") throw new Error("Sharing unavailable");
       setState({ id: postId, enabled: data, busy: false, error: false });

@@ -14,8 +14,8 @@
  *   disabled and the composer hides the GIF control entirely (graceful, no
  *   error surface).
  * - Stable `customer_id`: the signed-in user's id when known
- *   (`findback:<uid>`), else a persisted random id in localStorage
- *   (`findback.klipy_customer_id`) created once and reused — Klipy asks that
+ *   (`norfold:<uid>`), else a persisted random id in localStorage
+ *   (`norfold.klipy_customer_id`) created once and reused — Klipy asks that
  *   the value stay consistent for the same user.
  * - High content filter on every search (`content_filter=high`).
  * - Provider URLs allowlisted: only `https://klipy.com` and
@@ -43,7 +43,7 @@ export const KLIPY_CONTENT_FILTER = "high";
 export const KLIPY_BUILD_CONFIG_KEY = "VITE_KLIPY_API_KEY";
 /** Default debounce for picker search keystrokes (ms). */
 export const KLIPY_SEARCH_DEBOUNCE_MS = 300;
-const CUSTOMER_ID_STORAGE_KEY = "findback.klipy_customer_id";
+const CUSTOMER_ID_STORAGE_KEY = "norfold.klipy_customer_id";
 
 export type KlipyKind = "gifs" | "stickers";
 
@@ -96,12 +96,12 @@ function randomId(): string {
  */
 export function klipyCustomerId(userId?: string | null): string {
   const uid = (userId ?? "").trim();
-  if (uid !== "") return `findback:${uid}`;
+  if (uid !== "") return `norfold:${uid}`;
   try {
     const ls = globalThis.localStorage;
     const existing = ls?.getItem(CUSTOMER_ID_STORAGE_KEY);
     if (existing && existing.trim() !== "") return existing;
-    const fresh = `findback-anon:${randomId()}`;
+    const fresh = `norfold-anon:${randomId()}`;
     try {
       ls?.setItem(CUSTOMER_ID_STORAGE_KEY, fresh);
     } catch {
@@ -109,7 +109,7 @@ export function klipyCustomerId(userId?: string | null): string {
     }
     return fresh;
   } catch {
-    return `findback-anon:${randomId()}`;
+    return `norfold-anon:${randomId()}`;
   }
 }
 

@@ -33,7 +33,7 @@ export type {
   HistorySnapshot, ImportReport, SnapshotConversation, SnapshotMessage,
 } from "./history";
 
-export const BACKUP_FORMAT = "findback.chat.backup";
+export const BACKUP_FORMAT = "norfold.chat.backup";
 /**
  * v6 adds the reply reference: the id of the message a record answers.
  * v5 adds verified attachment metadata; the bytes travel beside the snapshot.

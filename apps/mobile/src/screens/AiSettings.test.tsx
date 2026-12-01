@@ -116,7 +116,7 @@ describe("AiSettings consumer root", () => {
     // Ten providers hold their own keys, so the summary must read the slot of
     // the saved Chat model — not the default provider's slot.
     globalThis.localStorage.setItem(
-      "findback.cloud.models.v1.user-1",
+      "norfold.cloud.models.v1.user-1",
       JSON.stringify({ defaultModel: { provider: "anthropic", modelId: "claude-sonnet" }, favorites: [], lastUsed: [] }),
     );
     mocks.get.mockResolvedValue(null);

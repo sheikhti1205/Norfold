@@ -25,9 +25,9 @@ describe("canonical Supabase media composition", () => {
     const network: typeof fetch = async (input, init) => {
       const req = new Request(input, init); requests.push(req);
       if (req.url.endsWith("/chat-wake")) return Response.json({ ok: true });
-      if (req.url.endsWith("findback_fetch_chat_media_delivery")) return Response.json([{ version: 1, ...publicMetadata,
+      if (req.url.endsWith("norfold_fetch_chat_media_delivery")) return Response.json([{ version: 1, ...publicMetadata,
         messageId: id(4), expiresAt: new Date(metadata.expiresAt!).toISOString() }]);
-      if (req.url.endsWith("findback_ack_chat_media_delivery")) return new Response(null, { status: 204 });
+      if (req.url.endsWith("norfold_ack_chat_media_delivery")) return new Response(null, { status: 204 });
       if (req.method === "GET") return new Response(bytes.slice(0), { headers: { "content-type": "image/png" } });
       return Response.json(publicMetadata);
     };
@@ -45,7 +45,7 @@ describe("canonical Supabase media composition", () => {
     // explicit rather than merely increasing the old transport request count.
     expect(requests.map(req => new URL(req.url).pathname)).toEqual([
       "/functions/v1/chat-media", "/functions/v1/chat-wake", "/functions/v1/chat-media",
-      "/rest/v1/rpc/findback_fetch_chat_media_delivery", "/rest/v1/rpc/findback_ack_chat_media_delivery",
+      "/rest/v1/rpc/norfold_fetch_chat_media_delivery", "/rest/v1/rpc/norfold_ack_chat_media_delivery",
     ]);
     expect(await requests[0]!.arrayBuffer()).toEqual(bytes);
     expect(requests[1]!.method).toBe("POST");

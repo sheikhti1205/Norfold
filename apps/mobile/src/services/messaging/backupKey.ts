@@ -64,7 +64,7 @@ function keyError(code: string | undefined): ApiError {
 }
 
 async function call(action: "READ" | "ROTATE"): Promise<BackupKeyMaterial> {
-  const { data, error } = await getSupabase().rpc("findback_backup_key", { p_action: action, p_args: {} });
+  const { data, error } = await getSupabase().rpc("norfold_backup_key", { p_action: action, p_args: {} });
   if (error) throw keyError(error.code);
   return parse(data);
 }

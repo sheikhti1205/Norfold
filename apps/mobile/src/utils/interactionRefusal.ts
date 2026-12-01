@@ -1,7 +1,7 @@
 /**
  * The interaction-limit guard's refusal vocabulary, owned in one place.
  *
- * The guard (`findback_enforce_interaction_limit`) is a BEFORE INSERT trigger on
+ * The guard (`norfold_enforce_interaction_limit`) is a BEFORE INSERT trigger on
  * `item_posts` and `comments`; when it refuses a write it raises `P0001` with a
  * stable word in front of its sentence. The **word is the protocol**; the
  * sentence is not written for readers, so it must never be shown as-is (it

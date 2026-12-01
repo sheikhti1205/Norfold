@@ -8,7 +8,7 @@ describe('explicit role offer transport',()=>{
  it('reads a caller-only offer without invoking any mutation',async()=>{
   f.rpc.mockResolvedValue({data:{token,role:'ADMIN',capabilities:['roles_manage']},error:null});
   expect(await fetchMyRoleOffer()).toEqual({token,role:'ADMIN',capabilities:['roles_manage']});
-  expect(f.rpc.mock.calls).toEqual([['findback_my_role_offer',{}]]);
+  expect(f.rpc.mock.calls).toEqual([['norfold_my_role_offer',{}]]);
  });
  it('treats a null offer as ordinary, not an implied role',async()=>{
   f.rpc.mockResolvedValue({data:null,error:null});expect(await fetchMyRoleOffer()).toBeNull();
@@ -24,7 +24,7 @@ describe('explicit role offer transport',()=>{
  });
  it('acceptance is an explicit RPC carrying the exact displayed token',async()=>{
   f.rpc.mockResolvedValue({data:true,error:null});await acceptRoleOffer(token);
-  expect(f.rpc.mock.calls).toEqual([['findback_accept_role_offer',{p_token:token}]]);
+  expect(f.rpc.mock.calls).toEqual([['norfold_accept_role_offer',{p_token:token}]]);
  });
  it.each([{data:false,error:null},{data:null,error:{message:'secret SQL diagnostic',code:'42501'}}])('never claims acceptance from an error/false response',async result=>{
   f.rpc.mockResolvedValue(result);await expect(acceptRoleOffer(token)).rejects.toThrow('Could not accept this role offer.');

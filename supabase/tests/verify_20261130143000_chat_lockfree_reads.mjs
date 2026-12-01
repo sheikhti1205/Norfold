@@ -23,7 +23,7 @@
  * Node builtins + psql only, like scripts/sql-behavior.mjs. Local loopback
  * database only: this is a platform stub, never hosted/JWT acceptance evidence.
  *
- * Run: PGHOST=127.0.0.1 PGDATABASE=findback_sql_test PGUSER=postgres \
+ * Run: PGHOST=127.0.0.1 PGDATABASE=norfold_sql_test PGUSER=postgres \
  *      node supabase/tests/verify_20261130143000_chat_lockfree_reads.mjs
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -105,7 +105,7 @@ function exchange(user, device, action, args) {
 begin;
 set local role authenticated;
 ${claimBlock(user, device)}
-select public.findback_chat_exchange(${sqlText(user)}, ${sqlText(device)}, ${sqlText(action)},
+select public.norfold_chat_exchange(${sqlText(user)}, ${sqlText(device)}, ${sqlText(action)},
  ${sqlText(JSON.stringify(args))}::jsonb)::text;
 commit;
 `);
@@ -154,16 +154,16 @@ begin;
 set local role authenticated;
 ${claimBlock(A, DEV_A)}
 do $w3do$ begin
- perform set_config('w3.read0', public.findback_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
+ perform set_config('w3.read0', public.norfold_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
   'HEAD', ${sqlText(JSON.stringify(headArgs))}::jsonb)::text, true);
 end $w3do$;
 select jsonb_build_object(
  'head0', current_setting('w3.read0')::jsonb,
- 'head1', public.findback_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
+ 'head1', public.norfold_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
   'HEAD', ${sqlText(JSON.stringify(headArgs))}::jsonb),
- 'sync', public.findback_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
+ 'sync', public.norfold_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
   'CONVERSATION_SYNC', jsonb_build_object('head', current_setting('w3.read0')::jsonb, 'afterPosition', 0)),
- 'follow', public.findback_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
+ 'follow', public.norfold_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
   'CONVERSATION_FOLLOW', ${sqlText(JSON.stringify(followArgs))}::jsonb)
 )::text;
 commit;
@@ -194,7 +194,7 @@ set local role authenticated;
 ${claimBlock(A, DEV_A)}
 do $w3do$ declare v_code text; begin
  begin
-  perform public.findback_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)}, 'CONVERSATION_SYNC',
+  perform public.norfold_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)}, 'CONVERSATION_SYNC',
    ${sqlText(JSON.stringify({ head: { ...zeroHead, position: 1, messageHead: 1, stateHead: 1 }, afterPosition: 0 }))}::jsonb);
   v_code:='ACCEPTED';
  exception when others then
@@ -221,7 +221,7 @@ const send1 = {
 };
 
 const sender = spawn(psql, ["-X", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-f", "-"], {
-  env: env({ PGAPPNAME: "findback-w3-send" }),
+  env: env({ PGAPPNAME: "norfold-w3-send" }),
   stdio: ["pipe", "pipe", "pipe"],
 });
 let senderOut = "", senderErr = "";
@@ -234,7 +234,7 @@ set statement_timeout='30s';
 begin;
 set local role authenticated;
 ${claimBlock(A, DEV_A)}
-select public.findback_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
+select public.norfold_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
  'SEND', ${sqlText(JSON.stringify(send1))}::jsonb)::text;
 select pg_sleep(${HOLD_SECONDS});
 commit;
@@ -247,7 +247,7 @@ let holding = false;
 while (Date.now() < deadline) {
   const n = scalar(`
 select count(*) from pg_stat_activity
- where application_name = 'findback-w3-send' and wait_event = 'PgSleep';
+ where application_name = 'norfold-w3-send' and wait_event = 'PgSleep';
 `);
   if (n === "1") { holding = true; break; }
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -264,7 +264,7 @@ set statement_timeout='3s';
 begin;
 set local role authenticated;
 ${claimBlock(A, DEV_A)}
-select public.findback_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
+select public.norfold_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
  'CONVERSATION_FOLLOW', ${sqlText(JSON.stringify(followArgs))}::jsonb)::text;
 commit;
 `));
@@ -311,7 +311,7 @@ set local role authenticated;
 ${claimBlock(A, DEV_A)}
 do $w3do$ declare v_code text; begin
  begin
-  perform public.findback_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
+  perform public.norfold_chat_exchange(${sqlText(A)}, ${sqlText(DEV_A)},
    'SEND', ${sqlText(JSON.stringify(send2))}::jsonb);
   v_code:='ACCEPTED';
  exception when others then
@@ -356,9 +356,9 @@ check("the final FOLLOW keeps the original stream id", final.head.streamId, zero
 // the trigger with an explicit value, on a pair (A,C) the unique unordered pair
 // index does not already use. CONV_DERIVED (B,C) has no head row.
 const legacyDerived = scalar(`
-select public.findback_chat_zero_stream_id(${sqlText(A)},${sqlText(CONV_LEGACY)});`);
+select public.norfold_chat_zero_stream_id(${sqlText(A)},${sqlText(CONV_LEGACY)});`);
 const derivedExpected = scalar(`
-select public.findback_chat_zero_stream_id(${sqlText(B)},${sqlText(CONV_DERIVED)});`);
+select public.norfold_chat_zero_stream_id(${sqlText(B)},${sqlText(CONV_DERIVED)});`);
 
 run(`
 insert into public.users(id,username,email,phone,email_verified,created_at,updated_at) values

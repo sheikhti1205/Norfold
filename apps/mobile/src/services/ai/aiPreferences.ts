@@ -47,7 +47,7 @@ export const AI_PREFERENCES_DEFAULTS: AiPreferences = {
 
 export function aiPreferencesKey(accountId: string): string {
   const trimmed = (accountId ?? "").trim();
-  return `findback.ai.preferences.v1.${trimmed === "" ? "local" : trimmed}`;
+  return `norfold.ai.preferences.v1.${trimmed === "" ? "local" : trimmed}`;
 }
 
 function isAssistantModePreference(value: unknown): value is AssistantModePreference {
@@ -102,7 +102,7 @@ export function legacyAssistantModeToPreference(mode: unknown): AssistantModePre
  * adopts it once into the account preference store without importing UI.
  */
 export function legacyAssistantModeKey(accountId: string): string {
-  return `findback.ai.assistantMode.v1.${accountId}`;
+  return `norfold.ai.assistantMode.v1.${accountId}`;
 }
 
 /**

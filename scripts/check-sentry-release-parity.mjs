@@ -9,7 +9,7 @@
  *      string for the same inputs — the exact string the SDK embeds and the
  *      upload passes as --release);
  *   2. exactly-12 SHA policy everywhere (no {7,40} remnant);
- *   3. single namespace (no findback-web@ mint outside this file's own docs);
+ *   3. single namespace (no norfold-web@ mint outside this file's own docs);
  *   4. closed dist set sameness (build-context set vs build-apk variant map);
  *   5. sentry-cli pin sameness (build-apk pin vs every workflow upload);
  *   6. trace-rate default 0.1 (code default + shipped workflow fallbacks);
@@ -116,7 +116,7 @@ export function checkParity(root = REPO_ROOT) {
       ...walkTs(join(root, "apps/mobile/src")).map((p) => p.slice(root.length + 1)),
     ];
     for (const rel of scanned) {
-      if (read(rel).includes("findback-web@")) fail(rel, "second release namespace minted outside the parity doc");
+      if (read(rel).includes("norfold-web@")) fail(rel, "second release namespace minted outside the parity doc");
     }
   }
 

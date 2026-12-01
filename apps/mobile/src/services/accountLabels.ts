@@ -21,7 +21,7 @@
  *     deleted, is simply absent from the map, and the caller decides what to
  *     say about it.
  *
- * THE PREFERRED END STATE. The right fix is server-side: `findback_my_blocks`
+ * THE PREFERRED END STATE. The right fix is server-side: `norfold_my_blocks`
  * should carry the label with the row, so one round trip names the account
  * and no second read can go stale. That change is a PROPOSED DIFF for this
  * lane; this file is the honest client-side stand-in until the

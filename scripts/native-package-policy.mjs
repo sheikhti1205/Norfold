@@ -38,7 +38,7 @@ export function validateNativePackage(entries, { strict = false } = {}) {
     for (const abi of abis) {
       if (!entries.includes(`lib/${abi}/libmediapipe_tasks_jni.so`)) errors.push(`embedding JNI missing: ${abi}`);
       // Needle is currently qualified only on arm64; do not pretend other ABIs ship it.
-      if (abi === "arm64-v8a" && !entries.includes(`lib/${abi}/libfindback_needle.so`)) errors.push(`Needle JNI missing: ${abi}`);
+      if (abi === "arm64-v8a" && !entries.includes(`lib/${abi}/libnorfold_needle.so`)) errors.push(`Needle JNI missing: ${abi}`);
     }
   }
   return errors;

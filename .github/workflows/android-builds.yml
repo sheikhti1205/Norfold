@@ -171,7 +171,7 @@ jobs:
           echo "BUILD_SHA=$SHA" >> "$GITHUB_ENV"
           VERSION=$(node -p "require('./apps/mobile/package.json').version")
           node scripts/check-version-sync.mjs
-          echo "VITE_SENTRY_RELEASE=findback-mobile@${VERSION}+${SHA:0:12}" >> "$GITHUB_ENV"
+          echo "VITE_SENTRY_RELEASE=norfold-mobile@${VERSION}+${SHA:0:12}" >> "$GITHUB_ENV"
       - name: Fetch pinned USE asset
         run: node scripts/fetch-use-model.mjs
       - name: Build mobile web dist (Capacitor webDir)
@@ -193,7 +193,7 @@ jobs:
           find apps/mobile/dist -name '*.map' -delete
       - name: Capacitor sync
         run: npm run cap:sync -w @norfold/mobile
-      - name: Install pinned NDK + CMake (findback_probe native lib)
+      - name: Install pinned NDK + CMake (norfold_probe native lib)
         run: |
           set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.13113456" "cmake;3.31.6"
@@ -203,7 +203,7 @@ jobs:
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_PATH"
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/findback-release.jks
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/norfold-release.jks
       - name: Resolve AAB request (manual dispatch only)
         # `aab` is a manual, build-only convenience: it is honoured only on a
         # workflow_dispatch run. A workflow_run can never set BUILD_AAB, and the
@@ -236,13 +236,13 @@ jobs:
           fi
           ./gradlew --max-workers=2 $TASKS
         env:
-          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/findback-release.jks
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/norfold-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       - name: Remove keystore material
         if: always()
-        run: rm -f "${{ runner.temp }}/findback-release.jks"
+        run: rm -f "${{ runner.temp }}/norfold-release.jks"
 
       - name: Verify EVERY APK variant (signature pin, identity, ABI, config)
         # The expected versionCode is the same resolver-derived value passed to
@@ -361,7 +361,7 @@ jobs:
                 GNU_RELRO)
                   # RELRO is matched to the PT_LOAD whose range starts at or
                   # below it: a later writable LOAD may follow the host segment
-                  # (e.g. libfindback_needle.so has three LOADs), so "the last
+                  # (e.g. libnorfold_needle.so has three LOADs), so "the last
                   # LOAD seen" is not necessarily the containing one.
                   RELRO_VADDR=$(( $3 ))
                   RELRO_END=$(( $3 + $6 ))

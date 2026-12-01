@@ -14,7 +14,7 @@ source "$SCRIPT_DIR/common.sh"
 
 cmd="${1:-}"
 shift || true
-SERIAL="${ANDROID_SERIAL:-$FINDBACK_SERIAL}"
+SERIAL="${ANDROID_SERIAL:-$NORFOLD_SERIAL}"
 OUT="$HARNESS_OUT"
 NAME="capture"
 SECONDS_N=30

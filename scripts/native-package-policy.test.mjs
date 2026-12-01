@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateNativePackage, retiredDexOwners, classifyPackageEntry, USE_ASSET } from "./native-package-policy.mjs";
 
-const qualified = [USE_ASSET, "classes.dex", "lib/arm64-v8a/libmediapipe_tasks_jni.so", "lib/arm64-v8a/libfindback_needle.so"];
+const qualified = [USE_ASSET, "classes.dex", "lib/arm64-v8a/libmediapipe_tasks_jni.so", "lib/arm64-v8a/libnorfold_needle.so"];
 test("strict qualified retained entries pass without a rejected runtime", () => {
   assert.deepEqual(validateNativePackage(qualified, { strict: true }), []);
 });
@@ -68,7 +68,7 @@ test("classifies every DEX entry regardless of directory or filename case", () =
     assert.equal(kind.isDex, true, entry);
     assert.equal(kind.isTextScan, true, entry);
   }
-  assert.deepEqual(classifyPackageEntry("lib/arm64-v8a/libfindback_needle.so"), { isDex: false, isTextScan: false });
+  assert.deepEqual(classifyPackageEntry("lib/arm64-v8a/libnorfold_needle.so"), { isDex: false, isTextScan: false });
   assert.deepEqual(classifyPackageEntry("assets/models/use/universal_sentence_encoder.tflite"), { isDex: false, isTextScan: true });
 });
 

@@ -12,7 +12,7 @@ import { duringAppActivity } from "./appActivity";
  * derivative on Android, `normalizeImage` output on web — the canonical
  * media pipeline in both cases, so EXIF/location metadata is stripped before
  * anything crosses the network) is uploaded to the ownership-scoped prefix
- * `avatars/{uid}/…` inside the existing public `findback-images` bucket, then
+ * `avatars/{uid}/…` inside the existing public `norfold-images` bucket, then
  * the self-only `update_my_avatar_by_key` RPC (Storage existence verified
  * server-side; legacy `update_my_avatar` fallback only when the key RPC is
  * unreachable) points the caller's `avatar_url` at the new public URL
@@ -67,7 +67,7 @@ export function avatarObjectKey(uid: string, extension: string): string {
  * for the given uid. FBX-022 exact-host bind (the same discipline as
  * `commentBodyMedia.commentMediaProvenance`): the host must be a single-label
  * `<project-ref>.supabase.co` and the path must start (position 0) with
- * `/storage/v1/object/public/findback-images/avatars/{uid}/` followed by an
+ * `/storage/v1/object/public/norfold-images/avatars/{uid}/` followed by an
  * object name. Lookalike hosts, subdomain/suffix tricks, foreign buckets,
  * other uids, bare prefixes, and traversal shapes all fail. Client-side fast
  * path only — the RPC re-checks server-side (fail closed), so a mismatch

@@ -42,14 +42,14 @@ describe("klipy config flag", () => {
 
 describe("klipyCustomerId", () => {
   it("is stable for the signed-in user", () => {
-    expect(klipyCustomerId("u-123")).toBe("findback:u-123");
-    expect(klipyCustomerId("u-123")).toBe("findback:u-123");
+    expect(klipyCustomerId("u-123")).toBe("norfold:u-123");
+    expect(klipyCustomerId("u-123")).toBe("norfold:u-123");
   });
 
   it("persists one anonymous id across calls (never regenerates per request)", () => {
     const first = klipyCustomerId(null);
     const second = klipyCustomerId(undefined);
-    expect(first).toMatch(/^findback-anon:/);
+    expect(first).toMatch(/^norfold-anon:/);
     expect(second).toBe(first);
   });
 });
@@ -99,14 +99,14 @@ describe("searchKlipy", () => {
     const seen: string[] = [];
     const items = await searchKlipyGifs("happy", {
       env: { VITE_KLIPY_API_KEY: "test-key" },
-      customerId: "findback:u-1",
+      customerId: "norfold:u-1",
       fetchImpl: okFetch({ data: { content_items: [{ slug: "a", url: "https://media.klipy.com/a.gif" }] } }, seen),
     });
     expect(items).toHaveLength(1);
     const url = seen[0]!;
     expect(url).toContain("/test-key/gifs/search");
     expect(url).toContain("q=happy");
-    expect(url).toContain("customer_id=findback%3Au-1");
+    expect(url).toContain("customer_id=norfold%3Au-1");
     expect(url).toContain(`content_filter=${KLIPY_CONTENT_FILTER}`);
   });
 
@@ -134,7 +134,7 @@ describe("searchKlipy", () => {
 describe("trackKlipyShare", () => {
   it("posts share-tracking only (never on search/preview) and never throws", async () => {
     const fetchImpl = vi.fn(async () => ({ ok: true }) as Response);
-    await trackKlipyShare("gifs", "happy-1", "findback:u-1", {
+    await trackKlipyShare("gifs", "happy-1", "norfold:u-1", {
       env: { VITE_KLIPY_API_KEY: "test-key" },
       fetchImpl,
     });
@@ -229,7 +229,7 @@ describe("klipy provider URL allowlist (spec 24 URL safety)", () => {
 
 /**
  * LIVE-VALIDATED fixture (2026-10-13): captured from the real KLIPY API with a
- * validated key (HTTP 200, `findback:selftest`). The live contract nests
+ * validated key (HTTP 200, `norfold:selftest`). The live contract nests
  * results at `data.data` (a list) and carries media at
  * `file.<hd|md|sm|xs>.<gif|webp|jpg|mp4|webm>.url` — NOT `data.content_items`
  * with `media.gif.url`. `blur_preview` is a base64 data URI and must never be
@@ -312,12 +312,12 @@ describe("klipy live contract (2026-10-13 captured shape)", () => {
 
 describe("buildKlipyShareRequest", () => {
   it("builds the POST share request with an encoded customer id", () => {
-    const request = buildKlipyShareRequest("stickers", "happy-1", "findback:u-1", {
+    const request = buildKlipyShareRequest("stickers", "happy-1", "norfold:u-1", {
       VITE_KLIPY_API_KEY: "test-key",
     });
     expect(request?.method).toBe("POST");
     expect(request?.url).toContain("/test-key/stickers/share/happy-1");
-    expect(request?.url).toContain("customer_id=findback%3Au-1");
+    expect(request?.url).toContain("customer_id=norfold%3Au-1");
   });
 
   it("returns null when tracking must not fire (fail-closed, never logs the key)", () => {

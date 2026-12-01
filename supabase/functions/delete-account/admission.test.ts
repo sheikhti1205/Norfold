@@ -11,8 +11,8 @@ function sdkReply(reply: unknown, lost = false, rpcStatus = 200) {
     global: { fetch: async (input, init) => {
       const url = String(input); requests.push(`${init?.method ?? "GET"} ${url}`);
       if (url.endsWith("/auth/v1/user")) return Response.json({ id: uid, aud: "authenticated", role: "authenticated" });
-      if (url.includes("/rpc/findback_is_last_admin")) return Response.json(false);
-      if (url.includes("/rpc/findback_begin_account_deletion")) {
+      if (url.includes("/rpc/norfold_is_last_admin")) return Response.json(false);
+      if (url.includes("/rpc/norfold_begin_account_deletion")) {
         if (lost) throw new Error("lost acknowledgement after commit");
         return Response.json(reply, { status: rpcStatus });
       }

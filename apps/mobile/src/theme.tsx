@@ -14,7 +14,7 @@ export interface ThemeSetting {
   trueBlackDark: boolean;
 }
 
-export const THEME_STORAGE_KEY = "findback.theme";
+export const THEME_STORAGE_KEY = "norfold.theme";
 export const DEFAULT_THEME_SETTING: ThemeSetting = { theme: "system", trueBlackDark: false };
 
 function isTheme(value: unknown): value is Theme {

@@ -12,7 +12,7 @@ import java.io.File
 
 /**
  * Needle TEXT challenger bridge: embeddings + single-record extraction
- * over the pinned needle3 engine (`findback_needle`, Cactus needle3
+ * over the pinned needle3 engine (`norfold_needle`, Cactus needle3
  * `.cact`, Apache-2.0).
  *
  * Engine calls serialize on one lock (process-global, non-thread-safe

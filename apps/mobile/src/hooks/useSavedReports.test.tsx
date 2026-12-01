@@ -133,7 +133,7 @@ describe("SavedReportsProvider", () => {
   it("keeps the save and says so when the account cannot be reached", async () => {
     // The list call answers; the save call does not.
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
+      if (name === "norfold_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
       return { data: null, error: { message: "does not exist" } };
     });
     renderProvider();
@@ -155,7 +155,7 @@ describe("SavedReportsProvider", () => {
     // device only" for a report the account holds contradicts the footer.
     let accountHolds = false;
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") {
+      if (name === "norfold_list_saved_posts_client") {
         return accountHolds
           ? {
               data: {
@@ -188,7 +188,7 @@ describe("SavedReportsProvider", () => {
 
   it("marks the save as synced when the account confirms it", async () => {
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
+      if (name === "norfold_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
       return { data: true, error: null };
     });
     renderProvider();
@@ -204,7 +204,7 @@ describe("SavedReportsProvider", () => {
   it("never swallows a tap that lands while the account is still catching up", async () => {
     let release!: (value: unknown) => void;
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
+      if (name === "norfold_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
       return new Promise((resolve) => {
         release = resolve;
       });
@@ -226,7 +226,7 @@ describe("SavedReportsProvider", () => {
     // The account is then brought in line with what the reader wanted last.
     await waitFor(() =>
       expect(
-        rpcMock.mock.calls.filter((call) => call[0] === "findback_unsave_post_client"),
+        rpcMock.mock.calls.filter((call) => call[0] === "norfold_unsave_post_client"),
       ).toHaveLength(1),
     );
   });
@@ -256,7 +256,7 @@ describe("the intent is explicit", () => {
   it("removes a report the account holds without ever saving it", async () => {
     // The account holds p9; this device knows nothing about it.
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") {
+      if (name === "norfold_list_saved_posts_client") {
         return {
           data: { items: [{ post_id: "p9", saved_at: "2026-10-20T10:00:00+00:00" }], complete: true },
           error: null,
@@ -270,8 +270,8 @@ describe("the intent is explicit", () => {
     fireEvent.click(screen.getByTestId("remove"));
 
     await waitFor(() => expect(screen.getByTestId("rows").textContent).toBe(""));
-    const saves = rpcMock.mock.calls.filter((call) => call[0] === "findback_save_post_client");
-    const unsaves = rpcMock.mock.calls.filter((call) => call[0] === "findback_unsave_post_client");
+    const saves = rpcMock.mock.calls.filter((call) => call[0] === "norfold_save_post_client");
+    const unsaves = rpcMock.mock.calls.filter((call) => call[0] === "norfold_unsave_post_client");
     expect(saves).toHaveLength(0);
     expect(unsaves.length).toBeGreaterThanOrEqual(1);
     // The device never gained a copy of a save the reader took away.
@@ -280,7 +280,7 @@ describe("the intent is explicit", () => {
 
   it("keeps a removal intent until the account drops the report", async () => {
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
+      if (name === "norfold_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
       return { data: null, error: { message: "offline" } };
     });
     writeSavedReport("u1", { postId: "p1", title: "Lost keys" });
@@ -298,7 +298,7 @@ describe("the account is a scope", () => {
   it("keeps a pending save out of the account that comes next", async () => {
     let release!: (value: unknown) => void;
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
+      if (name === "norfold_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
       return new Promise((resolve) => {
         release = resolve;
       });
@@ -331,7 +331,7 @@ describe("the account is a scope", () => {
     expect(readSavedReports("u2")).toHaveLength(0);
     // And nothing else is dispatched under the new account.
     const writes = rpcMock.mock.calls.filter(
-      (call) => call[0] !== "findback_list_saved_posts_client",
+      (call) => call[0] !== "norfold_list_saved_posts_client",
     );
     expect(writes).toHaveLength(1);
   });
@@ -341,7 +341,7 @@ describe("a removal is durable", () => {
   it("does not let a late account list undo a removal", async () => {
     let release!: (value: unknown) => void;
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") {
+      if (name === "norfold_list_saved_posts_client") {
         return new Promise((resolve) => {
           release = resolve;
         });
@@ -378,13 +378,13 @@ describe("a removal is durable", () => {
 
     // The next launch: the account answers and does not hold the save yet.
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
+      if (name === "norfold_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
       return { data: true, error: null };
     });
     renderProvider();
     await waitFor(() =>
       expect(
-        rpcMock.mock.calls.filter((call) => call[0] === "findback_save_post_client").length,
+        rpcMock.mock.calls.filter((call) => call[0] === "norfold_save_post_client").length,
       ).toBeGreaterThanOrEqual(1),
     );
     expect(readSavedReports("u1")[0]!.synced).toBe(true);
@@ -403,7 +403,7 @@ describe("a removal is durable", () => {
 
     // The next launch: the account answers and still holds the report.
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") {
+      if (name === "norfold_list_saved_posts_client") {
         return {
           data: { items: [{ post_id: "p1", saved_at: "2026-10-20T10:00:00+00:00" }], complete: true },
           error: null,
@@ -419,7 +419,7 @@ describe("a removal is durable", () => {
     expect(screen.getByTestId("is-saved").textContent).toBe("no");
     await waitFor(() =>
       expect(
-        rpcMock.mock.calls.filter((call) => call[0] === "findback_unsave_post_client").length,
+        rpcMock.mock.calls.filter((call) => call[0] === "norfold_unsave_post_client").length,
       ).toBeGreaterThanOrEqual(1),
     );
   });
@@ -450,7 +450,7 @@ describe("the session keeps every save", () => {
       fireEvent.click(screen.getByTestId("retry"));
       await waitFor(() =>
         expect(
-          rpcMock.mock.calls.filter((call) => call[0] === "findback_list_saved_posts_client")
+          rpcMock.mock.calls.filter((call) => call[0] === "norfold_list_saved_posts_client")
             .length,
         ).toBeGreaterThanOrEqual(2),
       );
@@ -485,7 +485,7 @@ describe("the session keeps every save", () => {
 describe("the account's confirmation is the truth", () => {
   it("records the account's confirmation after a successful save", async () => {
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
+      if (name === "norfold_list_saved_posts_client") return { data: { items: [], complete: true }, error: null };
       return { data: true, error: null };
     });
     renderProvider();
@@ -497,7 +497,7 @@ describe("the account's confirmation is the truth", () => {
     // the account was not asked a second time to prove it.
     await waitFor(() => expect(screen.getByTestId("on-account").textContent).toBe("p1"));
     const lists = rpcMock.mock.calls.filter(
-      (call) => call[0] === "findback_list_saved_posts_client",
+      (call) => call[0] === "norfold_list_saved_posts_client",
     );
     expect(lists).toHaveLength(1);
   });
@@ -505,7 +505,7 @@ describe("the account's confirmation is the truth", () => {
   it("does not let a confirmation the reader has outgrown put the report back", async () => {
     const pending: Array<(value: unknown) => void> = [];
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") {
+      if (name === "norfold_list_saved_posts_client") {
         return {
           data: { items: [{ post_id: "p1", saved_at: "2026-10-20T10:00:00+00:00" }], complete: true },
           error: null,
@@ -533,7 +533,7 @@ describe("the account's confirmation is the truth", () => {
     expect(screen.getByTestId("on-account").textContent).toBe("");
     await waitFor(() =>
       expect(
-        rpcMock.mock.calls.filter((call) => call[0] === "findback_save_post_client").length,
+        rpcMock.mock.calls.filter((call) => call[0] === "norfold_save_post_client").length,
       ).toBeGreaterThanOrEqual(1),
     );
   });
@@ -546,7 +546,7 @@ describe("honest about the device", () => {
     });
     try {
       rpcMock.mockImplementation(async (name: string) => {
-        if (name === "findback_list_saved_posts_client") {
+        if (name === "norfold_list_saved_posts_client") {
           return { data: { items: [], complete: true }, error: null };
         }
         return { data: true, error: null };
@@ -575,7 +575,7 @@ describe("honest about the device", () => {
     try {
       // The account cannot be reached, so the save never got there.
       rpcMock.mockImplementation(async (name: string) => {
-        if (name === "findback_list_saved_posts_client") {
+        if (name === "norfold_list_saved_posts_client") {
           return { data: { items: [], complete: true }, error: null };
         }
         return { data: null, error: { message: "does not exist" } };
@@ -603,7 +603,7 @@ describe("the account and this device disagree", () => {
     // The reader removed it an hour ago; another device saved it a minute ago.
     writeRemovalIntent("p1", new Date(Date.now() - hour).toISOString());
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") {
+      if (name === "norfold_list_saved_posts_client") {
         return {
           data: {
             items: [{ post_id: "p1", saved_at: new Date(Date.now() - minute).toISOString() }],
@@ -621,7 +621,7 @@ describe("the account and this device disagree", () => {
     await waitFor(() => expect(screen.getByTestId("rows").textContent).toBe("p1"));
     expect(screen.getByTestId("is-saved").textContent).toBe("yes");
     expect(
-      rpcMock.mock.calls.filter((call) => call[0] === "findback_unsave_post_client"),
+      rpcMock.mock.calls.filter((call) => call[0] === "norfold_unsave_post_client"),
     ).toHaveLength(0);
     // The stale intent is settled in the disk AND in the session.
     expect(readSavedReportRemovals("u1")).toHaveLength(0);
@@ -635,7 +635,7 @@ describe("the account and this device disagree", () => {
     // minute ahead of this device's.
     const savedAt = new Date(Date.now() + minute).toISOString();
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") {
+      if (name === "norfold_list_saved_posts_client") {
         return {
           data: { items: [{ post_id: "p1", saved_at: savedAt }], complete: true },
           error: null,
@@ -659,7 +659,7 @@ describe("the account and this device disagree", () => {
       fireEvent.click(screen.getByTestId("remove"));
       await waitFor(() =>
         expect(
-          rpcMock.mock.calls.filter((call) => call[0] === "findback_unsave_post_client"),
+          rpcMock.mock.calls.filter((call) => call[0] === "norfold_unsave_post_client"),
         ).toHaveLength(1),
       );
       expect(readSavedReportRemovals("u1")).toHaveLength(0);
@@ -678,7 +678,7 @@ describe("the account and this device disagree", () => {
     expect(screen.getByTestId("is-saved").textContent).toBe("yes");
     expect(screen.getByTestId("on-account").textContent).toBe("p1");
     expect(
-      rpcMock.mock.calls.filter((call) => call[0] === "findback_unsave_post_client"),
+      rpcMock.mock.calls.filter((call) => call[0] === "norfold_unsave_post_client"),
     ).toHaveLength(1);
   });
 
@@ -688,7 +688,7 @@ describe("the account and this device disagree", () => {
     // The account saved it a day before the removal.
     writeRemovalIntent("p1", new Date(Date.now() - minute).toISOString());
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") {
+      if (name === "norfold_list_saved_posts_client") {
         return {
           data: {
             items: [{ post_id: "p1", saved_at: new Date(Date.now() - 24 * hour).toISOString() }],
@@ -705,7 +705,7 @@ describe("the account and this device disagree", () => {
     // the account is asked to drop it.
     await waitFor(() =>
       expect(
-        rpcMock.mock.calls.filter((call) => call[0] === "findback_unsave_post_client").length,
+        rpcMock.mock.calls.filter((call) => call[0] === "norfold_unsave_post_client").length,
       ).toBeGreaterThanOrEqual(1),
     );
     expect(screen.getByTestId("rows").textContent).toBe("");
@@ -723,7 +723,7 @@ describe("the account and this device disagree", () => {
     // The local record goes with it — and nothing is saved again.
     expect(readSavedReports("u1")).toHaveLength(0);
     expect(
-      rpcMock.mock.calls.filter((call) => call[0] === "findback_save_post_client"),
+      rpcMock.mock.calls.filter((call) => call[0] === "norfold_save_post_client"),
     ).toHaveLength(0);
     // There was nothing to unsave: no intent is kept.
     expect(readSavedReportRemovals("u1")).toHaveLength(0);
@@ -739,7 +739,7 @@ describe("the account and this device disagree", () => {
     await waitFor(() => expect(screen.getByTestId("rows").textContent).toBe("p1"));
     expect(readSavedReports("u1")).toHaveLength(1);
     expect(
-      rpcMock.mock.calls.filter((call) => call[0] === "findback_save_post_client"),
+      rpcMock.mock.calls.filter((call) => call[0] === "norfold_save_post_client"),
     ).toHaveLength(0);
     // And the reader is told the account did not list it.
     expect(screen.getByTestId("error").textContent).toMatch(/did not list it/i);
@@ -750,7 +750,7 @@ describe("the account and this device disagree", () => {
     writeRemovalIntent("p1", new Date(Date.now() - minute).toISOString());
     let complete = false;
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") {
+      if (name === "norfold_list_saved_posts_client") {
         return {
           data: {
             items: complete
@@ -772,7 +772,7 @@ describe("the account and this device disagree", () => {
     expect(screen.getByTestId("rows").textContent).toBe("");
     expect(readSavedReportRemovals("u1")).toHaveLength(1);
     expect(
-      rpcMock.mock.calls.filter((call) => call[0] === "findback_unsave_post_client"),
+      rpcMock.mock.calls.filter((call) => call[0] === "norfold_unsave_post_client"),
     ).toHaveLength(0);
 
     // The account answers with the WHOLE list and still holds the report, with
@@ -781,7 +781,7 @@ describe("the account and this device disagree", () => {
     fireEvent.click(screen.getByTestId("retry"));
     await waitFor(() =>
       expect(
-        rpcMock.mock.calls.filter((call) => call[0] === "findback_unsave_post_client").length,
+        rpcMock.mock.calls.filter((call) => call[0] === "norfold_unsave_post_client").length,
       ).toBeGreaterThanOrEqual(1),
     );
     // The intent stands and the report is not resurrected.
@@ -795,7 +795,7 @@ describe("the account and this device disagree", () => {
     markSavedReportSynced("u1", "p1", true);
     let complete = false;
     rpcMock.mockImplementation(async (name: string) => {
-      if (name === "findback_list_saved_posts_client") {
+      if (name === "norfold_list_saved_posts_client") {
         return {
           data: {
             items: complete ? [{ post_id: "p1", saved_at: "2026-10-20T10:00:00+00:00" }] : [],

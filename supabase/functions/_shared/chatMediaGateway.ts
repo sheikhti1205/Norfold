@@ -69,7 +69,7 @@ function audio(b: Uint8Array): { mime: "audio/webm" | "audio/mp4" } {
 async function hash(bytes: Uint8Array): Promise<string> { const digest = await crypto.subtle.digest("SHA-256", bytes.slice()); return Array.from(new Uint8Array(digest), x=>x.toString(16).padStart(2,"0")).join(""); }
 function targetOf(raw: unknown, id: string): Target {
   if (!raw || typeof raw !== "object") throw Error(); const t=raw as Record<string, unknown>;
-  if (t.id!==id || t.bucket!=="findback-chat-media" || typeof t.generation!=="string" || !UUID.test(t.generation) || typeof t.objectKey!=="string" || !t.objectKey.startsWith("attachments/") || !UUID.test(t.objectKey.slice(12)) || typeof t.expiresAt!=="string" || !Number.isFinite(Date.parse(t.expiresAt))) throw Error();
+  if (t.id!==id || t.bucket!=="norfold-chat-media" || typeof t.generation!=="string" || !UUID.test(t.generation) || typeof t.objectKey!=="string" || !t.objectKey.startsWith("attachments/") || !UUID.test(t.objectKey.slice(12)) || typeof t.expiresAt!=="string" || !Number.isFinite(Date.parse(t.expiresAt))) throw Error();
   return {id, bucket:t.bucket, generation:t.generation, objectKey:t.objectKey, expiresAt:t.expiresAt};
 }
 async function abortable<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {

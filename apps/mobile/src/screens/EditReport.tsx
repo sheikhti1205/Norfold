@@ -98,7 +98,7 @@ export function buildUpdateInput(
  * The screen owns three things and nothing else: the loaded report, the
  * editor's values, and the unsaved-changes guard. Everything else is the
  * canonical editor component, the canonical update path
- * (`findback_update_post_client`) and the canonical error copy
+ * (`norfold_update_post_client`) and the canonical error copy
  * (`friendlyError`).
  *
  * What it refuses, and says so:

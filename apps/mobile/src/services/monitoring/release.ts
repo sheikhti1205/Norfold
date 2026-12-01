@@ -3,7 +3,7 @@
  *
  * Format (pinned by `release.test.ts`):
  *
- *   findback-mobile@<apps/mobile package.json version>+<git rev-parse --short=12 HEAD>
+ *   norfold-mobile@<apps/mobile package.json version>+<git rev-parse --short=12 HEAD>
  *
  * The release workflow computes the IDENTICAL string in shell and passes it to
  * `sentry-cli sourcemaps upload --release`, then greps the baked value back out
@@ -26,7 +26,7 @@
  * without a DSN anyway per S1/S2).
  */
 
-export const SENTRY_RELEASE_PREFIX = "findback-mobile";
+export const SENTRY_RELEASE_PREFIX = "norfold-mobile";
 
 const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 const SHA_RE = /^[0-9a-f]{12}$/i;
@@ -63,7 +63,7 @@ export function buildSentryRelease(version: string, commitSha: string): string {
   return `${SENTRY_RELEASE_PREFIX}@${version.trim()}+${commitSha.trim()}`;
 }
 
-/** True only for the pinned `findback-mobile@version+sha` shape. */
+/** True only for the pinned `norfold-mobile@version+sha` shape. */
 export function isValidSentryRelease(value: string): boolean {
   const trimmed = value.trim();
   const match = new RegExp(

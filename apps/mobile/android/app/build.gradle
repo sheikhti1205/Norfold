@@ -126,7 +126,7 @@ def shareLinkHostname() {
     return out.toString().trim()
 }
 
-// FBX-025: signeddev may ONLY carry the canonical findbackRelease signer.
+// FBX-025: signeddev may ONLY carry the canonical norfoldRelease signer.
 // Presence-only check over the four existing ANDROID_KEYSTORE_* names — the
 // values themselves are never read into a log, a message, or a handoff.
 def signeddevSigningReady() {
@@ -139,20 +139,20 @@ def signeddevSigningReady() {
 
 // Keyless map style (MAP pivot): the MapLibre-compatible style URL the native
 // picker/viewer/snapshotter render. Canonical local env name
-// FINDBACK_MAP_STYLE_URL; defaults to the OpenFreeMap Liberty style.
+// NORFOLD_MAP_STYLE_URL; defaults to the OpenFreeMap Liberty style.
 // This is NON-SECRET provider config (a public style endpoint), never
 // a credential — safe to ship in BuildConfig and safe to log. Switching
 // providers means changing this URL only; no picker logic changes.
 def norfoldMapStyleUrl() {
-    def url = System.getenv("FINDBACK_MAP_STYLE_URL") ?: "https://tiles.openfreemap.org/styles/liberty"
+    def url = System.getenv("NORFOLD_MAP_STYLE_URL") ?: "https://tiles.openfreemap.org/styles/liberty"
     return url.trim()
 }
 
 // Public contact for the Nominatim User-Agent (usage policy requires an
-// identifying contact). Canonical local env name FINDBACK_MAP_CONTACT;
+// identifying contact). Canonical local env name NORFOLD_MAP_CONTACT;
 // default is the app's public site. NON-SECRET — safe to ship and log.
 def norfoldMapContact() {
-    def contact = System.getenv("FINDBACK_MAP_CONTACT") ?: "https://findbackapp.social"
+    def contact = System.getenv("NORFOLD_MAP_CONTACT") ?: "https://findbackapp.social"
     return contact.trim()
 }
 
@@ -197,7 +197,7 @@ android {
         // are all com.norfold.app. Nothing may drift back to an older id —
         // the update policy rejects a catalogue whose package differs.
         applicationId "com.norfold.app"
-        // Pinned NDK + CMake for the retained Needle engine (libfindback_needle.so)
+        // Pinned NDK + CMake for the retained Needle engine (libnorfold_needle.so)
         // and the MediaPipe embedding JNI. Pinned exact in variables.gradle —
         // never floating.
         ndkVersion rootProject.ext.ndkPinnedVersion
@@ -266,7 +266,7 @@ android {
         // Release signing for the beta pipeline. The workflow decodes
         // ANDROID_KEYSTORE_BASE64 to ANDROID_KEYSTORE_PATH before invoking
         // Gradle. Referenced only when ANDROID_KEYSTORE_PASSWORD is set.
-        findbackRelease {
+        norfoldRelease {
             storeFile file(System.getenv("ANDROID_KEYSTORE_PATH") ?: "${projectDir}/release.keystore")
             storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
             keyAlias System.getenv("ANDROID_KEY_ALIAS")
@@ -299,7 +299,7 @@ android {
             // (ANDROID_KEYSTORE_PASSWORD et al). Local release builds stay
             // unsigned instead of failing on missing secrets.
             if (System.getenv("ANDROID_KEYSTORE_PASSWORD")) {
-                signingConfig signingConfigs.findbackRelease
+                signingConfig signingConfigs.norfoldRelease
             }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
@@ -308,7 +308,7 @@ android {
             // W0-D: device-bound dev installs. Debug behavior otherwise
             // (initWith debug); ABI splits stay OFF because the task name
             // carries no "release" (see splits above), so a single unsplit
-            // APK. Signed with the CANONICAL findbackRelease keystore ONLY
+            // APK. Signed with the CANONICAL norfoldRelease keystore ONLY
             // when ALL of the existing ANDROID_KEYSTORE_* env creds are
             // present. When they are incomplete this variant stays UNSIGNED
             // and the task-graph guard at the bottom of this file refuses to
@@ -321,7 +321,7 @@ android {
             // variants: resolve their debug variant for this build type.
             matchingFallbacks = ['debug']
             if (signeddevSigningReady()) {
-                signingConfig signingConfigs.findbackRelease
+                signingConfig signingConfigs.norfoldRelease
             } else {
                 // Drop the signingConfig inherited from `initWith debug` so a
                 // packaging path that ever bypassed the guard below would emit

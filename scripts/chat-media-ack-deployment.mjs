@@ -29,7 +29,7 @@ async function main(args) {
     has_function_privilege('anon',p.oid,'EXECUTE') as anon_execute,
     has_function_privilege('service_role',p.oid,'EXECUTE') as service_execute,
     exists(select 1 from supabase_migrations.schema_migrations where version='20261106020000') as migrated
-    from pg_proc p where p.oid='public.findback_ack_chat_media_delivery(text,text,text)'::regprocedure`;
+    from pg_proc p where p.oid='public.norfold_ack_chat_media_delivery(text,text,text)'::regprocedure`;
   const response = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ query }), signal: AbortSignal.timeout(30_000),

@@ -49,7 +49,7 @@ function cliEnv(overrides = {}) {
     GOOGLE_WEB_CLIENT_ID: WEB_CLIENT,
     GOOGLE_CLIENT_SECRET: "",
     GOOGLE_WEB_CLIENT_SECRET: "",
-    FINDBACK_ENV_DIR: mkdtempSync(join(tmpdir(), "findback-release-env-")),
+    NORFOLD_ENV_DIR: mkdtempSync(join(tmpdir(), "norfold-release-env-")),
     ...overrides,
   };
 }
@@ -57,7 +57,7 @@ function cliEnv(overrides = {}) {
 function runCli(args, env) {
   const result = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env });
   try {
-    rmSync(env.FINDBACK_ENV_DIR, { recursive: true, force: true });
+    rmSync(env.NORFOLD_ENV_DIR, { recursive: true, force: true });
   } catch {
     // Best-effort temp cleanup only.
   }
@@ -149,7 +149,7 @@ test("checkPackagedGoogleText proves a non-empty BuildConfig and refuses secrets
 });
 
 test("readApkDexText round-trips a real APK's dex through unzip", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-release-apk-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-release-apk-"));
   try {
     const dex = join(dir, "classes.dex");
     writeFileSync(dex, `BuildConfig GOOGLE_WEB_CLIENT_ID=${WEB_CLIENT} end`);
@@ -170,7 +170,7 @@ test("readApkDexText round-trips a real APK's dex through unzip", () => {
 });
 
 test("CLI --apk refuses an artifact whose BuildConfig lacks the client ID", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-release-cli-apk-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-release-cli-apk-"));
   try {
     const dex = join(dir, "classes.dex");
     writeFileSync(dex, "BuildConfig GOOGLE_WEB_CLIENT_ID= end");

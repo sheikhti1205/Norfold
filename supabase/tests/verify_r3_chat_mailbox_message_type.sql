@@ -6,15 +6,15 @@ insert into public.users(id,username,email,phone,email_verified,created_at,updat
 insert into public.chat_conversations(id,user_a,user_b,state,initiated_by,receipt_connection_epoch) values
  ('type870-connected','00000000-0000-4000-9870-000000000001','00000000-0000-4000-9870-000000000002','CONNECTED','00000000-0000-4000-9870-000000000001','type870-epoch');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9870-000000000001',true);
-select public.findback_register_chat_device('00000000-0000-4000-9870-000000000010','web');
-select public.findback_send_chat_message('type870-connected','same caption','00000000-0000-4000-9870-000000000101','TEXT');
-select public.findback_send_chat_message('type870-connected','same caption','00000000-0000-4000-9870-000000000102','MEDIA');
-select public.findback_send_chat_message('type870-connected','','00000000-0000-4000-9870-000000000103','MEDIA');
+select public.norfold_register_chat_device('00000000-0000-4000-9870-000000000010','web');
+select public.norfold_send_chat_message('type870-connected','same caption','00000000-0000-4000-9870-000000000101','TEXT');
+select public.norfold_send_chat_message('type870-connected','same caption','00000000-0000-4000-9870-000000000102','MEDIA');
+select public.norfold_send_chat_message('type870-connected','','00000000-0000-4000-9870-000000000103','MEDIA');
 do $$
 declare v_rows jsonb;
 begin
  select jsonb_object_agg(e#>>'{event,message,id}',e#>>'{event,message,messageType}') into v_rows
- from public.findback_fetch_chat_mailbox('00000000-0000-4000-9870-000000000010') e
+ from public.norfold_fetch_chat_mailbox('00000000-0000-4000-9870-000000000010') e
  where e#>>'{event,message,id}' in ('00000000-0000-4000-9870-000000000101',
   '00000000-0000-4000-9870-000000000102','00000000-0000-4000-9870-000000000103');
  if v_rows->>'00000000-0000-4000-9870-000000000101' is distinct from 'TEXT'

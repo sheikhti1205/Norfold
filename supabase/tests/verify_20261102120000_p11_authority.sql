@@ -56,28 +56,28 @@ values
 
 -- The object whose key every probe names. Staging ids double as upload ids.
 insert into storage.objects (bucket_id, name, metadata) values
-  ('findback-report-media',
+  ('norfold-report-media',
    '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000001.jpg',
    '{"size": 1234, "mimetype": "image/jpeg"}'::jsonb),
-  ('findback-report-media',
+  ('norfold-report-media',
    '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000002.jpg',
    '{"size": 4321, "mimetype": "image/jpeg"}'::jsonb),
-  ('findback-report-media',
+  ('norfold-report-media',
    '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000003.jpg',
    '{"size": 999, "mimetype": "image/jpeg"}'::jsonb),
-  ('findback-report-media',
+  ('norfold-report-media',
    '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000004.jpg',
    '{"size": 555, "mimetype": "image/jpeg"}'::jsonb),
   -- A report the ordinary reader must NOT be able to reach (moderation HIDDEN
   -- below), so its bytes must stop being served.
-  ('findback-report-media',
+  ('norfold-report-media',
    '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000005.jpg',
    '{"size": 777, "mimetype": "image/jpeg"}'::jsonb);
 
 insert into public.item_posts (id, user_id, type, title, description, category, status, event_date, created_at, updated_at, moderation_visibility)
 values
   -- Backdated so this fixture never spends the account's daily post allowance
-  -- or its burst cooldown (findback_enforce_interaction_limit).
+  -- or its burst cooldown (norfold_enforce_interaction_limit).
   ('bbbbbbbb-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111',
    'LOST', 'P11 hidden report', 'hidden', 'Electronics', 'OPEN', '2026-09-01',
    to_char(now() - interval '2 days', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
@@ -114,45 +114,45 @@ values ('ffffffff-0000-4000-8000-000000000004', 'ffffffff-0000-4000-8000-0000000
 -- ---------------------------------------------------------------------------
 insert into public.p11_verify_results (step, ok, detail)
 select 'C1 report-media bucket exists and is private',
-       coalesce((select not b.public from storage.buckets b where b.id = 'findback-report-media'), false),
-       coalesce((select 'public=' || b.public::text from storage.buckets b where b.id = 'findback-report-media'), 'bucket missing');
+       coalesce((select not b.public from storage.buckets b where b.id = 'norfold-report-media'), false),
+       coalesce((select 'public=' || b.public::text from storage.buckets b where b.id = 'norfold-report-media'), 'bucket missing');
 
 insert into public.p11_verify_results (step, ok, detail)
 select 'C2 published media is gated by report readability',
        exists (
          select 1 from pg_policies
           where schemaname = 'storage' and tablename = 'objects'
-            and policyname = 'findback_report_media_select_authorized'
-            and coalesce(qual, '') like '%findback_can_read_post%'
+            and policyname = 'norfold_report_media_select_authorized'
+            and coalesce(qual, '') like '%norfold_can_read_post%'
        )
        -- The policy must call the caller-derived form, not the two-argument one
        -- a client cannot execute and whose viewer id must never be caller-chosen.
        and not exists (
          select 1 from pg_policies
           where schemaname = 'storage' and tablename = 'objects'
-            and policyname = 'findback_report_media_select_authorized'
-            and coalesce(qual, '') like '%findback_can_read_post_for%'
+            and policyname = 'norfold_report_media_select_authorized'
+            and coalesce(qual, '') like '%norfold_can_read_post_for%'
        ),
-       'policy findback_report_media_select_authorized';
+       'policy norfold_report_media_select_authorized';
 
 insert into public.p11_verify_results (step, ok, detail)
 select 'C3 staging derives the key and verifies the stored object',
        exists (
          select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-          where n.nspname = 'public' and p.proname = 'findback_stage_upload' and p.prosecdef
+          where n.nspname = 'public' and p.proname = 'norfold_stage_upload' and p.prosecdef
             and position('storage.objects' in pg_get_functiondef(p.oid)) > 0
             and position('v_uid || ''/'' || p_id' in pg_get_functiondef(p.oid)) > 0
        ),
-       'findback_stage_upload is definer and reads storage.objects';
+       'norfold_stage_upload is definer and reads storage.objects';
 
 insert into public.p11_verify_results (step, ok, detail)
 select 'C4 publish RPCs are definer; update joins them',
        (select count(*) = 2 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
          where n.nspname = 'public'
-           and p.proname in ('findback_create_post_client', 'findback_create_post_client_multi')
+           and p.proname in ('norfold_create_post_client', 'norfold_create_post_client_multi')
            and p.prosecdef)
        and (select p.prosecdef from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-             where n.nspname = 'public' and p.proname = 'findback_update_post_client'),
+             where n.nspname = 'public' and p.proname = 'norfold_update_post_client'),
        'definer + owner check inside each body';
 
 insert into public.p11_verify_results (step, ok, detail)
@@ -177,30 +177,30 @@ insert into public.p11_verify_results (step, ok, detail)
 select 'C6 message-scoped wake claim is service-role only and re-checks the sender',
        has_function_privilege('service_role',
              (select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-               where n.nspname = 'public' and p.proname = 'findback_claim_chat_external_wakes_for_message'), 'EXECUTE')
+               where n.nspname = 'public' and p.proname = 'norfold_claim_chat_external_wakes_for_message'), 'EXECUTE')
        and not has_function_privilege('authenticated',
              (select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-               where n.nspname = 'public' and p.proname = 'findback_claim_chat_external_wakes_for_message'), 'EXECUTE')
+               where n.nspname = 'public' and p.proname = 'norfold_claim_chat_external_wakes_for_message'), 'EXECUTE')
        and not has_function_privilege('anon',
              (select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-               where n.nspname = 'public' and p.proname = 'findback_claim_chat_external_wakes_for_message'), 'EXECUTE')
+               where n.nspname = 'public' and p.proname = 'norfold_claim_chat_external_wakes_for_message'), 'EXECUTE')
        and exists (
          select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-          where n.nspname = 'public' and p.proname = 'findback_claim_chat_external_wakes_for_message'
+          where n.nspname = 'public' and p.proname = 'norfold_claim_chat_external_wakes_for_message'
             and position('m.sender_id = p_actor' in pg_get_functiondef(p.oid)) > 0
        ),
-       'the scheduled findback_claim_chat_external_wakes is untouched';
+       'the scheduled norfold_claim_chat_external_wakes is untouched';
 
 insert into public.p11_verify_results (step, ok, detail)
 select 'C7 read RPCs stand in for the revoked table reads',
        (select count(*) = 3 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
          where n.nspname = 'public' and p.prosecdef
-           and p.proname in ('findback_query_posts_client', 'findback_query_posts_nearby_client',
-                             'findback_match_candidates_v2')
-           and position('findback_can_read' in pg_get_functiondef(p.oid)) > 0)
+           and p.proname in ('norfold_query_posts_client', 'norfold_query_posts_nearby_client',
+                             'norfold_match_candidates_v2')
+           and position('norfold_can_read' in pg_get_functiondef(p.oid)) > 0)
        and (select count(*) = 2 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
              where n.nspname = 'public' and p.prosecdef
-               and p.proname in ('findback_feed_reaction_state_client', 'findback_post_social_state_client')),
+               and p.proname in ('norfold_feed_reaction_state_client', 'norfold_post_social_state_client')),
        '3 post readers carry the predicate; 2 own-reaction readers are definer';
 
 insert into public.p11_verify_results (step, ok, detail)
@@ -314,7 +314,7 @@ begin
 
   -- A7: a staging row claiming an object that does not exist is refused.
   begin
-    perform public.findback_stage_upload(
+    perform public.norfold_stage_upload(
       'aaaaaaaa-0000-4000-8000-000000000099',
       '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000099.jpg',
       'ghost.jpg', 'image/jpeg', 1, null, null);
@@ -325,7 +325,7 @@ begin
 
   -- A8: the declared size must match the stored object.
   begin
-    perform public.findback_stage_upload(
+    perform public.norfold_stage_upload(
       'aaaaaaaa-0000-4000-8000-000000000001',
       '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000001.jpg',
       'probe.jpg', 'image/jpeg', 999999, null, null);
@@ -336,7 +336,7 @@ begin
 
   -- A9: the key is derived, so another account's folder cannot be addressed.
   begin
-    perform public.findback_stage_upload(
+    perform public.norfold_stage_upload(
       'aaaaaaaa-0000-4000-8000-000000000002',
       '22222222-2222-4222-8222-222222222222/aaaaaaaa-0000-4000-8000-000000000002.jpg',
       'probe.jpg', 'image/jpeg', 4321, null, null);
@@ -347,11 +347,11 @@ begin
 
   -- A10: the honest path stages.
   begin
-    perform public.findback_stage_upload(
+    perform public.norfold_stage_upload(
       'aaaaaaaa-0000-4000-8000-000000000001',
       '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000001.jpg',
       'probe.jpg', 'image/jpeg', 1234, 100, 100);
-    insert into public.p11_verify_results values ('A10 canonical staging succeeds', true, 'findback_stage_upload');
+    insert into public.p11_verify_results values ('A10 canonical staging succeeds', true, 'norfold_stage_upload');
   exception when others then
     insert into public.p11_verify_results values ('A10 canonical staging succeeds', false, sqlstate || ' ' || sqlerrm);
   end;
@@ -361,7 +361,7 @@ end $$;
 do $$
 declare v_post text;
 begin
-  v_post := public.findback_create_post_client_multi(
+  v_post := public.norfold_create_post_client_multi(
     'LOST', 'P11 probe report', 'probe description', 'Electronics', '2026-09-01',
     array['aaaaaaaa-0000-4000-8000-000000000001'], null, null, null, null);
   insert into public.p11_ctx values ('published_post', v_post)
@@ -390,8 +390,8 @@ begin
     return;
   end if;
   begin
-    perform 1 from public.findback_add_comment_client(v_post, 'P11 probe comment', null);
-    insert into public.p11_verify_results values ('A12 canonical comment creation succeeds', true, 'findback_add_comment_client');
+    perform 1 from public.norfold_add_comment_client(v_post, 'P11 probe comment', null);
+    insert into public.p11_verify_results values ('A12 canonical comment creation succeeds', true, 'norfold_add_comment_client');
   exception when others then
     insert into public.p11_verify_results values ('A12 canonical comment creation succeeds', false, sqlstate || ' ' || sqlerrm);
   end;
@@ -400,7 +400,7 @@ begin
     -- the burst cooldown, so the refusal that follows is the video rule and not
     -- the interaction limit.
     perform set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
-    perform 1 from public.findback_add_comment_with_attachments(
+    perform 1 from public.norfold_add_comment_with_attachments(
       v_post, 'video probe', null,
       jsonb_build_array(jsonb_build_object(
         'kind', 'video', 'display_order', 1,
@@ -421,7 +421,7 @@ do $$
 declare v_count integer;
 begin
   select count(*) into v_count from storage.objects
-   where bucket_id = 'findback-report-media'
+   where bucket_id = 'norfold-report-media'
      and name = '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000001.jpg';
   insert into public.p11_verify_results values ('A14 owner reads own private media', v_count = 1, 'rows=' || v_count::text);
 end $$;
@@ -436,13 +436,13 @@ declare v_post text; v_visible integer; v_hidden integer;
 begin
   select value into v_post from public.p11_ctx where key = 'published_post';
   select count(*) into v_visible from storage.objects
-   where bucket_id = 'findback-report-media'
+   where bucket_id = 'norfold-report-media'
      and name = '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000001.jpg';
   insert into public.p11_verify_results values (
     'B1 authorized reader reads published private media', v_visible = 1, 'rows=' || v_visible::text);
 
   select count(*) into v_hidden from storage.objects
-   where bucket_id = 'findback-report-media'
+   where bucket_id = 'norfold-report-media'
      and name = '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000005.jpg';
   insert into public.p11_verify_results values (
     'B2 hidden report media is not readable', v_hidden = 0, 'rows=' || v_hidden::text);
@@ -458,7 +458,7 @@ declare v_post text; v_key text;
 begin
   select value into v_post from public.p11_ctx where key = 'published_post';
   v_key := '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000001.jpg';
-  perform public.findback_delete_post_client(v_post);
+  perform public.norfold_delete_post_client(v_post);
   insert into public.p11_verify_results values (
     'A15 report delete removes the report',
     not exists (select 1 from public.item_posts p where p.id = v_post),
@@ -476,11 +476,11 @@ end $$;
 do $$
 declare v_post text;
 begin
-  perform public.findback_stage_upload(
+  perform public.norfold_stage_upload(
     'aaaaaaaa-0000-4000-8000-000000000002',
     '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000002.jpg',
     'keep.jpg', 'image/jpeg', 4321, 200, 150);
-  v_post := public.findback_create_post_client_multi(
+  v_post := public.norfold_create_post_client_multi(
     'FOUND', 'P11 keeper report', 'keeper description', 'Electronics', '2026-09-02',
     array['aaaaaaaa-0000-4000-8000-000000000002'], null, null, null, null);
   insert into public.p11_ctx values ('keeper_post', v_post)
@@ -495,13 +495,13 @@ end $$;
 
 do $$
 begin
-  perform public.findback_stage_upload(
+  perform public.norfold_stage_upload(
     'aaaaaaaa-0000-4000-8000-000000000003',
     '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000003.jpg',
     'discard.jpg', 'image/jpeg', 999, null, null);
-  perform public.findback_discard_staged_upload('aaaaaaaa-0000-4000-8000-000000000003');
+  perform public.norfold_discard_staged_upload('aaaaaaaa-0000-4000-8000-000000000003');
   insert into public.p11_verify_results values ('A17 discard removes the staging row',
-    not exists (select 1 from public.uploads u where u.id = 'aaaaaaaa-0000-4000-8000-000000000003'), 'findback_discard_staged_upload');
+    not exists (select 1 from public.uploads u where u.id = 'aaaaaaaa-0000-4000-8000-000000000003'), 'norfold_discard_staged_upload');
 exception when others then
   insert into public.p11_verify_results values ('A17 discard removes the staging row', false, sqlstate || ' ' || sqlerrm);
 end $$;
@@ -510,7 +510,7 @@ end $$;
 -- probe (C6) says the same statically; this proves the call is refused.
 do $$
 begin
-  perform 1 from public.findback_claim_chat_external_wakes_for_message(
+  perform 1 from public.norfold_claim_chat_external_wakes_for_message(
     'ffffffff-0000-4000-8000-000000000002', '11111111-1111-4111-8111-111111111111', 10);
   insert into public.p11_verify_results values ('D1 client sessions cannot claim wakes', false, 'call succeeded');
 exception when others then
@@ -549,12 +549,12 @@ do $$
 declare v_foreign integer; v_own integer;
 begin
   select count(*) into v_foreign
-    from public.findback_claim_chat_external_wakes_for_message(
+    from public.norfold_claim_chat_external_wakes_for_message(
       'ffffffff-0000-4000-8000-000000000002', '22222222-2222-4222-8222-222222222222', 10);
   insert into public.p11_verify_results values ('D2 a non-sender claims nothing', v_foreign = 0, 'rows=' || v_foreign::text);
 
   select count(*) into v_own
-    from public.findback_claim_chat_external_wakes_for_message(
+    from public.norfold_claim_chat_external_wakes_for_message(
       'ffffffff-0000-4000-8000-000000000002', '11111111-1111-4111-8111-111111111111', 10);
   insert into public.p11_verify_results values ('D3 the sender claims exactly this message''s wake', v_own = 1, 'rows=' || v_own::text);
 
@@ -580,7 +580,7 @@ insert into public.p11_verify_results (step, ok, detail)
 select 'E2 discarded staging queued its exact object key',
        exists (select 1 from public.report_media_cleanup_queue q
                 where q.object_key = '11111111-1111-4111-8111-111111111111/aaaaaaaa-0000-4000-8000-000000000003.jpg'),
-       'findback_discard_staged_upload';
+       'norfold_discard_staged_upload';
 
 insert into public.p11_verify_results (step, ok, detail)
 select 'E3 stale staging purge queued its exact object key',

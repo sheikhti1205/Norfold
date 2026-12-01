@@ -48,21 +48,21 @@ end $$;
 create function pg_temp.follow_enroll(p_user text,p_device text) returns void language plpgsql
 security definer set search_path=public,pg_temp as $$ declare c jsonb; begin
  perform pg_temp.follow_claim(p_user,p_device);
- c:=public.findback_device_enrollment_challenge(p_device,'04'||repeat('ab',64),'Follow fixture','web');
- perform public.findback_device_enrollment_commit(auth.uid()::text,(auth.jwt()->>'session_id')::uuid,
+ c:=public.norfold_device_enrollment_challenge(p_device,'04'||repeat('ab',64),'Follow fixture','web');
+ perform public.norfold_device_enrollment_commit(auth.uid()::text,(auth.jwt()->>'session_id')::uuid,
   (c->>'challengeId')::uuid);
 end $$;
 create function pg_temp.follow_exchange(p_user text,p_device text,p_action text,p_args jsonb default '{}'::jsonb)
 returns jsonb language plpgsql as $$ begin
  perform pg_temp.follow_claim(p_user,p_device);
  if p_action='REGISTER' then perform pg_temp.follow_enroll(p_user,p_device); end if;
- return public.findback_chat_exchange(p_user,p_device,p_action,p_args);
+ return public.norfold_chat_exchange(p_user,p_device,p_action,p_args);
 end $$;
 create function pg_temp.follow_error(p_user text,p_session text,p_device text,p_action text,p_args jsonb)
 returns text language plpgsql as $$ begin
  perform pg_temp.follow_claim(p_user,p_session);
  begin
-  perform public.findback_chat_exchange(p_user,p_device,p_action,p_args);
+  perform public.norfold_chat_exchange(p_user,p_device,p_action,p_args);
   return 'none';
  exception when others then return sqlstate;
  end;
@@ -72,11 +72,11 @@ create function pg_temp.follow_batch(p_user text,p_device text,p_conversation te
 declare h jsonb; v_items jsonb;
 begin
  perform pg_temp.follow_claim(p_user,p_device);
- h:=public.findback_chat_exchange(p_user,p_device,'HEAD',jsonb_build_object('conversationId',p_conversation));
+ h:=public.norfold_chat_exchange(p_user,p_device,'HEAD',jsonb_build_object('conversationId',p_conversation));
  select jsonb_agg(jsonb_build_object('messageId',pg_temp.follow_id(p_from+n-1),
   'body','follow message '||(p_from+n-1)) order by n)
   into v_items from generate_series(1,p_count) n;
- return public.findback_chat_exchange(p_user,p_device,'SEND_BATCH',
+ return public.norfold_chat_exchange(p_user,p_device,'SEND_BATCH',
   jsonb_build_object('conversationId',p_conversation,'recipientId',p_recipient,
    'expectedEpoch',h->>'epoch','expectedHead',h,'messages',v_items));
 end $$;
@@ -86,7 +86,7 @@ create function pg_temp.follow_direct(p_user text,p_session text,p_device text,p
 returns text language plpgsql as $$ begin
  perform pg_temp.follow_claim(p_user,p_session);
  begin
-  perform public.findback_chat_follow_internal(p_user,p_device,p_conversation,p_after);
+  perform public.norfold_chat_follow_internal(p_user,p_device,p_conversation,p_after);
   return 'none';
  exception when others then return sqlstate;
  end;
@@ -294,14 +294,14 @@ end $$;
 -- ---------------------------------------------------------------------------
 reset role;
 do $$ begin
- if not has_function_privilege('authenticated','public.findback_chat_exchange(text,text,text,jsonb)','execute') then
+ if not has_function_privilege('authenticated','public.norfold_chat_exchange(text,text,text,jsonb)','execute') then
   raise exception 'authenticated cannot execute the chat exchange'; end if;
- if has_function_privilege('authenticated','public.findback_chat_follow_internal(text,text,text,bigint)','execute')
-  or has_function_privilege('anon','public.findback_chat_follow_internal(text,text,text,bigint)','execute')
-  or has_function_privilege('service_role','public.findback_chat_follow_internal(text,text,text,bigint)','execute') then
+ if has_function_privilege('authenticated','public.norfold_chat_follow_internal(text,text,text,bigint)','execute')
+  or has_function_privilege('anon','public.norfold_chat_follow_internal(text,text,text,bigint)','execute')
+  or has_function_privilege('service_role','public.norfold_chat_follow_internal(text,text,text,bigint)','execute') then
   raise exception 'the follow owner escaped the exchange boundary'; end if;
  if not (select prosecdef from pg_proc
-  where oid='public.findback_chat_follow_internal(text,text,text,bigint)'::regprocedure) then
+  where oid='public.norfold_chat_follow_internal(text,text,text,bigint)'::regprocedure) then
   raise exception 'the follow owner is not security definer'; end if;
 end $$;
 set local role authenticated;

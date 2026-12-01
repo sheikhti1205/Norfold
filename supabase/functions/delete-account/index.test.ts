@@ -130,8 +130,8 @@ Deno.test("extractBearer accepts a well-formed header and rejects the rest", () 
 Deno.test("happy path sweeps every owned namespace, then profile row, then auth user in order", async () => {
   const { clients, calls } = fakeClients({
     objects: {
-      "findback-images": ["u1/a.jpg", "avatars/u1/av.png"],
-      "findback-comment-media": ["u1/c1.jpg"],
+      "norfold-images": ["u1/a.jpg", "avatars/u1/av.png"],
+      "norfold-comment-media": ["u1/c1.jpg"],
     },
   });
   const res = await handleDelete(clients, "Bearer jwt-1");
@@ -145,19 +145,19 @@ Deno.test("happy path sweeps every owned namespace, then profile row, then auth 
     "admission:u1",
     "fence:u1",
     // Each namespace: remove the page, re-list offset 0, break on empty.
-    "list:findback-images:u1/:0",
-    "remove:findback-images:u1/a.jpg",
-    "list:findback-images:u1/:0",
-    "list:findback-images:avatars/u1/:0",
-    "remove:findback-images:avatars/u1/av.png",
-    "list:findback-images:avatars/u1/:0",
-    "list:findback-comment-media:u1/:0",
-    "remove:findback-comment-media:u1/c1.jpg",
-    "list:findback-comment-media:u1/:0",
+    "list:norfold-images:u1/:0",
+    "remove:norfold-images:u1/a.jpg",
+    "list:norfold-images:u1/:0",
+    "list:norfold-images:avatars/u1/:0",
+    "remove:norfold-images:avatars/u1/av.png",
+    "list:norfold-images:avatars/u1/:0",
+    "list:norfold-comment-media:u1/:0",
+    "remove:norfold-comment-media:u1/c1.jpg",
+    "list:norfold-comment-media:u1/:0",
     // Empty private report-media namespace: one list, no remove.
-    "list:findback-report-media:u1/:0",
+    "list:norfold-report-media:u1/:0",
     // Private chat files are keyed by `files/<uid>/`, not the bucket root.
-    "list:findback-chat-files:files/u1/:0",
+    "list:norfold-chat-files:files/u1/:0",
     "users.delete:id=u1",
     "auth.deleteUser:u1",
   ]);
@@ -166,21 +166,21 @@ Deno.test("happy path sweeps every owned namespace, then profile row, then auth 
 Deno.test("a full storage page is re-listed at offset 0 (never walks past the first page)", async () => {
   const full = Array.from({ length: 1000 }, (_, i) => `u1/p${i}.jpg`);
   const { clients, calls } = fakeClients({
-    objects: { "findback-images": [...full, "u1/tail.jpg"] },
+    objects: { "norfold-images": [...full, "u1/tail.jpg"] },
   });
   const res = await handleDelete(clients, "Bearer jwt-1");
   assertEquals(res.status, 200);
   assertEquals(res.body.storageRemoved, 1001);
   const listCalls = calls.filter((c) => c.startsWith("list:"));
   assert(listCalls.every((c) => c.endsWith(":0")), `non-zero list offset: ${listCalls.join(",")}`);
-  assert(calls.some((c) => c === "remove:findback-images:u1/tail.jpg"));
-  assert(calls.indexOf("remove:findback-images:u1/tail.jpg") < calls.indexOf("users.delete:id=u1"));
+  assert(calls.some((c) => c === "remove:norfold-images:u1/tail.jpg"));
+  assert(calls.indexOf("remove:norfold-images:u1/tail.jpg") < calls.indexOf("users.delete:id=u1"));
 });
 
 Deno.test("a silent no-op remove stalls instead of spinning forever", async () => {
   const { clients, calls } = fakeClients({
-    objects: { "findback-images": ["u1/a.jpg"] },
-    stallRemove: "findback-images",
+    objects: { "norfold-images": ["u1/a.jpg"] },
+    stallRemove: "norfold-images",
   });
   const res = await handleDelete(clients, "Bearer jwt-1");
   assertEquals(res.status, 502);
@@ -192,15 +192,15 @@ Deno.test("a silent no-op remove stalls instead of spinning forever", async () =
   assertEquals(res.body.profileDeleted, false);
   assertEquals(res.body.authDeleted, false);
   // Bounded: exactly one list + one remove attempt per round, then throw.
-  const lists = calls.filter((c) => c.startsWith("list:findback-images"));
+  const lists = calls.filter((c) => c.startsWith("list:norfold-images"));
   assertEquals(lists.length, 1, `unconfirmed removal was not stopped immediately: ${calls.join(",")}`);
   assert(!calls.some((c) => c.startsWith("users.delete") || c.startsWith("auth.deleteUser")));
 });
 
 Deno.test("a later-namespace list failure carries earlier namespace progress", async () => {
   const { clients } = fakeClients({
-    objects: { "findback-images": ["u1/a.jpg", "avatars/u1/av.png"] },
-    failList: "findback-comment-media",
+    objects: { "norfold-images": ["u1/a.jpg", "avatars/u1/av.png"] },
+    failList: "norfold-comment-media",
   });
   const res = await handleDelete(clients, "Bearer jwt-1");
   assertEquals(res.status, 502);
@@ -218,8 +218,8 @@ Deno.test("every destructive call is scoped to the JWT-resolved uid", async () =
   const { clients, calls } = fakeClients({
     getUser: { id: "victim" },
     objects: {
-      "findback-images": ["victim/x.jpg", "avatars/victim/av.png"],
-      "findback-comment-media": ["victim/c.jpg"],
+      "norfold-images": ["victim/x.jpg", "avatars/victim/av.png"],
+      "norfold-comment-media": ["victim/c.jpg"],
     },
   });
   const res = await handleDelete(clients, "Bearer attacker-jwt");
@@ -247,7 +247,7 @@ Deno.test("missing or invalid session returns 401 with zero destructive calls", 
 });
 
 Deno.test("storage failure aborts before the profile row or auth user is touched", async () => {
-  const { clients, calls } = fakeClients({ failList: "findback-images" });
+  const { clients, calls } = fakeClients({ failList: "norfold-images" });
   const res = await handleDelete(clients, "Bearer jwt-1");
   assertEquals(res.status, 502);
   assertEquals(res.body, {
@@ -263,7 +263,7 @@ Deno.test("storage failure aborts before the profile row or auth user is touched
 
 Deno.test("profile-delete failure reports storage progress and skips auth delete", async () => {
   const { clients, calls } = fakeClients({
-    objects: { "findback-images": ["u1/a.jpg"] },
+    objects: { "norfold-images": ["u1/a.jpg"] },
     usersError: "db down",
   });
   const res = await handleDelete(clients, "Bearer jwt-1");
@@ -296,14 +296,14 @@ Deno.test("auth-delete failure reports the completed purge honestly", async () =
 Deno.test("purgeUserData sweeps all namespaces and the users row", async () => {
   const { clients, calls, objects } = fakeClients({
     objects: {
-      "findback-images": ["u9/a.jpg", "u9/b.jpg", "avatars/u9/av.png"],
-      "findback-comment-media": ["u9/c1.jpg"],
+      "norfold-images": ["u9/a.jpg", "u9/b.jpg", "avatars/u9/av.png"],
+      "norfold-comment-media": ["u9/c1.jpg"],
     },
   });
   const { storageRemoved } = await purgeUserData(clients, "u9");
   assertEquals(storageRemoved, 4);
-  assertEquals(objects["findback-images"], []);
-  assertEquals(objects["findback-comment-media"], []);
+  assertEquals(objects["norfold-images"], []);
+  assertEquals(objects["norfold-comment-media"], []);
   assert(calls.includes("users.delete:id=u9"));
 });
 
@@ -323,11 +323,11 @@ Deno.test("registry covers every known user-bytes namespace with uid-scoped trai
   // without a registry entry, this is the test that must grow with it.
   const entries = OWNED_STORAGE_NAMESPACES.map((n) => `${n.bucket} :: ${n.prefixFor("probe-uid")}`);
   assertEquals(entries, [
-    "findback-images :: probe-uid/",
-    "findback-images :: avatars/probe-uid/",
-    "findback-comment-media :: probe-uid/",
-    "findback-report-media :: probe-uid/",
-    "findback-chat-files :: files/probe-uid/",
+    "norfold-images :: probe-uid/",
+    "norfold-images :: avatars/probe-uid/",
+    "norfold-comment-media :: probe-uid/",
+    "norfold-report-media :: probe-uid/",
+    "norfold-chat-files :: files/probe-uid/",
   ]);
   // Coverage rule part 2: no entry may sweep (or miss) another account.
   for (const namespace of OWNED_STORAGE_NAMESPACES) {
@@ -356,10 +356,10 @@ Deno.test("registry covers every Storage bucket a migration creates", () => {
       for (const match of statement.matchAll(/'([a-z0-9][a-z0-9-]{2,})'/gi)) created.add(match[1]);
     }
   }
-  assert(created.has("findback-chat-files"), "the chat-file bucket is discovered from its migration");
+  assert(created.has("norfold-chat-files"), "the chat-file bucket is discovered from its migration");
   const exempt = new Map([
-    ["findback-chat-media", "the M7P chat-media erasure queue deletes these bytes"],
-    ["findback-chat-moderation-evidence", "service-owned moderation copies"],
+    ["norfold-chat-media", "the M7P chat-media erasure queue deletes these bytes"],
+    ["norfold-chat-moderation-evidence", "service-owned moderation copies"],
   ]);
   const registered = new Set(OWNED_STORAGE_NAMESPACES.map((namespace) => namespace.bucket));
   const missing = [...created].filter((bucket) => !registered.has(bucket) && !exempt.has(bucket));
@@ -375,15 +375,15 @@ Deno.test(">2000 objects across pages and namespaces are all swept at offset 0",
   const { clients, calls, objects } = fakeClients({
     getUser: { id: "u7" },
     objects: {
-      "findback-images": [...many, "avatars/u7/av.png"],
-      "findback-comment-media": ["u7/c1.jpg", "u7/c2.jpg"],
+      "norfold-images": [...many, "avatars/u7/av.png"],
+      "norfold-comment-media": ["u7/c1.jpg", "u7/c2.jpg"],
     },
   });
   const res = await handleDelete(clients, "Bearer jwt-7");
   assertEquals(res.status, 200);
   assertEquals(res.body, { uid: "u7", storageRemoved: 2503, profileDeleted: true, authDeleted: true });
-  assertEquals(objects["findback-images"], []);
-  assertEquals(objects["findback-comment-media"], []);
+  assertEquals(objects["norfold-images"], []);
+  assertEquals(objects["norfold-comment-media"], []);
   const listCalls = calls.filter((c) => c.startsWith("list:"));
   assert(listCalls.length > 4, `expected several re-lists, got: ${listCalls.join(",")}`);
   assert(listCalls.every((c) => c.endsWith(":0")), `non-zero list offset: ${listCalls.join(",")}`);
@@ -398,7 +398,7 @@ Deno.test("uses the real Supabase auth API boundary, not an invented admin.getUs
     global: { fetch: async (input, init) => {
       const url = String(input); requests.push(`${init?.method ?? "GET"} ${url}`);
       if (url.endsWith("/auth/v1/user")) return Response.json({ id: uid, aud: "authenticated", role: "authenticated", email: "u@example.com" });
-      if (url.includes("/rpc/findback_begin_account_deletion")) return Response.json({ status: "admitted", user_id: uid, admission_id: "22222222-2222-4222-8222-222222222222" });
+      if (url.includes("/rpc/norfold_begin_account_deletion")) return Response.json({ status: "admitted", user_id: uid, admission_id: "22222222-2222-4222-8222-222222222222" });
       if (url.includes("/storage/v1/object/list/")) return Response.json([]);
       return Response.json({});
     } },
@@ -411,18 +411,18 @@ Deno.test("uses the real Supabase auth API boundary, not an invented admin.getUs
 
 Deno.test("recursively purges nested objects without touching a sibling account", async () => {
   const { clients, objects } = fakeClients({ objects: {
-    "findback-images": ["u1/a.jpg", "u1/sub/deeper/b.jpg", "avatars/u1/nested/avatar.png", "u10/sub/b.jpg"],
-    "findback-comment-media": ["u1/sub/a.gif", "u10/a.gif"],
+    "norfold-images": ["u1/a.jpg", "u1/sub/deeper/b.jpg", "avatars/u1/nested/avatar.png", "u10/sub/b.jpg"],
+    "norfold-comment-media": ["u1/sub/a.gif", "u10/a.gif"],
   } });
   const result = await handleDelete(clients, "Bearer jwt");
   assertEquals(result.body.storageRemoved, 4);
   assertEquals(result.status, 200);
-  assertEquals(objects["findback-images"], ["u10/sub/b.jpg"]);
-  assertEquals(objects["findback-comment-media"], ["u10/a.gif"]);
+  assertEquals(objects["norfold-images"], ["u10/sub/b.jpg"]);
+  assertEquals(objects["norfold-comment-media"], ["u10/a.gif"]);
 });
 
 Deno.test("a failure within a namespace retains confirmed first-page progress", async () => {
-  const { clients, calls } = fakeClients({ objects: { "findback-images": Array.from({ length: 1001 }, (_, i) => `u1/${i}.jpg`) }, failListAfter: 1 });
+  const { clients, calls } = fakeClients({ objects: { "norfold-images": Array.from({ length: 1001 }, (_, i) => `u1/${i}.jpg`) }, failListAfter: 1 });
   const result = await handleDelete(clients, "Bearer jwt");
   assertEquals(result.status, 502);
   assertEquals(result.body.storageRemoved, 1000);
@@ -453,11 +453,11 @@ Deno.test("HTTP authenticated POST confirms all completion flags and invalid ses
 
 Deno.test("paginated nested folders are fully drained without counting folders as objects", async () => {
   const paths = Array.from({ length: 1001 }, (_, i) => `u1/folder${i}/deeper/a.jpg`);
-  const { clients, objects } = fakeClients({ objects: { "findback-images": paths } });
+  const { clients, objects } = fakeClients({ objects: { "norfold-images": paths } });
   const result = await handleDelete(clients, "Bearer jwt");
   assertEquals(result.status, 200);
   assertEquals(result.body.storageRemoved, 1001);
-  assertEquals(objects["findback-images"], []);
+  assertEquals(objects["norfold-images"], []);
 });
 
 Deno.test("the last admin is refused BEFORE the fence, the sweep and any delete", async () => {
@@ -468,8 +468,8 @@ Deno.test("the last admin is refused BEFORE the fence, the sweep and any delete"
   const { clients, calls, objects } = fakeClients({
     isLastAdmin: true,
     objects: {
-      "findback-images": ["u1/a.jpg", "avatars/u1/av.png"],
-      "findback-comment-media": ["u1/c1.jpg"],
+      "norfold-images": ["u1/a.jpg", "avatars/u1/av.png"],
+      "norfold-comment-media": ["u1/c1.jpg"],
     },
   });
   const res = await handleDelete(clients, "Bearer jwt-1");
@@ -493,8 +493,8 @@ Deno.test("the last admin is refused BEFORE the fence, the sweep and any delete"
   assert(!calls.some((c) => c.startsWith("users.delete")), `the profile row was deleted: ${calls.join(",")}`);
   assert(!calls.some((c) => c.startsWith("auth.deleteUser")), `the auth user was deleted: ${calls.join(",")}`);
   // The media is still there.
-  assertEquals(objects["findback-images"], ["u1/a.jpg", "avatars/u1/av.png"]);
-  assertEquals(objects["findback-comment-media"], ["u1/c1.jpg"]);
+  assertEquals(objects["norfold-images"], ["u1/a.jpg", "avatars/u1/av.png"]);
+  assertEquals(objects["norfold-comment-media"], ["u1/c1.jpg"]);
   // The pre-flight is the only thing that happened.
   assertEquals(calls, ["getUser:jwt-1", "admission:u1"]);
 });
@@ -502,7 +502,7 @@ Deno.test("the last admin is refused BEFORE the fence, the sweep and any delete"
 Deno.test("an unavailable pre-flight fails closed instead of deleting anything", async () => {
   const { clients, calls } = fakeClients({
     isLastAdminError: "last-admin check unavailable",
-    objects: { "findback-images": ["u1/a.jpg"] },
+    objects: { "norfold-images": ["u1/a.jpg"] },
   });
   const res = await handleDelete(clients, "Bearer jwt-1");
   assertEquals(res.status, 503);
@@ -519,15 +519,15 @@ Deno.test("the adapter asks the database for authoritative admission, not a sepa
     global: { fetch: async (input, init) => {
       const url = String(input); requests.push(`${init?.method ?? "GET"} ${url}`);
       if (url.endsWith("/auth/v1/user")) return Response.json({ id: uid, aud: "authenticated", role: "authenticated", email: "u@example.com" });
-      if (url.includes("/rest/v1/rpc/findback_begin_account_deletion")) return Response.json({ status: "admitted", user_id: uid, admission_id: "22222222-2222-4222-8222-222222222222" });
+      if (url.includes("/rest/v1/rpc/norfold_begin_account_deletion")) return Response.json({ status: "admitted", user_id: uid, admission_id: "22222222-2222-4222-8222-222222222222" });
       if (url.includes("/storage/v1/object/list/")) return Response.json([]);
       return Response.json({});
     } },
   });
   const result = await handleDelete(deletionClients(sdk), "Bearer test-jwt");
   assertEquals(result.status, 200, JSON.stringify(result));
-  assert(requests.some((request) => request.includes("/rest/v1/rpc/findback_begin_account_deletion")));
-  assert(!requests.some((request) => request.includes("/rest/v1/rpc/findback_is_last_admin")));
+  assert(requests.some((request) => request.includes("/rest/v1/rpc/norfold_begin_account_deletion")));
+  assert(!requests.some((request) => request.includes("/rest/v1/rpc/norfold_is_last_admin")));
 });
 
 Deno.test("the adapter refuses when the database says this is the last admin", async () => {
@@ -538,7 +538,7 @@ Deno.test("the adapter refuses when the database says this is the last admin", a
     global: { fetch: async (input, init) => {
       const url = String(input); requests.push(`${init?.method ?? "GET"} ${url}`);
       if (url.endsWith("/auth/v1/user")) return Response.json({ id: uid, aud: "authenticated", role: "authenticated", email: "u@example.com" });
-      if (url.includes("/rest/v1/rpc/findback_begin_account_deletion")) return Response.json({ status: "blocked", user_id: uid, code: "LAST_ADMIN_DELETION_BLOCKED" });
+      if (url.includes("/rest/v1/rpc/norfold_begin_account_deletion")) return Response.json({ status: "blocked", user_id: uid, code: "LAST_ADMIN_DELETION_BLOCKED" });
       if (url.includes("/storage/v1/object/list/")) return Response.json([]);
       return Response.json({});
     } },
@@ -550,5 +550,5 @@ Deno.test("the adapter refuses when the database says this is the last admin", a
   assert(!requests.some((request) => request.includes("/rest/v1/users")));
   assert(!requests.some((request) => request.includes("/storage/v1/object/")));
   assert(!requests.some((request) => request.includes("/auth/v1/admin/users/")));
-  assertEquals(requests.filter((request) => request.includes("/rest/v1/rpc/findback_begin_account_deletion")).length, 1);
+  assertEquals(requests.filter((request) => request.includes("/rest/v1/rpc/norfold_begin_account_deletion")).length, 1);
 });

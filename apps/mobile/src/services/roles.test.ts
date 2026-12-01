@@ -99,7 +99,7 @@ describe("fetchMyRole", () => {
       isAdmin: false,
       capabilities: ["reports_review", "content_hide"],
     });
-    expect(lastCall("findback_my_role").args).toEqual({});
+    expect(lastCall("norfold_my_role").args).toEqual({});
   });
 
   it("reports an ordinary account as no role and no capability", async () => {
@@ -252,7 +252,7 @@ describe("the admin-only management calls", () => {
     const outcome = await grantRole("new@example.com", "MODERATOR", ["reports_review"]);
 
     expect(outcome.kind).toBe("invitation");
-    expect(lastCall("findback_role_grant").args).toEqual({
+    expect(lastCall("norfold_role_grant").args).toEqual({
       p_email: "new@example.com",
       p_role: "MODERATOR",
       p_capabilities: ["reports_review"],
@@ -320,7 +320,7 @@ describe("the admin-only management calls", () => {
       kind: "account", email: "mod@example.com", userId: "u2",
     });
 
-    expect(lastCall("findback_role_set_capabilities").args).toEqual({
+    expect(lastCall("norfold_role_set_capabilities").args).toEqual({
       p_email: "mod@example.com",
       p_capabilities: ["content_hide"],
     });
@@ -351,7 +351,7 @@ describe("the admin-only management calls", () => {
 
     await revokeRole("mod@example.com");
 
-    expect(lastCall("findback_role_revoke").args).toEqual({ p_email: "mod@example.com" });
+    expect(lastCall("norfold_role_revoke").args).toEqual({ p_email: "mod@example.com" });
   });
 
   it("maps the audit log rows", async () => {
@@ -376,7 +376,7 @@ describe("the admin-only management calls", () => {
 
     expect(entries.at(0)?.action).toBe("ROLE_GRANTED");
     expect(entries.at(0)?.newState).toEqual({ role: "MODERATOR" });
-    expect(lastCall("findback_audit_log").args).toEqual({ p_limit: 25 });
+    expect(lastCall("norfold_audit_log").args).toEqual({ p_limit: 25 });
   });
 
   it("refuses the last-admin revocation with the server's own answer", async () => {
@@ -401,7 +401,7 @@ describe("bootstrapAdmin", () => {
   it("keeps only deliberate refusal sentences out of generic error handling", () => {
     expect(bootstrapRefusalMessage(new ApiError("An admin already exists", 403, "42501")))
       .toBe("An admin already exists");
-    expect(bootstrapRefusalMessage(new ApiError("permission denied for function findback_bootstrap_admin", 403, "42501"))).toBeNull();
+    expect(bootstrapRefusalMessage(new ApiError("permission denied for function norfold_bootstrap_admin", 403, "42501"))).toBeNull();
     expect(bootstrapRefusalMessage(new ApiError("An admin already exists", 500, "PGRST202"))).toBeNull();
   });
   it("calls the one-time claim", async () => {
@@ -409,7 +409,7 @@ describe("bootstrapAdmin", () => {
 
     await bootstrapAdmin();
 
-    expect(lastCall("findback_bootstrap_admin").args).toEqual({});
+    expect(lastCall("norfold_bootstrap_admin").args).toEqual({});
   });
 
   it("surfaces the refusal when the account is not on the allowlist", async () => {
@@ -469,7 +469,7 @@ describe("fetchBootstrapClaimStatus", () => {
       alreadyAdmin: false,
       hasAdmin: false,
     });
-    expect(lastCall("findback_bootstrap_claim_status").args).toEqual({});
+    expect(lastCall("norfold_bootstrap_claim_status").args).toEqual({});
   });
 
   it("keeps the server's refusal sentence whole", async () => {

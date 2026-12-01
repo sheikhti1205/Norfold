@@ -9,8 +9,8 @@ type EvidenceDatabase = {
     Tables: Record<string, never>;
     Views: Record<string, never>;
     Functions: {
-      findback_claim_chat_media_evidence_job: { Args: Record<string, never>; Returns: unknown };
-      findback_finish_chat_media_evidence_job: {
+      norfold_claim_chat_media_evidence_job: { Args: Record<string, never>; Returns: unknown };
+      norfold_finish_chat_media_evidence_job: {
         Args: { p_evidence_id: string; p_generation: string; p_work_token: string; p_object_key: string;
           p_sha: string; p_mime: string; p_bytes: number; p_width: number; p_height: number };
         Returns: undefined;
@@ -59,7 +59,7 @@ export function createEvidenceCopyEndpoint(env?: Partial<SupabaseEnv>, transport
         const io: EvidenceCopyPorts = {
           async claim(signal) {
             activeSignal = signal;
-            const { data, error } = await client.rpc("findback_claim_chat_media_evidence_job").abortSignal(signal);
+            const { data, error } = await client.rpc("norfold_claim_chat_media_evidence_job").abortSignal(signal);
             if (error) throw new Error("Work unavailable");
             return data;
           },
@@ -87,7 +87,7 @@ export function createEvidenceCopyEndpoint(env?: Partial<SupabaseEnv>, transport
           },
           async finish(job, signal) {
             activeSignal = signal;
-            const { error } = await client.rpc("findback_finish_chat_media_evidence_job", {
+            const { error } = await client.rpc("norfold_finish_chat_media_evidence_job", {
               p_evidence_id: job.id, p_generation: job.generation, p_work_token: job.workToken,
               p_object_key: job.objectKey, p_sha: job.sha256, p_mime: job.mime,
               p_bytes: job.bytes, p_width: job.width, p_height: job.height,

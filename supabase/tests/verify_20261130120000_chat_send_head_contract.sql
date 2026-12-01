@@ -36,8 +36,8 @@ declare c public.chat_conversations%rowtype;
 begin
  select * into c from public.chat_conversations where id=p_conv for update;
  if not found then raise exception 'fixture conversation % missing',p_conv; end if;
- return public.findback_chat_send_item_internal(p_conv,p_body,p_msg,'TEXT',
-  public.findback_chat_relationship_epoch(c),'{}'::jsonb,c,null,p_uid,p_head,p_head_json,false);
+ return public.norfold_chat_send_item_internal(p_conv,p_body,p_msg,'TEXT',
+  public.norfold_chat_relationship_epoch(c),'{}'::jsonb,c,null,p_uid,p_head,p_head_json,false);
 end $$;
 create function pg_temp.head_gate(p_uid text,p_conv text,p_msg text,p_gate text) returns text
 language plpgsql as $$
@@ -45,8 +45,8 @@ declare c public.chat_conversations%rowtype;
 begin
  select * into c from public.chat_conversations where id=p_conv for update;
  if not found then raise exception 'fixture conversation % missing',p_conv; end if;
- return public.findback_chat_send_item_internal(p_conv,'gated',p_msg,'TEXT',
-  public.findback_chat_relationship_epoch(c),'{}'::jsonb,c,p_gate,p_uid);
+ return public.norfold_chat_send_item_internal(p_conv,'gated',p_msg,'TEXT',
+  public.norfold_chat_relationship_epoch(c),'{}'::jsonb,c,p_gate,p_uid);
 end $$;
 -- The head the owner reads: create the row if absent, then observe it exactly as
 -- the gate does.
@@ -56,7 +56,7 @@ begin
  select * into c from public.chat_conversations where id=p_conv;
  insert into public.chat_conversation_heads(user_id,conversation_id) values(p_uid,p_conv)
   on conflict do nothing;
- h:=public.findback_chat_batch_head_internal(p_uid,c);
+ h:=public.norfold_chat_batch_head_internal(p_uid,c);
  if h is null then raise exception 'fixture head % / % is missing',p_uid,p_conv; end if;
  return h;
 end $$;
@@ -159,8 +159,8 @@ begin
   'a locked caller did not get CONFLICT for a foreign id';
  begin
   select * into c from public.chat_conversations where id='head-9981-connected';
-  perform public.findback_chat_send_item_internal('head-9981-connected','second claim',
-   pg_temp.head_id(206),'TEXT',public.findback_chat_relationship_epoch(c),'{}'::jsonb,null,null,a);
+  perform public.norfold_chat_send_item_internal('head-9981-connected','second claim',
+   pg_temp.head_id(206),'TEXT',public.norfold_chat_relationship_epoch(c),'{}'::jsonb,null,null,a);
   raise exception 'a direct call accepted a foreign message id';
  exception when sqlstate '22023' then null; end;
  assert (select count(*) from public.chat_messages where id=pg_temp.head_id(206))=1,
@@ -185,7 +185,7 @@ begin
  assert (select count(*)=2 from public.chat_message_audience where message_id=pg_temp.head_id(201))
   and (select count(*)=2 from public.chat_mailbox where message_id=pg_temp.head_id(201)),
   'the locked-row enqueue did not fan out to both participants';
- perform public.findback_enqueue_chat_mailbox(pg_temp.head_id(201));
+ perform public.norfold_enqueue_chat_mailbox(pg_temp.head_id(201));
  assert (select count(*)=2 from public.chat_message_audience where message_id=pg_temp.head_id(201))
   and (select count(*)=2 from public.chat_mailbox where message_id=pg_temp.head_id(201)),
   'the one-argument enqueue disagreed with the locked-row enqueue';

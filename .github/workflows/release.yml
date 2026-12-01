@@ -424,7 +424,7 @@ jobs:
         run: node scripts/check-mobile-build-config.mjs --assets apps/mobile/dist/assets && node scripts/check-klipy-config.mjs --assets apps/mobile/dist/assets
       - name: Capacitor sync
         run: npm run cap:sync -w @norfold/mobile
-      - name: Install pinned NDK + CMake (findback_probe native lib)
+      - name: Install pinned NDK + CMake (norfold_probe native lib)
         # The native VLM/probe build pins NDK 29.0.13113456 + CMake 3.31.6
         # (variables.gradle). A clean runner has no NDK and no accepted
         # licenses, so Gradle's auto-install fails closed without this. Keep
@@ -753,7 +753,7 @@ jobs:
         run: |
           VERSION_FROM_PACKAGE=$(node -p "require('./apps/mobile/package.json').version")
           SHA=$(git rev-parse --short=12 "$PINNED_COMMIT")
-          SENTRY_RELEASE="findback-mobile@${VERSION_FROM_PACKAGE}+${SHA}"
+          SENTRY_RELEASE="norfold-mobile@${VERSION_FROM_PACKAGE}+${SHA}"
           # GITHUB_ENV applies to LATER steps only; export for the shape check
           # in THIS shell, then publish for the build + upload steps below.
           export SENTRY_RELEASE
@@ -763,7 +763,7 @@ jobs:
           # apps/mobile/src/services/monitoring/release.ts) is derived from the
           # exact same string passed to the sourcemap upload.
           echo "VITE_SENTRY_RELEASE=${SENTRY_RELEASE}" >> "$GITHUB_ENV"
-          node -e 'const r=process.env.SENTRY_RELEASE; if(!/^findback-mobile@\d+\.\d+\.\d+[-+0-9A-Za-z.]*\+[0-9a-f]{12}$/i.test(r)){console.error(`bad release identity: ${r}`);process.exit(1)} console.log(`release identity OK: ${r}`)'
+          node -e 'const r=process.env.SENTRY_RELEASE; if(!/^norfold-mobile@\d+\.\d+\.\d+[-+0-9A-Za-z.]*\+[0-9a-f]{12}$/i.test(r)){console.error(`bad release identity: ${r}`);process.exit(1)} console.log(`release identity OK: ${r}`)'
       # SYNC-6: canonicalize the variable-driven trace rate (empty -> 0.1) and
       # fail closed on garbage (non-numeric or outside 0..1). Re-export covers
       # an empty repo variable (job env would otherwise bake an empty string).
@@ -832,7 +832,7 @@ jobs:
           echo "sourcemap strip verified: no .map files, no sourceMappingURL references in dist"
       - name: Capacitor sync
         run: npm run cap:sync -w @norfold/mobile
-      - name: Install pinned NDK + CMake (findback_probe native lib)
+      - name: Install pinned NDK + CMake (norfold_probe native lib)
         # Same pinned toolchain as the gate/CI: the signed build links the
         # native probe/VLM libraries, so a clean runner must have NDK
         # 29.0.13113456 + CMake 3.31.6 with accepted licenses.
@@ -842,19 +842,19 @@ jobs:
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_PATH"
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/findback-release.jks
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/norfold-release.jks
       - name: Signed assembleRelease + bundleRelease (per-ABI + universal APKs, AAB)
         # VERSION_CODE_OVERRIDE arrives from the job environment (resolver output),
         # which is where build.gradle reads it: System.getenv, never a -P property.
         run: cd apps/mobile/android && ./gradlew :app:assembleRelease :app:bundleRelease
         env:
-          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/findback-release.jks
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/norfold-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       - name: Remove keystore material
         if: always()
-        run: rm -f "${{ runner.temp }}/findback-release.jks"
+        run: rm -f "${{ runner.temp }}/norfold-release.jks"
       - name: Verify EVERY APK variant (signature pin, identity, ABI, secrets, config)
         # Any failure here blocks the release. Fingerprint values are never
         # echoed — the script prints match/mismatch only. The expected version
@@ -1060,7 +1060,7 @@ jobs:
         if: ${{ env.RELEASE_MODE != 'dry-run' }}
         uses: actions/upload-artifact@v7
         with:
-          name: findback-signed-${{ github.run_id }}
+          name: norfold-signed-${{ github.run_id }}
           path: release-stage/
           # Temporary inter-job transport consumed by the publish job in this
           # same run. 3 days is enough to retry a failed release; the published
@@ -1150,7 +1150,7 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v8
         with:
-          name: findback-signed-${{ github.run_id }}
+          name: norfold-signed-${{ github.run_id }}
           path: release-files
       - name: Verify the downloaded assets
         run: |

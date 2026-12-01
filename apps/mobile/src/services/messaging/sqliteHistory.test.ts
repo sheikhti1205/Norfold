@@ -168,7 +168,7 @@ function seedLegacyV4() {
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "findback-sqlite-"));
+  dir = mkdtempSync(join(tmpdir(), "norfold-sqlite-"));
   path = join(dir, "messaging.db");
   database = new DatabaseSync(path);
   staleDatabases = [];

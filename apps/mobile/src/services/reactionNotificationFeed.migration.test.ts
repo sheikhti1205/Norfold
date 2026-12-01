@@ -47,7 +47,7 @@ describe("reaction/notification/feed migration (W1-A: FBX-009/010/011)", () => {
 
   it("forwards canonical kinds as REACTION with reaction_kind and keeps LIKE/DISLIKE verbatim", () => {
     const text = sql();
-    expect(text).toMatch(/findback_notify_reaction/);
+    expect(text).toMatch(/norfold_notify_reaction/);
     expect(text).toMatch(/'REACTION'/);
     expect(text).toMatch(/reaction_kind/);
     // Legacy kinds still forward verbatim (compat).
@@ -63,14 +63,14 @@ describe("reaction/notification/feed migration (W1-A: FBX-009/010/011)", () => {
 
   it("returns reaction_kind from the inbox RPC", () => {
     const text = sql();
-    expect(text).toMatch(/findback_list_notifications_client/);
+    expect(text).toMatch(/norfold_list_notifications_client/);
     expect(text).toMatch(/reaction_kind/);
   });
 
   it("returns canonical reaction_counts + total + my_reaction from both feed RPCs", () => {
     const text = sql();
-    expect(text).toMatch(/findback_query_posts_client/);
-    expect(text).toMatch(/findback_query_posts_nearby_client/);
+    expect(text).toMatch(/norfold_query_posts_client/);
+    expect(text).toMatch(/norfold_query_posts_nearby_client/);
     expect(text).toMatch(/reaction_counts jsonb/);
     expect(text).toMatch(/reaction_total bigint/);
     expect(text).toMatch(/my_reaction text/);
@@ -91,10 +91,10 @@ describe("reaction/notification/feed migration (W1-A: FBX-009/010/011)", () => {
     const text = sql();
     expect(text).toMatch(/security invoker/i);
     expect(text).toMatch(
-      /grant execute on function public\.findback_query_posts_client\([\s\S]*?to authenticated/i,
+      /grant execute on function public\.norfold_query_posts_client\([\s\S]*?to authenticated/i,
     );
     expect(text).toMatch(
-      /grant execute on function public\.findback_query_posts_nearby_client\([\s\S]*?to authenticated/i,
+      /grant execute on function public\.norfold_query_posts_nearby_client\([\s\S]*?to authenticated/i,
     );
     expect(text).toMatch(/set search_path = public, pg_temp/i);
   });
@@ -107,7 +107,7 @@ describe("reaction notification fix migration (W1-A-FIX: kind-switch-after-read)
     expect(text).not.toMatch(/drop column/i);
     expect(text).not.toMatch(/truncate table/i);
     expect(text).not.toMatch(/delete from public\.\w+/i);
-    expect(text).toMatch(/create or replace function public\.findback_insert_notification/);
+    expect(text).toMatch(/create or replace function public\.norfold_insert_notification/);
   });
 
   it("keeps the 7-argument signature, defaults, guards, and grants unchanged", () => {
@@ -115,7 +115,7 @@ describe("reaction notification fix migration (W1-A-FIX: kind-switch-after-read)
     expect(text).toMatch(/p_reaction_kind text default null/);
     expect(text).toMatch(/p_user_id is null or p_user_id = p_actor_id/);
     expect(text).toMatch(/p_actor_id is null and p_type <> 'STATUS'/);
-    expect(text).toMatch(/revoke all on function\s+public\.findback_insert_notification/);
+    expect(text).toMatch(/revoke all on function\s+public\.norfold_insert_notification/);
   });
 
   it("keys the REACTION dedupe on kind so a switch after read notifies (decision a)", () => {

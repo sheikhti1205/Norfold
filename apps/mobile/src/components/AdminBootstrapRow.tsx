@@ -8,7 +8,7 @@ import { SettingsGroup, SettingsRow } from "./settings";
  * The one-time administrator setup, offered ONLY to the account the server
  * says may claim it.
  *
- * The server owns the answer (`findback_bootstrap_claim_status`): it consults
+ * The server owns the answer (`norfold_bootstrap_claim_status`): it consults
  * the caller's own address, the caller's own confirmed flag and the allowlist,
  * and it answers "yes" only when the claim would really succeed. The client
  * never guesses, so this row is not a guess either:

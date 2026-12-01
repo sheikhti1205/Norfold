@@ -78,8 +78,8 @@ describe("/notifications", () => {
 
     expect(await screen.findByRole("heading", { name: "Welcome to Norfold" })).toBeTruthy();
     expect(window.location.pathname).toBe("/auth");
-    expect(sessionStorage.getItem("findback.authReturnTo")).toContain("/notifications");
-    expect(localStorage.getItem("findback.onboarding.version")).toBeNull();
+    expect(sessionStorage.getItem("norfold.authReturnTo")).toContain("/notifications");
+    expect(localStorage.getItem("norfold.onboarding.version")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Notifications" })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
   });

@@ -8,7 +8,7 @@ import * as sentryModule from "../services/monitoring/sentry";
 vi.mock("../services/monitoring/sentry", () => ({
   monitoringSelfTestEnabled: vi.fn(),
   sendMonitoringTestSignalAsync: vi.fn(),
-  MONITORING_TEST_SIGNAL_TAG_VALUE: "findback-monitoring-self-test",
+  MONITORING_TEST_SIGNAL_TAG_VALUE: "norfold-monitoring-self-test",
 }));
 
 const monitoringSelfTestEnabledMock = vi.mocked(sentryModule.monitoringSelfTestEnabled);
@@ -42,7 +42,7 @@ describe("MonitoringSelfTest", () => {
     expect(screen.getByRole("button", { name: /send monitoring test signal/i })).toBeTruthy();
     expect(screen.getByText(/tap to send a synthetic monitoring signal/i)).toBeTruthy();
     // The tag appears in the description - that's expected
-    expect(screen.getByText("findback-monitoring-self-test")).toBeTruthy();
+    expect(screen.getByText("norfold-monitoring-self-test")).toBeTruthy();
   });
 
   it("calls sendMonitoringTestSignalAsync on button tap and shows event ID on success", async () => {
@@ -68,7 +68,7 @@ describe("MonitoringSelfTest", () => {
     });
     // The tag appears twice (description + result), verify both exist
     await waitFor(() => {
-      const tagCodes = screen.getAllByText("findback-monitoring-self-test");
+      const tagCodes = screen.getAllByText("norfold-monitoring-self-test");
       expect(tagCodes.length).toBeGreaterThanOrEqual(2);
     });
     expect(sendMonitoringTestSignalAsyncMock).toHaveBeenCalledTimes(1);
@@ -88,7 +88,7 @@ describe("MonitoringSelfTest", () => {
 
     // The tag appears twice (description + error result)
     await waitFor(() => {
-      const tagCodes = screen.getAllByText("findback-monitoring-self-test");
+      const tagCodes = screen.getAllByText("norfold-monitoring-self-test");
       expect(tagCodes.length).toBeGreaterThanOrEqual(2);
     });
   });
@@ -107,7 +107,7 @@ describe("MonitoringSelfTest", () => {
 
     // The tag appears twice (description + error result)
     await waitFor(() => {
-      const tagCodes = screen.getAllByText("findback-monitoring-self-test");
+      const tagCodes = screen.getAllByText("norfold-monitoring-self-test");
       expect(tagCodes.length).toBeGreaterThanOrEqual(2);
     });
   });

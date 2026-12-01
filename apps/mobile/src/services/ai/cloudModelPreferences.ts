@@ -29,7 +29,7 @@ export const CLOUD_DEFAULT_ROUTE: CloudModel = { provider: DEFAULT_PROVIDER, mod
 export function sameCloudModel(a: CloudModel | null, b: CloudModel | null): boolean {
   return a !== null && b !== null && a.provider === b.provider && a.modelId === b.modelId;
 }
-function key(accountId: string) { return `findback.cloud.models.v1.${encodeURIComponent(accountId)}`; }
+function key(accountId: string) { return `norfold.cloud.models.v1.${encodeURIComponent(accountId)}`; }
 /**
  * A model id is a short, printable token: no whitespace and no control
  * characters, so a typed id can never smuggle a line break into a request.

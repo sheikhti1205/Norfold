@@ -24,7 +24,7 @@
  * database only: this is a platform stub, never hosted/JWT acceptance evidence.
  * Run on the migration chain applied by the job's earlier steps.
  *
- * Run: PGHOST=127.0.0.1 PGDATABASE=findback_sql_test PGUSER=postgres \
+ * Run: PGHOST=127.0.0.1 PGDATABASE=norfold_sql_test PGUSER=postgres \
  *      node supabase/tests/verify_20261130160000_web_wake_missing_preferences_opt_in.mjs
  */
 import { spawnSync } from "node:child_process";
@@ -113,7 +113,7 @@ function sqlText(value) {
 
 /** How many rows the reader returns for one synthetic wake. */
 function wakeCount(wakeId) {
-  return scalar(`select count(*) from public.findback_web_push_wakes(200)
+  return scalar(`select count(*) from public.norfold_web_push_wakes(200)
     where wake_id = ${sqlText(wakeId)};`);
 }
 
@@ -223,7 +223,7 @@ begin;
 set local role authenticated;
 do $w4do$ declare v_code text; begin
  begin
-  perform 1 from public.findback_web_push_wakes(50);
+  perform 1 from public.norfold_web_push_wakes(50);
   v_code := 'ALLOWED';
  exception when others then
   v_code := sqlstate;
@@ -233,7 +233,7 @@ end $w4do$;
 select current_setting('w4.auth_code');
 commit;
 `);
-check("5. authenticated cannot execute findback_web_push_wakes", denied, "42501");
+check("5. authenticated cannot execute norfold_web_push_wakes", denied, "42501");
 
 // ---------------------------------------------------------------------------
 // 6. The fix widened only the preferences gate.

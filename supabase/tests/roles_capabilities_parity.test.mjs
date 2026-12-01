@@ -10,7 +10,7 @@
  *
  * THIS GUARD ASSERTS SHAPE, NOT PROSE. A guard that only asks whether a word
  * appears in the file passes a migration that has been neutered: it stayed
- * green when `findback_can` was made to `return true` unconditionally, when
+ * green when `norfold_can` was made to `return true` unconditionally, when
  * the last-admin count was loosened, and when the admin-only refusal was
  * deleted. So the checks here read the EXECUTABLE text of each function and
  * assert that the check is there, that it comes before the first write, and
@@ -130,7 +130,7 @@ function quotedList(text) {
  * The condition a check is written with, as it appears in the source.
  *
  * A guard that only asks "is the phrase somewhere in the file" is blind to
- * the condition the phrase sits in: `if not findback_can('roles_manage')
+ * the condition the phrase sits in: `if not norfold_can('roles_manage')
  * and false then` still contains the phrase, and still refuses nobody. So
  * the checks below read the CONDITION, not the phrase.
  */
@@ -188,12 +188,12 @@ const EXPECTED_VOCABULARY = [...MODERATOR_CAPABILITIES, ...ADMIN_ONLY];
 
 /** The privileged RPCs and the capability each of them demands. */
 const PRIVILEGED_RPCS = {
-  findback_role_grant: "roles_manage",
-  findback_role_set_capabilities: "roles_manage",
-  findback_role_revoke: "roles_manage",
-  findback_role_assignments: "roles_manage",
-  findback_role_invitations: "roles_manage",
-  findback_audit_log: "audit_read",
+  norfold_role_grant: "roles_manage",
+  norfold_role_set_capabilities: "roles_manage",
+  norfold_role_revoke: "roles_manage",
+  norfold_role_assignments: "roles_manage",
+  norfold_role_invitations: "roles_manage",
+  norfold_audit_log: "audit_read",
 };
 
 describe("the roles migration is shaped for the hosted schema", () => {
@@ -280,7 +280,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
   });
 
   it("declares the predicates as definer, stable and revoked to anon (D35, A2.2)", () => {
-    for (const name of ["findback_has_role", "findback_can", "findback_my_role"]) {
+    for (const name of ["norfold_has_role", "norfold_can", "norfold_my_role"]) {
       const parts = functionParts(name);
       assert.ok(parts, `public.${name} is declared`);
       assert.match(parts.header, /language\s+plpgsql/i);
@@ -293,7 +293,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
         `public.${name} is revoked from anon`,
       );
     }
-    for (const name of ["findback_has_role", "findback_can"]) {
+    for (const name of ["norfold_has_role", "norfold_can"]) {
       assert.match(
         code,
         new RegExp(`grant execute on function public\\.${name}\\(text\\) to authenticated;`, "i"),
@@ -302,16 +302,16 @@ describe("the roles migration is shaped for the hosted schema", () => {
     }
     // A predicate never writes: a STABLE function that wrote would not see
     // its own write.
-    for (const name of ["findback_has_role", "findback_can", "findback_my_role"]) {
+    for (const name of ["norfold_has_role", "norfold_can", "norfold_my_role"]) {
       const body = functionBody(name);
       assert.equal(firstWrite(body), -1, `public.${name} writes nothing`);
-      assert.doesNotMatch(body, /findback_attach_pending_role/i, `public.${name} attaches nothing`);
+      assert.doesNotMatch(body, /norfold_attach_pending_role/i, `public.${name} attaches nothing`);
     }
   });
 
   it("makes the capability predicate refuse a revoked account (A2.3)", () => {
-    const body = functionBody("findback_can");
-    assert.ok(body, "public.findback_can is declared");
+    const body = functionBody("norfold_can");
+    assert.ok(body, "public.norfold_can is declared");
 
     // The ADMIN branch: an admin holds every capability, and that early
     // return is INSIDE an exists() — never an unconditional `return true`.
@@ -339,7 +339,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
   });
 
   it("reports only the capabilities of a live role (A2.3)", () => {
-    const body = functionBody("findback_my_role");
+    const body = functionBody("norfold_my_role");
     assert.match(
       body,
       /from\s+public\.user_role_capabilities\s+c\s+join\s+public\.user_roles\s+r/i,
@@ -354,7 +354,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
       assert.ok(parts, `public.${name} is declared`);
       const body = parts.body;
 
-      const checkAt = body.search(new RegExp(`findback_can\\('${capability}'\\)`, "i"));
+      const checkAt = body.search(new RegExp(`norfold_can\\('${capability}'\\)`, "i"));
       assert.ok(checkAt >= 0, `public.${name} demands the ${capability} capability`);
 
       const writeAt = firstWrite(body);
@@ -384,15 +384,15 @@ describe("the roles migration is shaped for the hosted schema", () => {
   });
 
   it("makes the capability check a REAL condition, not a phrase (A2.6)", () => {
-    // `if not findback_can('roles_manage') and false then` contains the
+    // `if not norfold_can('roles_manage') and false then` contains the
     // phrase and refuses nobody. The check must be the WHOLE condition.
     for (const [name, capability] of Object.entries(PRIVILEGED_RPCS)) {
       const body = functionBody(name);
-      const condition = conditionOf(body, new RegExp(`findback_can\\('${capability}'\\)`, "i"));
+      const condition = conditionOf(body, new RegExp(`norfold_can\\('${capability}'\\)`, "i"));
       assert.ok(condition, `public.${name} has a condition around its capability check`);
       assert.match(
         condition,
-        new RegExp(`^\\s*if\\s+not\\s+public\\.findback_can\\('${capability}'\\)\\s+then$`, "i"),
+        new RegExp(`^\\s*if\\s+not\\s+public\\.norfold_can\\('${capability}'\\)\\s+then$`, "i"),
         `public.${name} refuses on the capability check alone (got: ${condition.trim()})`,
       );
     }
@@ -413,14 +413,14 @@ describe("the roles migration is shaped for the hosted schema", () => {
     // waits; without a check AFTER the lock it would act on permission it no
     // longer holds. The re-check must exist, be the same real condition, and
     // still come before anything is written.
-    for (const name of ["findback_role_grant", "findback_role_set_capabilities", "findback_role_revoke"]) {
+    for (const name of ["norfold_role_grant", "norfold_role_set_capabilities", "norfold_role_revoke"]) {
       const body = functionBody(name);
       assert.ok(body, `public.${name} is declared`);
       const lockAt = body.search(/pg_advisory_xact_lock\(\s*20261022143000\s*\)/i);
       assert.ok(lockAt >= 0, `public.${name} takes the role lock`);
 
       const after = body.slice(lockAt);
-      const rechecks = [...after.matchAll(/if\s+not\s+public\.findback_can\('roles_manage'\)\s+then/gi)];
+      const rechecks = [...after.matchAll(/if\s+not\s+public\.norfold_can\('roles_manage'\)\s+then/gi)];
       assert.equal(
         rechecks.length,
         1,
@@ -465,7 +465,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
     // The attach is inside that condition: the `perform` comes after the `if`
     // and before its `end if`.
     const guardAt = seed.search(/if\s+v_user_id\s+is\s+not\s+null\s+and\s+v_email_verified\s*=\s*1\s+then/i);
-    const attachAt = seed.search(/findback_attach_pending_role\(/i);
+    const attachAt = seed.search(/norfold_attach_pending_role\(/i);
     const endIfAt = seed.indexOf("end if", guardAt);
     assert.ok(attachAt > guardAt && attachAt < endIfAt,
       "the seed attaches only inside the verified branch");
@@ -475,8 +475,8 @@ describe("the roles migration is shaped for the hosted schema", () => {
     // previous_state is the only record of what the person held before the
     // change. A literal `null` / `'role', null` answers a question nobody can
     // answer later, so each mutation must snapshot the real before-state.
-    const grant = functionBody("findback_role_grant");
-    assert.ok(grant, "public.findback_role_grant is declared");
+    const grant = functionBody("norfold_role_grant");
+    assert.ok(grant, "public.norfold_role_grant is declared");
     assert.match(grant, /select\s+r\.role\s+into\s+v_previous_role/i,
       "the grant reads the role it replaces");
     assert.match(grant, /into\s+v_previous_capabilities/i,
@@ -492,8 +492,8 @@ describe("the roles migration is shaped for the hosted schema", () => {
       "ROLE_GRANTED does not keep the empty placeholder as its previous state",
     );
 
-    const setCaps = functionBody("findback_role_set_capabilities");
-    assert.ok(setCaps, "public.findback_role_set_capabilities is declared");
+    const setCaps = functionBody("norfold_role_set_capabilities");
+    assert.ok(setCaps, "public.norfold_role_set_capabilities is declared");
     assert.match(setCaps, /into\s+v_invitation_role\s*,\s*v_invitation_capabilities/i,
       "the capability edit reads the invitation set it replaces");
     const inviteAudit = setCaps.slice(setCaps.search(/'INVITATION_CAPABILITIES_CHANGED'/i));
@@ -510,8 +510,8 @@ describe("the roles migration is shaped for the hosted schema", () => {
     // A claim by an account that already holds MODERATOR must not leave both
     // rows behind, and the audit row must say what was there — the same rule
     // the grant follows.
-    const claim = functionBody("findback_bootstrap_admin");
-    assert.ok(claim, "public.findback_bootstrap_admin is declared");
+    const claim = functionBody("norfold_bootstrap_admin");
+    assert.ok(claim, "public.norfold_bootstrap_admin is declared");
 
     const deleteRoleAt = claim.search(/delete\s+from\s+public\.user_roles\s+r\s+where\s+r\.user_id\s*=\s*v_uid\s+and\s+r\.role\s*<>\s*'ADMIN'/i);
     assert.ok(deleteRoleAt >= 0, "the claim deletes a non-ADMIN role row for the caller");
@@ -538,10 +538,10 @@ describe("the roles migration is shaped for the hosted schema", () => {
 
   it("takes the SAME advisory lock in every mutation that can change the admin set (A2.3)", () => {    const keys = {};
     for (const name of [
-      "findback_bootstrap_admin",
-      "findback_role_grant",
-      "findback_role_revoke",
-      "findback_attach_pending_role",
+      "norfold_bootstrap_admin",
+      "norfold_role_grant",
+      "norfold_role_revoke",
+      "norfold_attach_pending_role",
     ]) {
       const body = functionBody(name);
       const match = body.match(/pg_advisory_xact_lock\(\s*(\d+)\s*\)/i);
@@ -557,7 +557,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
   });
 
   it("really demotes when a grant replaces a role set (A2.3)", () => {
-    const grant = functionBody("findback_role_grant");
+    const grant = functionBody("norfold_role_grant");
     assert.match(
       grant,
       /delete\s+from\s+public\.user_roles\s+r\s+where\s+r\.user_id\s*=\s*v_user_id\s+and\s+r\.role\s*<>\s*p_role/i,
@@ -571,7 +571,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
   });
 
   it("replaces the role set when an invitation is consumed (A2.3)", () => {
-    const attach = functionBody("findback_attach_pending_role");
+    const attach = functionBody("norfold_attach_pending_role");
     assert.match(
       attach,
       /delete\s+from\s+public\.user_roles\s+r\s+where\s+r\.user_id\s*=\s*p_user_id\s+and\s+r\.role\s*<>\s*v_inv_role/i,
@@ -585,7 +585,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
     // into the eight-field `public.role_invitations` row type would put the
     // text[] capability column into the row's text role column and raise
     // "cannot cast type text[] to text" on every single call.
-    const attach = functionBody("findback_attach_pending_role");
+    const attach = functionBody("norfold_attach_pending_role");
     assert.doesNotMatch(
       attach,
       /into\s+v_inv\b/i,
@@ -615,7 +615,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
   });
 
   it("refuses a NULL capability element everywhere one is accepted (A2.1)", () => {
-    for (const name of ["findback_role_grant", "findback_role_set_capabilities"]) {
+    for (const name of ["norfold_role_grant", "norfold_role_set_capabilities"]) {
       const body = functionBody(name);
       assert.match(
         body,
@@ -626,7 +626,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
   });
 
   it("refuses an ADMIN account's capability set instead of editing something else (A2.3)", () => {
-    const body = functionBody("findback_role_set_capabilities");
+    const body = functionBody("norfold_role_set_capabilities");
     assert.match(
       body,
       /if\s+v_account_role\s*=\s*'ADMIN'\s+then\s+raise\s+exception/i,
@@ -649,12 +649,12 @@ describe("the roles migration is shaped for the hosted schema", () => {
 
   it("pins invitation/revoke ordering, exact identity lookup and the audit actor", () => {
     const compact = (name) => functionBody(name).replace(/\s+/g, " ").trim();
-    const attach = compact("findback_attach_pending_role");
+    const attach = compact("norfold_attach_pending_role");
     assert.match(attach, /limit 1 for update; if not found then return; end if;/);
     assert.ok(attach.indexOf("pg_advisory_xact_lock(") < attach.indexOf("select r.id, r.role"), "advisory lock precedes the invitation row lock");
     assert.match(attach, /delete from public\.user_role_capabilities c where c\.user_id = p_user_id;/);
-    assert.match(attach, /and \(v_inv_role = 'ADMIN' or v_capability <> all \(public\.findback_admin_capabilities\(\)\)\)/);
-    const revoke = compact("findback_role_revoke");
+    assert.match(attach, /and \(v_inv_role = 'ADMIN' or v_capability <> all \(public\.norfold_admin_capabilities\(\)\)\)/);
+    const revoke = compact("norfold_role_revoke");
     const lockAt = revoke.indexOf("pg_advisory_xact_lock(");
     const countAt = revoke.indexOf("select count(*) into v_admin_count");
     const deleteAt = revoke.indexOf("delete from public.user_roles r");
@@ -662,36 +662,36 @@ describe("the roles migration is shaped for the hosted schema", () => {
     assert.ok(lockAt >= 0 && countAt > lockAt && deleteAt > countAt && diagnosticsAt > deleteAt);
     assert.match(revoke, /select count\(\*\) into v_admin_count from public\.user_roles r where r\.role = 'ADMIN';/);
     assert.match(revoke, /else v_role_count := 0; end if;/);
-    const grant = compact("findback_role_grant");
+    const grant = compact("norfold_role_grant");
     assert.match(grant, /select u\.id into v_user_id from public\.users u where lower\(btrim\(u\.email\)\) = v_email limit 1;/);
-    assert.match(compact("findback_write_audit"), /values \( gen_random_uuid\(\)::text, auth\.uid\(\)::text, p_action,/);
+    assert.match(compact("norfold_write_audit"), /values \( gen_random_uuid\(\)::text, auth\.uid\(\)::text, p_action,/);
   });
 
   it("keeps the invitation attach helper unreachable by every client role", () => {
-    assert.match(code, /revoke all on function public\.findback_attach_pending_role\(text, text\) from public, anon, authenticated;/i);
-    assert.doesNotMatch(code, /grant\s+execute\s+on\s+function\s+public\.findback_attach_pending_role\([^)]*\)\s+to\s+(?:public|anon|authenticated)/i);
+    assert.match(code, /revoke all on function public\.norfold_attach_pending_role\(text, text\) from public, anon, authenticated;/i);
+    assert.doesNotMatch(code, /grant\s+execute\s+on\s+function\s+public\.norfold_attach_pending_role\([^)]*\)\s+to\s+(?:public|anon|authenticated)/i);
   });
 
   it("reports an ADMIN in the team list with the whole vocabulary (A2.2)", () => {
-    const body = functionBody("findback_role_assignments");
+    const body = functionBody("norfold_role_assignments");
     assert.match(
       body,
-      /when\s+r\.role\s*=\s*'ADMIN'\s+then\s+public\.findback_capability_vocabulary\(\)/i,
+      /when\s+r\.role\s*=\s*'ADMIN'\s+then\s+public\.norfold_capability_vocabulary\(\)/i,
       "the team list gives an admin the full vocabulary",
     );
   });
 
   it("gives the admin the whole vocabulary only when the caller IS an admin (A2.2)", () => {
-    const body = functionBody("findback_my_role");
+    const body = functionBody("norfold_my_role");
     assert.match(
       body,
-      /if\s+v_role\s*=\s*'ADMIN'\s+then[\s\S]{0,200}v_caps\s*:=\s*public\.findback_capability_vocabulary\(\);[\s\S]{0,40}end\s+if;/i,
+      /if\s+v_role\s*=\s*'ADMIN'\s+then[\s\S]{0,200}v_caps\s*:=\s*public\.norfold_capability_vocabulary\(\);[\s\S]{0,40}end\s+if;/i,
       "the full vocabulary is handed out inside the admin branch",
     );
   });
 
   it("demands a confirmed address with a REAL condition (A2.4)", () => {
-    const claim = functionBody("findback_bootstrap_admin");
+    const claim = functionBody("norfold_bootstrap_admin");
     const condition = conditionOf(claim, /coalesce\(\s*v_verified/i);
     assert.ok(condition, "the claim has a condition around the confirmed-address check");
     assert.match(
@@ -702,7 +702,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
   });
 
   it("refuses a revoke that removed nothing, on a REAL condition (A2.3)", () => {
-    const revoke = functionBody("findback_role_revoke");
+    const revoke = functionBody("norfold_role_revoke");
     const condition = conditionOf(revoke, /No role assignment or pending invitation/i);
     assert.ok(condition, "the revoke has a condition around its nothing-there refusal");
     assert.match(
@@ -753,7 +753,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
   it("attaches the seeded moderator when that account already exists (A2.4)", () => {
     assert.match(
       code,
-      /do\s+\$\$[\s\S]*?findback_attach_pending_role\([\s\S]*?\$\$;/i,
+      /do\s+\$\$[\s\S]*?norfold_attach_pending_role\([\s\S]*?\$\$;/i,
       "the seed attaches the seeded invitation to an existing account",
     );
   });
@@ -761,12 +761,12 @@ describe("the roles migration is shaped for the hosted schema", () => {
   it("never lets a moderator hold an admin-only capability (A2.1)", () => {
     // The refusal must exist in BOTH places that store a capability set, and
     // it must come before anything is written.
-    for (const name of ["findback_role_grant", "findback_role_set_capabilities"]) {
+    for (const name of ["norfold_role_grant", "norfold_role_set_capabilities"]) {
       const body = functionBody(name);
       assert.ok(body, `public.${name} is declared`);
       assert.match(
         body,
-        /findback_admin_capabilities\(\)/i,
+        /norfold_admin_capabilities\(\)/i,
         `public.${name} consults the admin-only set`,
       );
       const refusalAt = body.search(
@@ -783,16 +783,16 @@ describe("the roles migration is shaped for the hosted schema", () => {
 
   it("writes one audit row for every mutation (D37)", () => {
     const expected = {
-      findback_role_grant: ["ROLE_GRANTED", "ROLE_INVITED"],
-      findback_role_set_capabilities: ["CAPABILITIES_CHANGED", "INVITATION_CAPABILITIES_CHANGED"],
-      findback_role_revoke: ["ROLE_REVOKED"],
-      findback_bootstrap_admin: ["BOOTSTRAP_ADMIN"],
-      findback_attach_pending_role: ["INVITATION_ACCEPTED"],
+      norfold_role_grant: ["ROLE_GRANTED", "ROLE_INVITED"],
+      norfold_role_set_capabilities: ["CAPABILITIES_CHANGED", "INVITATION_CAPABILITIES_CHANGED"],
+      norfold_role_revoke: ["ROLE_REVOKED"],
+      norfold_bootstrap_admin: ["BOOTSTRAP_ADMIN"],
+      norfold_attach_pending_role: ["INVITATION_ACCEPTED"],
     };
     for (const [name, actions] of Object.entries(expected)) {
       const body = functionBody(name);
       assert.ok(body, `public.${name} is declared`);
-      assert.match(body, /perform\s+public\.findback_write_audit\(/i, `public.${name} writes an audit row`);
+      assert.match(body, /perform\s+public\.norfold_write_audit\(/i, `public.${name} writes an audit row`);
       for (const action of actions) {
         assert.match(
           body,
@@ -804,15 +804,15 @@ describe("the roles migration is shaped for the hosted schema", () => {
     // The audit writer itself is unreachable by any client role.
     assert.match(
       code,
-      /revoke all on function public\.findback_write_audit\([^)]*\) from public, anon, authenticated;/i,
+      /revoke all on function public\.norfold_write_audit\([^)]*\) from public, anon, authenticated;/i,
       "the audit writer is revoked from every client role",
     );
   });
 
   it("names the SAME capability list everywhere it is written down (A2.1)", () => {
     // 1. the vocabulary function
-    const vocabulary = functionBody("findback_capability_vocabulary");
-    assert.ok(vocabulary, "public.findback_capability_vocabulary is declared");
+    const vocabulary = functionBody("norfold_capability_vocabulary");
+    assert.ok(vocabulary, "public.norfold_capability_vocabulary is declared");
     const vocabularyList = quotedList(vocabulary);
     assert.deepEqual(
       vocabularyList,
@@ -864,7 +864,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
   });
 
   it("guards the last admin, exactly (A2.3)", () => {
-    const revoke = functionBody("findback_role_revoke");
+    const revoke = functionBody("norfold_role_revoke");
     assert.match(revoke, /v_admin_count\s*<=\s*1/i, "the revoke refuses the last admin");
     assert.match(revoke, /The last admin cannot be revoked/i);
     assert.match(revoke, /42501/i, "the last-admin refusal is a 42501");
@@ -872,14 +872,14 @@ describe("the roles migration is shaped for the hosted schema", () => {
     assert.match(revoke, /pg_advisory_xact_lock/i, "the revoke is serialized");
 
     // A demotion is the same danger: the last admin may not be demoted.
-    const grant = functionBody("findback_role_grant");
+    const grant = functionBody("norfold_role_grant");
     assert.match(grant, /v_admin_count\s*<=\s*1/i, "the grant refuses to demote the last admin");
     assert.match(grant, /The last admin cannot be demoted/i);
     assert.match(grant, /pg_advisory_xact_lock/i, "the grant is serialized");
   });
 
   it("takes the capability rows away with the role (A2.3)", () => {
-    const revoke = functionBody("findback_role_revoke");
+    const revoke = functionBody("norfold_role_revoke");
     assert.match(
       revoke,
       /delete\s+from\s+public\.user_role_capabilities/i,
@@ -888,7 +888,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
   });
 
   it("refuses a revoke of an address that has nothing (M7)", () => {
-    const revoke = functionBody("findback_role_revoke");
+    const revoke = functionBody("norfold_role_revoke");
     assert.match(
       revoke,
       /raise\s+exception\s+'No role assignment or pending invitation for that address'\s+using\s+errcode\s*=\s*'22023'/i,
@@ -897,11 +897,11 @@ describe("the roles migration is shaped for the hosted schema", () => {
   });
 
   it("claims the admin once, atomically, and only from the allowlist", () => {
-    const claim = functionBody("findback_bootstrap_admin");
+    const claim = functionBody("norfold_bootstrap_admin");
     assert.match(claim, /pg_advisory_xact_lock/i, "the claim is serialized");
     assert.match(claim, /bootstrap_admins/i, "the claim consults the allowlist");
     assert.match(claim, /An admin already exists/i, "the claim is refused once an admin exists");
-    assert.match(claim, /findback_write_audit/i, "the claim is audited");
+    assert.match(claim, /norfold_write_audit/i, "the claim is audited");
     assert.match(claim, /not authenticated/i, "an anonymous caller is refused");
     // Only a confirmed address may claim it.
     assert.match(
@@ -938,8 +938,8 @@ describe("the roles migration is shaped for the hosted schema", () => {
     );
 
     // The attachment helper itself is the only writer of the invitation.
-    const attach = functionBody("findback_attach_pending_role");
-    assert.match(attach, /findback_write_audit/i, "the attachment is audited");
+    const attach = functionBody("norfold_attach_pending_role");
+    assert.match(attach, /norfold_write_audit/i, "the attachment is audited");
     assert.match(
       attach,
       /if\s+not\s+exists\s*\(\s*select\s+1\s+from\s+public\.users/i,
@@ -962,7 +962,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
       /old\.email_confirmed_at\s+is\s+null\s+and\s+new\.email_confirmed_at\s+is\s+not\s+null/i,
       "the confirmation trigger fires only when the address becomes confirmed",
     );
-    assert.match(confirmed, /findback_attach_pending_role/i, "the confirmation path attaches");
+    assert.match(confirmed, /norfold_attach_pending_role/i, "the confirmation path attaches");
 
     // 2. the already-confirmed insert path (a social sign-in)
     const created = functionBody("handle_role_invitation_on_auth_user_created");
@@ -972,7 +972,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
       /if\s+new\.email_confirmed_at\s+is\s+not\s+null/i,
       "the insert trigger attaches only for an already-confirmed account",
     );
-    assert.match(created, /findback_attach_pending_role/i, "the insert path attaches");
+    assert.match(created, /norfold_attach_pending_role/i, "the insert path attaches");
 
     // 3. the verified profile path
     const profile = functionBody("handle_role_invitation_on_profile_created");
@@ -982,7 +982,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
       /if\s+new\.email_verified\s*=\s*1/i,
       "the profile trigger attaches only for a verified profile row",
     );
-    assert.match(profile, /findback_attach_pending_role/i, "the profile path attaches");
+    assert.match(profile, /norfold_attach_pending_role/i, "the profile path attaches");
 
     // The triggers exist on the right tables.
     assert.match(
@@ -1025,7 +1025,7 @@ describe("the roles migration is shaped for the hosted schema", () => {
   });
 
   it("carries a behavioural verifier that can actually be run", () => {
-    assert.match(verify, /findback_has_role|findback_can/i);
+    assert.match(verify, /norfold_has_role|norfold_can/i);
     assert.match(verify, /42501/i, "the verifier asserts the refusal code");
     assert.match(verify, /rollback/i, "the verifier rolls its scratch rows back");
     // A refusal inside a transaction ABORTS it, so a verifier that calls a

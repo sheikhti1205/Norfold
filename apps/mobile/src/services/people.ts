@@ -22,7 +22,7 @@ export async function searchPeople(query: string, options: { cursor?: PeopleSear
   if (!normalized) return { items: [], nextCursor: null };
   const cursor = cursorFor(options.cursor ?? null, normalized);
   const limit = Math.max(1, Math.min(30, Number.isFinite(options.limit) ? Math.floor(options.limit!) : 20));
-  const request = getSupabase().rpc("findback_search_people", { p_query: normalized, p_cursor: cursor, p_limit: limit });
+  const request = getSupabase().rpc("norfold_search_people", { p_query: normalized, p_cursor: cursor, p_limit: limit });
   const { data, error } = await (options.signal ? request.abortSignal(options.signal) : request);
   options.signal?.throwIfAborted();
   if (error) throw new Error("People search unavailable");

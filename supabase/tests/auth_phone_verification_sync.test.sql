@@ -11,12 +11,12 @@ declare
   v_phone text;
   v_email_badge integer;
 begin
-  assert public.findback_normalize_bd_phone('01812345678') = '+8801812345678';
-  assert public.findback_normalize_bd_phone('8801812345678') = '+8801812345678';
-  assert public.findback_normalize_bd_phone('+88018-1234 5678') = '+8801812345678';
-  assert public.findback_normalize_bd_phone('01212345678') is null;
-  assert public.findback_normalize_bd_phone('') is null;
-  assert public.findback_normalize_bd_phone(null) is null;
+  assert public.norfold_normalize_bd_phone('01812345678') = '+8801812345678';
+  assert public.norfold_normalize_bd_phone('8801812345678') = '+8801812345678';
+  assert public.norfold_normalize_bd_phone('+88018-1234 5678') = '+8801812345678';
+  assert public.norfold_normalize_bd_phone('01212345678') is null;
+  assert public.norfold_normalize_bd_phone('') is null;
+  assert public.norfold_normalize_bd_phone(null) is null;
 
   insert into auth.users (id, email, raw_user_meta_data) values
     (v_a, v_a::text || '@example.invalid', jsonb_build_object('username', 'pa_' || left(v_a::text, 8), 'phone', '01812345678', 'phoneVerified', true)),
@@ -55,7 +55,7 @@ begin
   assert not has_column_privilege('authenticated', 'public.users', 'phone_verified', 'UPDATE');
   assert not has_column_privilege('authenticated', 'public.users', 'phone', 'SELECT');
   assert not has_function_privilege('authenticated', 'public.handle_auth_user_updated()', 'EXECUTE');
-  assert not has_function_privilege('anon', 'public.findback_normalize_bd_phone(text)', 'EXECUTE');
+  assert not has_function_privilege('anon', 'public.norfold_normalize_bd_phone(text)', 'EXECUTE');
 end;
 $$;
 

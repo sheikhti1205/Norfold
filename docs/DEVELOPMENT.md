@@ -36,7 +36,7 @@ npm run dev:mobile   # client dev server (web shell)
 The Android app is the same web build wrapped by Capacitor. `npm run apk --
 --variant signeddev` (or `--variant release`) is the device-bound build; it requires
 the canonical signing environment and fails closed after packaging when the APK is
-not signed by the findback-release certificate. Plain `npm run apk` is the debug
+not signed by the norfold-release certificate. Plain `npm run apk` is the debug
 variant: it installs, but it is **not** the certificate registered with Google
 OAuth or the deployed App Links association, so it is never device-acceptance
 evidence.

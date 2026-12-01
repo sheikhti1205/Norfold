@@ -41,7 +41,7 @@ type TelegramClient = SupabaseClient;
 function telegramAdmin(client: TelegramClient): TelegramAdmin {
   return {
     async consume(token, telegramId, username) {
-      const { data, error } = await client.rpc("findback_telegram_consume", {
+      const { data, error } = await client.rpc("norfold_telegram_consume", {
         p_token: token,
         p_telegram_id: telegramId,
         p_telegram_username: username,
@@ -49,7 +49,7 @@ function telegramAdmin(client: TelegramClient): TelegramAdmin {
       return !error && data?.linked === true;
     },
     async setPhone(telegramId, phone) {
-      const { data, error } = await client.rpc("findback_telegram_set_phone", {
+      const { data, error } = await client.rpc("norfold_telegram_set_phone", {
         p_telegram_id: telegramId,
         p_phone: phone,
       });
@@ -69,7 +69,7 @@ function telegramAdmin(client: TelegramClient): TelegramAdmin {
       return { status: "error" };
     },
     async unlink(telegramId) {
-      const { data, error } = await client.rpc("findback_telegram_unlink_by_telegram", {
+      const { data, error } = await client.rpc("norfold_telegram_unlink_by_telegram", {
         p_telegram_id: telegramId,
       });
       return !error && data?.unlinked === true;

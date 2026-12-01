@@ -15,7 +15,7 @@ import {
 // not key material).
 const COMMIT = "c7724e541efdb6e60f4fcd199c311da53a09c04b";
 const SHORT = "c7724e541efd";
-const RELEASE = `findback-mobile@0.15.0-beta.1+${SHORT}`;
+const RELEASE = `norfold-mobile@0.15.0-beta.1+${SHORT}`;
 const BUILT_AT = "2026-11-10T09:30:00.000Z";
 
 function withTempDir(fn) {
@@ -48,7 +48,7 @@ test("the short commit is the 12-char prefix, lowercased", () => {
   assert.equal(document.commit, COMMIT);
   assert.equal(document.shortCommit, SHORT);
   // A release whose sha is uppercase still describes the same commit.
-  const upperShaRelease = "findback-mobile@0.15.0-beta.1+C7724E541EFD";
+  const upperShaRelease = "norfold-mobile@0.15.0-beta.1+C7724E541EFD";
   assert.equal(
     buildWebVersion({ commit: COMMIT, release: upperShaRelease, builtAt: BUILT_AT }).release,
     upperShaRelease,
@@ -71,9 +71,9 @@ test("a release that does not describe the commit is rejected", () => {
     /does not describe commit/,
   );
   assert.throws(() => buildWebVersion({ commit: COMMIT, release: "" }), /release is empty/);
-  assert.throws(() => buildWebVersion({ commit: COMMIT, release: "findback-mobile@0.15.0-beta.1" }), /12-char sha/);
+  assert.throws(() => buildWebVersion({ commit: COMMIT, release: "norfold-mobile@0.15.0-beta.1" }), /12-char sha/);
   assert.throws(() => buildWebVersion({ commit: COMMIT, release: `0.15.0-beta.1+${SHORT}` }), /12-char sha/);
-  assert.throws(() => buildWebVersion({ commit: COMMIT, release: `findback-mobile@0.15.0-beta.1+${SHORT}0` }), /12-char sha/);
+  assert.throws(() => buildWebVersion({ commit: COMMIT, release: `norfold-mobile@0.15.0-beta.1+${SHORT}0` }), /12-char sha/);
 });
 
 test("the dist tag and build time are validated", () => {
@@ -105,7 +105,7 @@ test("verification fails closed on a wrong release, a missing file or bad JSON",
   writeFileSync(corrupt, "{ not json");
 
   assert.throws(
-    () => verifyWebVersionFile({ file: out, release: `findback-mobile@0.15.0-beta.1+000000000000` }),
+    () => verifyWebVersionFile({ file: out, release: `norfold-mobile@0.15.0-beta.1+000000000000` }),
     /does not equal computed SENTRY_RELEASE/,
   );
   assert.throws(() => verifyWebVersionFile({ file: missing, release: RELEASE }), /manifest missing/);

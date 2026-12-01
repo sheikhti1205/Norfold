@@ -10,10 +10,10 @@
  *
  * Purge order (each step scoped to the JWT uid):
  *   1. every owned storage namespace (OWNED_STORAGE_NAMESPACES: legacy
- *      legacy report photos under `findback-images/<uid>/`, avatars under
- *      `findback-images/avatars/<uid>/`, comment attachments under
- *      `findback-comment-media/<uid>/`, current report photos under
- *      `findback-report-media/<uid>/`) — offset-0-until-empty sweep with
+ *      legacy report photos under `norfold-images/<uid>/`, avatars under
+ *      `norfold-images/avatars/<uid>/`, comment attachments under
+ *      `norfold-comment-media/<uid>/`, current report photos under
+ *      `norfold-report-media/<uid>/`) — offset-0-until-empty sweep with
  *      a no-progress stall guard;
  *   2. `public.users` row — every user-owned table references it
  *      `on delete cascade` (item_posts, comments, reactions, ratings,
@@ -67,9 +67,9 @@ export interface StorageAdmin {
  *   1. Any change that writes user-owned bytes to Storage under a NEW
  *      (bucket, first-prefix-segment) combination MUST append an entry here
  *      in the SAME change — reviewer must reject the change otherwise.
- *      Known-writer inventory: report photos -> ("findback-images", `<uid>/`),
- *      avatars -> ("findback-images", `avatars/<uid>/`), comment media ->
- *      ("findback-comment-media", `<uid>/`).
+ *      Known-writer inventory: report photos -> ("norfold-images", `<uid>/`),
+ *      avatars -> ("norfold-images", `avatars/<uid>/`), comment media ->
+ *      ("norfold-comment-media", `<uid>/`).
  *   2. Every prefixFor(uid) MUST embed the uid and MUST end with "/"; a
  *      prefix that is empty, "/", or uid-free would sweep (or miss) another
  *      account's objects and is rejected by test.
@@ -82,17 +82,17 @@ export const OWNED_STORAGE_NAMESPACES: readonly {
   bucket: string;
   prefixFor(uid: string): string;
 }[] = [
-  { bucket: "findback-images", prefixFor: (uid: string) => `${uid}/` },
-  { bucket: "findback-images", prefixFor: (uid: string) => `avatars/${uid}/` },
-  { bucket: "findback-comment-media", prefixFor: (uid: string) => `${uid}/` },
+  { bucket: "norfold-images", prefixFor: (uid: string) => `${uid}/` },
+  { bucket: "norfold-images", prefixFor: (uid: string) => `avatars/${uid}/` },
+  { bucket: "norfold-comment-media", prefixFor: (uid: string) => `${uid}/` },
   // P11: report photos moved to a private bucket that Storage signs only while
   // the caller can read the owning report. Deletion still sweeps the namespace
   // directly, and the queued report-media sweep covers any object this misses.
-  { bucket: "findback-report-media", prefixFor: (uid: string) => `${uid}/` },
+  { bucket: "norfold-report-media", prefixFor: (uid: string) => `${uid}/` },
   // 20261112170000: private documents/video/audio per conversation. The object
   // key is `files/<sender uid>/<conversation id>/<uuid>-<name>`, so the account
   // sweep uses the uid segment, not the bucket root.
-  { bucket: "findback-chat-files", prefixFor: (uid: string) => `files/${uid}/` },
+  { bucket: "norfold-chat-files", prefixFor: (uid: string) => `files/${uid}/` },
 ];
 
 export interface TableAdmin {
@@ -142,7 +142,7 @@ function validateAdmission(data: unknown, uid: string): DeletionAdmission {
 
 /**
  * The refusal the database guard raises, byte-for-byte. The database owns the
- * rule (public.findback_is_last_admin); this copy is the sentence the
+ * rule (public.norfold_is_last_admin); this copy is the sentence the
  * function hands back, and the static guard
  * (supabase/tests/last_admin_deletion_guard_parity.test.mjs) asserts the two
  * copies are identical so they cannot drift apart.
@@ -324,7 +324,7 @@ function jsonResponse(response: DeleteResponse): Response {
 export function deletionClients(client: SupabaseClient): DeletionClients {
   return {
     beginDeletion: async (uid) => {
-      const { data, error } = await client.rpc("findback_begin_account_deletion", { p_user_id: uid });
+      const { data, error } = await client.rpc("norfold_begin_account_deletion", { p_user_id: uid });
       if (error?.code === "42501" && error.details === "LAST_ADMIN_DELETION_BLOCKED" && error.message === LAST_ADMIN_DELETION_REFUSAL) {
         return { status: "blocked", user_id: uid, code: "LAST_ADMIN_DELETION_BLOCKED" };
       }

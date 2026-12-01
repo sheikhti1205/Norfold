@@ -35,7 +35,7 @@ describe("notifications migration sanity", () => {
 
   it("notifies on reaction insert and skips self-notify", () => {
     const text = sql();
-    expect(text).toMatch(/create trigger trg_findback_notify_reaction/i);
+    expect(text).toMatch(/create trigger trg_norfold_notify_reaction/i);
     expect(text).toMatch(/after insert on public\.reactions/i);
     expect(text).toMatch(/security definer/i);
     expect(text).toMatch(/v_owner = new\.user_id/);
@@ -51,8 +51,8 @@ describe("notifications migration sanity", () => {
 
   it("notifies the post owner on status change with a null-actor STATUS row", () => {
     const text = sql();
-    expect(text).toMatch(/function public\.findback_notify_status/);
-    expect(text).toMatch(/create trigger trg_findback_notify_status/i);
+    expect(text).toMatch(/function public\.norfold_notify_status/);
+    expect(text).toMatch(/create trigger trg_norfold_notify_status/i);
     expect(text).toMatch(/after update of status on public\.item_posts/i);
     expect(text).toMatch(/'MATCHED', 'RECOVERED', 'CLOSED'/);
     expect(text).toMatch(/Your report status changed to /);
@@ -64,7 +64,7 @@ describe("notifications migration sanity", () => {
 
   it("notifies the post owner on comment insert and fans out @mentions", () => {
     const text = sql();
-    expect(text).toMatch(/create trigger trg_findback_notify_comment/i);
+    expect(text).toMatch(/create trigger trg_norfold_notify_comment/i);
     expect(text).toMatch(/after insert on public\.comments/i);
     expect(text).toMatch(/'COMMENT'/);
     expect(text).toMatch(/'MENTION'/);
@@ -75,9 +75,9 @@ describe("notifications migration sanity", () => {
   it("exposes the three client RPCs to authenticated only", () => {
     const text = sql();
     for (const rpc of [
-      "findback_list_notifications_client",
-      "findback_notification_count_client",
-      "findback_mark_notifications_read_client",
+      "norfold_list_notifications_client",
+      "norfold_notification_count_client",
+      "norfold_mark_notifications_read_client",
     ]) {
       expect(text, `${rpc} defined`).toMatch(new RegExp(`function public\\.${rpc}`));
       expect(text, `${rpc} granted to authenticated`).toMatch(

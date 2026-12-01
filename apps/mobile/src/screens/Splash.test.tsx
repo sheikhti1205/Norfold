@@ -76,7 +76,7 @@ describe("Splash", () => {
     expect(location()).toBe("/");
     cleanup();
     sessionStorage.setItem(
-      "findback.pendingReportLink",
+      "norfold.pendingReportLink",
       JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }),
     );
     renderSplash();
@@ -105,11 +105,11 @@ describe("Splash", () => {
     authState.booting = false;
     authState.bootError = null;
     sessionStorage.setItem(
-      "findback.pendingReportLink",
+      "norfold.pendingReportLink",
       JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }),
     );
     renderSplash();
     expect(location()).toBe("/auth");
-    expect(sessionStorage.getItem("findback.pendingReportLink")).toContain(postId);
+    expect(sessionStorage.getItem("norfold.pendingReportLink")).toContain(postId);
   });
 });

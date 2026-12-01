@@ -19,20 +19,20 @@ insert into public.chat_message_audience(message_id,user_id) values
 -- never enter the report's immutable source set.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9846-000000000002',true);
-select set_config('test.media046.late_report',public.findback_submit_message_report(
+select set_config('test.media046.late_report',public.norfold_submit_message_report(
  '00000000-0000-4000-9846-000000000002','media046-message-late','OTHER',null,'late media'),true);
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9846-000000000001',true);
-select public.findback_reserve_chat_media('00000000-0000-4000-9846-000000000001','media046-message-late','00000000-0000-4000-9846-000000000101');
+select public.norfold_reserve_chat_media('00000000-0000-4000-9846-000000000001','media046-message-late','00000000-0000-4000-9846-000000000101');
 reset role;
 select set_config('test.media046.late_key',(select object_key from public.chat_media_attachments where id='00000000-0000-4000-9846-000000000101'),true);
 select set_config('test.media046.late_gen',(select generation from public.chat_media_attachments where id='00000000-0000-4000-9846-000000000101'),true);
 set local role service_role;
-select public.findback_commit_chat_media('00000000-0000-4000-9846-000000000001','00000000-0000-4000-9846-000000000101',current_setting('test.media046.late_gen'),current_setting('test.media046.late_key'),repeat('a',64),'image/jpeg',100,640,480);
+select public.norfold_commit_chat_media('00000000-0000-4000-9846-000000000001','00000000-0000-4000-9846-000000000101',current_setting('test.media046.late_gen'),current_setting('test.media046.late_key'),repeat('a',64),'image/jpeg',100,640,480);
 do $$ declare admitted boolean:=true; begin
  begin
-  perform public.findback_reserve_chat_media_report_evidence(
+  perform public.norfold_reserve_chat_media_report_evidence(
    '00000000-0000-4000-9846-000000000002',current_setting('test.media046.late_report'),
    '00000000-0000-4000-9846-000000000101','00000000-0000-4000-9846-000000000201');
  exception when sqlstate '42501' then admitted:=false; end;
@@ -46,23 +46,23 @@ update public.content_reports set created_at=to_char((clock_timestamp() at time 
 -- must retain enough immutable provenance for the gateway to reserve its copy.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9846-000000000001',true);
-select public.findback_reserve_chat_media('00000000-0000-4000-9846-000000000001','media046-message-kept','00000000-0000-4000-9846-000000000102');
+select public.norfold_reserve_chat_media('00000000-0000-4000-9846-000000000001','media046-message-kept','00000000-0000-4000-9846-000000000102');
 reset role;
 select set_config('test.media046.kept_key',(select object_key from public.chat_media_attachments where id='00000000-0000-4000-9846-000000000102'),true);
 select set_config('test.media046.kept_gen',(select generation from public.chat_media_attachments where id='00000000-0000-4000-9846-000000000102'),true);
 set local role service_role;
-select public.findback_commit_chat_media('00000000-0000-4000-9846-000000000001','00000000-0000-4000-9846-000000000102',current_setting('test.media046.kept_gen'),current_setting('test.media046.kept_key'),repeat('b',64),'image/webp',200,800,600);
+select public.norfold_commit_chat_media('00000000-0000-4000-9846-000000000001','00000000-0000-4000-9846-000000000102',current_setting('test.media046.kept_gen'),current_setting('test.media046.kept_key'),repeat('b',64),'image/webp',200,800,600);
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9846-000000000002',true);
-select set_config('test.media046.kept_report',public.findback_submit_message_report(
+select set_config('test.media046.kept_report',public.norfold_submit_message_report(
  '00000000-0000-4000-9846-000000000002','media046-message-kept','OTHER',null,'kept media'),true);
 reset role;
 delete from public.chat_media_attachments where id='00000000-0000-4000-9846-000000000102';
 set local role service_role;
 do $$ declare retained boolean:=true; payload jsonb; begin
  begin
-  payload:=public.findback_reserve_chat_media_report_evidence(
+  payload:=public.norfold_reserve_chat_media_report_evidence(
    '00000000-0000-4000-9846-000000000002',current_setting('test.media046.kept_report'),
    '00000000-0000-4000-9846-000000000102','00000000-0000-4000-9846-000000000202');
   retained:=payload->>'sourceObjectKey'=current_setting('test.media046.kept_key')

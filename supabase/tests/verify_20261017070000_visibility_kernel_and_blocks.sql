@@ -32,14 +32,14 @@
 -- TEST_USER_B_JWT); it never goes near production. Values are never printed.
 --
 -- What this migration adds (CF-060 B1): the ONE object that decides
--- ordinary-viewer post visibility (public.findback_visible_posts, a
+-- ordinary-viewer post visibility (public.norfold_visible_posts, a
 -- security_invoker view over public.item_posts), the block table
 -- (public.user_blocks), the two-function block predicate
--- (public.findback_is_blocked_pair(text,text), INTERNAL, and
--- public.findback_is_blocked_with_me(text), the client surface), the additive
+-- (public.norfold_is_blocked_pair(text,text), INTERNAL, and
+-- public.norfold_is_blocked_with_me(text), the client surface), the additive
 -- moderation column (public.item_posts.moderation_visibility, default
 -- PUBLISHED, no writer), the owner-scoped block reader
--- (public.findback_my_blocks), the re-created readers that must read the view
+-- (public.norfold_my_blocks), the re-created readers that must read the view
 -- (feed, nearby) and enforce D21's suppression (the notify trigger and the
 -- inbox reader's moderation term), and the
 -- SURFACED block bit on the view and on both client readers. O5 supersedes
@@ -116,14 +116,14 @@ where (select relrowsecurity from pg_class where oid = 'public.user_blocks'::reg
   and not has_any_column_privilege('anon', 'public.user_blocks', 'SELECT');
 
 -- P4. The predicate is TWO functions with a deliberate privilege split.
---   * public.findback_is_blocked_pair(p_a text, p_b text) is the pair oracle:
+--   * public.norfold_is_blocked_pair(p_a text, p_b text) is the pair oracle:
 --     boolean-returning, stable, definer SQL with a locked search_path whose
 --     body ORs the two directions. It is INTERNAL: revoked from public, anon
 --     and authenticated and granted to nobody, so only the definer context of
---     the readers (and findback_is_blocked_with_me, below) can reach it. This
+--     the readers (and norfold_is_blocked_with_me, below) can reach it. This
 --     is what closes the MAJOR-1 oracle: a signed-in caller can no longer ask
 --     "is X blocked from Y" for two strangers.
---   * public.findback_is_blocked_with_me(p_other text) is the client surface:
+--   * public.norfold_is_blocked_with_me(p_other text) is the client surface:
 --     definer, stable, locked search_path, forwarding auth.uid() and p_other
 --     to the pair oracle. A row-returning helper (fixture M5) would let a
 --     caller enumerate who blocked whom, which D18 forbids, so both return
@@ -132,7 +132,7 @@ select 'P4 block predicate shapes' as probe
 where exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_is_blocked_pair'
+  where n.nspname = 'public' and p.proname = 'norfold_is_blocked_pair'
     and p.pronargs = 2
     and p.prorettype = 'boolean'::regtype
     and p.provolatile = 's'
@@ -147,7 +147,7 @@ where exists (
 and exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_is_blocked_with_me'
+  where n.nspname = 'public' and p.proname = 'norfold_is_blocked_with_me'
     and p.pronargs = 1
     and p.prorettype = 'boolean'::regtype
     and p.provolatile = 's'
@@ -155,7 +155,7 @@ and exists (
     and regexp_replace(lower(coalesce(array_to_string(p.proconfig, ','), '')), '\s', '', 'g')
         like '%search_path=public,pg_temp%'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g')
-        like '%findback_is_blocked_pair(auth.uid()::text,p_other)%'
+        like '%norfold_is_blocked_pair(auth.uid()::text,p_other)%'
 );
 
 -- P5. The moderation column is additive and inert: present, NOT NULL, with the
@@ -181,13 +181,13 @@ where (
         like '%moderation_visibility=any(array[''published''::text,''pending_review''::text,''hidden''::text,''removed''::text])%'
 ) = 1;
 
--- P7. THE SINGLE PREDICATE, PLUS O5. findback_visible_posts is an ordinary view
+-- P7. THE SINGLE PREDICATE, PLUS O5. norfold_visible_posts is an ordinary view
 -- (not a matview) carrying security_invoker. Its WHERE is exactly two
 -- disjuncts: the owner clause and the moderation atom. Per §13.8 item 3 (O5) it
 -- carries NO block term — a blocked author's PUBLISHED content must be
 -- RETURNED, not filtered, and the block is SURFACED as a projected column
 -- instead. That column is the caller-scoped one-argument surface
--- (findback_is_blocked_with_me), never the two-argument internal oracle. The
+-- (norfold_is_blocked_with_me), never the two-argument internal oracle. The
 -- exact source expression is pinned by the layer-1 parity block; this is the
 -- live form. It refuses an added `true` disjunct (fixture M1), a re-introduced
 -- block filter (fixture M2, re-pointed by O5), a dropped flag, and the pair
@@ -196,26 +196,26 @@ select 'P7 view is the single predicate, with the block surfaced not filtered' a
 where exists (
   select 1 from pg_class c
   join pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = 'public' and c.relname = 'findback_visible_posts'
+  where n.nspname = 'public' and c.relname = 'norfold_visible_posts'
     and c.relkind = 'v'
     and regexp_replace(lower(coalesce(array_to_string(c.reloptions, ','), '')), '\s', '', 'g')
         like '%security_invoker=true%'
 )
 and (
   select
-    regexp_replace(lower(pg_get_viewdef('public.findback_visible_posts'::regclass)), '\s', '', 'g')
+    regexp_replace(lower(pg_get_viewdef('public.norfold_visible_posts'::regclass)), '\s', '', 'g')
   like '%user_id=((selectauth.uid()asuid))::text%'
-  and regexp_replace(lower(pg_get_viewdef('public.findback_visible_posts'::regclass)), '\s', '', 'g')
+  and regexp_replace(lower(pg_get_viewdef('public.norfold_visible_posts'::regclass)), '\s', '', 'g')
       like '%moderation_visibility=''published''::text%'
-  and regexp_replace(lower(pg_get_viewdef('public.findback_visible_posts'::regclass)), '\s', '', 'g')
-      like '%findback_is_blocked_with_me(user_id)asblocked_author%'
-  and regexp_replace(lower(pg_get_viewdef('public.findback_visible_posts'::regclass)), '\s', '', 'g')
-      not like '%where%findback_is_blocked%'
-  and regexp_replace(lower(pg_get_viewdef('public.findback_visible_posts'::regclass)), '\s', '', 'g')
-      not like '%findback_is_blocked_pair%'
-  and regexp_replace(lower(pg_get_viewdef('public.findback_visible_posts'::regclass)), '\s', '', 'g')
+  and regexp_replace(lower(pg_get_viewdef('public.norfold_visible_posts'::regclass)), '\s', '', 'g')
+      like '%norfold_is_blocked_with_me(user_id)asblocked_author%'
+  and regexp_replace(lower(pg_get_viewdef('public.norfold_visible_posts'::regclass)), '\s', '', 'g')
+      not like '%where%norfold_is_blocked%'
+  and regexp_replace(lower(pg_get_viewdef('public.norfold_visible_posts'::regclass)), '\s', '', 'g')
+      not like '%norfold_is_blocked_pair%'
+  and regexp_replace(lower(pg_get_viewdef('public.norfold_visible_posts'::regclass)), '\s', '', 'g')
       not like '%true%'
-  and regexp_replace(lower(pg_get_viewdef('public.findback_visible_posts'::regclass)), '\s', '', 'g')
+  and regexp_replace(lower(pg_get_viewdef('public.norfold_visible_posts'::regclass)), '\s', '', 'g')
       not like '%1=1%'
 );
 
@@ -227,19 +227,19 @@ and (
 -- fail. anon holds neither. The residual this column grant creates against the
 -- table's `using (true)` SELECT policy is a deliberate choice.
 select 'P8 view ACL and column privilege' as probe
-where has_table_privilege('authenticated', 'public.findback_visible_posts', 'SELECT')
-  and not has_table_privilege('anon', 'public.findback_visible_posts', 'SELECT')
+where has_table_privilege('authenticated', 'public.norfold_visible_posts', 'SELECT')
+  and not has_table_privilege('anon', 'public.norfold_visible_posts', 'SELECT')
   and has_column_privilege('authenticated', 'public.item_posts', 'moderation_visibility', 'SELECT')
   and not has_column_privilege('anon', 'public.item_posts', 'moderation_visibility', 'SELECT');
 
--- P9. findback_my_blocks exposes exactly the caller's own outgoing rows: two
+-- P9. norfold_my_blocks exposes exactly the caller's own outgoing rows: two
 -- output columns, no inverse, plpgsql, stable, definer, locked search_path.
 -- (The direction and the actor are unknowable from the client.)
 select 'P9 my_blocks is caller-scoped' as probe
 where exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_my_blocks'
+  where n.nspname = 'public' and p.proname = 'norfold_my_blocks'
     and p.pronargs = 0
     and p.proretset = true
     and p.provolatile = 's'
@@ -259,7 +259,7 @@ where exists (
 -- moderation atom, the block table, or the two-argument internal oracle in its
 -- own executable body: the readers inherit row visibility from the view, and
 -- the O5 block bit is obtained only through the caller-scoped
--- findback_is_blocked_with_me surface. SQL comment lines are stripped first,
+-- norfold_is_blocked_with_me surface. SQL comment lines are stripped first,
 -- because a comment that mentions `user_blocks` is prose, not a second
 -- predicate. (The notify trigger is deliberately NOT in this list: it answers
 -- for a third-party recipient, so §13.8 item 4 binds it to the internal pair
@@ -270,10 +270,10 @@ where (
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
     and p.proname in (
-      'findback_query_posts_client',
-      'findback_query_posts_nearby_client',
-      'findback_list_comments_client',
-      'findback_list_notifications_client'
+      'norfold_query_posts_client',
+      'norfold_query_posts_nearby_client',
+      'norfold_list_comments_client',
+      'norfold_list_notifications_client'
     )
     and (
       regexp_replace(regexp_replace(lower(p.prosrc), '--[^\n]*', '', 'g'), '\s', '', 'g')
@@ -281,7 +281,7 @@ where (
       or regexp_replace(regexp_replace(lower(p.prosrc), '--[^\n]*', '', 'g'), '\s', '', 'g')
           like '%user_blocks%'
       or regexp_replace(regexp_replace(lower(p.prosrc), '--[^\n]*', '', 'g'), '\s', '', 'g')
-          like '%findback_is_blocked_pair%'
+          like '%norfold_is_blocked_pair%'
     )
 ) = 0;
 
@@ -296,33 +296,33 @@ where (
   select count(*) from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prosecdef = false
-    and p.proname in ('findback_query_posts_client', 'findback_query_posts_nearby_client')
-    and regexp_replace(lower(p.prosrc), '\s', '', 'g') like '%frompublic.findback_visible_postsp%'
+    and p.proname in ('norfold_query_posts_client', 'norfold_query_posts_nearby_client')
+    and regexp_replace(lower(p.prosrc), '\s', '', 'g') like '%frompublic.norfold_visible_postsp%'
 ) = 2
 and exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prosecdef = false
-    and p.proname = 'findback_list_comments_client'
+    and p.proname = 'norfold_list_comments_client'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g') like '%frompublic.commentsc%'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g')
-        like '%public.findback_is_blocked_with_me(c.user_id)asblocked_author%'
-    and regexp_replace(lower(p.prosrc), '\s', '', 'g') not like '%andnotpublic.findback_is_blocked%'
+        like '%public.norfold_is_blocked_with_me(c.user_id)asblocked_author%'
+    and regexp_replace(lower(p.prosrc), '\s', '', 'g') not like '%andnotpublic.norfold_is_blocked%'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g') not like '%withrecursive%'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g') not like '%promotedc%'
-    and regexp_replace(lower(p.prosrc), '\s', '', 'g') not like '%findback_is_blocked_pair%'
+    and regexp_replace(lower(p.prosrc), '\s', '', 'g') not like '%norfold_is_blocked_pair%'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g') not like '%storage_path%'
 )
 and exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prosecdef = true
-    and p.proname = 'findback_list_notifications_client'
+    and p.proname = 'norfold_list_notifications_client'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g')
-        like '%frompublic.findback_visible_postsvwherev.id=n.post_id%'
+        like '%frompublic.norfold_visible_postsvwherev.id=n.post_id%'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g')
-        like '%public.findback_is_blocked_with_me(n.actor_id)asblocked_actor%'
-    and regexp_replace(lower(p.prosrc), '\s', '', 'g') not like '%andnotpublic.findback_is_blocked%'
+        like '%public.norfold_is_blocked_with_me(n.actor_id)asblocked_actor%'
+    and regexp_replace(lower(p.prosrc), '\s', '', 'g') not like '%andnotpublic.norfold_is_blocked%'
 );
 
 -- P12. EXECUTE: authenticated holds it on the self-subject predicate, the
@@ -332,15 +332,15 @@ and exists (
 -- the privilege layer as well as by the absence of an RPC surface. The notify
 -- trigger is reachable by nobody.
 select 'P12 execute grants' as probe
-where has_function_privilege('authenticated', 'public.findback_is_blocked_with_me(text)', 'EXECUTE')
-  and has_function_privilege('authenticated', 'public.findback_my_blocks()', 'EXECUTE')
-  and has_function_privilege('authenticated', 'public.findback_list_comments_client(text)', 'EXECUTE')
-  and has_function_privilege('authenticated', 'public.findback_list_notifications_client(boolean)', 'EXECUTE')
-  and not has_function_privilege('anon', 'public.findback_is_blocked_with_me(text)', 'EXECUTE')
-  and not has_function_privilege('anon', 'public.findback_my_blocks()', 'EXECUTE')
-  and not has_function_privilege('authenticated', 'public.findback_is_blocked_pair(text,text)', 'EXECUTE')
-  and not has_function_privilege('anon', 'public.findback_is_blocked_pair(text,text)', 'EXECUTE')
-  and not has_function_privilege('authenticated', 'public.findback_notify_comment()', 'EXECUTE');
+where has_function_privilege('authenticated', 'public.norfold_is_blocked_with_me(text)', 'EXECUTE')
+  and has_function_privilege('authenticated', 'public.norfold_my_blocks()', 'EXECUTE')
+  and has_function_privilege('authenticated', 'public.norfold_list_comments_client(text)', 'EXECUTE')
+  and has_function_privilege('authenticated', 'public.norfold_list_notifications_client(boolean)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.norfold_is_blocked_with_me(text)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.norfold_my_blocks()', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'public.norfold_is_blocked_pair(text,text)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.norfold_is_blocked_pair(text,text)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'public.norfold_notify_comment()', 'EXECUTE');
 
 -- P13. M4, live: nobody can write the moderation state. No column-level UPDATE
 -- privilege names moderation_visibility for any grantee other than the table
@@ -376,7 +376,7 @@ select 'P14 notify trigger D21 guards' as probe
 where exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_notify_comment'
+  where n.nspname = 'public' and p.proname = 'norfold_notify_comment'
     and p.prosecdef = true
     and regexp_replace(lower(coalesce(array_to_string(p.proconfig, ','), '')), '\s', '', 'g')
         like '%search_path=public,pg_temp%'
@@ -386,13 +386,13 @@ where exists (
     and regexp_replace(lower(p.prosrc), '\s', '', 'g')
         like '%intov_owner,v_title,v_post_visible%'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g')
-        like '%v_post_visibleandnotpublic.findback_is_blocked_pair(v_parent_author,v_owner)%'
+        like '%v_post_visibleandnotpublic.norfold_is_blocked_pair(v_parent_author,v_owner)%'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g')
-        like '%notpublic.findback_is_blocked_pair(v_owner,new.user_id)%'
+        like '%notpublic.norfold_is_blocked_pair(v_owner,new.user_id)%'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g')
-        like '%andnotpublic.findback_is_blocked_pair(v_parent_author,new.user_id)%'
+        like '%andnotpublic.norfold_is_blocked_pair(v_parent_author,new.user_id)%'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g')
-        like '%findback_is_blocked_pair(v_mentioned_id,new.user_id)%'
+        like '%norfold_is_blocked_pair(v_mentioned_id,new.user_id)%'
 );
 
 -- P15. O5, LIVE: the block bit is SURFACED on every surface that renders
@@ -405,19 +405,19 @@ where exists (
 -- wrong party are all caught by the layer-1 parity block (fixtures B1-X6,
 -- B1-X18, B1-X19); this probe is the live shape.
 select 'P15 O5 block bit surfaced on the view and both client readers' as probe
-where regexp_replace(lower(pg_get_viewdef('public.findback_visible_posts'::regclass)), '\s', '', 'g')
-        like '%findback_is_blocked_with_me(user_id)asblocked_author%'
+where regexp_replace(lower(pg_get_viewdef('public.norfold_visible_posts'::regclass)), '\s', '', 'g')
+        like '%norfold_is_blocked_with_me(user_id)asblocked_author%'
   and exists (
     select 1 from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname = 'findback_list_comments_client'
+    where n.nspname = 'public' and p.proname = 'norfold_list_comments_client'
       and regexp_replace(lower(pg_get_function_result(p.oid)), '\s', '', 'g')
           like '%attachmentsjsonb,blocked_authorboolean%'
   )
   and exists (
     select 1 from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname = 'findback_list_notifications_client'
+    where n.nspname = 'public' and p.proname = 'norfold_list_notifications_client'
       and regexp_replace(lower(pg_get_function_result(p.oid)), '\s', '', 'g')
           like '%reaction_kindtext,blocked_actorboolean%'
   );
@@ -477,7 +477,7 @@ where (select count(*) from public.user_blocks) = 0
 --
 -- (a) THE D10 AUDIENCE MATRIX, WITH O5. With A holding a block row acting on B
 --   (blocker = A, blocked = B), and a HIDDEN post P_C authored by C:
---   * as A, findback_query_posts_client() -> P_A (own), P_B (blocked author, but
+--   * as A, norfold_query_posts_client() -> P_A (own), P_B (blocked author, but
 --     PUBLISHED and therefore RETURNED — O5), P_C absent (HIDDEN);
 --   * as B, the same call -> P_B (own), P_A (published, returned, O5), P_C
 --     absent (HIDDEN);
@@ -500,15 +500,15 @@ where (select count(*) from public.user_blocks) = 0
 --   can bring it back.
 --
 -- (c) BLOCK SYMMETRY (D12/D17), AND THE SAME SESSION CANNOT DERIVE DIRECTION.
---   * As A: findback_my_blocks() returns exactly B's user id (one row).
---   * As B: findback_my_blocks() returns NO row for A — B's list never names A,
+--   * As A: norfold_my_blocks() returns exactly B's user id (one row).
+--   * As B: norfold_my_blocks() returns NO row for A — B's list never names A,
 --     so B cannot learn A blocked them.
 --   * A direct GET /rest/v1/user_blocks as B -> non-2xx (42501): no privilege,
 --     no policy.
---   * As A: findback_is_blocked_with_me(B) is true; as B:
---     findback_is_blocked_with_me(A) is also true (the effect is mutual), yet
+--   * As A: norfold_is_blocked_with_me(B) is true; as B:
+--     norfold_is_blocked_with_me(A) is also true (the effect is mutual), yet
 --     only one row exists in the table. The two-argument pair form
---     (findback_is_blocked_pair) is not reachable by a client at all: it is
+--     (norfold_is_blocked_pair) is not reachable by a client at all: it is
 --     revoked from public/anon/authenticated (P12), so the MAJOR-1 oracle is
 --     closed and direction stays unanswerable from a signed-in session.
 --   EXPECT: one outgoing row for A, none for B, 42501 for the direct read, and
@@ -516,8 +516,8 @@ where (select count(*) from public.user_blocks) = 0
 --   evidence of one direction only.
 --
 -- (d) UNBLOCK (D22, both directions). Remove the block row for the pair; then
---   findback_is_blocked_with_me(B) is false for A and
---   findback_is_blocked_with_me(A) is false for B, and (a) restores to the
+--   norfold_is_blocked_with_me(B) is false for A and
+--   norfold_is_blocked_with_me(A) is false for B, and (a) restores to the
 --   no-block matrix (every PUBLISHED row returned, every flag false). EXPECT: a
 --   per-direction delete is sufficient because the predicate asks both
 --   directions.
@@ -525,7 +525,7 @@ where (select count(*) from public.user_blocks) = 0
 -- (e) THE COMMENT READER UNDER O5 (this replaces the D19 promotion probe). Build
 --   a thread on SCRATCH: comment c1 by C, reply c2 by C (parent c1, depth 1),
 --   reply c3 by A (parent c2, depth 2). A blocks C and calls
---   findback_list_comments_client(SCRATCH).
+--   norfold_list_comments_client(SCRATCH).
 --   EXPECT: c1, c2 AND c3 all returned, in stored order, with their STORED
 --   parent_id and depth (c1 -> null/0, c2 -> c1/1, c3 -> c2/2) and
 --   blocked_author true on C's two rows and false on A's. Nothing is dropped, so
@@ -537,7 +537,7 @@ where (select count(*) from public.user_blocks) = 0
 --
 -- (g) INBOX, MODERATION HALF (D21) AND O5 BLOCK HALF. As B, with a stored
 --   COMMENT notification on P_A authored by A: A blocks B, then B calls
---   findback_list_notifications_client(false).
+--   norfold_list_notifications_client(false).
 --   EXPECT: the row is RETURNED (storage is untouched and O5 does not filter on
 --   a block) with blocked_actor = true, and the actor's id is not otherwise
 --   disclosed by the flag. Separately, set P_A to HIDDEN and re-call: now the
@@ -602,7 +602,7 @@ where (select count(*) from public.user_blocks) = 0
 --
 -- (j) D19 PROMOTION REMOVED (fixture M17). [UNRUN HERE] — and now SUPERSEDED
 --   (§13.8 item 3): the mutation this fixture describes (deleting the promotion
---   walk from findback_list_comments_client) no longer names a rule B1 ships, so
+--   walk from norfold_list_comments_client) no longer names a rule B1 ships, so
 --   it cannot be killed by probe (e). Its replacement is B1-X5 in
 --   the must-fail fixture set: "the comment reader re-applies the block as
 --   a filter", killed at layer 1 and measured at layer 2 by 2(e), whose killing
@@ -613,7 +613,7 @@ where (select count(*) from public.user_blocks) = 0
 --   belongs to B2's publish RPC, which does not exist in B1, so this probe can
 --   only be written, not run: after B2 lands, a user whose POST is under an
 --   inbound block must still see that post count toward their daily limit.
---   The mutation makes the guard read findback_visible_posts; the killing
+--   The mutation makes the guard read norfold_visible_posts; the killing
 --   observation is that the blocked user's own post stops counting and a
 --   second publish is wrongly allowed. O5 makes this MORE important, not less:
 --   a reader that surfaces blocks is still not permission for the limit guard
@@ -628,8 +628,8 @@ where (select count(*) from public.user_blocks) = 0
 --
 -- (m) INERTNESS ON A PRE-B1 SNAPSHOT. [UNRUN HERE on a real backend] On a
 --   disposable backend restored to a pre-B1 dump, hash every affected reader's
---   output (findback_query_posts_client, _nearby, findback_list_comments_client,
---   findback_list_notifications_client) and the full public.notifications table
+--   output (norfold_query_posts_client, _nearby, norfold_list_comments_client,
+--   norfold_list_notifications_client) and the full public.notifications table
 --   with moderation_visibility all-PUBLISHED and user_blocks empty; apply B1 and
 --   re-hash. EXPECT: identical hashes, row for row, on the two readers that
 --   gained a column compared over their pre-existing columns (the appended
@@ -640,7 +640,7 @@ where (select count(*) from public.user_blocks) = 0
 -- (n) CROSS-USER INBOX ISOLATION (round-3 MAJOR-1, the first blind spot). Seed a
 --   stored COMMENT notification for D on a PUBLISHED post, in addition to B's
 --   two rows. Measure three things:
---   * as D, findback_list_notifications_client(false) returns EXACTLY D's one row
+--   * as D, norfold_list_notifications_client(false) returns EXACTLY D's one row
 --     (id, actor, blocked_actor = false) and NONE of B's;
 --   * as B, the same call returns exactly B's two rows and never D's;
 --   * total stored rows are unchanged by any of it.

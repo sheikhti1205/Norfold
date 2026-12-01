@@ -15,7 +15,7 @@ export interface PeerRepairPorts {
   reconcile(conversationId: string): Promise<void>;
   /** Locally committed READY bytes, or null. Recomputed/verified before offer. */
   bytes(attachmentId: string): Promise<ArrayBuffer | null>;
-  /** findback_fetch_chat_media_delivery row for one attachment. */
+  /** norfold_fetch_chat_media_delivery row for one attachment. */
   delivery(attachmentId: string): Promise<PeerInboundMedia | null>;
   /** Canonical inbound import; the session revalidates the server delivery again. */
   importMedia(metadata: MediaMetadata, bytes: ArrayBuffer): Promise<void>;

@@ -77,7 +77,7 @@ function migration(): string {
 }
 
 function reasonListFromMigration(sql: string): string[] {
-  const start = sql.indexOf("create or replace function public.findback_report_reasons()");
+  const start = sql.indexOf("create or replace function public.norfold_report_reasons()");
   const block = sql.slice(start, sql.indexOf("$$;", sql.indexOf("select array[", start)));
   const arrayBody = block.slice(block.indexOf("select array["), block.indexOf("];"));
   return Array.from(arrayBody.matchAll(/'([A-Z_]+)'/g)).map((match) => match[1]!);
@@ -160,16 +160,16 @@ describe("the client vocabulary is the server vocabulary", () => {
   it("calls only RPCs the migrations define, and never reads a table", () => {
     const sql = `${migration()}\n${readFileSync(PERSON_REPORT_MIGRATION, "utf8")}`;
     for (const rpc of [
-      "findback_submit_report",
-      "findback_my_reports",
-      "findback_moderation_queue",
-      "findback_moderation_queue_count",
-      "findback_moderation_target",
-      "findback_apply_moderation",
-      "findback_my_moderation_outcomes",
-      "findback_my_post_moderation",
-      "findback_submit_appeal",
-      "findback_submit_person_report",
+      "norfold_submit_report",
+      "norfold_my_reports",
+      "norfold_moderation_queue",
+      "norfold_moderation_queue_count",
+      "norfold_moderation_target",
+      "norfold_apply_moderation",
+      "norfold_my_moderation_outcomes",
+      "norfold_my_post_moderation",
+      "norfold_submit_appeal",
+      "norfold_submit_person_report",
     ]) {
       expect(sql).toContain(`function public.${rpc}(`);
     }
@@ -192,7 +192,7 @@ describe("filing a report", () => {
     });
 
     expect(result).toEqual({ reportId: "report-1" });
-    expect(rpcMock).toHaveBeenCalledWith("findback_submit_report", {
+    expect(rpcMock).toHaveBeenCalledWith("norfold_submit_report", {
       p_target_type: "POST",
       p_target_id: "post-1",
       p_reason: "HARASSMENT",
@@ -205,7 +205,7 @@ describe("filing a report", () => {
 
     await submitReport({ targetType: "COMMENT", targetId: "c1", reason: "OTHER", detail: "   " });
 
-    expect(rpcMock).toHaveBeenCalledWith("findback_submit_report", {
+    expect(rpcMock).toHaveBeenCalledWith("norfold_submit_report", {
       p_target_type: "COMMENT",
       p_target_id: "c1",
       p_reason: "OTHER",
@@ -258,7 +258,7 @@ describe("reporting a person with message evidence", () => {
 
     expect(result).toEqual({ reportId: "person-report-1" });
     expect(sessionMock).toHaveBeenCalledTimes(1);
-    expect(rpcMock).toHaveBeenCalledWith("findback_submit_person_report", {
+    expect(rpcMock).toHaveBeenCalledWith("norfold_submit_person_report", {
       p_account_id: "u1",
       p_peer_id: "peer-1",
       p_conversation_id: "chat-1",
@@ -279,7 +279,7 @@ describe("reporting a person with message evidence", () => {
       evidence: [],
     });
 
-    expect(rpcMock).toHaveBeenCalledWith("findback_submit_person_report", {
+    expect(rpcMock).toHaveBeenCalledWith("norfold_submit_person_report", {
       p_account_id: "u1",
       p_peer_id: "peer-1",
       p_conversation_id: null,
@@ -311,7 +311,7 @@ describe("reporting a person with message evidence", () => {
 
     await submitReport({ targetType: "USER", targetId: "peer-1", reason: "OTHER" });
 
-    expect(rpcMock).toHaveBeenCalledWith("findback_submit_report", {
+    expect(rpcMock).toHaveBeenCalledWith("norfold_submit_report", {
       p_target_type: "USER",
       p_target_id: "peer-1",
       p_reason: "OTHER",
@@ -413,7 +413,7 @@ describe("the moderator queue", () => {
 
     const queue = await fetchModerationQueue(25);
 
-    expect(rpcMock).toHaveBeenCalledWith("findback_moderation_queue", { p_limit: 25 });
+    expect(rpcMock).toHaveBeenCalledWith("norfold_moderation_queue", { p_limit: 25 });
     expect(queue).toEqual([
       {
         targetType: "COMMENT",
@@ -449,7 +449,7 @@ describe("the moderator queue", () => {
 
     const queue = await fetchModerationQueue();
 
-    expect(rpcMock).toHaveBeenCalledWith("findback_moderation_queue", { p_limit: 50 });
+    expect(rpcMock).toHaveBeenCalledWith("norfold_moderation_queue", { p_limit: 50 });
     expect(queue[0]).toMatchObject({ currentVisibility: null, targetExists: false });
   });
 });
@@ -495,7 +495,7 @@ describe("the case detail", () => {
 
     const target = await fetchModerationTarget("POST", " p1 ");
 
-    expect(rpcMock).toHaveBeenCalledWith("findback_moderation_target", {
+    expect(rpcMock).toHaveBeenCalledWith("norfold_moderation_target", {
       p_target_type: "POST",
       p_target_id: "p1",
     });
@@ -600,7 +600,7 @@ describe("applying one action", () => {
     });
 
     expect(result).toEqual({ auditId: "audit-1" });
-    expect(rpcMock).toHaveBeenCalledWith("findback_apply_moderation", {
+    expect(rpcMock).toHaveBeenCalledWith("norfold_apply_moderation", {
       p_target_type: "USER",
       p_target_id: "u1",
       p_action: "BAN",
@@ -622,7 +622,7 @@ describe("applying one action", () => {
       note: "   ",
     });
 
-    expect(rpcMock).toHaveBeenCalledWith("findback_apply_moderation", {
+    expect(rpcMock).toHaveBeenCalledWith("norfold_apply_moderation", {
       p_target_type: "POST",
       p_target_id: "p1",
       p_action: "HIDE",
@@ -664,7 +664,7 @@ describe("appealing a decision", () => {
     const result = await submitAppeal("SANCTION", " s1 ", "  Please review.  ");
 
     expect(result).toEqual({ appealId: "appeal-1" });
-    expect(rpcMock).toHaveBeenCalledWith("findback_submit_appeal", {
+    expect(rpcMock).toHaveBeenCalledWith("norfold_submit_appeal", {
       p_target_kind: "SANCTION",
       p_target_id: "s1",
       p_message: "Please review.",

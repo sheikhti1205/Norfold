@@ -16,30 +16,30 @@ import com.norfold.app.R
  * version-suffixed (`.v1`): changing the importance/behaviour of an existing
  * channel requires a new id because Android ignores edits to a created channel.
  *
- * `findback.matches.v1` is deliberately NOT created: there is no background
+ * `norfold.matches.v1` is deliberately NOT created: there is no background
  * matching source yet, and claiming the channel would be untruthful. Reserve
  * the id, create it only when a real source ships.
  */
 object PushChannels {
-    const val GROUP_ID = "findback"
+    const val GROUP_ID = "norfold"
 
     /** COMMENT / MENTION. */
-    const val COMMENTS = "findback.comments.v1"
+    const val COMMENTS = "norfold.comments.v1"
 
     /** LIKE / DISLIKE / REACTION. */
-    const val ACTIVITY = "findback.activity.v1"
+    const val ACTIVITY = "norfold.activity.v1"
 
     /** STATUS. */
-    const val UPDATES = "findback.updates.v1"
+    const val UPDATES = "norfold.updates.v1"
 
     /** Initial private-message request only; follow-ups never alert. */
-    const val CHAT_REQUESTS = "findback.chat.requests.v1"
+    const val CHAT_REQUESTS = "norfold.chat.requests.v1"
 
     /** Normal connected-conversation messages. OS-owned sound/vibration. */
-    const val CHAT_MESSAGES = "findback.chat.messages.v1"
+    const val CHAT_MESSAGES = "norfold.chat.messages.v1"
 
     /** Reserved — not created until a real background-matching source exists. */
-    const val MATCHES_RESERVED = "findback.matches.v1"
+    const val MATCHES_RESERVED = "norfold.matches.v1"
 
     /**
      * Pure category → channel mapping. Falls back to the updates channel for an

@@ -6,7 +6,7 @@ import { uuid } from "./validation";
 export interface MediaTransportPorts {
   request(input: { method: "GET" | "POST"; headers: Record<string, string>; body?: ArrayBuffer;
     signal: AbortSignal }): Promise<Response>;
-  rpc(input: { name: "findback_fetch_chat_media_delivery" | "findback_ack_chat_media_delivery";
+  rpc(input: { name: "norfold_fetch_chat_media_delivery" | "norfold_ack_chat_media_delivery";
     args: Record<string, string>; signal: AbortSignal }): Promise<unknown>;
 }
 export type MediaDelivery = Omit<MediaMetadata, "direction" | "expiresAt"> & { expiresAt: number };
@@ -151,7 +151,7 @@ export function createMediaTransport(inputScope: MessagingScope, owner: AbortSig
     },
     fetchDeliveries(): Promise<MediaDelivery[]> {
       return attempt(async (signal) => {
-        const value = await rpc("findback_fetch_chat_media_delivery", {}, signal);
+        const value = await rpc("norfold_fetch_chat_media_delivery", {}, signal);
         // Shape of the page is contract; a single row is not. One unreadable
         // attachment must not black out every other delivery for this device,
         // which is exactly what a whole-page rejection does.
@@ -179,7 +179,7 @@ export function createMediaTransport(inputScope: MessagingScope, owner: AbortSig
     },
     ack(attachmentId: string): Promise<void> {
       return attempt(async (signal) => {
-        const result = await rpc("findback_ack_chat_media_delivery", { p_attachment_id: uuid(attachmentId) }, signal);
+        const result = await rpc("norfold_ack_chat_media_delivery", { p_attachment_id: uuid(attachmentId) }, signal);
         if (result !== null && result !== undefined) throw unavailable();
       });
     },

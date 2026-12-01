@@ -21,13 +21,13 @@ describe("the account backup key", () => {
     await expect(readBackupKey()).resolves.toEqual({
       accountId: A, generation: GEN, keyHex: KEY, createdAt: 1_760_000_000_000,
     });
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_backup_key", { p_action: "READ", p_args: {} });
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_backup_key", { p_action: "READ", p_args: {} });
   });
 
   it("rotates through its own action and never reuses the read path", async () => {
     clientMock.rpc.mockResolvedValue({ data: row, error: null });
     await rotateBackupKey();
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_backup_key", { p_action: "ROTATE", p_args: {} });
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_backup_key", { p_action: "ROTATE", p_args: {} });
   });
 
   it("refuses a projection that is not exactly the four fields", async () => {

@@ -15,13 +15,13 @@ values('ca-hidden-parent','ca-post-1','00000000-0000-4000-9400-000000000002','Hi
  ('ca-foreign-parent','ca-post-2','00000000-0000-4000-9400-000000000002','Foreign parent','2026-10-24T00:00:00.000Z','2026-10-24T00:00:00.000Z');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000004',true);
-select public.findback_apply_moderation('COMMENT','ca-hidden-parent','HIDE','HARASSMENT',null) as audit;
-select public.findback_apply_moderation('POST','ca-post-3','HIDE','HARASSMENT',null) as audit;
+select public.norfold_apply_moderation('COMMENT','ca-hidden-parent','HIDE','HARASSMENT',null) as audit;
+select public.norfold_apply_moderation('POST','ca-post-3','HIDE','HARASSMENT',null) as audit;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000003',true);
 do $$ declare v_parent text; begin
  foreach v_parent in array array['ca-hidden-parent','ca-missing-parent','ca-foreign-parent'] loop
   begin
-   perform public.findback_add_comment_with_attachments('ca-post-1','Attempt',v_parent,'[]'::jsonb);
+   perform public.norfold_add_comment_with_attachments('ca-post-1','Attempt',v_parent,'[]'::jsonb);
    raise exception 'CA1 attachment RPC accepted unauthorized parent' using errcode='0A000';
   exception when no_data_found then
    if sqlerrm<>'Comment target unavailable' then
@@ -33,7 +33,7 @@ end $$;
 do $$ declare v_report text; begin
  foreach v_report in array array['ca-post-3','ca-missing-report'] loop
   begin
-   perform public.findback_add_comment_with_attachments('ca-post-1','',null,
+   perform public.norfold_add_comment_with_attachments('ca-post-1','',null,
      jsonb_build_array(jsonb_build_object('kind','report','display_order',1,'report_post_id',v_report)));
    raise exception 'CA2 attachment RPC accepted unreadable report reference' using errcode='0A000';
   exception when no_data_found then
@@ -50,7 +50,7 @@ where not exists(select 1 from public.comments where user_id='00000000-0000-4000
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000003',true);
 select 'CA4 authorized reference-only comment still succeeds' as probe
-from public.findback_add_comment_with_attachments('ca-post-1','',null,
+from public.norfold_add_comment_with_attachments('ca-post-1','',null,
  '[{"kind":"report","display_order":1,"report_post_id":"ca-post-2"}]'::jsonb) c where c.body='';
 reset role;
 select 'CA4 the authorized reference is stored, no hidden reference is stored' as probe
@@ -76,7 +76,7 @@ select set_config('request.jwt.claim.sub','00000000-0000-4000-9400-000000000003'
 select 'CA5 a NULL report pointer survives as a readable tombstone' as probe
 where exists(select 1 from public.comment_attachments where id='ca-tombstone-report')
   and not exists(select 1 from public.comment_attachments where id='ca-foreign-media')
-  and exists(select 1 from public.findback_list_comments_client('ca-post-1') c
+  and exists(select 1 from public.norfold_list_comments_client('ca-post-1') c
     where c.id='ca-tombstone-comment'
       and c.attachments @> '[{"kind":"report","report_post_id":null}]'::jsonb);
 reset role;

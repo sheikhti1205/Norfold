@@ -178,11 +178,11 @@ describe("authReturnTo — safe internal route only", () => {
 
   it("treats an expired entry as consumed-and-gone", () => {
     sessionStorage.setItem(
-      "findback.authReturnTo",
+      "norfold.authReturnTo",
       JSON.stringify({ route: "/posts/old", expiresAt: Date.now() - 1000 }),
     );
     expect(consumeAuthReturnTo()).toBeNull();
-    expect(sessionStorage.getItem("findback.authReturnTo")).toBeNull();
+    expect(sessionStorage.getItem("norfold.authReturnTo")).toBeNull();
   });
 
   it("clearAuthReturnTo drops a pending route", () => {

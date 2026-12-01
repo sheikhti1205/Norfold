@@ -29,8 +29,8 @@ for each row execute function pg_temp.m1_notification_fault();
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9891-000000000001',true);
-select set_config('m1.happy',public.findback_propose_match('m1-notify-happy-l','m1-notify-happy-f'),true);
-select set_config('m1.fault',public.findback_propose_match('m1-notify-fault-l','m1-notify-fault-f'),true);
+select set_config('m1.happy',public.norfold_propose_match('m1-notify-happy-l','m1-notify-happy-f'),true);
+select set_config('m1.fault',public.norfold_propose_match('m1-notify-fault-l','m1-notify-fault-f'),true);
 reset role;
 do $$ begin
   if exists(select 1 from public.notifications where post_id like 'm1-notify-%') then
@@ -46,7 +46,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9891-000000000002',true);
 do $$ begin
   begin
-    perform public.findback_confirm_match(current_setting('m1.fault'));
+    perform public.norfold_confirm_match(current_setting('m1.fault'));
     raise exception 'Expected second notification failure';
   exception when raise_exception then
     if sqlerrm<>'M1 injected second notification failure' then raise; end if;
@@ -65,9 +65,9 @@ do $$ begin
 end $$;
 select set_config('m1.fail_notification','no',true);
 set local role authenticated;
-select public.findback_confirm_match(current_setting('m1.fault'));
-select public.findback_confirm_match(current_setting('m1.happy'));
-select public.findback_confirm_match(current_setting('m1.happy'));
+select public.norfold_confirm_match(current_setting('m1.fault'));
+select public.norfold_confirm_match(current_setting('m1.happy'));
+select public.norfold_confirm_match(current_setting('m1.happy'));
 reset role;
 do $$ begin
   if (select count(*) from public.notifications where post_id like 'm1-notify-happy-%' and type='STATUS' and actor_id is null)<>2 then
@@ -82,8 +82,8 @@ end $$;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9891-000000000001',true);
 do $$ begin
-  if public.findback_handover_match(current_setting('m1.happy'))<>'PARTIAL'
-     or public.findback_handover_match(current_setting('m1.fault'))<>'PARTIAL' then
+  if public.norfold_handover_match(current_setting('m1.happy'))<>'PARTIAL'
+     or public.norfold_handover_match(current_setting('m1.fault'))<>'PARTIAL' then
     raise exception 'One handover fabricated completed recovery';
   end if;
 end $$;
@@ -99,8 +99,8 @@ end $$;
 -- are one transaction, including failure AFTER one notification was inserted.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9891-000000000002',true);
-select public.findback_handover_match(current_setting('m1.happy'));
-select public.findback_handover_match(current_setting('m1.happy'));
+select public.norfold_handover_match(current_setting('m1.happy'));
+select public.norfold_handover_match(current_setting('m1.happy'));
 reset role;
 do $$ begin
   if (select count(*) from public.notifications where post_id like 'm1-notify-happy-%')<>4 then
@@ -113,7 +113,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9891-000000000002',true);
 do $$ begin
   begin
-    perform public.findback_handover_match(current_setting('m1.fault'));
+    perform public.norfold_handover_match(current_setting('m1.fault'));
     raise exception 'Expected second recovery notification failure';
   exception when raise_exception then
     if sqlerrm<>'M1 injected second notification failure' then raise; end if;
@@ -131,9 +131,9 @@ do $$ begin
 end $$;
 select set_config('m1.fail_notification','no',true);
 set local role authenticated;
-select public.findback_handover_match(current_setting('m1.fault'));
-select public.findback_change_post_status_client('m1-notify-close-f','CLOSED');
-select public.findback_change_post_status_client('m1-notify-close-f','CLOSED');
+select public.norfold_handover_match(current_setting('m1.fault'));
+select public.norfold_change_post_status_client('m1-notify-close-f','CLOSED');
+select public.norfold_change_post_status_client('m1-notify-close-f','CLOSED');
 reset role;
 do $$ begin
   if (select count(*) from public.notifications where post_id like 'm1-notify-happy-%')<>4
@@ -149,8 +149,8 @@ do $$ begin
      or (select preview from public.notifications where post_id='m1-notify-close-f')<>'Your report is closed.' then
     raise exception 'Status notification still exposes raw lifecycle codes instead of consumer copy';
   end if;
-  if has_function_privilege('anon','public.findback_notify_status()','EXECUTE')
-     or has_function_privilege('authenticated','public.findback_notify_status()','EXECUTE') then
+  if has_function_privilege('anon','public.norfold_notify_status()','EXECUTE')
+     or has_function_privilege('authenticated','public.norfold_notify_status()','EXECUTE') then
     raise exception 'Status trigger became a consumer-callable notification writer';
   end if;
 end $$;

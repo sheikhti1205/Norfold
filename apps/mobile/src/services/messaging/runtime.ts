@@ -265,7 +265,7 @@ export function getMessagingRuntimeSnapshot(): MessagingRuntimeSnapshot { return
 export function getMessagingRuntimeGeneration(): number { return generation; }
 
 export function webInstallationId(): string {
-  const key = "findback.messaging.installation.v1";
+  const key = "norfold.messaging.installation.v1";
   const stored = localStorage.getItem(key);
   if (stored !== null) return uuid(stored);
   const id = uuid(crypto.randomUUID());

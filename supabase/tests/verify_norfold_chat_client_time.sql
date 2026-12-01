@@ -24,32 +24,32 @@ insert into public.chat_conversations(id,user_a,user_b,state,initiated_by,receip
  ('time-9912-connected','00000000-0000-4000-9912-000000000001','00000000-0000-4000-9912-000000000002',
   'CONNECTED','00000000-0000-4000-9912-000000000001','time-9912-epoch');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9912-000000000001',true);
-select public.findback_register_chat_device('00000000-0000-4000-9912-000000000010','web');
+select public.norfold_register_chat_device('00000000-0000-4000-9912-000000000010','web');
 
 do $$
 declare v_epoch text; v_claim bigint; v_old bigint; v_first text; v_retry text;
  v_rows jsonb; v_started timestamptz:=clock_timestamp(); v_server_ms bigint;
 begin
- select public.findback_chat_relationship_epoch(c) into v_epoch from public.chat_conversations c
+ select public.norfold_chat_relationship_epoch(c) into v_epoch from public.chat_conversations c
   where c.id='time-9912-connected';
  v_claim:=round(extract(epoch from v_started)*1000)::bigint - 5000;
 
- v_first:=public.findback_chat_send_internal('time-9912-connected','first','00000000-0000-4000-9912-000000000101',
+ v_first:=public.norfold_chat_send_internal('time-9912-connected','first','00000000-0000-4000-9912-000000000101',
   'TEXT',v_epoch,jsonb_build_object('createdAt',v_claim::text));
  -- A retry with a different instant resolves to the accepted id and never
  -- rewrites the stored composition time.
- v_retry:=public.findback_chat_send_internal('time-9912-connected','first','00000000-0000-4000-9912-000000000101',
+ v_retry:=public.norfold_chat_send_internal('time-9912-connected','first','00000000-0000-4000-9912-000000000101',
   'TEXT',v_epoch,jsonb_build_object('createdAt',(v_claim-1000)::text));
  if v_first is distinct from '00000000-0000-4000-9912-000000000101'
   or v_retry is distinct from v_first then
   raise exception 'client-time retry was not idempotent: % / %',v_first,v_retry;
  end if;
  -- A claim outside one week back is not credible; the server sent_at wins.
- perform public.findback_chat_send_internal('time-9912-connected','old','00000000-0000-4000-9912-000000000102',
+ perform public.norfold_chat_send_internal('time-9912-connected','old','00000000-0000-4000-9912-000000000102',
   'TEXT',v_epoch,jsonb_build_object('createdAt','1000'));
 
  select jsonb_object_agg(e#>>'{event,message,id}',(e#>>'{event,message,createdAt}')::bigint) into v_rows
-  from public.findback_fetch_chat_mailbox('00000000-0000-4000-9912-000000000010') e
+  from public.norfold_fetch_chat_mailbox('00000000-0000-4000-9912-000000000010') e
   where e#>>'{event,message,id}' in ('00000000-0000-4000-9912-000000000101',
    '00000000-0000-4000-9912-000000000102');
  if (v_rows->>'00000000-0000-4000-9912-000000000101')::bigint is distinct from v_claim then

@@ -10,7 +10,7 @@ import { duringAppActivity } from "./appActivity";
 /**
  * Comment attachments.
  *
- * - Real Storage uploads: files go to the private `findback-comment-media`
+ * - Real Storage uploads: files go to the private `norfold-comment-media`
  *   bucket under the caller's own folder (`<uid>/<uuid>.<ext>`), the same
  *   ownership-scoped RLS convention as report photos. Photos are normalized
  *   on-device first (EXIF/orientation, edge cap — the canonical image
@@ -67,7 +67,7 @@ export const COMMENT_ATTACH_ACCEPT = "image/*";
  * policy untouched; this bucket's `file_size_limit` mirrors
  * `COMMENT_ATTACH_MAX_BYTES` exactly so the two caps cannot drift apart.
  */
-export const COMMENT_MEDIA_BUCKET = "findback-comment-media";
+export const COMMENT_MEDIA_BUCKET = "norfold-comment-media";
 
 /**
  * Photo MIME set — derived from the canonical ACCEPTED_STILL_MIME_TYPES
@@ -331,7 +331,7 @@ async function uploadCommentAttachmentWork(attachment: CommentAttachment, file: 
     payload = normalized.blob;
     mimeType = normalized.mimeType;
   }
-  const { data: reservedKey, error: reserveError } = await supabase.rpc("findback_reserve_comment_media", {
+  const { data: reservedKey, error: reserveError } = await supabase.rpc("norfold_reserve_comment_media", {
     p_post_id: options.postId,
     p_extension: extensionFor(mimeType, attachment.fileName),
   });
@@ -344,7 +344,7 @@ async function uploadCommentAttachmentWork(attachment: CommentAttachment, file: 
     .upload(objectKey, payload, { contentType: mimeType, upsert: false });
   if (uploadError) {
     // A lost HTTP response may have stored bytes. Queue reclamation anyway.
-    try { await supabase.rpc("findback_discard_comment_media", { p_key: objectKey }); } catch { /* TTL fallback */ }
+    try { await supabase.rpc("norfold_discard_comment_media", { p_key: objectKey }); } catch { /* TTL fallback */ }
     diag(
       "comments.attach.storage_error",
       { bucket: COMMENT_MEDIA_BUCKET, objectKey, message: uploadError.message },
@@ -378,7 +378,7 @@ export async function removeCommentAttachment(attachment: CommentAttachment): Pr
   }
   if (attachment.objectKey && attachment.remoteUrl) {
     try {
-      await getSupabase().rpc("findback_discard_comment_media", { p_key: attachment.objectKey });
+      await getSupabase().rpc("norfold_discard_comment_media", { p_key: attachment.objectKey });
     } catch {
       // Server reservation expiry remains a durable fallback.
     }

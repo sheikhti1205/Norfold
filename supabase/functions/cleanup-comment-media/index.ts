@@ -3,7 +3,7 @@
  *
  * Drains `public.comment_media_cleanup_queue` (enqueued by the
  * `comment_attachments_cleanup_enqueue` trigger on every attachment delete)
- * and removes the orphaned bytes from the `findback-comment-media` bucket.
+ * and removes the orphaned bytes from the `norfold-comment-media` bucket.
  * Claim/ack lease semantics live in
  * supabase/migrations/20261013020000_comment_media_cleanup_lease.sql:
  *   - `claim_comment_media_cleanup(p_limit)` MARKS a bounded batch leased
@@ -40,7 +40,7 @@
 import { withSupabase, type SupabaseEnv } from "npm:@supabase/server@1.6.0";
 
 /** Bucket holding comment attachment bytes (sweep target, never listed). */
-export const CLEANUP_BUCKET = "findback-comment-media";
+export const CLEANUP_BUCKET = "norfold-comment-media";
 
 /** Keys claimed per batch (fits the SQL clamp of 1..1000). */
 export const CLAIM_BATCH_SIZE = 100;
@@ -257,7 +257,7 @@ type CleanupDatabase = {
       claim_comment_media_cleanup: { Args: { p_limit: number }; Returns: { storage_key: string }[] };
       ack_comment_media_cleanup: { Args: { p_keys: string[] }; Returns: { storage_key: string }[] };
       purge_abandoned_comment_media: { Args: { p_limit: number }; Returns: number };
-      findback_comment_media_cleanup_pending: { Args: Record<string, never>; Returns: boolean };
+      norfold_comment_media_cleanup_pending: { Args: Record<string, never>; Returns: boolean };
     };
     Enums: Record<string, never>; CompositeTypes: Record<string, never>;
   };
@@ -298,7 +298,7 @@ export function createCommentCleanupEndpoint(env?: Partial<SupabaseEnv>, transpo
         return { purged: data, error: null };
       },
       hasPending: async () => {
-        const { data, error } = await supabase.rpc("findback_comment_media_cleanup_pending", {});
+        const { data, error } = await supabase.rpc("norfold_comment_media_cleanup_pending", {});
         if (error || typeof data !== "boolean") return { pending: true, error: { message: "pending check unavailable" } };
         return { pending: data, error: null };
       },

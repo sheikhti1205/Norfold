@@ -9,7 +9,7 @@ function sql() {
 describe("server-owned phone verification migration", () => {
   it("requires a confirmed auth phone matching the normalized desired number", () => {
     expect(sql()).toMatch(/new\.phone_confirmed_at is not null/i);
-    expect(sql()).toMatch(/v_phone = public\.findback_normalize_bd_phone\(new\.phone\)/i);
+    expect(sql()).toMatch(/v_phone = public\.norfold_normalize_bd_phone\(new\.phone\)/i);
     expect(sql()).not.toMatch(/->>\s*'phoneVerified'|->>\s*'phone_verified'/i);
   });
   it("syncs only the auth user's row and retains email sync", () => {

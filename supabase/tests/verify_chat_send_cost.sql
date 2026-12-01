@@ -5,7 +5,7 @@
 -- never hosted, JWT or Data API acceptance.
 --
 -- It measures wall-clock cost inside the database around
--- public.findback_chat_send_batch_internal for a first single item, ten items,
+-- public.norfold_chat_send_batch_internal for a first single item, ten items,
 -- fifty items and a second single item. The head row is seeded below, so no
 -- measured call pays to create it. The second single call separates first-call
 -- overhead (the batch temp relation and one-time setup) from the steady
@@ -33,14 +33,14 @@ end $$;
 -- key possession or hosted Auth acceptance is inferred from it.
 create function pg_temp.cost_enroll(p_device text) returns text language plpgsql
 security definer set search_path=public,pg_temp as $$ declare c jsonb; begin
- c:=public.findback_device_enrollment_challenge(p_device,'04'||repeat('ab',64),'Cost fixture','web');
- perform public.findback_device_enrollment_commit(auth.uid()::text,(auth.jwt()->>'session_id')::uuid,
+ c:=public.norfold_device_enrollment_challenge(p_device,'04'||repeat('ab',64),'Cost fixture','web');
+ perform public.norfold_device_enrollment_commit(auth.uid()::text,(auth.jwt()->>'session_id')::uuid,
   (c->>'challengeId')::uuid);
  return 'ok';
 end $$;
 create function pg_temp.cost_register(p_device text) returns jsonb language plpgsql as $$
 begin
- return public.findback_chat_exchange(auth.uid()::text,p_device,'REGISTER',
+ return public.norfold_chat_exchange(auth.uid()::text,p_device,'REGISTER',
   jsonb_build_object('platform','web'));
 end $$;
 grant execute on function pg_temp.cost_id(integer),pg_temp.cost_claim(text,text),
@@ -75,7 +75,7 @@ do $$ begin
  -- HEAD is a read now: this only confirms the seeded head is readable through
  -- the authenticated exchange and the device is admitted. It does not create
  -- the row seeded above.
- if public.findback_chat_exchange('00000000-0000-4000-9966-000000000001',
+ if public.norfold_chat_exchange('00000000-0000-4000-9966-000000000001',
   '00000000-0000-4000-9966-000000000011','HEAD',
   jsonb_build_object('conversationId','cost-9966-connected')) is null then
   raise exception 'cost seeded head is not readable'; end if;
@@ -87,7 +87,7 @@ do $$ begin
 end $$;
 reset role;
 
--- One measured call. `findback_chat_send_batch_internal` is private (revoked even
+-- One measured call. `norfold_chat_send_batch_internal` is private (revoked even
 -- from authenticated), so the owner calls it directly; the function runs as its
 -- definer either way and takes the same insert path. The return value is checked
 -- before the elapsed time is accepted.
@@ -104,14 +104,14 @@ declare
 begin
  perform pg_temp.cost_claim(v_uid,v_device);
  select * into c from public.chat_conversations where id=v_conversation;
- v_head:=public.findback_chat_batch_head_internal(v_uid,c);
+ v_head:=public.norfold_chat_batch_head_internal(v_uid,c);
  if v_head is null then raise exception 'cost head unavailable'; end if;
  select jsonb_agg(jsonb_build_object('messageId',pg_temp.cost_id(n),'body','cost9966-'||n) order by n)
   into v_messages from generate_series(p_first,p_first+p_count-1) n;
  v_args:=jsonb_build_object('conversationId',v_conversation,'recipientId',v_recipient,
   'expectedEpoch',v_head->>'epoch','expectedHead',v_head,'messages',v_messages);
  v_start:=clock_timestamp();
- v_result:=public.findback_chat_send_batch_internal(v_uid,v_device,v_args);
+ v_result:=public.norfold_chat_send_batch_internal(v_uid,v_device,v_args);
  v_end:=clock_timestamp();
  if jsonb_array_length(v_result->'outcomes')<>p_count then
   raise exception 'cost round of % returned % outcomes',p_count,

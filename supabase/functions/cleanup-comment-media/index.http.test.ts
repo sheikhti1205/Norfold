@@ -15,7 +15,7 @@ function fixture(pending = true, failPurge = false) {
     if (path.endsWith("/purge_abandoned_comment_media")) return failPurge ? Response.json({ message: "purge unavailable" }, { status: 503 }) : Response.json(3);
     if (path.endsWith("/claim_comment_media_cleanup")) return Response.json([{ storage_key: "synthetic/object.jpg" }]);
     if (path.endsWith("/ack_comment_media_cleanup")) return Response.json([{ storage_key: "synthetic/object.jpg" }]);
-    if (path.endsWith("/findback_comment_media_cleanup_pending")) return Response.json(pending);
+    if (path.endsWith("/norfold_comment_media_cleanup_pending")) return Response.json(pending);
     if (req.method === "DELETE") return Response.json([{ name: "synthetic/object.jpg" }]);
     throw new Error("Unexpected maintenance request");
   };
@@ -45,7 +45,7 @@ Deno.test("production max_batches bounds real claims, runs TTL first and checks 
   assert(calls[0].path.endsWith("/purge_abandoned_comment_media"));
   assertEquals(calls[0].body, { p_limit: 200 });
   assertEquals(calls.filter(c => c.path.endsWith("/claim_comment_media_cleanup")).length, 2);
-  assert(calls.at(-1)!.path.endsWith("/findback_comment_media_cleanup_pending"));
+  assert(calls.at(-1)!.path.endsWith("/norfold_comment_media_cleanup_pending"));
 });
 Deno.test("invalid HTTP controls never purge or claim", async () => {
   const { endpoint, calls } = fixture();

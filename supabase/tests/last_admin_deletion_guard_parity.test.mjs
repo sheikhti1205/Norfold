@@ -47,7 +47,7 @@ const edgeFunction = readFileSync(edgeFunctionPath, "utf8");
 
 /** The body of the guard function, between its `as $$` and the closing `$$;`. */
 function guardBody() {
-  const start = sql.indexOf("create or replace function public.findback_guard_last_admin_deletion()");
+  const start = sql.indexOf("create or replace function public.norfold_guard_last_admin_deletion()");
   assert.notEqual(start, -1, "the guard function is missing");
   const open = sql.indexOf("as $$", start);
   assert.notEqual(open, -1, "the guard function has no body");
@@ -58,7 +58,7 @@ function guardBody() {
 
 /** The full definition of the shared rule function, header included. */
 function ruleDefinition() {
-  const start = sql.indexOf("create or replace function public.findback_is_last_admin(");
+  const start = sql.indexOf("create or replace function public.norfold_is_last_admin(");
   assert.notEqual(start, -1, "the shared rule function is missing");
   const close = sql.indexOf("$$;", start);
   assert.notEqual(close, -1, "the shared rule function body is not terminated");
@@ -83,14 +83,14 @@ describe("last-admin deletion guard — shape", () => {
   it("creates a BEFORE DELETE trigger on public.users, not on a role table", () => {
     assert.match(sql, /create trigger users_guard_last_admin_deletion/);
     assert.match(sql, /before delete on public\.users/);
-    assert.match(sql, /for each row execute function public\.findback_guard_last_admin_deletion\(\)/);
+    assert.match(sql, /for each row execute function public\.norfold_guard_last_admin_deletion\(\)/);
     // The road we are closing is auth.users -> public.users -> user_roles; the
     // guard has to sit on public.users to catch it before the cascade.
     assert.doesNotMatch(sql, /before delete on public\.user_roles/);
   });
 
   it("is SECURITY DEFINER with a pinned search_path", () => {
-    const fn = sql.slice(sql.indexOf("create or replace function public.findback_guard_last_admin_deletion()"));
+    const fn = sql.slice(sql.indexOf("create or replace function public.norfold_guard_last_admin_deletion()"));
     assert.match(fn, /security definer/);
     assert.match(fn, /set search_path = public, pg_temp/);
   });
@@ -131,15 +131,15 @@ describe("last-admin deletion guard — shape", () => {
   it("is not callable by clients and is documented", () => {
     assert.match(
       sql,
-      /revoke all on function public\.findback_guard_last_admin_deletion\(\) from public, anon, authenticated;/,
+      /revoke all on function public\.norfold_guard_last_admin_deletion\(\) from public, anon, authenticated;/,
     );
-    assert.match(sql, /comment on function public\.findback_guard_last_admin_deletion\(\) is/);
+    assert.match(sql, /comment on function public\.norfold_guard_last_admin_deletion\(\) is/);
   });
 
   it("uses only the approved existing fence and canonical audit for admission", () => {
     assert.doesNotMatch(sql, /create table/i);
     assert.deepEqual([...sql.matchAll(/alter table public\.(\w+)/gi)].map((m) => m[1]), ["account_deletion_fences"]);
-    assert.match(sql, /perform public\.findback_write_audit\('account_deletion_admitted'/);
+    assert.match(sql, /perform public\.norfold_write_audit\('account_deletion_admitted'/);
     assert.doesNotMatch(sql, /insert into public\.admin_audit_log/i);
     assert.match(sql, /delete from public\.user_roles where user_id=p_user_id/);
     assert.match(sql, /delete from public\.user_role_capabilities where user_id=p_user_id/);
@@ -152,24 +152,24 @@ describe("last-admin deletion guard — the rule lives in ONE place", () => {
     const definition = ruleDefinition();
     assert.match(
       definition,
-      /create or replace function public\.findback_is_last_admin\(p_user_id text\)\s*\nreturns boolean/,
+      /create or replace function public\.norfold_is_last_admin\(p_user_id text\)\s*\nreturns boolean/,
     );
     assert.match(definition, /security definer/);
     assert.match(definition, /set search_path = public, pg_temp/);
     assert.match(
       sql,
-      /revoke all on function public\.findback_is_last_admin\(text\) from public, anon, authenticated;/,
+      /revoke all on function public\.norfold_is_last_admin\(text\) from public, anon, authenticated;/,
     );
     assert.match(
       sql,
-      /grant execute on function public\.findback_is_last_admin\(text\) to service_role;/,
+      /grant execute on function public\.norfold_is_last_admin\(text\) to service_role;/,
     );
-    assert.match(sql, /comment on function public\.findback_is_last_admin\(text\) is/);
+    assert.match(sql, /comment on function public\.norfold_is_last_admin\(text\) is/);
   });
 
   it("makes the trigger CALL the rule instead of restating it", () => {
     const body = guardBody();
-    assert.match(body, /public\.findback_is_last_admin\(old\.id\)/);
+    assert.match(body, /public\.norfold_is_last_admin\(old\.id\)/);
     // A second copy of the predicate inside the trigger is exactly the drift
     // this shape forbids: the trigger and the Edge Function pre-flight would
     // then be able to disagree about who the last admin is.
@@ -180,15 +180,15 @@ describe("last-admin deletion guard — the rule lives in ONE place", () => {
   it("makes admission call the SAME rule and Edge call authoritative admission", () => {
     assert.match(
       edgeFunction,
-      /beginDeletion: async \(uid\) => \{[\s\S]*?client\.rpc\("findback_begin_account_deletion", \{ p_user_id: uid \}\)/,
+      /beginDeletion: async \(uid\) => \{[\s\S]*?client\.rpc\("norfold_begin_account_deletion", \{ p_user_id: uid \}\)/,
     );
     assert.doesNotMatch(edgeFunction, /clients\.isLastAdmin\(/);
-    const start = sql.indexOf("create function public.findback_begin_account_deletion(");
+    const start = sql.indexOf("create function public.norfold_begin_account_deletion(");
     assert.notEqual(start, -1);
     const body = sql.slice(start, sql.indexOf("$$;", start));
-    assert.match(body, /public\.findback_is_last_admin\(p_user_id\)/);
+    assert.match(body, /public\.norfold_is_last_admin\(p_user_id\)/);
     assert.ok(body.indexOf("pg_advisory_xact_lock(20261022143000)") < body.indexOf("hashtextextended(p_user_id, 714)"));
-    assert.ok(body.indexOf("findback_is_last_admin(p_user_id)") < body.indexOf("delete from public.user_role_capabilities"));
+    assert.ok(body.indexOf("norfold_is_last_admin(p_user_id)") < body.indexOf("delete from public.user_role_capabilities"));
   });
 });
 
@@ -198,7 +198,7 @@ describe("last-admin deletion guard — the check-then-act is serialised", () =>
     // (20261022143000_roles_capabilities_invitations.sql:318,:562,:698,:877,:1029).
     const body = guardBody();
     const lock = body.indexOf("pg_advisory_xact_lock(20261022143000)");
-    const rule = body.indexOf("findback_is_last_admin(");
+    const rule = body.indexOf("norfold_is_last_admin(");
     assert.notEqual(lock, -1, "the trigger takes no advisory lock");
     assert.notEqual(rule, -1, "the trigger never evaluates the rule");
     assert.ok(lock < rule, "the lock must be taken before the rule is evaluated");

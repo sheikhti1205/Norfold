@@ -5,7 +5,7 @@ import { recordReportView } from "../services/reportViews";
  * A report counts as seen when at least half of its card is on screen.
  *
  * The view count follows visibility, not only the detail page.
- * `findback_record_report_view` inserts at most one row per reader, report and
+ * `norfold_record_report_view` inserts at most one row per reader, report and
  * day, so the feed, search results, profile lists and the detail page can all
  * record without double counting.
  *

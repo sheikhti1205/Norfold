@@ -28,11 +28,11 @@ const {
 
 // P11: staging/discard are RPCs. Every "did not create" assertion must name the
 // create RPC rather than count all calls, or it would also forbid the discard.
-const CREATE_RPCS = ["findback_create_post_client", "findback_create_post_client_multi"];
+const CREATE_RPCS = ["norfold_create_post_client", "norfold_create_post_client_multi"];
 const createCalls = () =>
   rpcMock.mock.calls.filter(([name]) => CREATE_RPCS.includes(name as string));
 const discardCalls = () =>
-  rpcMock.mock.calls.filter(([name]) => name === "findback_discard_staged_upload");
+  rpcMock.mock.calls.filter(([name]) => name === "norfold_discard_staged_upload");
 
 vi.mock("./supabaseClient", () => ({ getSupabase: () => clientMock }));
 vi.mock("./image", () => ({ normalizeImage: (...args: unknown[]) => normalizeMock(...args) }));

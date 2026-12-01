@@ -1,6 +1,6 @@
 /** Account-scoped, atomic photo-byte snapshots. No image bytes enter localStorage. */
 interface SavedFile { id: string; name: string; type: string; bytes: ArrayBuffer }
-const DATABASE = "findback-report-photo-bytes";
+const DATABASE = "norfold-report-photo-bytes";
 const STORE = "accounts";
 let connection: Promise<IDBDatabase> | null = null;
 const queue = new Map<string, Promise<void>>();

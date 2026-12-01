@@ -13,7 +13,7 @@
  * finished or abandoned attempt cannot turn a later `/auth` visit into an
  * unexpected add-account screen.
  */
-const KEY = "findback.addAccountIntent";
+const KEY = "norfold.addAccountIntent";
 const TTL_MS = 10 * 60 * 1000;
 
 interface AddAccountIntent {

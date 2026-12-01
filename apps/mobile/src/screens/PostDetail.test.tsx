@@ -842,7 +842,7 @@ describe("PostDetail threaded replies", () => {
 });
 
 describe("PostDetail comment report references", () => {
-  const MEDIA_URL = "https://abc.supabase.co/storage/v1/object/public/findback-comment-media/u1/a.jpg";
+  const MEDIA_URL = "https://abc.supabase.co/storage/v1/object/public/norfold-comment-media/u1/a.jpg";
   const referenced = {
     ...basePost,
     id: "r1",

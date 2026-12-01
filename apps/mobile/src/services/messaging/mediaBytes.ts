@@ -30,7 +30,7 @@
  */
 import { MEDIA_BUDGET_BYTES, MEDIA_MAX_BYTES, MEDIA_SWEEP_GRACE_MS } from "./media";
 
-const DEFAULT_DATABASE = "findback-chat-media-bytes";
+const DEFAULT_DATABASE = "norfold-chat-media-bytes";
 const BYTES = "bytes";
 const BUDGET = "budget";
 

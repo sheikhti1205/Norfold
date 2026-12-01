@@ -15,21 +15,21 @@ declare
   v_two constant text := '00000000-0000-4000-9630-000000000002';
 begin
   perform set_config('request.jwt.claim.sub', v_one, true);
-  perform public.findback_record_report_view(v_report);
+  perform public.norfold_record_report_view(v_report);
   if (select view_count from public.item_posts where id = v_report::text) <> 1 then raise exception 'first view not counted'; end if;
-  perform public.findback_record_report_view(v_report);
+  perform public.norfold_record_report_view(v_report);
   if (select view_count from public.item_posts where id = v_report::text) <> 1 then raise exception 'duplicate counted'; end if;
   perform set_config('request.jwt.claim.sub', v_two, true);
-  perform public.findback_record_report_view(v_report);
+  perform public.norfold_record_report_view(v_report);
   if (select view_count from public.item_posts where id = v_report::text) <> 2 then raise exception 'second viewer not counted'; end if;
   perform set_config('request.jwt.claim.sub', '', true);
   begin
-    perform public.findback_record_report_view(v_report);
+    perform public.norfold_record_report_view(v_report);
     raise exception 'anonymous view accepted';
   exception when insufficient_privilege then null; end;
   if (select view_count from public.item_posts where id = v_report::text) <> 2 then raise exception 'anonymous view counted'; end if;
   update public.report_views set viewed_on = current_date - 91 where report_id = v_report::text and viewer_id = v_one;
-  perform public.findback_prune_report_views();
+  perform public.norfold_prune_report_views();
   if exists (select 1 from public.report_views where report_id = v_report::text and viewer_id = v_one)
     or not exists (select 1 from public.report_views where report_id = v_report::text and viewer_id = v_two)
     or (select view_count from public.item_posts where id = v_report::text) <> 2 then

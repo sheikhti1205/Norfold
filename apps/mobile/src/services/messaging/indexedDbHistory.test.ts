@@ -509,7 +509,7 @@ const MAILBOX_2 = "00000000-0000-4000-8000-00000000000c";
 const STATE = "00000000-0000-4000-8000-00000000000d";
 const STATE_2 = "00000000-0000-4000-8000-00000000000e";
 
-const DB_NAME = `findback-human-history-v1:${A}:${DEVICE}`;
+const DB_NAME = `norfold-human-history-v1:${A}:${DEVICE}`;
 
 async function rawDatabase(): Promise<IDBDatabase> {
   return await new Promise<IDBDatabase>((resolve, reject) => {

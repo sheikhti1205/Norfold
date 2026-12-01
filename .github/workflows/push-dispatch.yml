@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: findback-push-dispatch
+  group: norfold-push-dispatch
   cancel-in-progress: false
 
 jobs:
@@ -40,7 +40,7 @@ jobs:
             exit 1
           fi
           curl -fsS -X POST "https://${PROJECT_REF}.supabase.co/functions/v1/push-dispatch" \
-            -H "x-findback-dispatch-secret: ${PUSH_DISPATCH_SECRET}" \
+            -H "x-norfold-dispatch-secret: ${PUSH_DISPATCH_SECRET}" \
             -H "content-type: application/json" \
             -d '{}' \
             --retry 2 --retry-all-errors --max-time 60

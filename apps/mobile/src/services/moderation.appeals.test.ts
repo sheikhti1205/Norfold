@@ -21,7 +21,7 @@ describe("durable appeal receipts", () => {
   it("projects only safe receipt fields and forwards the exact keyset cursor", async () => {
     rpc.mockResolvedValue(page([{ ...receipt, reviewer_note: "private", resolved_by: "staff", message: "private body" }]));
     const rows = await listMyAppeals({ limit: 2, before: { submittedAt: "2026-10-23T11:00:00.000Z", id: "appeal-2" } });
-    expect(rpc).toHaveBeenCalledWith("findback_my_appeals", { p_limit: 2, p_before_submitted_at: "2026-10-23T11:00:00.000Z", p_before_id: "appeal-2" });
+    expect(rpc).toHaveBeenCalledWith("norfold_my_appeals", { p_limit: 2, p_before_submitted_at: "2026-10-23T11:00:00.000Z", p_before_id: "appeal-2" });
     expect(rows).toEqual({ items: [{ id: "appeal-1", subjectKind: "MODERATION_ACTION", subjectId: "action-1", status: "SUBMITTED", submittedAt: "2026-10-23T10:00:00.000Z", resolvedAt: null }], nextCursor: null });
   });
 
@@ -56,7 +56,7 @@ describe("durable appeal receipts", () => {
   it("bounds page size and refuses malformed successful payloads", async () => {
     rpc.mockResolvedValue({ data: {}, error: null });
     await expect(listMyAppeals({ limit: 500 })).rejects.toMatchObject({ code: "UNEXPECTED_SHAPE" });
-    expect(rpc).toHaveBeenCalledWith("findback_my_appeals", { p_limit: 100, p_before_submitted_at: null, p_before_id: null });
+    expect(rpc).toHaveBeenCalledWith("norfold_my_appeals", { p_limit: 100, p_before_submitted_at: null, p_before_id: null });
   });
 
   it("preserves the server continuation across a fully filtered page", async () => {
@@ -66,7 +66,7 @@ describe("durable appeal receipts", () => {
     expect(first).toEqual({ items: [], nextCursor: { submittedAt: cursor.submitted_at, id: "boundary" } });
     rpc.mockResolvedValueOnce(page([receipt]));
     expect((await listMyAppeals({ limit: 1, before: first.nextCursor! })).items).toHaveLength(1);
-    expect(rpc).toHaveBeenLastCalledWith("findback_my_appeals", { p_limit: 1, p_before_submitted_at: cursor.submitted_at, p_before_id: "boundary" });
+    expect(rpc).toHaveBeenLastCalledWith("norfold_my_appeals", { p_limit: 1, p_before_submitted_at: cursor.submitted_at, p_before_id: "boundary" });
   });
 
   it.each([undefined, {}, { submitted_at: "bad", id: "a" }, { submitted_at: receipt.submitted_at, id: " " }])("refuses an unusable server boundary %j", async next => {
@@ -84,7 +84,7 @@ describe("own actionable appeal subjects", () => {
   it("projects references and an existing receipt, never staff identity or notes", async () => {
     rpc.mockResolvedValue(page([subject, { ...subject, subject_kind: "SANCTION", subject_id: "sanction-1", target_type: "USER", action: "WARN", open_appeal_id: "appeal-2", decider_user_id: "staff", moderator_note: "private" }]));
     const rows = await listMyAppealSubjects();
-    expect(rpc).toHaveBeenCalledWith("findback_my_appeal_subjects", { p_limit: 50, p_before_created_at: null, p_before_subject_kind: null, p_before_subject_id: null });
+    expect(rpc).toHaveBeenCalledWith("norfold_my_appeal_subjects", { p_limit: 50, p_before_created_at: null, p_before_subject_kind: null, p_before_subject_id: null });
     expect(rows.items).toEqual([
       { subjectKind: "MODERATION_ACTION", subjectId: "action-1", targetType: "POST", targetId: "post-1", action: "HIDE", reason: "HARASSMENT", createdAt: "2026-10-23T09:00:00.000Z", openAppealId: null },
       { subjectKind: "SANCTION", subjectId: "sanction-1", targetType: "USER", targetId: "post-1", action: "WARN", reason: "HARASSMENT", createdAt: "2026-10-23T09:00:00.000Z", openAppealId: "appeal-2" },
@@ -112,7 +112,7 @@ describe("own actionable appeal subjects", () => {
     const first = await listMyAppealSubjects({ limit: 1 });
     rpc.mockResolvedValue(page([]));
     await listMyAppealSubjects({ limit: 1, before: first.nextCursor! });
-    expect(rpc).toHaveBeenLastCalledWith("findback_my_appeal_subjects", { p_limit: 1, p_before_created_at: subject.created_at, p_before_subject_kind: "MODERATION_ACTION", p_before_subject_id: "action-1" });
+    expect(rpc).toHaveBeenLastCalledWith("norfold_my_appeal_subjects", { p_limit: 1, p_before_created_at: subject.created_at, p_before_subject_kind: "MODERATION_ACTION", p_before_subject_id: "action-1" });
   });
 
   it("refuses malformed subject envelopes and cursors rather than hiding data", async () => {

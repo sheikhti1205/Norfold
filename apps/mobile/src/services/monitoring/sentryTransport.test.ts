@@ -31,7 +31,7 @@ afterEach(async () => {
 
 it("delivers real SDK cloud and browser transaction envelopes through production privacy hooks", async () => {
   vi.stubEnv("VITE_SENTRY_DSN", "https://0123456789abcdef@monitoring.example.test/1");
-  vi.stubEnv("VITE_SENTRY_RELEASE", "findback-mobile@0.11.0-beta.2+ffbbd4f73a7b");
+  vi.stubEnv("VITE_SENTRY_RELEASE", "norfold-mobile@0.11.0-beta.2+ffbbd4f73a7b");
   const { initMonitoring, beginCloudChatSpan } = await import("./sentry");
   initMonitoring();
   const react = await import("@sentry/react");

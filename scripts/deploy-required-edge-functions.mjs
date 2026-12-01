@@ -85,7 +85,7 @@ export const REQUIRED_FUNCTIONS = [
     requiresMigrationsLive: "20261102220000",
   },
   {
-    // JWT-verify ON, and GATED: the fence RPC (findback_begin_account_deletion)
+    // JWT-verify ON, and GATED: the fence RPC (norfold_begin_account_deletion)
     // ships in 20261014010000, so deploying the function before the migration
     // would fail closed with 503 on every delete attempt.
     name: "delete-account",

@@ -12,7 +12,7 @@ function sql(): string {
 describe("notifications realtime migration", () => {
   it("broadcasts a data-free signal on the recipient's private topic", () => {
     const text = sql();
-    expect(text).toMatch(/function public\.findback_broadcast_notification/);
+    expect(text).toMatch(/function public\.norfold_broadcast_notification/);
     expect(text).toMatch(/'notification:' \|\| new\.user_id/);
     expect(text).toMatch(/'notification:added'/);
     expect(text).toMatch(/'op', 'insert'/);
@@ -25,9 +25,9 @@ describe("notifications realtime migration", () => {
 
   it("fires after insert on notifications and is locked down", () => {
     const text = sql();
-    expect(text).toMatch(/create trigger trg_findback_broadcast_notification/i);
+    expect(text).toMatch(/create trigger trg_norfold_broadcast_notification/i);
     expect(text).toMatch(/after insert on public\.notifications/i);
-    expect(text).toMatch(/revoke all on function public\.findback_broadcast_notification\(\) from public, anon, authenticated/i);
+    expect(text).toMatch(/revoke all on function public\.norfold_broadcast_notification\(\) from public, anon, authenticated/i);
     expect(text).toMatch(/security definer/i);
   });
 });

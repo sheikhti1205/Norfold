@@ -222,7 +222,7 @@ describe("media transport boundary", () => {
   it("validates entire delivery pages without inventing parent direction or cursor", async () => {
     const { metadata } = await fixture(); const calls: unknown[] = [];
     const { transport } = setup(async () => { throw Error("unexpected"); }, async (input) => {
-      calls.push(input); return input.name === "findback_fetch_chat_media_delivery" ? [delivery(metadata)] : null;
+      calls.push(input); return input.name === "norfold_fetch_chat_media_delivery" ? [delivery(metadata)] : null;
     });
     const rows = await transport.fetchDeliveries();
     expect(rows).toEqual([{ id: id(3), messageId: id(4), sha256: metadata.sha256, mime: "image/png",
@@ -230,8 +230,8 @@ describe("media transport boundary", () => {
       durationMs: null, expiresAt: metadata.expiresAt }]);
     await transport.ack(id(3));
     expect(calls).toEqual([
-      { name: "findback_fetch_chat_media_delivery", args: { p_account_id: id(1), p_device_id: id(2) }, signal: expect.any(AbortSignal) },
-      { name: "findback_ack_chat_media_delivery", args: { p_account_id: id(1), p_device_id: id(2), p_attachment_id: id(3) }, signal: expect.any(AbortSignal) },
+      { name: "norfold_fetch_chat_media_delivery", args: { p_account_id: id(1), p_device_id: id(2) }, signal: expect.any(AbortSignal) },
+      { name: "norfold_ack_chat_media_delivery", args: { p_account_id: id(1), p_device_id: id(2), p_attachment_id: id(3) }, signal: expect.any(AbortSignal) },
     ]);
   });
 

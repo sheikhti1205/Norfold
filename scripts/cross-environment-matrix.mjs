@@ -52,7 +52,7 @@ export const MATRIX = [
     label: "Sentry release/dist identity",
     webCapability: true,
     cells: { LOCAL: I, CI: I, RELEASE: I, WEB: I, LIVE: N },
-    notes: "ONE scheme findback-mobile@<version>+<short12> (exactly-12); per-lane closed dist; parity gate.",
+    notes: "ONE scheme norfold-mobile@<version>+<short12> (exactly-12); per-lane closed dist; parity gate.",
     justification: "LIVE N/A because release identity is a build-time string, not a live service.",
   },
   {

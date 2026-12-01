@@ -8,8 +8,8 @@
  * pivot removed the Google Maps/Places key entirely (see
  * scripts/check-map-provider.mjs, which fails the build if it reappears), but
  * the divergence shape survived: the two remaining map knobs —
- * FINDBACK_MAP_STYLE_URL (native BuildConfig.MAP_STYLE_URL) and
- * FINDBACK_MAP_CONTACT (native BuildConfig.MAP_SEARCH_CONTACT) — are read
+ * NORFOLD_MAP_STYLE_URL (native BuildConfig.MAP_STYLE_URL) and
+ * NORFOLD_MAP_CONTACT (native BuildConfig.MAP_SEARCH_CONTACT) — are read
  * ONLY by Gradle from process env, while the web layer never receives them
  * from the single root env source.
  *
@@ -49,8 +49,8 @@ import { loadEnv } from "vite";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Root env names — the single source. Gradle reads these same names. */
-export const MAP_STYLE_ENV = "FINDBACK_MAP_STYLE_URL";
-export const MAP_CONTACT_ENV = "FINDBACK_MAP_CONTACT";
+export const MAP_STYLE_ENV = "NORFOLD_MAP_STYLE_URL";
+export const MAP_CONTACT_ENV = "NORFOLD_MAP_CONTACT";
 /** Shared native/web geocoder seam (MAP-2): both layers read this one name. */
 export const MAP_SEARCH_ENV = "VITE_NOMINATIM_SEARCH_URL";
 /** Canonical defaults — must equal the Gradle defaults (enforced below). */

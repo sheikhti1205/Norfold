@@ -87,7 +87,7 @@ test("checkStaticWebConfig requires the association to be excluded from the HTML
 });
 
 test("verifyWebAssociation reads the staged association end to end", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-assetlinks-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-assetlinks-"));
   try {
     writeRoot(dir, { links: assetLinks([PIN_A]), config: goodConfig });
     const result = verifyWebAssociation({ root: dir, pin: PIN_A });
@@ -101,7 +101,7 @@ test("verifyWebAssociation reads the staged association end to end", () => {
 });
 
 test("verifyWebAssociation fails closed on a missing pin, a mismatch, or missing files", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-assetlinks-bad-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-assetlinks-bad-"));
   try {
     writeRoot(dir, { links: assetLinks([PIN_A]), config: goodConfig });
     assert.throws(
@@ -113,7 +113,7 @@ test("verifyWebAssociation fails closed on a missing pin, a mismatch, or missing
       /does not match release signing pin/,
     );
 
-    const missingConfig = mkdtempSync(join(tmpdir(), "findback-assetlinks-missing-"));
+    const missingConfig = mkdtempSync(join(tmpdir(), "norfold-assetlinks-missing-"));
     try {
       writeRoot(missingConfig, { links: assetLinks([PIN_A]) });
       assert.throws(() => verifyWebAssociation({ root: missingConfig, pin: PIN_A }));
@@ -121,7 +121,7 @@ test("verifyWebAssociation fails closed on a missing pin, a mismatch, or missing
       rmSync(missingConfig, { recursive: true, force: true });
     }
 
-    const missingLinks = mkdtempSync(join(tmpdir(), "findback-assetlinks-nolinks-"));
+    const missingLinks = mkdtempSync(join(tmpdir(), "norfold-assetlinks-nolinks-"));
     try {
       writeRoot(missingLinks, { config: goodConfig });
       assert.throws(() => verifyWebAssociation({ root: missingLinks, pin: PIN_A }));

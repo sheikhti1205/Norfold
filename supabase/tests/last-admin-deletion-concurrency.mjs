@@ -24,7 +24,7 @@
  * Node builtins + psql only, like scripts/sql-behavior.mjs. Local loopback
  * database only: this is a platform stub, never hosted acceptance evidence.
  *
- * Run: PGHOST=127.0.0.1 PGPORT=<port> PGDATABASE=findback_sql_test_guard \
+ * Run: PGHOST=127.0.0.1 PGPORT=<port> PGDATABASE=norfold_sql_test_guard \
  *      PGUSER=postgres PGPASSWORD=localtest \
  *      node supabase/tests/last-admin-deletion-concurrency.mjs
  */
@@ -99,7 +99,7 @@ commit;
 `;
 
 const a = spawn(psql, ["-X", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-f", "-"], {
-  env: env({ PGAPPNAME: "findback-guard-a" }),
+  env: env({ PGAPPNAME: "norfold-guard-a" }),
   stdio: ["pipe", "pipe", "pipe"],
 });
 let aOut = "", aErr = "";
@@ -119,7 +119,7 @@ let holding = false;
 while (Date.now() < deadline) {
   const n = scalar(`
 select count(*) from pg_stat_activity
- where application_name = 'findback-guard-a' and wait_event = 'PgSleep';
+ where application_name = 'norfold-guard-a' and wait_event = 'PgSleep';
 `);
   if (n === "1") { holding = true; break; }
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -131,7 +131,7 @@ if (!holding) {
 
 // --- act: B deletes itself and must queue behind the lock ----------------
 const b = spawn(psql, ["-X", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-f", "-"], {
-  env: env({ PGAPPNAME: "findback-guard-b" }),
+  env: env({ PGAPPNAME: "norfold-guard-b" }),
   stdio: ["pipe", "pipe", "pipe"],
 });
 let bErr = "";
@@ -155,7 +155,7 @@ let advisoryWaiters = "0";
 while (Date.now() < bDeadline) {
   const waiting = scalar(`
 select count(*) from pg_stat_activity
- where application_name = 'findback-guard-b' and wait_event_type = 'Lock';
+ where application_name = 'norfold-guard-b' and wait_event_type = 'Lock';
 `);
   if (waiting === "1") {
     queued = true;

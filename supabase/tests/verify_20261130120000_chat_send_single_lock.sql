@@ -13,7 +13,7 @@
 -- Statement count is NOT asserted here. The CI container does not load
 -- pg_stat_statements and leaves track_functions off, so no probe can observe it;
 -- the reduction is source-level evidence (seven fewer written statements on the
--- CONNECTED path, eight counting the bypassed `findback_chat_send_internal`
+-- CONNECTED path, eight counting the bypassed `norfold_chat_send_internal`
 -- call). This file pins the behaviour those removed statements used to establish.
 begin;
 
@@ -62,34 +62,34 @@ insert into public.chat_member_state(conversation_id,user_id,mode,request_direct
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 select pg_temp.lock_claim(pg_temp.lock_id(1),pg_temp.lock_session(1)::text);
-select set_config('lock.head0',public.findback_chat_exchange(pg_temp.lock_id(1),
+select set_config('lock.head0',public.norfold_chat_exchange(pg_temp.lock_id(1),
  pg_temp.lock_device(1),'HEAD',jsonb_build_object('conversationId','lock-9976-connected'))::text,true);
-select set_config('lock.send1',public.findback_chat_exchange(pg_temp.lock_id(1),
+select set_config('lock.send1',public.norfold_chat_exchange(pg_temp.lock_id(1),
  pg_temp.lock_device(1),'SEND',jsonb_build_object(
   'conversationId','lock-9976-connected','recipientId',pg_temp.lock_id(2),
   'messageId',pg_temp.lock_id(101),'body','single lock send','messageType','TEXT',
   'expectedEpoch',current_setting('lock.head0')::jsonb->>'epoch',
   'expectedHead',current_setting('lock.head0')::jsonb))::text,true);
-select set_config('lock.head_a1',public.findback_chat_exchange(pg_temp.lock_id(1),
+select set_config('lock.head_a1',public.norfold_chat_exchange(pg_temp.lock_id(1),
  pg_temp.lock_device(1),'HEAD',jsonb_build_object('conversationId','lock-9976-connected'))::text,true);
 -- A replay of an accepted id is still accepted without the head contract: the
 -- first one sends the head the sender had BEFORE its own accepted message, the
 -- second omits `expectedHead` entirely.
-select set_config('lock.replay1',public.findback_chat_exchange(pg_temp.lock_id(1),
+select set_config('lock.replay1',public.norfold_chat_exchange(pg_temp.lock_id(1),
  pg_temp.lock_device(1),'SEND',jsonb_build_object(
   'conversationId','lock-9976-connected','recipientId',pg_temp.lock_id(2),
   'messageId',pg_temp.lock_id(101),'body','single lock send','messageType','TEXT',
   'expectedEpoch',current_setting('lock.head0')::jsonb->>'epoch',
   'expectedHead',current_setting('lock.head0')::jsonb))::text,true);
-select set_config('lock.replay2',public.findback_chat_exchange(pg_temp.lock_id(1),
+select set_config('lock.replay2',public.norfold_chat_exchange(pg_temp.lock_id(1),
  pg_temp.lock_device(1),'SEND',jsonb_build_object(
   'conversationId','lock-9976-connected','recipientId',pg_temp.lock_id(2),
   'messageId',pg_temp.lock_id(101),'body','single lock send','messageType','TEXT',
   'expectedEpoch',current_setting('lock.head0')::jsonb->>'epoch'))::text,true);
-select set_config('lock.head_a2',public.findback_chat_exchange(pg_temp.lock_id(1),
+select set_config('lock.head_a2',public.norfold_chat_exchange(pg_temp.lock_id(1),
  pg_temp.lock_device(1),'HEAD',jsonb_build_object('conversationId','lock-9976-connected'))::text,true);
 select pg_temp.lock_claim(pg_temp.lock_id(2),pg_temp.lock_session(2)::text);
-select set_config('lock.head_b',public.findback_chat_exchange(pg_temp.lock_id(2),
+select set_config('lock.head_b',public.norfold_chat_exchange(pg_temp.lock_id(2),
  pg_temp.lock_device(2),'HEAD',jsonb_build_object('conversationId','lock-9976-connected'))::text,true);
 reset role;
 
@@ -129,7 +129,7 @@ begin
 
  -- A stale observation object is the pre-existing 40001 and writes nothing.
  begin
-  perform public.findback_chat_exchange(pg_temp.lock_id(1),pg_temp.lock_device(1),'SEND',jsonb_build_object(
+  perform public.norfold_chat_exchange(pg_temp.lock_id(1),pg_temp.lock_device(1),'SEND',jsonb_build_object(
    'conversationId','lock-9976-connected','recipientId',pg_temp.lock_id(2),
    'messageId',pg_temp.lock_id(103),'body','stale head','messageType','TEXT',
    'expectedEpoch',current_setting('lock.head_b')::jsonb->>'epoch','expectedHead',v_stale));
@@ -140,7 +140,7 @@ begin
 
  -- A missing observation is still refused: a new message needs a head.
  begin
-  perform public.findback_chat_exchange(pg_temp.lock_id(1),pg_temp.lock_device(1),'SEND',jsonb_build_object(
+  perform public.norfold_chat_exchange(pg_temp.lock_id(1),pg_temp.lock_device(1),'SEND',jsonb_build_object(
    'conversationId','lock-9976-connected','recipientId',pg_temp.lock_id(2),
    'messageId',pg_temp.lock_id(104),'body','no head','messageType','TEXT',
    'expectedEpoch',current_setting('lock.head_b')::jsonb->>'epoch'));
@@ -151,7 +151,7 @@ begin
 
  -- The bare position is accepted as the observation it carries.
  v_pos:=(current_setting('lock.head_b')::jsonb->>'position')::bigint;
- v_id:=(public.findback_chat_exchange(pg_temp.lock_id(1),pg_temp.lock_device(1),'SEND',jsonb_build_object(
+ v_id:=(public.norfold_chat_exchange(pg_temp.lock_id(1),pg_temp.lock_device(1),'SEND',jsonb_build_object(
   'conversationId','lock-9976-connected','recipientId',pg_temp.lock_id(2),
   'messageId',pg_temp.lock_id(105),'body','numeric head','messageType','TEXT',
   'expectedEpoch',current_setting('lock.head_b')::jsonb->>'epoch','expectedHead',v_pos)))#>>'{}';
@@ -159,7 +159,7 @@ begin
 
  -- A numeric head that already moved on is refused with the same 40001.
  begin
-  perform public.findback_chat_exchange(pg_temp.lock_id(1),pg_temp.lock_device(1),'SEND',jsonb_build_object(
+  perform public.norfold_chat_exchange(pg_temp.lock_id(1),pg_temp.lock_device(1),'SEND',jsonb_build_object(
    'conversationId','lock-9976-connected','recipientId',pg_temp.lock_id(2),
    'messageId',pg_temp.lock_id(106),'body','numeric stale','messageType','TEXT',
    'expectedEpoch',current_setting('lock.head_b')::jsonb->>'epoch','expectedHead',0));
@@ -170,7 +170,7 @@ begin
 
  -- The recipient check still happens before anything else.
  begin
-  perform public.findback_chat_exchange(pg_temp.lock_id(1),pg_temp.lock_device(1),'SEND',jsonb_build_object(
+  perform public.norfold_chat_exchange(pg_temp.lock_id(1),pg_temp.lock_device(1),'SEND',jsonb_build_object(
    'conversationId','lock-9976-connected','recipientId',pg_temp.lock_id(1),
    'messageId',pg_temp.lock_id(107),'body','wrong peer','messageType','TEXT',
    'expectedEpoch',current_setting('lock.head_b')::jsonb->>'epoch'));
@@ -179,32 +179,32 @@ begin
 
  -- The six-argument direct-call wrapper keeps its contract, its epoch
  -- requirement and its return value.
- v_id:=public.findback_chat_send_internal('lock-9976-connected','compat wrapper',
-  pg_temp.lock_id(108),'TEXT',public.findback_chat_relationship_epoch(c),'{}'::jsonb);
+ v_id:=public.norfold_chat_send_internal('lock-9976-connected','compat wrapper',
+  pg_temp.lock_id(108),'TEXT',public.norfold_chat_relationship_epoch(c),'{}'::jsonb);
  assert v_id=pg_temp.lock_id(108),'the direct-call wrapper did not return the id';
  assert exists(select 1 from public.chat_messages where id=pg_temp.lock_id(108)),
   'the direct-call wrapper wrote nothing';
 
  -- Only the canonical exchange is a client endpoint.
- assert has_function_privilege('authenticated','public.findback_chat_exchange(text,text,text,jsonb)','EXECUTE'),
+ assert has_function_privilege('authenticated','public.norfold_chat_exchange(text,text,text,jsonb)','EXECUTE'),
   'the exchange is no longer executable by authenticated';
- assert not has_function_privilege('anon','public.findback_chat_exchange(text,text,text,jsonb)','EXECUTE'),
+ assert not has_function_privilege('anon','public.norfold_chat_exchange(text,text,text,jsonb)','EXECUTE'),
   'the exchange became executable by anon';
  assert not has_function_privilege('authenticated',
-  'public.findback_chat_send_item_internal(text,text,text,text,text,jsonb,public.chat_conversations,text,text,bigint,jsonb,boolean)',
+  'public.norfold_chat_send_item_internal(text,text,text,text,text,jsonb,public.chat_conversations,text,text,bigint,jsonb,boolean)',
   'EXECUTE'),'the send owner became client-executable';
  assert not has_function_privilege('authenticated',
-  'public.findback_enqueue_chat_mailbox(text,public.chat_messages,public.chat_conversations,boolean)',
+  'public.norfold_enqueue_chat_mailbox(text,public.chat_messages,public.chat_conversations,boolean)',
   'EXECUTE'),'the enqueue became client-executable';
 
  -- The old signatures are gone, so no call can land on a stale overload.
- assert to_regprocedure('public.findback_chat_send_item_internal(text,text,text,text,text,jsonb,public.chat_conversations,text,text)') is null,
+ assert to_regprocedure('public.norfold_chat_send_item_internal(text,text,text,text,text,jsonb,public.chat_conversations,text,text)') is null,
   'the nine-argument send owner survived';
- assert to_regprocedure('public.findback_chat_send_item_internal(text,text,text,text,text,jsonb,public.chat_conversations,text,text,bigint,jsonb,boolean)') is not null,
+ assert to_regprocedure('public.norfold_chat_send_item_internal(text,text,text,text,text,jsonb,public.chat_conversations,text,text,bigint,jsonb,boolean)') is not null,
   'the twelve-argument send owner is missing';
- assert to_regprocedure('public.findback_enqueue_chat_mailbox(text)') is null,
+ assert to_regprocedure('public.norfold_enqueue_chat_mailbox(text)') is null,
   'the one-argument enqueue survived';
- assert to_regprocedure('public.findback_enqueue_chat_mailbox(text,public.chat_messages,public.chat_conversations,boolean)') is not null,
+ assert to_regprocedure('public.norfold_enqueue_chat_mailbox(text,public.chat_messages,public.chat_conversations,boolean)') is not null,
   'the four-argument enqueue is missing';
 end $$;
 

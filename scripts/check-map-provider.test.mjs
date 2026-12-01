@@ -33,7 +33,7 @@ function baseFiles() {
     [REL.buildGradle]: [
       'implementation "org.maplibre.gl:android-sdk-opengl:$mapLibreVersion"',
       'buildConfigField "String", "MAP_STYLE_URL"',
-      'System.getenv("FINDBACK_MAP_STYLE_URL") ?: "https://tiles.openfreemap.org/styles/liberty"',
+      'System.getenv("NORFOLD_MAP_STYLE_URL") ?: "https://tiles.openfreemap.org/styles/liberty"',
     ].join("\n"),
     [REL.plugin]: 'const val RENDERER_VERSION = "13.6.1"',
   };

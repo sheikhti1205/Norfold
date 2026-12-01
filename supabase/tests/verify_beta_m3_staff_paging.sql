@@ -15,13 +15,13 @@ select 'm3-page-feedback-'||lpad(n::text,3,'0'),'00000000-0000-4000-9700-0000000
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 do $$ declare p jsonb;q jsonb;c jsonb; begin
- p:=public.findback_staff_appeals(null,500);c:=p->'next_cursor';
- q:=public.findback_staff_appeals(null,100,c->>'submitted_at',c->>'id');
+ p:=public.norfold_staff_appeals(null,500);c:=p->'next_cursor';
+ q:=public.norfold_staff_appeals(null,100,c->>'submitted_at',c->>'id');
  if jsonb_array_length(p->'items')<>100 or jsonb_array_length(q->'items')<>5 or q->'next_cursor'<>'null'::jsonb
   or p->'items'->99->>'id'<>'m3-page-appeal-006' or q->'items'->0->>'id'<>'m3-page-appeal-005' then
   raise exception 'M3 PAGING FAILED: appeal tied-time raw keyset'; end if;
- p:=public.findback_staff_feedback(null,500);c:=p->'next_cursor';
- q:=public.findback_staff_feedback(null,100,c->>'created_at',c->>'id');
+ p:=public.norfold_staff_feedback(null,500);c:=p->'next_cursor';
+ q:=public.norfold_staff_feedback(null,100,c->>'created_at',c->>'id');
  if jsonb_array_length(p->'items')<>100 or jsonb_array_length(q->'items')<>5 or q->'next_cursor'<>'null'::jsonb
   or p->'items'->99->>'id'<>'m3-page-feedback-006' or q->'items'->0->>'id'<>'m3-page-feedback-005' then
   raise exception 'M3 PAGING FAILED: feedback tied-time raw keyset'; end if;
@@ -29,9 +29,9 @@ end $$;
 reset role;
 select set_config('request.jwt.claim.sub','',true);
 do $$ begin
- if public.findback_expire_stale_appeals()<>100 then raise exception 'M3 PAGING FAILED: expiry must bound one run to100'; end if;
- if public.findback_expire_stale_appeals()<>5 then raise exception 'M3 PAGING FAILED: next expiry run drains remaining5'; end if;
- if public.findback_expire_stale_appeals()<>0 then raise exception 'M3 PAGING FAILED: expiry retry duplicates work'; end if;
+ if public.norfold_expire_stale_appeals()<>100 then raise exception 'M3 PAGING FAILED: expiry must bound one run to100'; end if;
+ if public.norfold_expire_stale_appeals()<>5 then raise exception 'M3 PAGING FAILED: next expiry run drains remaining5'; end if;
+ if public.norfold_expire_stale_appeals()<>0 then raise exception 'M3 PAGING FAILED: expiry retry duplicates work'; end if;
  if (select count(*) from public.notifications where type='MODERATION' and user_id='00000000-0000-4000-9700-000000000002')<>105 then
   raise exception 'M3 PAGING FAILED: expiry notification events lost or duplicated'; end if;
 end $$;

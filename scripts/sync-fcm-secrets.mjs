@@ -10,8 +10,8 @@ import { validateShareOrigin } from "./check-share-config.mjs";
 export function fcmSecretValues(env) {
   if (!/^[a-z]{20}$/.test(env.SUPABASE_PROJECT_REF || "")) throw new Error("invalid Supabase project reference");
   const sender = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON || "null");
-  if (sender?.type !== "service_account" || sender.project_id !== "findback-mobile-app"
-      || sender.client_email !== "findback-push@findback-mobile-app.iam.gserviceaccount.com") {
+  if (sender?.type !== "service_account" || sender.project_id !== "norfold-mobile-app"
+      || sender.client_email !== "norfold-push@findback-mobile-app.iam.gserviceaccount.com") {
     throw new Error("invalid dedicated FCM sender");
   }
   if (createPrivateKey(sender.private_key).asymmetricKeyType !== "rsa") throw new Error("invalid FCM private key");
@@ -43,7 +43,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   let directory;
   try {
     const values = fcmSecretValues(process.env);
-    directory = mkdtempSync(resolve(tmpdir(), "findback-fcm-"));
+    directory = mkdtempSync(resolve(tmpdir(), "norfold-fcm-"));
     const path = resolve(directory, "secrets.env");
     const lines = Object.entries(values).map(([name, value]) => {
       if (value.includes("'") || /[\r\n]/.test(value)) throw new Error("invalid env-file value");

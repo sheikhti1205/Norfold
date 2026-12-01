@@ -23,7 +23,7 @@ values ('ci-reaction','ci-target','00000000-0000-4000-9100-000000000003','LIKE',
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9100-000000000004',true);
-select public.findback_apply_moderation('COMMENT','ci-target','HIDE','HARASSMENT',null) as audit;
+select public.norfold_apply_moderation('COMMENT','ci-target','HIDE','HARASSMENT',null) as audit;
 reset role;
 
 -- This is intentionally first: the baseline hides ci-post and must fail here.
@@ -42,22 +42,22 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9100-000000000006',true);
 select 'CI4 ordinary list/raw/count exclude only hidden target' as probe
 where (select count(*) from public.comments where post_id='ci-post')=2
-  and (select count(*) from public.findback_list_comments_client('ci-post'))=2
+  and (select count(*) from public.norfold_list_comments_client('ci-post'))=2
   and not exists(select 1 from public.comments where id='ci-target')
   and not exists(select 1 from public.comment_reactions where comment_id='ci-target');
 do $$ begin
   begin
-    perform public.findback_react_comment_client('ci-target','LOVE');
+    perform public.norfold_react_comment_client('ci-target','LOVE');
     raise exception 'CI5 definer reaction revealed a hidden target' using errcode='0A000';
   exception when no_data_found then null; end;
 end $$;
 
 -- Own reporting conceals locally, not globally, and a lost-response retry works.
-select set_config('ci.receipt',public.findback_submit_report('COMMENT','ci-report-target','HARASSMENT',null),true);
+select set_config('ci.receipt',public.norfold_submit_report('COMMENT','ci-report-target','HARASSMENT',null),true);
 select 'CI6 reporter no longer reads target and retry returns own receipt' as probe
 where not exists(select 1 from public.comments where id='ci-report-target')
-  and not exists(select 1 from public.findback_list_comments_client('ci-post') where id='ci-report-target')
-  and public.findback_submit_report('COMMENT','ci-report-target','HARASSMENT',null)=current_setting('ci.receipt');
+  and not exists(select 1 from public.norfold_list_comments_client('ci-post') where id='ci-report-target')
+  and public.norfold_submit_report('COMMENT','ci-report-target','HARASSMENT',null)=current_setting('ci.receipt');
 reset role;
 select 'CI7 report case is COMMENT without a sanction or global effect' as probe
 where exists(select 1 from public.content_reports where id=current_setting('ci.receipt') and case_type='COMMENT' and case_id='ci-report-target')
@@ -70,17 +70,17 @@ where exists(select 1 from public.comments where id='ci-report-target');
 
 -- An unrelated administrator may decide the parent but not reverse this comment.
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9100-000000000005',true);
-select public.findback_apply_moderation('POST','ci-post','NO_ACTION','HARASSMENT',null) as audit;
+select public.norfold_apply_moderation('POST','ci-post','NO_ACTION','HARASSMENT',null) as audit;
 do $$ begin
   begin
-    perform public.findback_apply_moderation('COMMENT','ci-target','PUBLISH','HARASSMENT',null);
+    perform public.norfold_apply_moderation('COMMENT','ci-target','PUBLISH','HARASSMENT',null);
     raise exception 'CI9 independent decider reversed a finalized comment' using errcode='0A000';
    exception when sqlstate 'P0001' then
     if sqlerrm <> 'MODERATION_DECISION_FINAL' then raise; end if;
   end;
 end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9100-000000000004',true);
-select public.findback_apply_moderation('COMMENT','ci-target','PUBLISH','HARASSMENT',null) as audit;
+select public.norfold_apply_moderation('COMMENT','ci-target','PUBLISH','HARASSMENT',null) as audit;
 reset role;
 select 'CI10 same-decider revision advances only comment generation' as probe
 where (select generation from public.moderation_case_decisions where target_type='COMMENT' and target_id='ci-target')=2
@@ -114,11 +114,11 @@ delete from public.comments where id='ci-report-target';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9100-000000000006',true);
 select 'CI13 an own deleted COMMENT receipt retry remains idempotent' as probe
-where public.findback_submit_report('COMMENT','ci-report-target','HARASSMENT',null)=current_setting('ci.receipt');
+where public.norfold_submit_report('COMMENT','ci-report-target','HARASSMENT',null)=current_setting('ci.receipt');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9100-000000000003',true);
 do $$ begin
   begin
-    perform public.findback_submit_report('COMMENT','ci-report-target','HARASSMENT',null);
+    perform public.norfold_submit_report('COMMENT','ci-report-target','HARASSMENT',null);
     raise exception 'CI13 a stranger obtained a deleted subject receipt' using errcode='0A000';
   exception when no_data_found then
     if sqlerrm<>'Report target unavailable' then raise; end if;
@@ -133,23 +133,23 @@ insert into public.comments(id,post_id,user_id,parent_id,depth,body,created_at,u
 values('ci-tree-child','ci-post','00000000-0000-4000-9100-000000000003','ci-tree-middle',2,'Visible descendant','2026-10-24T00:00:02.000Z','2026-10-24T00:00:02.000Z');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9100-000000000004',true);
-select public.findback_apply_moderation('COMMENT','ci-tree-middle','HIDE','HARASSMENT',null) as audit;
+select public.norfold_apply_moderation('COMMENT','ci-tree-middle','HIDE','HARASSMENT',null) as audit;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9100-000000000006',true);
 select 'CI14 visible descendant is promoted without hidden ancestry' as probe
-from public.findback_list_comments_client('ci-post') c
+from public.norfold_list_comments_client('ci-post') c
 where c.id='ci-tree-child' and c.parent_id='ci-sibling' and c.depth=1
-  and not exists(select 1 from public.findback_list_comments_client('ci-post') where id='ci-tree-middle');
+  and not exists(select 1 from public.norfold_list_comments_client('ci-post') where id='ci-tree-middle');
 do $$ begin
   begin
     perform parent_id from public.comments where id='ci-tree-child';
     raise exception 'CI14 raw topology bypassed safe projection' using errcode='0A000';
   exception when insufficient_privilege then null; end;
   begin
-    perform public.findback_can_read_comment_for('ci-tree-middle','00000000-0000-4000-9100-000000000002');
+    perform public.norfold_can_read_comment_for('ci-tree-middle','00000000-0000-4000-9100-000000000002');
     raise exception 'CI15 arbitrary-actor eligibility was callable' using errcode='0A000';
   exception when insufficient_privilege then null; end;
   begin
-    perform public.findback_add_comment_client('ci-post','Reply','ci-tree-middle');
+    perform public.norfold_add_comment_client('ci-post','Reply','ci-tree-middle');
     raise exception 'CI15 reply to hidden parent succeeded' using errcode='0A000';
   exception when no_data_found then null; end;
 end $$;

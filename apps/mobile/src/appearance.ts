@@ -38,7 +38,7 @@ import { ACCENT_OPTIONS, DEFAULT_ACCENT, COLOR_SYSTEM, colorTokensFor, accentTok
 import { getSystemColorsSnapshot, subscribeSystemColors, systemColorsSupported } from "./services/systemColors";
 export { ACCENT_OPTIONS, accentTokensFor, type AccentId, type AccentOption } from "./design/colorSystem";
 
-export const APPEARANCE_STORAGE_KEY = "findback.appearance.v1";
+export const APPEARANCE_STORAGE_KEY = "norfold.appearance.v1";
 
 /** Window event fired on every save so other tabs/mounts re-apply. */
 export const APPEARANCE_EVENT = "norfold:appearance";
@@ -378,9 +378,9 @@ export function colorSystemCss(): string {
 }
 
 function installColorSystem(): void {
-  if (document.getElementById("findback-color-system")) return;
+  if (document.getElementById("norfold-color-system")) return;
   const style = document.createElement("style");
-  style.id = "findback-color-system";
+  style.id = "norfold-color-system";
   style.textContent = colorSystemCss();
   document.head.append(style);
 }

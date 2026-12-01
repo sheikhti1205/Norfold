@@ -21,7 +21,7 @@ describe("notifications inbox-actions migration", () => {
 
   it("dedupes new notifications only against active rows", () => {
     const text = sql();
-    expect(text).toMatch(/function public\.findback_insert_notification/);
+    expect(text).toMatch(/function public\.norfold_insert_notification/);
     expect(text).toMatch(/and n\.deleted_at is null/i);
   });
 
@@ -32,8 +32,8 @@ describe("notifications inbox-actions migration", () => {
 
   it("drops the old list signature before recreating it with a deleted flag", () => {
     const text = sql();
-    expect(text).toMatch(/drop function if exists public\.findback_list_notifications_client\(\)/i);
-    expect(text).toMatch(/function public\.findback_list_notifications_client\(\s*p_deleted boolean default false/i);
+    expect(text).toMatch(/drop function if exists public\.norfold_list_notifications_client\(\)/i);
+    expect(text).toMatch(/function public\.norfold_list_notifications_client\(\s*p_deleted boolean default false/i);
   });
 
   it("counts only active unread rows", () => {
@@ -44,10 +44,10 @@ describe("notifications inbox-actions migration", () => {
   it("exposes read, unread, delete and restore RPCs to authenticated only", () => {
     const text = sql();
     for (const rpc of [
-      "findback_mark_notifications_read_client",
-      "findback_mark_notifications_unread_client",
-      "findback_delete_notifications_client",
-      "findback_restore_notifications_client",
+      "norfold_mark_notifications_read_client",
+      "norfold_mark_notifications_unread_client",
+      "norfold_delete_notifications_client",
+      "norfold_restore_notifications_client",
     ]) {
       expect(text, `${rpc} defined`).toMatch(new RegExp(`function public\\.${rpc}`));
       expect(text, `${rpc} granted to authenticated`).toMatch(

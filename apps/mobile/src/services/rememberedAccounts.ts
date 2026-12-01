@@ -11,7 +11,7 @@ export interface RememberedAccount {
   lastUsedAt: number;
 }
 
-const KEY = "findback.rememberedAccounts";
+const KEY = "norfold.rememberedAccounts";
 const EVENT = "norfold:remembered-accounts";
 const LIMIT = 6;
 const cleanText = (value: unknown, max: number): value is string => typeof value === "string"

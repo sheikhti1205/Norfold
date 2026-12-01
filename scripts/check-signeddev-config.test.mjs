@@ -88,7 +88,7 @@ test("the App-Links contract rejects non-https, extra routes, and missing filter
 });
 
 test("signeddev gate passes the real staged web surface and manifest", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-signeddev-ok-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-signeddev-ok-"));
   try {
     writeStagedAssets(dir);
     const result = run(["--assets", dir]);
@@ -101,7 +101,7 @@ test("signeddev gate passes the real staged web surface and manifest", () => {
 });
 
 test("signeddev gate enforces an exact association pin when one is exported", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-signeddev-pin-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-signeddev-pin-"));
   try {
     writeStagedAssets(dir);
     assert.equal(run(["--assets", dir], { ANDROID_SIGNING_CERT_SHA256: PIN }).status, 0);
@@ -115,7 +115,7 @@ test("signeddev gate enforces an exact association pin when one is exported", ()
 });
 
 test("signeddev gate fails closed on missing provenance config", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-signeddev-missing-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-signeddev-missing-"));
   try {
     writeStagedAssets(dir);
     const noSupabase = run(["--assets", dir], { VITE_SUPABASE_URL: "", SUPABASE_URL: "" });
@@ -139,7 +139,7 @@ test("signeddev gate fails closed on missing provenance config", () => {
 });
 
 test("signeddev gate fails closed on a stale or tampered association", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-signeddev-tampered-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-signeddev-tampered-"));
   try {
     mkdirSync(join(dir, ".well-known"), { recursive: true });
     // Tampered: wrong package name.
@@ -183,7 +183,7 @@ test("signeddev gate fails closed on a stale or tampered association", () => {
 });
 
 test("checkSigneddevConfig reports every failing check, not just the first", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-signeddev-multi-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-signeddev-multi-"));
   const previous = Object.fromEntries(Object.keys(baseEnv).map((name) => [name, process.env[name]]));
   Object.assign(process.env, baseEnv);
   try {
@@ -280,7 +280,7 @@ test("M-a: signeddev never falls back to the debug signer", () => {
   // The else branch drops the debug-inherited signer entirely, so even a path
   // that bypassed the guard below would emit UNSIGNED — never debug-signed.
   assert.match(text, /signingConfig = null/);
-  assert.match(text, /signingConfigs\.findbackRelease/);
+  assert.match(text, /signingConfigs\.norfoldRelease/);
 });
 
 test("M-a: task-graph guard refuses every signeddev packaging entry point", () => {
@@ -314,7 +314,7 @@ test("M-b: direct Gradle packaging of signeddev runs both verify tasks", () => {
 });
 
 test("M-b: the Gradle-invoked signeddev gate fails an empty staged surface", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-signeddev-empty-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-signeddev-empty-"));
   try {
     // Exactly how verifySigneddevConfig invokes it: --assets <staged-public>.
     // No .well-known association at all must fail, not pass vacuously.
@@ -343,18 +343,18 @@ test("FBX-028: direct Gradle packaging of release runs verifyReleaseConfig", () 
 // --- FBX-027 wiring: the signeddev gate includes the map build truth, so a
 // direct `./gradlew assembleSigneddev` fails on malformed custom map config.
 test("signeddev gate fails closed on malformed custom map config", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-signeddev-map-"));
-  const previous = process.env.FINDBACK_MAP_STYLE_URL;
-  process.env.FINDBACK_MAP_STYLE_URL = "http://plaintext-tiles-fail-the-gate.example.net/style";
+  const dir = mkdtempSync(join(tmpdir(), "norfold-signeddev-map-"));
+  const previous = process.env.NORFOLD_MAP_STYLE_URL;
+  process.env.NORFOLD_MAP_STYLE_URL = "http://plaintext-tiles-fail-the-gate.example.net/style";
   try {
     writeStagedAssets(dir);
     const result = run(["--assets", dir]);
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /FINDBACK_MAP_STYLE_URL/);
+    assert.match(result.stderr, /NORFOLD_MAP_STYLE_URL/);
     assert.doesNotMatch(result.stdout + result.stderr, /plaintext-tiles-fail-the-gate/);
   } finally {
-    if (previous === undefined) delete process.env.FINDBACK_MAP_STYLE_URL;
-    else process.env.FINDBACK_MAP_STYLE_URL = previous;
+    if (previous === undefined) delete process.env.NORFOLD_MAP_STYLE_URL;
+    else process.env.NORFOLD_MAP_STYLE_URL = previous;
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -393,7 +393,7 @@ test("provenance report carries exactly the mandated fields, never values", () =
 });
 
 test("provenance CLI reports a synthetic APK with the mandated fields only", () => {
-  const dir = mkdtempSync(join(tmpdir(), "findback-provenance-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-provenance-"));
   try {
     const apk = join(dir, "app-signeddev.apk");
     // Pure-JS fixture: `zip` is absent on Windows. The provenance report only
@@ -429,7 +429,7 @@ test("provenance refuses a missing APK instead of inventing a report", () => {
 // these cases pin the report half so the two can never disagree.
 /** Write a synthetic release/state.json and return its path. */
 function stateFile(contents) {
-  const dir = mkdtempSync(join(tmpdir(), "findback-release-state-"));
+  const dir = mkdtempSync(join(tmpdir(), "norfold-release-state-"));
   const path = join(dir, "state.json");
   writeFileSync(path, typeof contents === "string" ? contents : JSON.stringify(contents));
   return { dir, path };

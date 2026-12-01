@@ -299,7 +299,7 @@ describe("Android selection", () => {
     ).rejects.toBeInstanceOf(MessagingSqliteError);
     // Both platforms now require the durable ownership/deletion registry;
     // touching it is not a fallback to web message storage.
-    expect(opening.mock.calls.map(([name]) => name)).toEqual(["findback-chat-media-owners-v1"]);
+    expect(opening.mock.calls.map(([name]) => name)).toEqual(["norfold-chat-media-owners-v1"]);
   });
 
   it("fails closed when the installation id is unavailable", async () => {
@@ -443,7 +443,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
       finally { db.close(); }
     } else {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = factory.open(`findback-human-history-v1:${A}:${INSTALLATION}`);
+        const request = factory.open(`norfold-human-history-v1:${A}:${INSTALLATION}`);
         request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
       });
       try {
@@ -454,7 +454,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
       } finally { db.close(); }
     }
     const bytes = await openMediaBytes({ indexedDB: factory,
-      databaseName: `findback-chat-media-bytes-v1:${JSON.stringify([target, A, INSTALLATION, BACKEND])}` });
+      databaseName: `norfold-chat-media-bytes-v1:${JSON.stringify([target, A, INSTALLATION, BACKEND])}` });
     try { expect(await bytes.keys(A)).toEqual([]); } finally { await bytes.close(); }
   }
 
@@ -463,7 +463,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
     const b = await open({ accountId: B });
     await b.history.enqueueOutgoing({ ...outgoing, authorId: B, recipientId: A });
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = factory.open("findback-chat-media-owners-v1");
+      const request = factory.open("norfold-chat-media-owners-v1");
       request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
     });
     try {
@@ -572,7 +572,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
     } else {
       for (const device of [INSTALLATION, OTHER_INSTALLATION]) {
         const db = await new Promise<IDBDatabase>((resolve) => {
-          const request = factory.open(`findback-human-history-v1:${A}:${device}`);
+          const request = factory.open(`norfold-human-history-v1:${A}:${device}`);
           request.onsuccess = () => resolve(request.result);
         });
         try {
@@ -588,7 +588,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
       ? [[INSTALLATION, BACKEND], [OTHER_INSTALLATION, "https://backend-b.example.test"]]
       : [[INSTALLATION, BACKEND]]) {
       const bytes = await openMediaBytes({ indexedDB: factory,
-        databaseName: `findback-chat-media-bytes-v1:${JSON.stringify([target, A, deviceId, backend])}` });
+        databaseName: `norfold-chat-media-bytes-v1:${JSON.stringify([target, A, deviceId, backend])}` });
       try { expect(await bytes.keys(A)).toEqual([]); } finally { await bytes.close(); }
     }
   });
@@ -597,7 +597,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
     const first = await open(); await enqueue(first); await first.close();
     const transaction = IDBDatabase.prototype.transaction;
     vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (this: IDBDatabase, ...args) {
-      if (this.name.startsWith("findback-chat-media-bytes") && args[1] === "readwrite") throw new Error("synthetic byte failure");
+      if (this.name.startsWith("norfold-chat-media-bytes") && args[1] === "readwrite") throw new Error("synthetic byte failure");
       return transaction.apply(this, args);
     });
     await expect(purgePlatformMessagingAccount(A, { indexedDB: factory })).rejects.toThrow();
@@ -644,7 +644,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
     const legacyScope = { accountId: A, deviceId: OTHER_INSTALLATION };
     const legacy = await openWebMessagingHistory(legacyScope, { indexedDB: factory });
     await legacy.enqueueOutgoing(outgoing); await legacy.close();
-    const malformed = `findback-human-history-v1:${A}:invalid-device`;
+    const malformed = `norfold-human-history-v1:${A}:invalid-device`;
     const bad = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = factory.open(malformed);
       request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
@@ -697,7 +697,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
     vi.spyOn(factory, "open").mockImplementation((name, version) => { openedNames.push(name); return connect(name, version); });
     await expect(open({ backendUrl: "https://backend-b.example.test" })).rejects.toThrow(/ownership/i);
     expect(fakePlugin.open.mock.calls.length).toBe(nativeOpens);
-    expect(openedNames.some((name) => name.startsWith("findback-human-history"))).toBe(false);
+    expect(openedNames.some((name) => name.startsWith("norfold-human-history"))).toBe(false);
     const again = await open();
     expect(await again.history.readMedia(ATTACHMENT)).toEqual(fixture.bytes);
     expect((await again.history.listMedia(CONVERSATION)).map((row) => row.id)).toEqual([ATTACHMENT]);
@@ -736,7 +736,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
     const transact = IDBDatabase.prototype.transaction;
     vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (this: IDBDatabase, ...args) {
       const tx = transact.apply(this, args);
-      if (this.name.startsWith("findback-chat-media-bytes") && args[1] === "readwrite") {
+      if (this.name.startsWith("norfold-chat-media-bytes") && args[1] === "readwrite") {
         tx.addEventListener("complete", () => order.push("byte-commit"));
         entered();
       }
@@ -744,7 +744,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
     });
     const close = IDBDatabase.prototype.close;
     vi.spyOn(IDBDatabase.prototype, "close").mockImplementation(function (this: IDBDatabase) {
-      if (this.name.startsWith("findback-chat-media-bytes")) order.push("byte-close");
+      if (this.name.startsWith("norfold-chat-media-bytes")) order.push("byte-close");
       return close.call(this);
     });
     const purging = handle.history.clearMedia();
@@ -771,7 +771,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
       closed.push(this.name); return close.call(this);
     });
     await expect(open()).rejects.toThrow(/Web Locks/);
-    expect(closed.some((name) => name.startsWith("findback-chat-media-bytes"))).toBe(true);
+    expect(closed.some((name) => name.startsWith("norfold-chat-media-bytes"))).toBe(true);
     vi.unstubAllGlobals();
     const again = await open();
     await enqueue(again);
@@ -802,7 +802,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
       });
       fakePlugin.all.mockRejectedValueOnce(new Error("initialization failed"));
       await expect(open()).rejects.toMatchObject({ kind: "command-failed" });
-      expect(closed.filter((name) => name.startsWith("findback-chat-media-bytes"))).toHaveLength(1);
+      expect(closed.filter((name) => name.startsWith("norfold-chat-media-bytes"))).toHaveLength(1);
       const again = await open();
       await enqueue(again);
     });
@@ -819,7 +819,7 @@ describe.each(["android", "web"] as const)("%s production media ownership", (tar
       const pending = first.close();
       expect(first.close()).toBe(pending);
       await expect(pending).rejects.toMatchObject({ kind: "command-failed" });
-      expect(closed.filter((name) => name.startsWith("findback-chat-media-bytes"))).toHaveLength(1);
+      expect(closed.filter((name) => name.startsWith("norfold-chat-media-bytes"))).toHaveLength(1);
       await expect(open({ accountId })).rejects.toMatchObject({ kind: "already-open" });
     });
   }

@@ -45,7 +45,7 @@ describe("the account's signed-in devices", () => {
       { deviceId: id(1), name: "My phone", platform: null, lastSeenAt: now - 60_000, current: true },
       { deviceId: id(2), name: "Device 2", platform: "web", lastSeenAt: now - 60_000, current: false },
     ]);
-    expect(call("findback_devices")).toEqual({ p_action: "LIST", p_args: {} });
+    expect(call("norfold_devices")).toEqual({ p_action: "LIST", p_args: {} });
   });
 
   it("treats an empty list as a real state, not a failure", async () => {
@@ -110,7 +110,7 @@ describe("renaming and removing a device", () => {
   it("trims the name and sends only the device and its label", async () => {
     clientMock.rpc.mockResolvedValue({ data: true, error: null });
     await renameDevice(id(2), "  Kitchen tablet  ");
-    expect(call("findback_devices")).toEqual({
+    expect(call("norfold_devices")).toEqual({
       p_action: "RENAME", p_args: { deviceId: id(2), name: "Kitchen tablet" },
     });
   });
@@ -126,7 +126,7 @@ describe("renaming and removing a device", () => {
   it("removes another installation through REVOKE only", async () => {
     clientMock.rpc.mockResolvedValue({ data: true, error: null });
     await removeDevice(id(3));
-    expect(call("findback_devices")).toEqual({ p_action: "REVOKE", p_args: { deviceId: id(3) } });
+    expect(call("norfold_devices")).toEqual({ p_action: "REVOKE", p_args: { deviceId: id(3) } });
     await expect(removeDevice("nope")).rejects.toBeInstanceOf(ApiError);
   });
 

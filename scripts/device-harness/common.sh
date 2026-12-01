@@ -6,14 +6,14 @@
 set -euo pipefail
 
 # Package under test — single canonical value (see app/build.gradle applicationId).
-FINDBACK_PACKAGE="${FINDBACK_PACKAGE:-com.norfold.app}"
+NORFOLD_PACKAGE="${NORFOLD_PACKAGE:-com.norfold.app}"
 # Emulator used for lab proofs.
-FINDBACK_AVD="${FINDBACK_AVD:-Norfolk_API36}"
-FINDBACK_SERIAL="${FINDBACK_SERIAL:-emulator-5554}"
+NORFOLD_AVD="${NORFOLD_AVD:-Norfolk_API36}"
+NORFOLD_SERIAL="${NORFOLD_SERIAL:-emulator-5554}"
 
 # Evidence root. The orchestrator (run-device-proof.sh) overrides OUT_DIR with
 # Communication/DEVICE_<SHA>_<DATE>/; leaf scripts default to a scratch dir.
-HARNESS_OUT="${HARNESS_OUT:-/tmp/findback-device-harness}"
+HARNESS_OUT="${HARNESS_OUT:-/tmp/norfold-device-harness}"
 
 harness_log() { printf 'device-harness: %s\n' "$*"; }
 harness_err() { printf 'device-harness: ERROR: %s\n' "$*" >&2; }
@@ -25,11 +25,11 @@ require_adb() {
   }
 }
 
-# Resolve target serial: explicit ANDROID_SERIAL > FINDBACK_SERIAL env > first
+# Resolve target serial: explicit ANDROID_SERIAL > NORFOLD_SERIAL env > first
 # online device. Prints the serial; never prints secrets.
 resolve_serial() {
   if [[ -n "${ANDROID_SERIAL:-}" ]]; then printf '%s\n' "$ANDROID_SERIAL"; return 0; fi
-  if [[ -n "${FINDBACK_SERIAL:-}" ]]; then printf '%s\n' "$FINDBACK_SERIAL"; return 0; fi
+  if [[ -n "${NORFOLD_SERIAL:-}" ]]; then printf '%s\n' "$NORFOLD_SERIAL"; return 0; fi
   adb devices | awk 'NR>1 && $2=="device" {print $1; exit}'
 }
 

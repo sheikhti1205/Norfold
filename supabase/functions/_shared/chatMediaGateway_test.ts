@@ -3,7 +3,7 @@ import { uploadChatMedia, type GatewayPorts } from "./chatMediaGateway.ts";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const png = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137]);
-const target = () => ({ id, generation: id, bucket: "findback-chat-media", objectKey: `attachments/${id}`, expiresAt: new Date(Date.now() + 300_000).toISOString() });
+const target = () => ({ id, generation: id, bucket: "norfold-chat-media", objectKey: `attachments/${id}`, expiresAt: new Date(Date.now() + 300_000).toISOString() });
 function fixture() {
   const calls: string[] = []; let data: Uint8Array = png; let t = target();
   const ports: GatewayPorts = {

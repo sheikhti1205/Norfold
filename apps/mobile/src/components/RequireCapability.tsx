@@ -16,7 +16,7 @@ export interface RequireCapabilityProps {
 /**
  * A route that only an account holding one permission may open.
  *
- * The server is the authority: `findback_my_role` is the same read every
+ * The server is the authority: `norfold_my_role` is the same read every
  * privileged surface uses, and the permission is re-checked by the server on
  * every call behind the route. This guard is the courtesy redirect, so a
  * typed URL does not open a half-loaded staff screen — a failed role read

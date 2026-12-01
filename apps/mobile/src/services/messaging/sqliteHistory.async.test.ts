@@ -18,7 +18,7 @@ let dir:string;
 let db:DatabaseSync;
 let beforeCommit:(()=>Promise<void>)|null=null;
 beforeEach(()=>{
- dir=mkdtempSync(join(tmpdir(),"findback-sqlite-async-"));
+ dir=mkdtempSync(join(tmpdir(),"norfold-sqlite-async-"));
  db=new DatabaseSync(join(dir,"history.db")); beforeCommit=null;
 });
 afterEach(()=>{try{db.close();}catch{/* adapter may close first */} rmSync(dir,{recursive:true,force:true});});

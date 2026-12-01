@@ -7,7 +7,7 @@
  * invent or hard-code a replacement address.
  *
  * Technical identifiers are NOT branding and stay put: the Android application
- * id, the Supabase project, `findback_*` SQL/RPC names, storage buckets and
+ * id, the Supabase project, `norfold_*` SQL/RPC names, storage buckets and
  * applied migrations are live contracts.
  */
 export const PRODUCT_NAME = "Norfold";

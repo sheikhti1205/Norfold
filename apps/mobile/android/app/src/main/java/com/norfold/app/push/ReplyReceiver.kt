@@ -117,7 +117,7 @@ class ReplyReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_REPLY = "com.norfold.app.push.ACTION_REPLY"
-        const val KEY_REPLY_TEXT = "findback_reply_text"
+        const val KEY_REPLY_TEXT = "norfold_reply_text"
         const val EXTRA_REPLY_TOKEN = "replyToken"
         const val EXTRA_POST_ID = "postId"
         const val EXTRA_URL = "url"

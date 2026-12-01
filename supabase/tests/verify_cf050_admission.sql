@@ -82,28 +82,28 @@ grant execute on function pg_temp.ad_expect_error(text,text,text,text) to authen
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9800-000000000001',true);
 select pg_temp.ad_expect_error('same_type',
- $$select public.findback_propose_match('ad-same-l-a','ad-same-l-b')$$,
+ $$select public.norfold_propose_match('ad-same-l-a','ad-same-l-b')$$,
  'P0002','Match unavailable');
 select pg_temp.ad_expect_error('same_owner',
- $$select public.findback_propose_match('ad-own-l','ad-own-f')$$,
+ $$select public.norfold_propose_match('ad-own-l','ad-own-f')$$,
  'P0002','Match unavailable');
 select pg_temp.ad_expect_error('hidden',
- $$select public.findback_propose_match('ad-hidden-l','ad-hidden-f')$$,
+ $$select public.norfold_propose_match('ad-hidden-l','ad-hidden-f')$$,
  'P0002','Match unavailable');
 select pg_temp.ad_expect_error('foreign',
- $$select public.findback_propose_match('ad-foreign-l','ad-foreign-f')$$,
+ $$select public.norfold_propose_match('ad-foreign-l','ad-foreign-f')$$,
  'P0002','Match unavailable');
 select pg_temp.ad_expect_error('missing',
- $$select public.findback_propose_match('ad-main-l','ad-does-not-exist')$$,
+ $$select public.norfold_propose_match('ad-main-l','ad-does-not-exist')$$,
  'P0002','Match unavailable');
 select pg_temp.ad_expect_error('equal_ids',
- $$select public.findback_propose_match('ad-equal','ad-equal')$$,
+ $$select public.norfold_propose_match('ad-equal','ad-equal')$$,
  '22023','Invalid match pair');
 select pg_temp.ad_expect_error('blocked_a_to_b',
- $$select public.findback_propose_match('ad-block1-l','ad-block1-f')$$,
+ $$select public.norfold_propose_match('ad-block1-l','ad-block1-f')$$,
  'P0002','Match unavailable');
 select pg_temp.ad_expect_error('blocked_b_to_a',
- $$select public.findback_propose_match('ad-block2-l','ad-block2-f')$$,
+ $$select public.norfold_propose_match('ad-block2-l','ad-block2-f')$$,
  'P0002','Match unavailable');
 reset role;
 
@@ -116,7 +116,7 @@ delete from public.user_blocks
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9800-000000000004',true);
 select pg_temp.ad_expect_error('serious_standing',
- $$select public.findback_propose_match('ad-suspended-l','ad-suspended-f')$$,
+ $$select public.norfold_propose_match('ad-suspended-l','ad-suspended-f')$$,
  'P0002','Match unavailable');
 reset role;
 
@@ -127,7 +127,7 @@ declare v_match text;
 begin
   perform set_config('request.jwt.claim.sub','00000000-0000-4000-9800-000000000003',true);
   begin
-    v_match:=public.findback_propose_match('ad-probation-l','ad-probation-f');
+    v_match:=public.norfold_propose_match('ad-probation-l','ad-probation-f');
     perform set_config('admission.probation_match',v_match,true);
   exception when others then
     insert into admission_failures values('probation_private_flow',sqlstate||' / '||sqlerrm);
@@ -142,9 +142,9 @@ declare v_match text; v_retry text;
 begin
   perform set_config('request.jwt.claim.sub','00000000-0000-4000-9800-000000000001',true);
   begin
-    v_match:=public.findback_propose_match('ad-main-f','ad-main-l');
+    v_match:=public.norfold_propose_match('ad-main-f','ad-main-l');
     perform set_config('admission.main_match',v_match,true);
-    v_retry:=public.findback_propose_match('ad-main-l','ad-main-f');
+    v_retry:=public.norfold_propose_match('ad-main-l','ad-main-f');
     if v_retry is distinct from v_match then
       insert into admission_failures values('active_pair_retry','returned a different identity');
     end if;
@@ -178,7 +178,7 @@ begin
   if v_match is null then return; end if;
   perform set_config('request.jwt.claim.sub','00000000-0000-4000-9800-000000000002',true);
   begin
-    v_retry:=public.findback_propose_match('ad-main-l','ad-main-f');
+    v_retry:=public.norfold_propose_match('ad-main-l','ad-main-f');
     if v_retry is distinct from v_match then
       insert into admission_failures values('counterpart_replay','different identity');
     end if;
@@ -187,7 +187,7 @@ begin
   end;
   perform set_config('request.jwt.claim.sub','00000000-0000-4000-9800-000000000003',true);
   perform pg_temp.ad_expect_error('foreign_active_replay',
-    $sql$select public.findback_propose_match('ad-main-l','ad-main-f')$sql$,
+    $sql$select public.norfold_propose_match('ad-main-l','ad-main-f')$sql$,
     'P0002','Match unavailable');
 end $$;
 reset role;
@@ -209,7 +209,7 @@ begin
   if v_match is null then return; end if;
   perform set_config('request.jwt.claim.sub','00000000-0000-4000-9800-000000000002',true);
   begin
-    v_result:=public.findback_confirm_match(v_match);
+    v_result:=public.norfold_confirm_match(v_match);
     if v_result<>'MATCHED' then
       insert into admission_failures values('counterpart_accept','returned '||coalesce(v_result,'NULL'));
     end if;
@@ -218,7 +218,7 @@ begin
   end;
   perform set_config('request.jwt.claim.sub','00000000-0000-4000-9800-000000000001',true);
   begin
-    v_result:=public.findback_confirm_match(v_match);
+    v_result:=public.norfold_confirm_match(v_match);
     if v_result<>'MATCHED' then
       insert into admission_failures values('confirm_retry','returned '||coalesce(v_result,'NULL'));
     end if;
@@ -234,7 +234,7 @@ values('00000000-0000-4000-9800-000000000002','00000000-0000-4000-9800-000000000
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9800-000000000002',true);
 select pg_temp.ad_expect_error('blocked_confirm_retry',
- format('select public.findback_confirm_match(%L)',nullif(current_setting('admission.main_match',true),'')),
+ format('select public.norfold_confirm_match(%L)',nullif(current_setting('admission.main_match',true),'')),
  'P0002','Match unavailable');
 reset role;
 delete from public.user_blocks where blocker_user_id='00000000-0000-4000-9800-000000000002'
@@ -246,9 +246,9 @@ do $$
 declare v_old text; v_new text;
 begin
   perform set_config('request.jwt.claim.sub','00000000-0000-4000-9800-000000000001',true);
-  v_old:=public.findback_propose_match('ad-cancel-l','ad-cancel-f');
-  perform public.findback_cancel_match(v_old);
-  v_new:=public.findback_propose_match('ad-cancel-f','ad-cancel-l');
+  v_old:=public.norfold_propose_match('ad-cancel-l','ad-cancel-f');
+  perform public.norfold_cancel_match(v_old);
+  v_new:=public.norfold_propose_match('ad-cancel-f','ad-cancel-l');
   perform set_config('admission.cancel_old',v_old,true);
   perform set_config('admission.cancel_new',v_new,true);
   if v_old=v_new then insert into admission_failures values('cancel_reproposal','identity was reused'); end if;
@@ -264,14 +264,14 @@ do $$
 declare v_first text; v_other text; v_result text;
 begin
   perform set_config('request.jwt.claim.sub','00000000-0000-4000-9800-000000000001',true);
-  v_first:=public.findback_propose_match('ad-occ-l','ad-occ-f1');
-  v_other:=public.findback_propose_match('ad-occ-l','ad-occ-f2');
+  v_first:=public.norfold_propose_match('ad-occ-l','ad-occ-f1');
+  v_other:=public.norfold_propose_match('ad-occ-l','ad-occ-f2');
   perform set_config('admission.occ_first',v_first,true);
   perform set_config('admission.occ_other',v_other,true);
-  v_result:=public.findback_confirm_match(v_first);
+  v_result:=public.norfold_confirm_match(v_first);
   if v_result<>'PARTIAL' then insert into admission_failures values('same_owner_confirm_retry','returned '||coalesce(v_result,'NULL')); end if;
   perform set_config('request.jwt.claim.sub','00000000-0000-4000-9800-000000000002',true);
-  v_result:=public.findback_confirm_match(v_first);
+  v_result:=public.norfold_confirm_match(v_first);
   if v_result<>'MATCHED' then insert into admission_failures values('occupancy_confirm','returned '||coalesce(v_result,'NULL')); end if;
 exception when others then
   insert into admission_failures values('occupancy_confirm',sqlstate||' / '||sqlerrm)

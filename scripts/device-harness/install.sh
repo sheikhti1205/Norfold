@@ -22,7 +22,7 @@ mode="${1:-}"
 shift
 
 APK=""
-SERIAL="${ANDROID_SERIAL:-$FINDBACK_SERIAL}"
+SERIAL="${ANDROID_SERIAL:-$NORFOLD_SERIAL}"
 while (($#)); do
   case "$1" in
     --apk) APK="${2:-}"; shift 2 ;;
@@ -38,22 +38,22 @@ done
 require_adb
 export ANDROID_SERIAL="$SERIAL"
 
-installed() { adb shell pm list packages 2>/dev/null | grep -q "package:${FINDBACK_PACKAGE}$"; }
+installed() { adb shell pm list packages 2>/dev/null | grep -q "package:${NORFOLD_PACKAGE}$"; }
 
 if [[ "$mode" == "fresh" ]]; then
-  harness_log "fresh install: uninstalling ${FINDBACK_PACKAGE} (if present)…"
-  if installed; then adb uninstall "$FINDBACK_PACKAGE"; fi
+  harness_log "fresh install: uninstalling ${NORFOLD_PACKAGE} (if present)…"
+  if installed; then adb uninstall "$NORFOLD_PACKAGE"; fi
   harness_log "installing $APK…"
   adb install "$APK"
   harness_log "fresh install OK. Verifying package:"
-  adb shell dumpsys package "$FINDBACK_PACKAGE" | grep -E "versionName|versionCode|codePath" | head -5
+  adb shell dumpsys package "$NORFOLD_PACKAGE" | grep -E "versionName|versionCode|codePath" | head -5
 else
   installed || {
-    harness_err "upgrade requires ${FINDBACK_PACKAGE} already installed (install the release-key base first)."
+    harness_err "upgrade requires ${NORFOLD_PACKAGE} already installed (install the release-key base first)."
     exit 1
   }
   harness_log "upgrade install (-r, data preserved) $APK…"
   adb install -r "$APK"
   harness_log "upgrade install OK. Verifying package:"
-  adb shell dumpsys package "$FINDBACK_PACKAGE" | grep -E "versionName|versionCode|codePath" | head -5
+  adb shell dumpsys package "$NORFOLD_PACKAGE" | grep -E "versionName|versionCode|codePath" | head -5
 fi

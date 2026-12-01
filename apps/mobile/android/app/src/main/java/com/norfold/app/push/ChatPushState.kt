@@ -15,7 +15,7 @@ import java.util.UUID
  * message bodies or sender identities are stored here. */
 object ChatPushState {
     const val ACTION_TAP = "com.norfold.app.CHAT_TAP"
-    private const val PREFS = "findback.chat.push.v1"
+    private const val PREFS = "norfold.chat.push.v1"
     private const val TTL = 24 * 60 * 60 * 1000L
 
     /** Where a wake went. A lost notification used to leave no trace at all. */
@@ -352,7 +352,7 @@ object ChatPushState {
         if (!storageReady) return false
         if (intent?.action != ACTION_TAP) return false
         val uri = intent.data ?: return false
-        if (uri.scheme != "findback-chat" || uri.host != "tap" || uri.query != null || uri.fragment != null) return false
+        if (uri.scheme != "norfold-chat" || uri.host != "tap" || uri.query != null || uri.fragment != null) return false
         val token = uri.path?.removePrefix("/") ?: return false
         val state = load(context)
         val seen = entries(state)

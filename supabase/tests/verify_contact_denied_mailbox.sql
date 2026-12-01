@@ -105,16 +105,16 @@ insert into public.chat_member_state(conversation_id,user_id,mode,request_direct
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 select pg_temp.denied_claim(pg_temp.denied_id(1),pg_temp.denied_session(1)::text);
-select set_config('denied.head_ab',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.head_ab',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'HEAD',jsonb_build_object('conversationId','denied-request-ab'))::text,true);
-select set_config('denied.send_ab',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.send_ab',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'SEND',jsonb_build_object(
   'conversationId','denied-request-ab','recipientId',pg_temp.denied_id(2),
   'messageId',pg_temp.denied_id(101),'body','refused first approach','messageType','TEXT',
   'expectedEpoch',current_setting('denied.head_ab')::jsonb->>'epoch',
   'expectedHead',current_setting('denied.head_ab')::jsonb))::text,true);
 select pg_temp.denied_claim(pg_temp.denied_id(2),pg_temp.denied_session(2)::text);
-select set_config('denied.sync_ab',public.findback_chat_exchange(pg_temp.denied_id(2),
+select set_config('denied.sync_ab',public.norfold_chat_exchange(pg_temp.denied_id(2),
  pg_temp.denied_device(2),'SYNC','{}'::jsonb)::text,true);
 reset role;
 
@@ -131,16 +131,16 @@ update public.account_contact_rules set message_from='ANYONE'
  where user_id=pg_temp.denied_id(2);
 set local role authenticated;
 select pg_temp.denied_claim(pg_temp.denied_id(1),pg_temp.denied_session(1)::text);
-select set_config('denied.head_ab2',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.head_ab2',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'HEAD',jsonb_build_object('conversationId','denied-request-ab'))::text,true);
-select set_config('denied.send_ab2',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.send_ab2',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'SEND',jsonb_build_object(
   'conversationId','denied-request-ab','recipientId',pg_temp.denied_id(2),
   'messageId',pg_temp.denied_id(111),'body','admitted first approach','messageType','TEXT',
   'expectedEpoch',current_setting('denied.head_ab2')::jsonb->>'epoch',
   'expectedHead',current_setting('denied.head_ab2')::jsonb))::text,true);
 select pg_temp.denied_claim(pg_temp.denied_id(2),pg_temp.denied_session(2)::text);
-select set_config('denied.sync_ab2',public.findback_chat_exchange(pg_temp.denied_id(2),
+select set_config('denied.sync_ab2',public.norfold_chat_exchange(pg_temp.denied_id(2),
  pg_temp.denied_device(2),'SYNC','{}'::jsonb)::text,true);
 reset role;
 
@@ -158,23 +158,23 @@ select pg_temp.denied_check('2 permitted REQUEST: recipient SYNC carries the mes
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 select pg_temp.denied_claim(pg_temp.denied_id(4),pg_temp.denied_session(4)::text);
-select public.findback_block_user(pg_temp.denied_id(1));
+select public.norfold_block_user(pg_temp.denied_id(1));
 select pg_temp.denied_claim(pg_temp.denied_id(1),pg_temp.denied_session(1)::text);
-select set_config('denied.head_ad',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.head_ad',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'HEAD',jsonb_build_object('conversationId','denied-request-ad'))::text,true);
-select set_config('denied.send_ad',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.send_ad',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'SEND',jsonb_build_object(
   'conversationId','denied-request-ad','recipientId',pg_temp.denied_id(4),
   'messageId',pg_temp.denied_id(121),'body','blocked first approach','messageType','TEXT',
   'expectedEpoch',current_setting('denied.head_ad')::jsonb->>'epoch',
   'expectedHead',current_setting('denied.head_ad')::jsonb))::text,true);
 select pg_temp.denied_claim(pg_temp.denied_id(4),pg_temp.denied_session(4)::text);
-select set_config('denied.sync_ad',public.findback_chat_exchange(pg_temp.denied_id(4),
+select set_config('denied.sync_ad',public.norfold_chat_exchange(pg_temp.denied_id(4),
  pg_temp.denied_device(4),'SYNC','{}'::jsonb)::text,true);
 reset role;
 
 select pg_temp.denied_check('3 global block: block is present and the peer receives nothing',
- public.findback_is_blocked_pair(pg_temp.denied_id(1),pg_temp.denied_id(4))
+ public.norfold_is_blocked_pair(pg_temp.denied_id(1),pg_temp.denied_id(4))
  and pg_temp.denied_author_only(pg_temp.denied_id(121),pg_temp.denied_id(1),pg_temp.denied_id(4))
  and jsonb_array_length(current_setting('denied.sync_ad')::jsonb)=0);
 
@@ -183,16 +183,16 @@ select pg_temp.denied_check('3 global block: block is present and the peer recei
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 select pg_temp.denied_claim(pg_temp.denied_id(1),pg_temp.denied_session(1)::text);
-select set_config('denied.head_ae',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.head_ae',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'HEAD',jsonb_build_object('conversationId','denied-connected-ae'))::text,true);
-select set_config('denied.send_ae',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.send_ae',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'SEND',jsonb_build_object(
   'conversationId','denied-connected-ae','recipientId',pg_temp.denied_id(5),
   'messageId',pg_temp.denied_id(131),'body','connected text','messageType','TEXT',
   'expectedEpoch',current_setting('denied.head_ae')::jsonb->>'epoch',
   'expectedHead',current_setting('denied.head_ae')::jsonb))::text,true);
 select pg_temp.denied_claim(pg_temp.denied_id(5),pg_temp.denied_session(5)::text);
-select set_config('denied.sync_ae',public.findback_chat_exchange(pg_temp.denied_id(5),
+select set_config('denied.sync_ae',public.norfold_chat_exchange(pg_temp.denied_id(5),
  pg_temp.denied_device(5),'SYNC','{}'::jsonb)::text,true);
 reset role;
 
@@ -209,17 +209,17 @@ select pg_temp.denied_check('4 CONNECTED ignores contact refusal for both partic
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 select pg_temp.denied_claim(pg_temp.denied_id(1),pg_temp.denied_session(1)::text);
-select set_config('denied.head_af',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.head_af',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'HEAD',jsonb_build_object('conversationId','denied-request-af'))::text,true);
-select set_config('denied.send_af',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.send_af',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'SEND',jsonb_build_object(
   'conversationId','denied-request-af','recipientId',pg_temp.denied_id(6),
   'messageId',pg_temp.denied_id(151),'body','refused through send','messageType','TEXT',
   'expectedEpoch',current_setting('denied.head_af')::jsonb->>'epoch',
   'expectedHead',current_setting('denied.head_af')::jsonb))::text,true);
-select set_config('denied.head_ag',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.head_ag',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'HEAD',jsonb_build_object('conversationId','denied-request-ag'))::text,true);
-select set_config('denied.batch_ag',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.batch_ag',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'SEND_BATCH',jsonb_build_object(
   'conversationId','denied-request-ag','recipientId',pg_temp.denied_id(7),
   'expectedEpoch',current_setting('denied.head_ag')::jsonb->>'epoch',
@@ -227,10 +227,10 @@ select set_config('denied.batch_ag',public.findback_chat_exchange(pg_temp.denied
   'messages',jsonb_build_array(jsonb_build_object(
    'messageId',pg_temp.denied_id(161),'body','refused through batch'))))::text,true);
 select pg_temp.denied_claim(pg_temp.denied_id(6),pg_temp.denied_session(6)::text);
-select set_config('denied.sync_af',public.findback_chat_exchange(pg_temp.denied_id(6),
+select set_config('denied.sync_af',public.norfold_chat_exchange(pg_temp.denied_id(6),
  pg_temp.denied_device(6),'SYNC','{}'::jsonb)::text,true);
 select pg_temp.denied_claim(pg_temp.denied_id(7),pg_temp.denied_session(7)::text);
-select set_config('denied.sync_ag',public.findback_chat_exchange(pg_temp.denied_id(7),
+select set_config('denied.sync_ag',public.norfold_chat_exchange(pg_temp.denied_id(7),
  pg_temp.denied_device(7),'SYNC','{}'::jsonb)::text,true);
 reset role;
 
@@ -254,9 +254,9 @@ select pg_temp.denied_check('5 SEND and SEND_BATCH yield the identical author-on
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 select pg_temp.denied_claim(pg_temp.denied_id(1),pg_temp.denied_session(1)::text);
-select set_config('denied.head_ah',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.head_ah',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'HEAD',jsonb_build_object('conversationId','denied-connected-ah'))::text,true);
-select set_config('denied.send_ah',public.findback_chat_exchange(pg_temp.denied_id(1),
+select set_config('denied.send_ah',public.norfold_chat_exchange(pg_temp.denied_id(1),
  pg_temp.denied_device(1),'SEND',jsonb_build_object(
   'conversationId','denied-connected-ah','recipientId',pg_temp.denied_id(8),
   'messageId',pg_temp.denied_id(171),'body','','messageType','MEDIA',
@@ -280,7 +280,7 @@ update public.chat_media_attachments set state='ATTACHED',sha256=repeat('a',64),
 
 set local role authenticated;
 select pg_temp.denied_claim(pg_temp.denied_id(8),pg_temp.denied_session(8)::text);
-select set_config('denied.sync_ah',public.findback_chat_exchange(pg_temp.denied_id(8),
+select set_config('denied.sync_ah',public.norfold_chat_exchange(pg_temp.denied_id(8),
  pg_temp.denied_device(82),'SYNC','{}'::jsonb)::text,true);
 reset role;
 
@@ -292,7 +292,7 @@ select pg_temp.denied_check('6 media publication enqueues the second installatio
   where b.message_id=pg_temp.denied_id(171) and d.user_id=pg_temp.denied_id(8))
  and (select count(*)=1 from public.chat_mailbox b join public.chat_devices d on d.id=b.device_id
   where b.message_id=pg_temp.denied_id(171) and d.user_id=pg_temp.denied_id(1))
- and public.findback_chat_media_visible_internal(pg_temp.denied_id(8),pg_temp.denied_id(201))
+ and public.norfold_chat_media_visible_internal(pg_temp.denied_id(8),pg_temp.denied_id(201))
  and jsonb_array_length(current_setting('denied.sync_ah')::jsonb)=1
  and (select bool_and(x#>>'{event,message,id}'=pg_temp.denied_id(171))
    from jsonb_array_elements(current_setting('denied.sync_ah')::jsonb) x));

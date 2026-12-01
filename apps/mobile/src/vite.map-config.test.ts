@@ -8,8 +8,8 @@ let envDir = "";
 
 // loadEnv merges process.env, so scrub the owner keys per test for hermeticity.
 const ENV_KEYS = [
-  "FINDBACK_MAP_STYLE_URL",
-  "FINDBACK_MAP_CONTACT",
+  "NORFOLD_MAP_STYLE_URL",
+  "NORFOLD_MAP_CONTACT",
   "VITE_NOMINATIM_SEARCH_URL",
   "VITE_GOOGLE_MAPS_API_KEY",
 ] as const;
@@ -33,7 +33,7 @@ afterEach(async () => {
 
 describe("resolveMapBuildEnv", () => {
   it("resolves the built-in defaults when no custom map config exists", async () => {
-    envDir = await mkdtemp(join(tmpdir(), "findback-vite-map-"));
+    envDir = await mkdtemp(join(tmpdir(), "norfold-vite-map-"));
     await writeFile(join(envDir, ".env.production"), "# no map overrides\n");
     expect(resolveMapBuildEnv("production", envDir)).toEqual({
       styleUrl: DEFAULT_MAP_STYLE_URL,
@@ -48,11 +48,11 @@ describe("resolveMapBuildEnv", () => {
   });
 
   it("passes custom root-env map config to both the map and search sides", async () => {
-    envDir = await mkdtemp(join(tmpdir(), "findback-vite-map-"));
+    envDir = await mkdtemp(join(tmpdir(), "norfold-vite-map-"));
     await writeFile(
       join(envDir, ".env.production"),
-      "FINDBACK_MAP_STYLE_URL=https://tiles.provider.net/styles/bright\n" +
-        "FINDBACK_MAP_CONTACT=https://contact.provider.net\n" +
+      "NORFOLD_MAP_STYLE_URL=https://tiles.provider.net/styles/bright\n" +
+        "NORFOLD_MAP_CONTACT=https://contact.provider.net\n" +
         "VITE_NOMINATIM_SEARCH_URL=https://proxy.provider.net/search\n",
     );
     expect(resolveMapBuildEnv("production", envDir)).toEqual({
@@ -68,10 +68,10 @@ describe("resolveMapBuildEnv", () => {
   });
 
   it("treats blank overrides as absent (defaults win)", async () => {
-    envDir = await mkdtemp(join(tmpdir(), "findback-vite-map-"));
+    envDir = await mkdtemp(join(tmpdir(), "norfold-vite-map-"));
     await writeFile(
       join(envDir, ".env.production"),
-      "FINDBACK_MAP_STYLE_URL=\nFINDBACK_MAP_CONTACT=   \n",
+      "NORFOLD_MAP_STYLE_URL=\nNORFOLD_MAP_CONTACT=   \n",
     );
     const resolved = resolveMapBuildEnv("production", envDir);
     expect(resolved.styleUrl).toBe(DEFAULT_MAP_STYLE_URL);
@@ -83,7 +83,7 @@ describe("resolveMapBuildEnv", () => {
   });
 
   it("treats the Google Maps key as absent by default and passes a custom value through", async () => {
-    envDir = await mkdtemp(join(tmpdir(), "findback-vite-map-"));
+    envDir = await mkdtemp(join(tmpdir(), "norfold-vite-map-"));
     await writeFile(join(envDir, ".env.production"), "# no Google Maps key\n");
     const absent = resolveMapBuildEnv("production", envDir);
     expect(absent.googleMapsApiKey).toBe("");

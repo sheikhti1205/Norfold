@@ -10,7 +10,7 @@ describe("recordReportView", () => {
   it("records the report id", async () => {
     rpc.mockResolvedValue({ error: null });
     await recordReportView("report-id");
-    expect(rpc).toHaveBeenCalledWith("findback_record_report_view", { p_report_id: "report-id" });
+    expect(rpc).toHaveBeenCalledWith("norfold_record_report_view", { p_report_id: "report-id" });
   });
 
   it("never surfaces RPC errors", async () => {

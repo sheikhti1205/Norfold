@@ -5,12 +5,12 @@
  * release workflow passes to `sentry-cli sourcemaps upload` for the same
  * build. Both sides construct it as:
  *
- *   findback-mobile@<apps/mobile package.json version>+<git rev-parse --short=12 HEAD>
+ *   norfold-mobile@<apps/mobile package.json version>+<git rev-parse --short=12 HEAD>
  *
  * (workflow shell equivalent:
  *   VERSION=$(node -p "require('./apps/mobile/package.json').version")
  *   SHA=$(git rev-parse --short=12 HEAD)
- *   SENTRY_RELEASE="findback-mobile@${VERSION}+${SHA}")
+ *   SENTRY_RELEASE="norfold-mobile@${VERSION}+${SHA}")
  *
  * The workflow then greps the baked release back out of dist, so equality is
  * proven at build level too — not just asserted here.
@@ -24,9 +24,9 @@ import {
 } from "./release";
 
 describe("buildSentryRelease", () => {
-  it("pins the exact findback-mobile@version+sha format", () => {
+  it("pins the exact norfold-mobile@version+sha format", () => {
     expect(buildSentryRelease("0.1.0-beta.1", "abc123def456")).toBe(
-      "findback-mobile@0.1.0-beta.1+abc123def456",
+      "norfold-mobile@0.1.0-beta.1+abc123def456",
     );
   });
 
@@ -53,7 +53,7 @@ describe("buildSentryRelease", () => {
 
 describe("isValidSentryRelease", () => {
   it("accepts only the pinned shape", () => {
-    expect(isValidSentryRelease("findback-mobile@0.1.0-beta.1+abc123def456")).toBe(
+    expect(isValidSentryRelease("norfold-mobile@0.1.0-beta.1+abc123def456")).toBe(
       true,
     );
     expect(isValidSentryRelease("")).toBe(false);
@@ -66,9 +66,9 @@ describe("resolveSentryRelease", () => {
   it("returns the baked VITE_SENTRY_RELEASE when present and valid", () => {
     expect(
       resolveSentryRelease({
-        VITE_SENTRY_RELEASE: "findback-mobile@0.1.0-beta.1+abc123def456",
+        VITE_SENTRY_RELEASE: "norfold-mobile@0.1.0-beta.1+abc123def456",
       }),
-    ).toBe("findback-mobile@0.1.0-beta.1+abc123def456");
+    ).toBe("norfold-mobile@0.1.0-beta.1+abc123def456");
   });
 
   it("returns null when absent or invalid (SDK default applies; local-safe)", () => {
@@ -78,7 +78,7 @@ describe("resolveSentryRelease", () => {
 });
 
 describe("release prefix", () => {
-  it("is the documented findback-mobile namespace", () => {
-    expect(SENTRY_RELEASE_PREFIX).toBe("findback-mobile");
+  it("is the documented norfold-mobile namespace", () => {
+    expect(SENTRY_RELEASE_PREFIX).toBe("norfold-mobile");
   });
 });

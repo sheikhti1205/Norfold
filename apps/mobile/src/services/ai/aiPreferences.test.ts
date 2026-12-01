@@ -9,7 +9,7 @@ afterEach(() => localStorage.clear());
 
 describe("legacy preference compatibility, not a local routing policy", () => {
   it("preserves an old account's privacy pin during an unrelated model edit", () => {
-    localStorage.setItem("findback.ai.assistantMode.v1.acct-legacy", "offline-only");
+    localStorage.setItem("norfold.ai.assistantMode.v1.acct-legacy", "offline-only");
     updateAiPreferences("acct-legacy", { preferredAssistantModel: "openrouter/free" });
     expect(loadAiPreferences("acct-legacy")).toMatchObject({
       assistantMode: "on-device-only", preferredAssistantModel: "openrouter/free",
@@ -49,9 +49,9 @@ describe("legacy preference compatibility, not a local routing policy", () => {
   });
 
   it("adopts the legacy key once and never lets it override the new account store", () => {
-    localStorage.setItem("findback.ai.assistantMode.v1.migrate", "cloud-only");
+    localStorage.setItem("norfold.ai.assistantMode.v1.migrate", "cloud-only");
     expect(loadSeededAiPreferences("migrate").assistantMode).toBe("cloud-only");
-    localStorage.setItem("findback.ai.assistantMode.v1.migrate", "offline-only");
+    localStorage.setItem("norfold.ai.assistantMode.v1.migrate", "offline-only");
     expect(loadSeededAiPreferences("migrate").assistantMode).toBe("cloud-only");
     expect(loadSeededAiPreferences("fresh")).toEqual(AI_PREFERENCES_DEFAULTS);
   });

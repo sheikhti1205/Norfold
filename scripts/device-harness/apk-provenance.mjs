@@ -60,7 +60,7 @@ if (!apkArg) fail("expected --apk <path-to.apk>");
 const apk = resolve(process.cwd(), apkArg);
 if (!existsSync(apk)) fail(`APK not found: ${apk}`);
 
-const outDir = resolve(process.cwd(), arg("--out") ?? "/tmp/findback-device-harness/provenance");
+const outDir = resolve(process.cwd(), arg("--out") ?? "/tmp/norfold-device-harness/provenance");
 mkdirSync(outDir, { recursive: true });
 
 // 1. Git SHA (exact; dirty flag is part of provenance).

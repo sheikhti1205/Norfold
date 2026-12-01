@@ -31,7 +31,7 @@ that removes bytes a deleted message left behind.
 2. Skip anything younger than 24 hours (`updated_at`); an entry with no
    parseable timestamp is treated as new.
 3. Build the marker fragment for the object key and ask
-   `public.findback_chat_file_marker_present(p_marker)`. A live message body
+   `public.norfold_chat_file_marker_present(p_marker)`. A live message body
    keeps the object; nothing else does.
 4. Delete unreferenced keys in batches through the Storage API.
 5. `errors` counts objects Storage did not confirm as removed (and objects the

@@ -6,7 +6,7 @@ import { ApiError } from "../session";
  *
  * A conversation carries any ordinary file: documents, images, video, audio,
  * archives and containers this app has never heard of. The bytes travel as a
- * private Storage object in `findback-chat-files` and the message body carries
+ * private Storage object in `norfold-chat-files` and the message body carries
  * a short marker naming it. Video and audio are the only types played inline,
  * and only after the reader presses Open; everything else - a PDF, a PSD, an
  * archive, an unknown binary - downloads as a blob, so stored bytes never
@@ -21,7 +21,7 @@ import { ApiError } from "../session";
  * and participant-only, so a stored program is not reachable by strangers.
  */
 
-export const CHAT_FILE_BUCKET = "findback-chat-files";
+export const CHAT_FILE_BUCKET = "norfold-chat-files";
 export const CHAT_FILE_MAX_BYTES = 20 * 1024 * 1024;
 export const CHAT_FILE_MARKER_PREFIX = "norfold-file:v1:";
 
@@ -537,7 +537,7 @@ function rejectedSignedUrl(): ApiError {
 
 /**
  * Accept only the URL the SDK itself documents: the configured HTTPS origin,
- * `/storage/v1/object/sign/findback-chat-files/<key>`, and exactly one `token`
+ * `/storage/v1/object/sign/norfold-chat-files/<key>`, and exactly one `token`
  * query parameter. The key suffix is compared after decoding, and an encoded
  * slash is refused instead of treated as equivalent, so a URL cannot name a
  * different object than the key the caller asked for.

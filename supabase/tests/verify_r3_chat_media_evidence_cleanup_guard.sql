@@ -14,16 +14,16 @@ insert into public.chat_message_audience(message_id,user_id) values
  ('media048-message','00000000-0000-4000-9848-000000000002');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9848-000000000001',true);
-select public.findback_reserve_chat_media('00000000-0000-4000-9848-000000000001','media048-message','00000000-0000-4000-9848-000000000101');
+select public.norfold_reserve_chat_media('00000000-0000-4000-9848-000000000001','media048-message','00000000-0000-4000-9848-000000000101');
 reset role;
 select set_config('test.media048.source_key',(select object_key from public.chat_media_attachments where id='00000000-0000-4000-9848-000000000101'),true);
 select set_config('test.media048.source_gen',(select generation from public.chat_media_attachments where id='00000000-0000-4000-9848-000000000101'),true);
 set local role service_role;
-select public.findback_commit_chat_media('00000000-0000-4000-9848-000000000001','00000000-0000-4000-9848-000000000101',current_setting('test.media048.source_gen'),current_setting('test.media048.source_key'),repeat('d',64),'image/jpeg',400,1200,900);
+select public.norfold_commit_chat_media('00000000-0000-4000-9848-000000000001','00000000-0000-4000-9848-000000000101',current_setting('test.media048.source_gen'),current_setting('test.media048.source_key'),repeat('d',64),'image/jpeg',400,1200,900);
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9848-000000000002',true);
-select set_config('test.media048.report_id',public.findback_submit_message_report(
+select set_config('test.media048.report_id',public.norfold_submit_message_report(
  '00000000-0000-4000-9848-000000000002','media048-message','OTHER',null,'cleanup guard'),true);
 reset role;
 
@@ -31,45 +31,45 @@ reset role;
 -- one-hour grace period while the captured report still lacks its own copy.
 delete from public.chat_media_attachments where id='00000000-0000-4000-9848-000000000101';
 update public.chat_media_cleanup_queue set not_before=clock_timestamp()-interval '1 second'
- where bucket_id='findback-chat-media' and media_id='00000000-0000-4000-9848-000000000101';
+ where bucket_id='norfold-chat-media' and media_id='00000000-0000-4000-9848-000000000101';
 set local role service_role;
 do $$ begin
- if exists(select 1 from public.findback_chat_media_cleanup_candidates(100)
-  where bucket_id='findback-chat-media' and media_id='00000000-0000-4000-9848-000000000101') then
+ if exists(select 1 from public.norfold_chat_media_cleanup_candidates(100)
+  where bucket_id='norfold-chat-media' and media_id='00000000-0000-4000-9848-000000000101') then
   raise exception 'Source cleanup raced ahead of evidence reservation';
  end if;
- perform public.findback_chat_media_cleanup_done('findback-chat-media','00000000-0000-4000-9848-000000000101',
+ perform public.norfold_chat_media_cleanup_done('norfold-chat-media','00000000-0000-4000-9848-000000000101',
   current_setting('test.media048.source_gen'),current_setting('test.media048.source_key'));
 end $$;
 reset role;
 do $$ begin
- if not exists(select 1 from public.chat_media_cleanup_queue where bucket_id='findback-chat-media'
+ if not exists(select 1 from public.chat_media_cleanup_queue where bucket_id='norfold-chat-media'
   and media_id='00000000-0000-4000-9848-000000000101') then
   raise exception 'Cleanup acknowledgement released source before evidence reservation';
  end if;
 end $$;
 
 set local role service_role;
-select set_config('test.media048.reservation',(public.findback_reserve_chat_media_report_evidence(
+select set_config('test.media048.reservation',(public.norfold_reserve_chat_media_report_evidence(
  '00000000-0000-4000-9848-000000000002',current_setting('test.media048.report_id'),
  '00000000-0000-4000-9848-000000000101','00000000-0000-4000-9848-000000000201'))::text,true);
 select set_config('test.media048.evidence_key',current_setting('test.media048.reservation')::jsonb->>'objectKey',true);
 select set_config('test.media048.evidence_gen',current_setting('test.media048.reservation')::jsonb->>'generation',true);
 do $$ begin
- if exists(select 1 from public.findback_chat_media_cleanup_candidates(100)
-  where bucket_id='findback-chat-media' and media_id='00000000-0000-4000-9848-000000000101') then
+ if exists(select 1 from public.norfold_chat_media_cleanup_candidates(100)
+  where bucket_id='norfold-chat-media' and media_id='00000000-0000-4000-9848-000000000101') then
   raise exception 'Source cleanup raced ahead of evidence commit';
  end if;
- perform public.findback_chat_media_cleanup_done('findback-chat-media','00000000-0000-4000-9848-000000000101',
+ perform public.norfold_chat_media_cleanup_done('norfold-chat-media','00000000-0000-4000-9848-000000000101',
   current_setting('test.media048.source_gen'),current_setting('test.media048.source_key'));
- perform public.findback_commit_chat_media_report_evidence(
+ perform public.norfold_commit_chat_media_report_evidence(
   '00000000-0000-4000-9848-000000000201',current_setting('test.media048.evidence_gen'),current_setting('test.media048.evidence_key'),
   repeat('d',64),'image/jpeg',400,1200,900);
- if not exists(select 1 from public.findback_chat_media_cleanup_candidates(100)
-  where bucket_id='findback-chat-media' and media_id='00000000-0000-4000-9848-000000000101') then
+ if not exists(select 1 from public.norfold_chat_media_cleanup_candidates(100)
+  where bucket_id='norfold-chat-media' and media_id='00000000-0000-4000-9848-000000000101') then
   raise exception 'Attached evidence did not release ordinary source cleanup';
  end if;
- perform public.findback_chat_media_cleanup_done('findback-chat-media','00000000-0000-4000-9848-000000000101',
+ perform public.norfold_chat_media_cleanup_done('norfold-chat-media','00000000-0000-4000-9848-000000000101',
   current_setting('test.media048.source_gen'),current_setting('test.media048.source_key'));
 end $$;
 reset role;
@@ -77,7 +77,7 @@ do $$ begin
  if exists(select 1 from public.chat_media_attachments where id='00000000-0000-4000-9848-000000000101') then
   raise exception 'Released ordinary source metadata remained';
  end if;
- if not exists(select 1 from public.chat_media_cleanup_queue where bucket_id='findback-chat-media'
+ if not exists(select 1 from public.chat_media_cleanup_queue where bucket_id='norfold-chat-media'
   and media_id='00000000-0000-4000-9848-000000000101' and removed_at is not null) then
   raise exception 'Released ordinary source cleanup lost its tombstone';
  end if;

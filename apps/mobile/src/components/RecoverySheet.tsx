@@ -48,7 +48,7 @@ export interface RecoverySheetProps {
  * the rules — only the report owner, only a LOST report, one recovery per
  * report — and the client mirrors only the choices that need no round trip.
  *
- * The status change is NOT sent separately. `findback_mark_recovered` writes
+ * The status change is NOT sent separately. `norfold_mark_recovered` writes
  * the recovery row and moves the report to RECOVERED in one transaction, so a
  * success here is the only moment the caller may patch the row. A refusal
  * keeps the form and the answer on screen.

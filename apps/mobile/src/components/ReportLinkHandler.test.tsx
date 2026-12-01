@@ -74,9 +74,9 @@ describe("App Link navigation", () => {
     expect(getPendingReportRoute()).toBeNull();
   });
   it("does not resume an expired link or a tampered stored route", () => {
-    sessionStorage.setItem("findback.pendingReportLink", JSON.stringify({url:`${origin}/r/${id}`, expiresAt:Date.now()-1}));
+    sessionStorage.setItem("norfold.pendingReportLink", JSON.stringify({url:`${origin}/r/${id}`, expiresAt:Date.now()-1}));
     expect(getPendingReportRoute()).toBeNull();
-    sessionStorage.setItem("findback.pendingReportLink", JSON.stringify({url:"https://evil.test",expiresAt:Date.now()+1000}));
+    sessionStorage.setItem("norfold.pendingReportLink", JSON.stringify({url:"https://evil.test",expiresAt:Date.now()+1000}));
     expect(getPendingReportRoute()).toBeNull();
   });
 });

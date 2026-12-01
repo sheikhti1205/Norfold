@@ -26,10 +26,10 @@ begin
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
-    and p.proname = 'findback_schedule_push_dispatch'
+    and p.proname = 'norfold_schedule_push_dispatch'
     and p.pronargs = 0;
   if v_body is null then
-    raise exception 'public.findback_schedule_push_dispatch() does not exist';
+    raise exception 'public.norfold_schedule_push_dispatch() does not exist';
   end if;
   if v_returns <> 'text' then
     raise exception 'the push dispatch scheduler no longer returns text: %', v_returns;
@@ -65,29 +65,29 @@ begin
   if v_body not like '%''* * * * *''%' then
     raise exception 'the push retry backstop is not registered every minute';
   end if;
-  if v_body not like '%cron.schedule%' or v_body not like '%findback_push_dispatch_now%' then
+  if v_body not like '%cron.schedule%' or v_body not like '%norfold_push_dispatch_now%' then
     raise exception 'the scheduler does not register the dispatcher';
   end if;
 
   -- The write-time path this backstop backs up is untouched by this migration.
   if not exists (select 1 from pg_trigger t
                  where t.tgrelid = 'public.notifications'::regclass
-                   and t.tgname = 'trg_findback_push_dispatch_notification'
+                   and t.tgname = 'trg_norfold_push_dispatch_notification'
                    and not t.tgisinternal
                    and t.tgenabled = 'O') then
     raise exception 'this migration disturbed the write-time push dispatch trigger';
   end if;
 
   -- No client role may call the helper, before or after the repair.
-  if has_function_privilege('anon','public.findback_schedule_push_dispatch()','EXECUTE')
-     or has_function_privilege('authenticated','public.findback_schedule_push_dispatch()','EXECUTE') then
+  if has_function_privilege('anon','public.norfold_schedule_push_dispatch()','EXECUTE')
+     or has_function_privilege('authenticated','public.norfold_schedule_push_dispatch()','EXECUTE') then
     raise exception 'a client role can reach the push dispatch scheduler';
   end if;
 
   if to_regclass('cron.job') is null then
     -- No extension here: registration must report that and create nothing, so a
     -- plain PostgreSQL chain stays applicable.
-    if public.findback_schedule_push_dispatch() <> 'unavailable' then
+    if public.norfold_schedule_push_dispatch() <> 'unavailable' then
       raise exception 'push dispatch registration claimed a schedule without pg_cron';
     end if;
     if exists (select 1 from pg_namespace where nspname = 'cron') then
@@ -96,20 +96,20 @@ begin
   else
     -- Called twice in a row, which is what a re-deploy and a retried migration do:
     -- unschedule-then-schedule must converge on one job, never two.
-    if public.findback_schedule_push_dispatch() <> 'scheduled' then
+    if public.norfold_schedule_push_dispatch() <> 'scheduled' then
       raise exception 'the push retry backstop was not registered';
     end if;
-    if public.findback_schedule_push_dispatch() <> 'scheduled' then
+    if public.norfold_schedule_push_dispatch() <> 'scheduled' then
       raise exception 'the push retry backstop failed on a second registration';
     end if;
     select count(*) into v_jobs from cron.job
-    where jobname = 'findback_push_dispatch'
+    where jobname = 'norfold_push_dispatch'
       and schedule = '* * * * *'
-      and command like '%findback_push_dispatch_now%';
+      and command like '%norfold_push_dispatch_now%';
     if v_jobs <> 1 then
       raise exception 'the per-minute push dispatch backstop is registered % times (want exactly one)', v_jobs;
     end if;
-    select count(*) into v_jobs from cron.job where jobname = 'findback_push_dispatch';
+    select count(*) into v_jobs from cron.job where jobname = 'norfold_push_dispatch';
     if v_jobs <> 1 then
       raise exception 'a second job under the same name survived registration (% rows)', v_jobs;
     end if;

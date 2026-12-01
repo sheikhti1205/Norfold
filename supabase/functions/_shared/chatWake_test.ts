@@ -109,16 +109,16 @@ function harness(devices: FakeDevice[], options: HarnessOptions = {}) {
   const admin: ChatWakeAdmin = {
     rpc(name, args) {
       const call = (args ?? {}) as Record<string, unknown>;
-      if (name === "findback_chat_external_wake_delivery") {
+      if (name === "norfold_chat_external_wake_delivery") {
         stats.deliveryReads += 1;
         const device = byId.get(String(call.p_device_id));
         return Promise.resolve({ data: device?.suppressed ? null : delivery(String(call.p_device_id)), error: null });
       }
-      if (name === "findback_chat_issue_reply_token") {
+      if (name === "norfold_chat_issue_reply_token") {
         stats.minted.push(String(call.p_device_id));
         return Promise.resolve({ data: true, error: null });
       }
-      if (name === "findback_finish_chat_external_wake") {
+      if (name === "norfold_finish_chat_external_wake") {
         const device = byId.get(String(call.p_device_id));
         stats.finishes.push({
           device: String(call.p_device_id),

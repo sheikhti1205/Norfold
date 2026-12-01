@@ -315,11 +315,11 @@ describe("W-E web parity hardening — one-time exchange, shape, routing", () =>
   it("remembers a safe returnTo across the OAuth navigation and ignores an open redirect", async () => {
     hoisted.signInWithOAuth.mockResolvedValue({ data: {}, error: null });
     await signInWithGoogleWebOAuth({ returnTo: "/posts/123" });
-    expect(sessionStorage.getItem("findback.authReturnTo")).toContain("/posts/123");
+    expect(sessionStorage.getItem("norfold.authReturnTo")).toContain("/posts/123");
 
     sessionStorage.clear();
     await signInWithGoogleWebOAuth({ returnTo: "https://evil.example.com/phish" });
-    expect(sessionStorage.getItem("findback.authReturnTo")).toBeNull();
+    expect(sessionStorage.getItem("norfold.authReturnTo")).toBeNull();
   });
 
   it("a provider cancel followed by a fresh attempt works (no latch, no session)", async () => {

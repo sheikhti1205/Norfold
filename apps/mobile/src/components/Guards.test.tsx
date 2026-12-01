@@ -103,7 +103,7 @@ describe("GuestOnly", () => {
     expect(location()).toBe("/");
     cleanup();
     sessionStorage.setItem(
-      "findback.pendingReportLink",
+      "norfold.pendingReportLink",
       JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }),
     );
     renderGuard("/guarded", <GuestOnly><p>Auth form</p></GuestOnly>);
@@ -149,12 +149,12 @@ describe("GuestOnly", () => {
 
   it("does not steal a pending shared-report launch (guest stays, link intact)", () => {
     sessionStorage.setItem(
-      "findback.pendingReportLink",
+      "norfold.pendingReportLink",
       JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }),
     );
     renderGuard("/guarded", <GuestOnly><p>Auth form</p></GuestOnly>);
     expect(screen.getByText("Auth form")).toBeTruthy();
-    expect(sessionStorage.getItem("findback.pendingReportLink")).toContain(postId);
+    expect(sessionStorage.getItem("norfold.pendingReportLink")).toContain(postId);
   });
 });
 
@@ -175,13 +175,13 @@ describe("OnboardingRoute", () => {
 
   it("bypasses a pending shared-report launch to /auth without consuming the link", () => {
     sessionStorage.setItem(
-      "findback.pendingReportLink",
+      "norfold.pendingReportLink",
       JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }),
     );
     renderGuard("/guarded", <OnboardingRoute />);
     expect(screen.getByText("Auth screen")).toBeTruthy();
     expect(location()).toBe("/auth");
-    expect(sessionStorage.getItem("findback.pendingReportLink")).toContain(postId);
+    expect(sessionStorage.getItem("norfold.pendingReportLink")).toContain(postId);
   });
 
   it("sends a signed-in user home (pending link wins)", () => {

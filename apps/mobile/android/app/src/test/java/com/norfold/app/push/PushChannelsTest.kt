@@ -33,6 +33,6 @@ class PushChannelsTest {
     fun `matches channel is reserved but not created`() {
         // The id is reserved; ensureCreated deliberately omits it until a real
         // background-matching source exists.
-        assertEquals("findback.matches.v1", PushChannels.MATCHES_RESERVED)
+        assertEquals("norfold.matches.v1", PushChannels.MATCHES_RESERVED)
     }
 }

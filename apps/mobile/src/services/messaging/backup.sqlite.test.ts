@@ -83,14 +83,14 @@ function envelope(
 
 async function seal(snapshot: HistorySnapshot) {
   const envelope = {
-    format: "findback.chat.backup" as const, version: 1, accountId: A,
+    format: "norfold.chat.backup" as const, version: 1, accountId: A,
     deviceId: DEVICE, exportedAt: clock, snapshot,
   };
   return { ...envelope, digest: await digestOf(envelope) };
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "findback-backup-"));
+  dir = mkdtempSync(join(tmpdir(), "norfold-backup-"));
   clock = 1_700_000_000_000;
   dbs.clear();
 });
@@ -172,7 +172,7 @@ describe("backup rejection", () => {
     // A genuinely sealed envelope for a different account: the account guard must
     // reject it on its own, not because the digest happened to fail first.
     const envelope = {
-      format: "findback.chat.backup" as const, version: 1, accountId: FOREIGN,
+      format: "norfold.chat.backup" as const, version: 1, accountId: FOREIGN,
       deviceId: DEVICE, exportedAt: clock,
       snapshot: { conversations: [], messages: [], tombstones: [], deletedForMe: [], clears: [] },
     };

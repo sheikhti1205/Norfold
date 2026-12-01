@@ -8,9 +8,9 @@
  * `chat_reply_tokens` holds the SHA-256 hash, one row per (wake, device), and
  * the token is single-use and expires after twelve hours.
  *
- * Consumption is one database transaction (`findback_consume_chat_reply_token`):
+ * Consumption is one database transaction (`norfold_consume_chat_reply_token`):
  * the token row is locked FOR UPDATE, validated, and the message is written
- * through the same `findback_chat_send_item_internal` the device's own SEND
+ * through the same `norfold_chat_send_item_internal` the device's own SEND
  * uses, so blocked pairs, conversation state, audience, hints and external
  * wakes are exactly the shipped rules. The token is stamped in the same
  * transaction, so two concurrent replies cannot both succeed and a refused
@@ -127,7 +127,7 @@ export async function handleChatReply(req: Request, deps: ChatReplyDeps): Promis
   if (!text) return corsJson({ ok: false, reason: "invalid" }, 400);
 
   const tokenHash = await deps.hashToken(token);
-  const { data, error } = await deps.rpc("findback_consume_chat_reply_token", {
+  const { data, error } = await deps.rpc("norfold_consume_chat_reply_token", {
     p_token_hash: tokenHash,
     p_text: text,
     p_client_message_id: messageId,

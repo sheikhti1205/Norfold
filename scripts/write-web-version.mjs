@@ -17,7 +17,7 @@
  *
  * Usage:
  *   node scripts/write-web-version.mjs --out apps/mobile/dist/version.json \
- *     --release "findback-mobile@0.15.0-beta.1+c7724e541efd" [--dist web-production]
+ *     --release "norfold-mobile@0.15.0-beta.1+c7724e541efd" [--dist web-production]
  *     [--commit "$GIT_COMMIT"] [--built-at 2026-11-10T09:00:00.000Z]
  *   node scripts/write-web-version.mjs --verify apps/mobile/dist/version.json \
  *     --release "$SENTRY_RELEASE" [--dist web-production]
@@ -35,7 +35,7 @@ export const DEFAULT_WEB_DIST = "web-production";
 const COMMIT_SHA = /^[0-9a-f]{40}$/i;
 // Same shape as apps/mobile/src/services/monitoring/release.ts: the 12-char
 // prefix is what `git rev-parse --short=12 HEAD` produces.
-const SENTRY_RELEASE = /^findback-mobile@\d+\.\d+\.\d+[-+0-9A-Za-z.]*\+[0-9a-f]{12}$/i;
+const SENTRY_RELEASE = /^norfold-mobile@\d+\.\d+\.\d+[-+0-9A-Za-z.]*\+[0-9a-f]{12}$/i;
 const DIST_TAG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SHORT_SHA_LENGTH = 12;
 
@@ -58,7 +58,7 @@ export function shortCommit(commit) {
 function releaseIdentity(raw) {
   const value = String(raw ?? "").trim();
   if (value === "") fail("release is empty");
-  if (!SENTRY_RELEASE.test(value)) fail("release is not findback-mobile@<version>+<12-char sha>");
+  if (!SENTRY_RELEASE.test(value)) fail("release is not norfold-mobile@<version>+<12-char sha>");
   return value;
 }
 

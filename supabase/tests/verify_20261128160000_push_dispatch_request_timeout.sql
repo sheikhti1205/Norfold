@@ -17,9 +17,9 @@ begin
   select p.prosrc, p.prosecdef, p.proconfig
     into v_body, v_definer, v_config
   from pg_proc p
-  where p.oid = 'public.findback_push_dispatch_now()'::regprocedure;
+  where p.oid = 'public.norfold_push_dispatch_now()'::regprocedure;
   if v_body is null then
-    raise exception 'public.findback_push_dispatch_now() does not exist';
+    raise exception 'public.norfold_push_dispatch_now() does not exist';
   end if;
   if not v_definer then
     raise exception 'the push dispatcher is not SECURITY DEFINER';
@@ -37,7 +37,7 @@ begin
     raise exception 'the push dispatcher does not read its secret from Vault';
   end if;
   if v_body not like '%net.http_post%'
-     or v_body not like '%x-findback-dispatch-secret%'
+     or v_body not like '%x-norfold-dispatch-secret%'
      or v_body not like '%functions/v1/push-dispatch%' then
     raise exception 'the push dispatcher does not enqueue the authenticated dispatch request';
   end if;
@@ -59,8 +59,8 @@ begin
   end if;
 
   -- No client role may call the dispatcher, before or after this replacement.
-  if has_function_privilege('anon','public.findback_push_dispatch_now()','EXECUTE')
-     or has_function_privilege('authenticated','public.findback_push_dispatch_now()','EXECUTE') then
+  if has_function_privilege('anon','public.norfold_push_dispatch_now()','EXECUTE')
+     or has_function_privilege('authenticated','public.norfold_push_dispatch_now()','EXECUTE') then
     raise exception 'a client role can reach the push dispatcher';
   end if;
 end $$;

@@ -22,27 +22,27 @@ describe("push hardening migration", () => {
     const text = sql();
     expect(text).toMatch(/on conflict \(token\) do update/i);
     expect(text).toMatch(/set user_id = excluded\.user_id/i);
-    expect(text).toMatch(/grant execute on function public\.findback_register_device_token_client\(text, text\) to authenticated/i);
+    expect(text).toMatch(/grant execute on function public\.norfold_register_device_token_client\(text, text\) to authenticated/i);
   });
 
   it("consumes the reply token and inserts the reply in one locked transaction", () => {
     const text = sql();
-    expect(text).toMatch(/function public\.findback_consume_reply_token_and_add_comment\(/i);
+    expect(text).toMatch(/function public\.norfold_consume_reply_token_and_add_comment\(/i);
     expect(text).toMatch(/for update/i);
     expect(text).toMatch(/insert into public\.comments/i);
     expect(text).toMatch(/update public\.push_reply_tokens set used_at/i);
     expect(text).toMatch(/returns table \(ok boolean, reason text, comment_id text\)/i);
     // Service-role only: the device presents a token, never a session.
-    expect(text).toMatch(/revoke all on function public\.findback_consume_reply_token_and_add_comment\(text, text\)\s*from public, anon, authenticated/i);
-    expect(text).toMatch(/grant execute on function public\.findback_consume_reply_token_and_add_comment\(text, text\) to service_role/i);
+    expect(text).toMatch(/revoke all on function public\.norfold_consume_reply_token_and_add_comment\(text, text\)\s*from public, anon, authenticated/i);
+    expect(text).toMatch(/grant execute on function public\.norfold_consume_reply_token_and_add_comment\(text, text\) to service_role/i);
   });
 
   it("bounds push retries instead of retiring a transient failure", () => {
     const text = sql();
     expect(text).toMatch(/add column if not exists push_attempts integer not null default 0/i);
     expect(text).toMatch(/add column if not exists push_last_error text/i);
-    expect(text).toMatch(/function public\.findback_record_push_failure\(/i);
-    expect(text).toMatch(/grant execute on function public\.findback_record_push_failure\(text\[\], text, integer\) to service_role/i);
+    expect(text).toMatch(/function public\.norfold_record_push_failure\(/i);
+    expect(text).toMatch(/grant execute on function public\.norfold_record_push_failure\(text\[\], text, integer\) to service_role/i);
   });
 
   it("revokes direct grants on server/RPC-only tables", () => {

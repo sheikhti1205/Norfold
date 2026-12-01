@@ -47,9 +47,9 @@ function edge(uid: string, options: { hold?: boolean; lost?: boolean; partial?: 
     global: { fetch: async (input, init) => {
       const url = String(input); calls.push(`${init?.method ?? "GET"} ${url}`);
       if (url.endsWith("/auth/v1/user")) return Response.json({ id: uid, aud: "authenticated", role: "authenticated" });
-      if (url.includes("/rpc/findback_begin_account_deletion")) {
+      if (url.includes("/rpc/norfold_begin_account_deletion")) {
         let raw: string;
-        try { raw = await sql(`set application_name='admission_${uid}'; begin; select public.findback_begin_account_deletion('${uid}'); ${options.hold ? "select pg_sleep(4);" : ""} commit;`); }
+        try { raw = await sql(`set application_name='admission_${uid}'; begin; select public.norfold_begin_account_deletion('${uid}'); ${options.hold ? "select pg_sleep(4);" : ""} commit;`); }
         catch (error) {
           const message = error instanceof Error ? error.message : "";
           if (/ERROR:\s+42501: This is the only admin account\. Promote another admin before deleting this one\./.test(message) && /DETAIL:\s+LAST_ADMIN_DELETION_BLOCKED/.test(message)) {
@@ -65,7 +65,7 @@ function edge(uid: string, options: { hold?: boolean; lost?: boolean; partial?: 
       if (url.includes("/storage/v1/object/list/")) {
         const body = JSON.parse(String(init?.body));
         if (partial && !media) { partial = false; return Response.json({ message: "storage unavailable" }, { status: 503 }); }
-        return Response.json(media && body.prefix === `${uid}/` && url.includes("findback-images") ? [{ name: "photo.jpg", id: "photo" }] : []);
+        return Response.json(media && body.prefix === `${uid}/` && url.includes("norfold-images") ? [{ name: "photo.jpg", id: "photo" }] : []);
       }
       if (url.includes("/storage/v1/object/")) { media = false; return Response.json([{ name: `${uid}/photo.jpg` }]); }
       if (url.includes("/rest/v1/users")) { await sql(`delete from public.users where id='${uid}';`); return Response.json({}); }
@@ -77,7 +77,7 @@ function edge(uid: string, options: { hold?: boolean; lost?: boolean; partial?: 
 }
 Deno.test({ name: "real atomic admissions serialize before Storage; retries, authority and provenance", ignore: !enabled, fn: async () => {
   assertEquals(Deno.env.get("PGHOST"), "127.0.0.1");
-  assert(/^findback_sql_test(?:_[a-z0-9_]+)?$/.test(Deno.env.get("PGDATABASE") ?? ""));
+  assert(/^norfold_sql_test(?:_[a-z0-9_]+)?$/.test(Deno.env.get("PGDATABASE") ?? ""));
   await arrange();
   const a = edge(A, { hold: true }); const b = edge(B);
   const ar = a.run();
@@ -107,13 +107,13 @@ Deno.test({ name: "real atomic admissions serialize before Storage; retries, aut
     `insert into public.user_roles(user_id,role,granted_at) values('${A}','ADMIN','2026-10-22')`,
     `insert into public.user_role_capabilities(user_id,capability,granted_at) values('${A}','roles_manage','2026-10-22')`,
     `insert into public.role_invitations(email,role,invited_at) values('admissiona@example.test','ADMIN','2026-10-22')`,
-    `set request.jwt.claim.sub='${B}'; select public.findback_role_grant('admissiona@example.test','ADMIN','{}')`,
-    `select public.findback_attach_pending_role('${A}','admissiona@example.test')`,
+    `set request.jwt.claim.sub='${B}'; select public.norfold_role_grant('admissiona@example.test','ADMIN','{}')`,
+    `select public.norfold_attach_pending_role('${A}','admissiona@example.test')`,
     `insert into public.user_roles(user_id,role,granted_at) values('${C}','MODERATOR','2026-10-22'); update public.user_roles set user_id='${A}' where user_id='${C}'`,
     `insert into public.user_role_capabilities(user_id,capability,granted_at) values('${C}','reports_review','2026-10-22'); update public.user_role_capabilities set user_id='${A}' where user_id='${C}'`,
   ]) assert((await sql(query, false)).includes("deletion is pending"));
-  for (const role of ["anon", "authenticated"]) assert((await sql(`set role ${role}; select public.findback_begin_account_deletion('${A}');`, false)).includes("permission denied"));
-  assertEquals(JSON.parse(await sql(`set role service_role; select public.findback_begin_account_deletion('${A}');`)).status, "admitted");
+  for (const role of ["anon", "authenticated"]) assert((await sql(`set role ${role}; select public.norfold_begin_account_deletion('${A}');`, false)).includes("permission denied"));
+  assertEquals(JSON.parse(await sql(`set role service_role; select public.norfold_begin_account_deletion('${A}');`)).status, "admitted");
   assertEquals((await lost.run()).status, 200);
   assertEquals(lost.receipts[0], lost.receipts[1]);
   assertEquals(await sql(`select count(*) from public.admin_audit_log where target_id='${A}' and action='account_deletion_admitted';`), "1");
@@ -124,35 +124,35 @@ Deno.test({ name: "real atomic admissions serialize before Storage; retries, aut
   assertEquals(first.status, 502); assertEquals(first.body.code, "ACCOUNT_DELETION_PENDING"); assertEquals(first.body.storageRemoved, 1);
   assertEquals(await sql(`select count(*) from public.user_roles where user_id='${A}';`), "0");
   assertEquals(await sql(`select count(*) from public.account_deletion_fences where user_id='${A}' and admission_id is not null;`), "1");
-  assertEquals(await sql(`set request.jwt.claim.sub='${A}'; select public.findback_can('roles_manage');`), "f");
-  assert((await sql(`insert into storage.objects(bucket_id,name) values('findback-images','${A}/new.jpg');`, false)).includes("account deletion prevents storage writes"));
+  assertEquals(await sql(`set request.jwt.claim.sub='${A}'; select public.norfold_can('roles_manage');`), "f");
+  assert((await sql(`insert into storage.objects(bucket_id,name) values('norfold-images','${A}/new.jpg');`, false)).includes("account deletion prevents storage writes"));
   assertEquals((await partial.run()).status, 200);
 
   // Admission vs the remaining admin's canonical revoke queues on D1, then
   // cannot count the departing account as a safety admin.
   await arrange();
-  const held = sql(`set application_name='admission_hold'; begin; select public.findback_begin_account_deletion('${A}'); select pg_sleep(4); commit;`);
+  const held = sql(`set application_name='admission_hold'; begin; select public.norfold_begin_account_deletion('${A}'); select pg_sleep(4); commit;`);
   await waitFor("select 1 from pg_stat_activity where application_name='admission_hold' and wait_event='PgSleep'");
-  const revoke = sql(`set application_name='admission_revoke'; set request.jwt.claim.sub='${B}'; select public.findback_role_revoke('admissionb@example.test');`, false);
+  const revoke = sql(`set application_name='admission_revoke'; set request.jwt.claim.sub='${B}'; select public.norfold_role_revoke('admissionb@example.test');`, false);
   await waitFor("select 1 from pg_stat_activity where application_name='admission_revoke' and wait_event='advisory'");
   await held; assert((await revoke).includes("last admin cannot be revoked"));
   assertEquals(await sql(`select count(*) from public.user_roles where role='ADMIN';`), "1");
   // Bootstrap cannot re-acquire for a fenced allowlisted account even when
   // zero admins exist (operator fixture only, rolled back).
-  const bootstrap = await sql(`begin; delete from public.user_roles where user_id='${B}'; insert into public.bootstrap_admins(email,created_at) values('admissiona@example.test','2026-10-22') on conflict do nothing; set request.jwt.claim.sub='${A}'; select public.findback_bootstrap_admin(); rollback;`, false);
+  const bootstrap = await sql(`begin; delete from public.user_roles where user_id='${B}'; insert into public.bootstrap_admins(email,created_at) values('admissiona@example.test','2026-10-22') on conflict do nothing; set request.jwt.claim.sub='${A}'; select public.norfold_bootstrap_admin(); rollback;`, false);
   assert(bootstrap.includes("deletion is pending"));
 
   await arrange();
-  const demotionHeld = sql(`set application_name='admission_demote_hold'; begin; select public.findback_begin_account_deletion('${A}'); select pg_sleep(4); commit;`);
+  const demotionHeld = sql(`set application_name='admission_demote_hold'; begin; select public.norfold_begin_account_deletion('${A}'); select pg_sleep(4); commit;`);
   await waitFor("select 1 from pg_stat_activity where application_name='admission_demote_hold' and wait_event='PgSleep'");
-  const demotion = sql(`set application_name='admission_demote'; set request.jwt.claim.sub='${B}'; select public.findback_role_grant('admissionb@example.test','MODERATOR','{reports_review}');`, false);
+  const demotion = sql(`set application_name='admission_demote'; set request.jwt.claim.sub='${B}'; select public.norfold_role_grant('admissionb@example.test','MODERATOR','{reports_review}');`, false);
   await waitFor("select 1 from pg_stat_activity where application_name='admission_demote' and wait_event='advisory'");
   await demotionHeld; assert((await demotion).includes("last admin cannot be demoted"));
 
   // Reverse order: role revoke commits first; queued admission must refuse
   // before ANY fence, audit, role loss or external media work for A.
   await arrange();
-  const revokeHeld = sql(`set application_name='revoke_first'; set request.jwt.claim.sub='${A}'; begin; select public.findback_role_revoke('admissionb@example.test'); select pg_sleep(4); commit;`);
+  const revokeHeld = sql(`set application_name='revoke_first'; set request.jwt.claim.sub='${A}'; begin; select public.norfold_role_revoke('admissionb@example.test'); select pg_sleep(4); commit;`);
   await waitFor("select 1 from pg_stat_activity where application_name='revoke_first' and wait_event='PgSleep'");
   const loser = edge(A); const losing = loser.run();
   await waitFor(`select 1 from pg_stat_activity where application_name='admission_${A}' and wait_event='advisory'`);
@@ -170,7 +170,7 @@ Deno.test({ name: "real atomic admissions serialize before Storage; retries, aut
 for (const kind of ["role", "capability", "invitation", "admitted-invitation"] as const) {
   Deno.test({ name: `attribution: ${kind} cleanup permits admitted profile/auth deletion without reacquisition`, ignore: !enabled, fn: async () => {
     assertEquals(Deno.env.get("PGHOST"), "127.0.0.1");
-    assert(/^findback_sql_test(?:_[a-z0-9_]+)?$/.test(Deno.env.get("PGDATABASE") ?? ""));
+    assert(/^norfold_sql_test(?:_[a-z0-9_]+)?$/.test(Deno.env.get("PGDATABASE") ?? ""));
     for (const road of ["edge", "auth-cascade"] as const) {
       await arrange();
       await sql(`insert into auth.users(id,email,raw_user_meta_data) values('${A}','admissiona@example.test','{"username":"admissiona","phone":"01810000111"}');`);
@@ -179,7 +179,7 @@ for (const kind of ["role", "capability", "invitation", "admitted-invitation"] a
       else await sql(`insert into public.role_invitations(email,role,invited_by,invited_at) values('admissionb@example.test','ADMIN','${A}','2026-10-22');`);
       if (kind === "admitted-invitation") {
         await sql(`insert into public.user_roles(user_id,role,granted_at) values('${C}','ADMIN','2026-10-22');`);
-        assertEquals(JSON.parse(await sql(`select public.findback_begin_account_deletion('${B}');`)).status, "admitted");
+        assertEquals(JSON.parse(await sql(`select public.norfold_begin_account_deletion('${B}');`)).status, "admitted");
       } else await sql(`insert into public.account_deletion_fences(user_id) values('${B}');`);
       if (road === "edge") {
         const deleting = edge(A);
@@ -188,7 +188,7 @@ for (const kind of ["role", "capability", "invitation", "admitted-invitation"] a
         assertEquals(result.body.storageRemoved, 1);
         assert(deleting.calls.some((r) => r.startsWith("DELETE ") && r.includes("/storage/")));
       } else {
-        assertEquals(JSON.parse(await sql(`select public.findback_begin_account_deletion('${A}');`)).status, "admitted");
+        assertEquals(JSON.parse(await sql(`select public.norfold_begin_account_deletion('${A}');`)).status, "admitted");
         await sql(`delete from auth.users where id='${A}';`);
       }
       assertEquals(await sql(`select count(*) from public.users where id='${A}';`), "0");
@@ -205,7 +205,7 @@ for (const kind of ["role", "capability", "invitation", "admitted-invitation"] a
       assert((await sql(`update public.${table} set ${authority}, ${attribution}=null where ${subject};`, false)).includes("deletion is pending"));
       if (kind.includes("invitation")) {
         assert((await sql(`update public.role_invitations set email='ADMISSIONB@example.test', invited_by=null where ${subject};`, false)).includes("deletion is pending"));
-        assert((await sql(`select public.findback_attach_pending_role('${B}','admissionb@example.test');`, false)).includes("deletion is pending"));
+        assert((await sql(`select public.norfold_attach_pending_role('${B}','admissionb@example.test');`, false)).includes("deletion is pending"));
         // Retirement is not acquisition; reactivation is, including when
         // disguised alongside harmless attribution cleanup.
         await sql(`update public.role_invitations set revoked_at='2026-10-22' where ${subject};`);

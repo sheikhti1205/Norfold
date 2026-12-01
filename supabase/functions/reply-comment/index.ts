@@ -8,7 +8,7 @@
  * one (user, report, parent comment).
  *
  * Consumption is a single database transaction
- * (`findback_consume_reply_token_and_add_comment`): the token row is locked
+ * (`norfold_consume_reply_token_and_add_comment`): the token row is locked
  * `FOR UPDATE`, validated, and the reply is inserted plus the token stamped in
  * the same transaction. Two concurrent replies for one token cannot both
  * succeed, and a failed insert never burns the token.
@@ -131,7 +131,7 @@ export async function handleReply(req: Request, deps: ReplyDeps): Promise<Respon
   if (!body) return Response.json({ error: "invalid reply" }, { status: 422 });
 
   const tokenHash = await deps.hashToken(token);
-  const { data, error } = await deps.rpc("findback_consume_reply_token_and_add_comment", {
+  const { data, error } = await deps.rpc("norfold_consume_reply_token_and_add_comment", {
     p_token_hash: tokenHash,
     p_body: body,
   });

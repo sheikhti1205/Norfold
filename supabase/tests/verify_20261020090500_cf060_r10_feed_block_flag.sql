@@ -1,6 +1,6 @@
 -- Live verification for the CF-060 R10 reader pair:
---   20261020090000_cf060_r10_feed_block_flag.sql      (findback_query_posts_client)
---   20261020090500_cf060_r10_nearby_block_flag.sql    (findback_query_posts_nearby_client)
+--   20261020090000_cf060_r10_feed_block_flag.sql      (norfold_query_posts_client)
+--   20261020090500_cf060_r10_nearby_block_flag.sql    (norfold_query_posts_nearby_client)
 --
 -- STATUS OF THIS FILE: NOTHING IN THIS FILE HAS BEEN EXECUTED. Every stanza
 -- below is marked **UNRUN**. This file is a hosted-run checklist; it was not
@@ -86,7 +86,7 @@ select p.proname,
   cross join lateral unnest(p.proargnames, p.proargmodes)
     with ordinality as a(name, mode, ord)
  where n.nspname = 'public'
-    and p.proname in ('findback_query_posts_client', 'findback_query_posts_nearby_client')
+    and p.proname in ('norfold_query_posts_client', 'norfold_query_posts_nearby_client')
     and a.mode in ('o', 'b', 't')
   group by p.oid, p.proname
  having (array_agg(a.name order by a.ord desc))[1] = 'blocked_author';
@@ -98,7 +98,7 @@ select p.proname, p.prosecdef, p.provolatile
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
  where n.nspname = 'public'
-   and p.proname in ('findback_query_posts_client', 'findback_query_posts_nearby_client');
+   and p.proname in ('norfold_query_posts_client', 'norfold_query_posts_nearby_client');
 
 -- 1.3 The non-owner EXECUTE membership is the authored one (F13, static half).
 --     Assert MEMBERSHIP, never set equality: a re-create by a different grantor
@@ -111,7 +111,7 @@ select p.proname,
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
  where n.nspname = 'public'
-   and p.proname in ('findback_query_posts_client', 'findback_query_posts_nearby_client');
+   and p.proname in ('norfold_query_posts_client', 'norfold_query_posts_nearby_client');
 
 -- 1.4 The readers never read the block table or the pair predicate themselves.
 --     Expect: zero rows — any hit means a reader re-derived a predicate instead
@@ -121,10 +121,10 @@ select p.proname
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
  where n.nspname = 'public'
-   and p.proname in ('findback_query_posts_client', 'findback_query_posts_nearby_client')
+   and p.proname in ('norfold_query_posts_client', 'norfold_query_posts_nearby_client')
    and (pg_get_functiondef(p.oid) ilike '%user_blocks%'
-        or pg_get_functiondef(p.oid) ilike '%findback_is_blocked_pair%'
-        or pg_get_functiondef(p.oid) ilike '%findback_is_blocked_with_me%');
+        or pg_get_functiondef(p.oid) ilike '%norfold_is_blocked_pair%'
+        or pg_get_functiondef(p.oid) ilike '%norfold_is_blocked_with_me%');
 
 -- ---------------------------------------------------------------------------
 -- Section 2 — behavioural matrix (disposable project only; writes fixtures)
@@ -141,7 +141,7 @@ select p.proname
 --   set local role authenticated;
 --   select set_config('request.jwt.claim.sub', '<A>', true);
 --   select count(*) as rows_present, bool_and(blocked_author) as all_flagged
---     from public.findback_query_posts_client(p_post_id => '<P>', p_limit => 20);
+--     from public.norfold_query_posts_client(p_post_id => '<P>', p_limit => 20);
 --   -- expect: rows_present = 1, all_flagged = true
 --   rollback;
 
@@ -151,7 +151,7 @@ select p.proname
 -- [UNRUN]
 --   set local role authenticated;
 --   select set_config('request.jwt.claim.sub', '<C>', true);
---   select blocked_author from public.findback_query_posts_client(p_post_id => '<P>', p_limit => 20);
+--   select blocked_author from public.norfold_query_posts_client(p_post_id => '<P>', p_limit => 20);
 --   -- expect: false
 --   rollback;
 
@@ -162,7 +162,7 @@ select p.proname
 -- [UNRUN]
 --   set local role authenticated;
 --   select set_config('request.jwt.claim.sub', '<C>', true);
---   select public.findback_is_blocked_pair('<A>', '<B>');
+--   select public.norfold_is_blocked_pair('<A>', '<B>');
 --   -- expect: ERROR 42501, never true/false
 --   rollback;
 
@@ -174,10 +174,10 @@ select p.proname
 --   set local role authenticated;
 --   select set_config('request.jwt.claim.sub', '<A>', true);
 --   -- while present:
---   select blocked_author from public.findback_query_posts_client(p_post_id => '<P>', p_limit => 20);
+--   select blocked_author from public.norfold_query_posts_client(p_post_id => '<P>', p_limit => 20);
 --   -- expect: true
 --   -- (delete the pair as the writer, then re-read)
---   select blocked_author from public.findback_query_posts_client(p_post_id => '<P>', p_limit => 20);
+--   select blocked_author from public.norfold_query_posts_client(p_post_id => '<P>', p_limit => 20);
 --   -- expect: false, and the row was never missing in either read
 --   rollback;
 
@@ -186,24 +186,24 @@ select p.proname
 -- [UNRUN]
 --   set local role authenticated;
 --   select set_config('request.jwt.claim.sub', '<A>', true);
---   select blocked_author from public.findback_query_posts_client(p_post_id => '<P>', p_limit => 20);
+--   select blocked_author from public.norfold_query_posts_client(p_post_id => '<P>', p_limit => 20);
 --   select set_config('request.jwt.claim.sub', '<B>', true);
---   select blocked_author from public.findback_query_posts_client(p_post_id => '<H_or_B_post>', p_limit => 20);
+--   select blocked_author from public.norfold_query_posts_client(p_post_id => '<H_or_B_post>', p_limit => 20);
 --   -- expect: true and true
 --   rollback;
 
 -- F13 — ACL at the engine (dynamic half of 1.3).
 --   (a) as anon: EXECUTE on both readers is refused (42501).
 --   (b) as authenticated: a direct SELECT on public.user_blocks is refused (42501).
---   (c) as authenticated: SELECT through public.findback_visible_posts succeeds.
+--   (c) as authenticated: SELECT through public.norfold_visible_posts succeeds.
 -- [UNRUN]
 --   set local role anon;
---   select count(*) from public.findback_query_posts_client(p_limit => 1);   -- expect 42501
+--   select count(*) from public.norfold_query_posts_client(p_limit => 1);   -- expect 42501
 --   rollback;
 --   set local role authenticated;
 --   select set_config('request.jwt.claim.sub', '<A>', true);
 --   select * from public.user_blocks limit 1;                                 -- expect 42501
---   select count(*) from public.findback_visible_posts;                        -- expect allowed
+--   select count(*) from public.norfold_visible_posts;                        -- expect allowed
 --   rollback;
 
 -- ---------------------------------------------------------------------------

@@ -596,7 +596,7 @@ public final class NorfoldMediaPlugin extends Plugin {
     }
 
     private File keyboardDirectory() throws IOException {
-        File directory = new File(getContext().getCacheDir(), "findback-keyboard");
+        File directory = new File(getContext().getCacheDir(), "norfold-keyboard");
         if (!directory.isDirectory() && !directory.mkdir() && !directory.isDirectory()) {
             throw new IOException("Couldn't prepare temporary media storage");
         }
@@ -604,23 +604,23 @@ public final class NorfoldMediaPlugin extends Plugin {
     }
 
     private File directory(String id) throws java.io.IOException {
-        File directory = new File(getContext().getCacheDir(), "findback-media-" + id);
+        File directory = new File(getContext().getCacheDir(), "norfold-media-" + id);
         if (!directory.isDirectory() && !directory.mkdir()) throw new java.io.IOException("Couldn't prepare temporary photo storage");
         return directory;
     }
     private Uri captureUri(String id) {
-        File capture = new File(new File(getContext().getCacheDir(), "findback-media-" + id), "capture.jpg");
+        File capture = new File(new File(getContext().getCacheDir(), "norfold-media-" + id), "capture.jpg");
         return FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", capture);
     }
     private void finish(MediaRequestState.Request request) { if (requests.finish(request)) cleanup(request.id); }
     private void cleanup(String id) {
         // This path is request-specific. Never sweep cache or delete another live worker's file.
-        File directory = new File(getContext().getCacheDir(), "findback-media-" + id);
+        File directory = new File(getContext().getCacheDir(), "norfold-media-" + id);
         try { getContext().revokeUriPermission(captureUri(id), Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION); }
         catch (RuntimeException ignored) { /* No grant may exist for Photos/Files. */ }
         File[] files = directory.listFiles();
         if (files != null) for (File file : files) {
-            if (file.getName().equals("capture.jpg") || file.getName().matches("findback-media-still-[A-Za-z0-9_-]+\\.jpg")) file.delete();
+            if (file.getName().equals("capture.jpg") || file.getName().matches("norfold-media-still-[A-Za-z0-9_-]+\\.jpg")) file.delete();
         }
         directory.delete();
     }

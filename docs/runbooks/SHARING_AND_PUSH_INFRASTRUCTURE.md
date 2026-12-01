@@ -4,11 +4,11 @@
 
 - Public web: `https://findbackapp.social` (Azure Static Web Apps custom domain;
   `https://ambitious-wave-0f1b6c500.3.azurestaticapps.net` remains the default host).
-- Azure Static Web Apps: `findback-web`, `findback-rg`, East Asia, Free SKU.
+- Azure Static Web Apps: `norfold-web`, `norfold-rg`, East Asia, Free SKU.
 - Supabase project: `nfjhpigbsyyoaaktfaev` (existing Auth, Data API, Realtime and Storage).
-- Firebase project: `findback-mobile-app`, number `847111479023`.
+- Firebase project: `norfold-mobile-app`, number `847111479023`.
 - Android package: `com.norfold.app`.
-- Dedicated FCM sender: `findback-push@findback-mobile-app.iam.gserviceaccount.com`,
+- Dedicated FCM sender: `norfold-push@findback-mobile-app.iam.gserviceaccount.com`,
   with `roles/firebasecloudmessaging.admin`; FCM HTTP v1 enabled.
 
 ## External report contract
@@ -67,7 +67,7 @@ browser/APK build.
   `push_migrations=true`.
 - `push-dispatch` is a server-to-server Edge Function. Deploy it from the same
   workflow (`deploy_push_dispatch=true`, `--no-verify-jwt`); it authenticates
-  callers with the `x-findback-dispatch-secret` header in constant time and reads
+  callers with the `x-norfold-dispatch-secret` header in constant time and reads
   the service-role key from the runtime environment only.
 - `reply-comment` is the device-facing Edge Function for notification-shade
   replies (`deploy_reply_comment=true`, `--no-verify-jwt`). It accepts only a
@@ -77,8 +77,8 @@ browser/APK build.
   with a notice until `PUSH_DISPATCH_SECRET` is provisioned as a GitHub secret
   and the `Backend deploy` + `Sync FCM server secrets` workflows have run.
 - The mobile client requests permission, creates the Android category channels
-  (`findback.comments.v1`, `findback.activity.v1`, `findback.updates.v1` under
-  the `findback` group), registers the FCM token, and writes preferences through
+  (`norfold.comments.v1`, `norfold.activity.v1`, `norfold.updates.v1` under
+  the `norfold` group), registers the FCM token, and writes preferences through
   the `auth.uid()`-scoped RPCs. Notification taps route through the same
   `/r/<UUID>` parser as App Links.
 - Push messages are **data-only**: the app's `NorfoldMessagingService` replaces

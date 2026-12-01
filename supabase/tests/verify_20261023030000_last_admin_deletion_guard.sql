@@ -83,7 +83,7 @@ begin
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
-     and p.proname = 'findback_guard_last_admin_deletion';
+     and p.proname = 'norfold_guard_last_admin_deletion';
 
   if v_definer is not true then
     raise exception 'catalogue: the guard is not SECURITY DEFINER';
@@ -98,10 +98,10 @@ begin
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
-     and p.proname = 'findback_is_last_admin';
+     and p.proname = 'norfold_is_last_admin';
 
   if v_rule_definer is null then
-    raise exception 'catalogue: the shared rule function findback_is_last_admin is missing';
+    raise exception 'catalogue: the shared rule function norfold_is_last_admin is missing';
   end if;
   if v_rule_definer is not true then
     raise exception 'catalogue: the shared rule function is not SECURITY DEFINER';
@@ -113,15 +113,15 @@ begin
   -- The role only exists on a cluster prepared for the full chain; skip the
   -- privilege probe where it does not, rather than reporting a false failure.
   if exists (select 1 from pg_roles where rolname = 'authenticated')
-     and has_function_privilege('authenticated', 'public.findback_guard_last_admin_deletion()', 'EXECUTE') then
+     and has_function_privilege('authenticated', 'public.norfold_guard_last_admin_deletion()', 'EXECUTE') then
     raise exception 'catalogue: authenticated may execute the guard directly';
   end if;
   if exists (select 1 from pg_roles where rolname = 'authenticated')
-     and has_function_privilege('authenticated', 'public.findback_is_last_admin(text)', 'EXECUTE') then
+     and has_function_privilege('authenticated', 'public.norfold_is_last_admin(text)', 'EXECUTE') then
     raise exception 'catalogue: authenticated may execute the shared rule directly';
   end if;
   if exists (select 1 from pg_roles where rolname = 'anon')
-     and has_function_privilege('anon', 'public.findback_is_last_admin(text)', 'EXECUTE') then
+     and has_function_privilege('anon', 'public.norfold_is_last_admin(text)', 'EXECUTE') then
     raise exception 'catalogue: anon may execute the shared rule directly';
   end if;
 end $$;
@@ -229,11 +229,11 @@ declare
   v_is_last_admin boolean;
   v_fence_rows integer;
 begin
-  select public.findback_is_last_admin('guard-admin-1') into v_is_last_admin;
+  select public.norfold_is_last_admin('guard-admin-1') into v_is_last_admin;
   if v_is_last_admin is not true then
     raise exception 'b2: the shared rule did not recognise the only admin';
   end if;
-  select public.findback_is_last_admin('guard-none-1') into v_is_last_admin;
+  select public.norfold_is_last_admin('guard-none-1') into v_is_last_admin;
   if v_is_last_admin is not false then
     raise exception 'b2: the shared rule called a roleless account the last admin';
   end if;

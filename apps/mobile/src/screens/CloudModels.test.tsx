@@ -13,7 +13,7 @@ const openRouterRows: ModelRecord[] = [{ provider: "openrouter", id: "router/cha
 /** The legacy preference field stores a bare model id with no provider. */
 function seedLegacyModelId(id: string) {
   globalThis.localStorage.setItem(
-    "findback.ai.preferences.v1.models-user",
+    "norfold.ai.preferences.v1.models-user",
     JSON.stringify({ preferredAssistantModel: id }),
   );
 }

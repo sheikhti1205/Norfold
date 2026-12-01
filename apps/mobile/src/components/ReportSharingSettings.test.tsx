@@ -20,7 +20,7 @@ describe("owner public preview control",()=>{
   const toggle=await screen.findByRole("checkbox",{name:"Public link preview"});
   await waitFor(()=>expect((toggle as HTMLInputElement).checked).toBe(true));
   fireEvent.click(toggle);await waitFor(()=>expect((toggle as HTMLInputElement).checked).toBe(false));
-  expect(enabled).toBe(false);expect(f.rpc).toHaveBeenLastCalledWith("findback_report_sharing",{p_post_id:"one",p_enabled:false});
+  expect(enabled).toBe(false);expect(f.rpc).toHaveBeenLastCalledWith("norfold_report_sharing",{p_post_id:"one",p_enabled:false});
   expect(screen.getByRole("status").textContent).toMatch(/preview is off/i);
  });
  it("failed change keeps the last server state, announces failure and offers retry",async()=>{

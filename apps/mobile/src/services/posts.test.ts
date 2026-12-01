@@ -108,7 +108,7 @@ describe("fetchFeed", () => {
     const page = await fetchFeed({ type: "LOST", q: "wallet", sort: "oldest" });
 
     expect(clientMock.rpc).toHaveBeenCalledWith(
-      "findback_query_posts_client",
+      "norfold_query_posts_client",
       expect.objectContaining({
         p_type: "LOST",
         p_q: "wallet",
@@ -175,7 +175,7 @@ describe("fetchFeed", () => {
     await fetchFeed({}, cursor);
 
     expect(clientMock.rpc).toHaveBeenCalledWith(
-      "findback_query_posts_client",
+      "norfold_query_posts_client",
       expect.objectContaining({
         p_cursor_created_at: "2026-09-11T00:00:00.000Z",
         p_cursor_id: "p09",
@@ -189,7 +189,7 @@ describe("fetchFeed", () => {
     await fetchFeed({ userId: "u9" });
 
     expect(clientMock.rpc).toHaveBeenCalledWith(
-      "findback_query_posts_client",
+      "norfold_query_posts_client",
       expect.objectContaining({ p_user_id: "u9" }),
     );
   });
@@ -206,7 +206,7 @@ describe("fetchMatchCandidates", () => {
 
     const items = await fetchMatchCandidates("p-target");
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_match_candidates_v2", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_match_candidates_v2", {
       p_target_id: "p-target",
       p_limit: 80,
     });
@@ -224,7 +224,7 @@ describe("fetchMatchCandidates", () => {
     await fetchMatchCandidates("p-target");
 
     expect(clientMock.rpc).not.toHaveBeenCalledWith(
-      "findback_query_posts_client",
+      "norfold_query_posts_client",
       expect.anything(),
     );
   });
@@ -241,7 +241,7 @@ describe("fetchMatchCandidates", () => {
   it.each([[999, 80], [-1, 1], [0, 1], [2.9, 2], [Number.NaN, 80]])("normalizes caller limit %s to bounded %s", async (requested, bounded) => {
     clientMock.rpc.mockResolvedValue({ data: Array.from({ length: 100 }, (_, i) => row({ id: `c${i}` })), error: null });
     expect(await fetchMatchCandidates("p-target", requested)).toHaveLength(bounded);
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_match_candidates_v2", { p_target_id: "p-target", p_limit: bounded });
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_match_candidates_v2", { p_target_id: "p-target", p_limit: bounded });
   });
 
   it("does not regress to newest-first matching when the versioned reader is unavailable", async () => {
@@ -257,7 +257,7 @@ describe("fetchPost", () => {
 
     const post = await fetchPost("p1");
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_query_posts_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_query_posts_client", {
       p_post_id: "p1",
       p_limit: 1,
     });
@@ -278,7 +278,7 @@ describe("fetchMyPosts", () => {
     const page = await fetchMyPosts();
 
     expect(clientMock.rpc).toHaveBeenCalledWith(
-      "findback_query_posts_client",
+      "norfold_query_posts_client",
       expect.objectContaining({ p_user_id: "u9", p_order: "desc", p_limit: 11 }),
     );
     expect(page.total).toBe(1);
@@ -307,7 +307,7 @@ describe("createPost", () => {
     expect(id).toBe("new-id");
     expect(clientMock.rpc).toHaveBeenCalledTimes(1);
     expect(clientMock.rpc).toHaveBeenCalledWith(
-      "findback_create_post_client",
+      "norfold_create_post_client",
       expect.objectContaining({ p_type: "LOST", p_attachment_key: null }),
     );
   });
@@ -331,7 +331,7 @@ describe("updatePostStatus", () => {
 
     expect(clientMock.rpc).toHaveBeenNthCalledWith(
       1,
-      "findback_change_post_status_client",
+      "norfold_change_post_status_client",
       { p_post_id: "p1", p_status: "RECOVERED" },
     );
     expect(post.status).toBe("RECOVERED");
@@ -366,7 +366,7 @@ describe("updatePost", () => {
 
   function updateArgs(): Record<string, unknown> {
     const call = clientMock.rpc.mock.calls.find(
-      (entry) => entry[0] === "findback_update_post_client",
+      (entry) => entry[0] === "norfold_update_post_client",
     );
     expect(call, "the update RPC was called").toBeTruthy();
     return call![1] as Record<string, unknown>;
@@ -475,7 +475,7 @@ describe("updatePost", () => {
       data: null,
       error: {
         message:
-          "Could not find the function public.findback_update_post_client in the schema cache",
+          "Could not find the function public.norfold_update_post_client in the schema cache",
         code: "PGRST202",
       },
     });
@@ -516,7 +516,7 @@ describe("fetchComments", () => {
 
     const comments = await fetchComments("p1");
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_list_comments_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_list_comments_client", {
       p_post_id: "p1",
     });
     expect(comments[0]).toEqual({
@@ -570,7 +570,7 @@ describe("fetchComments", () => {
 });
 
 describe("addComment atomic RPC (FB-AUD-02)", () => {
-  it("posts descriptors through findback_add_comment_with_attachments in order", async () => {
+  it("posts descriptors through norfold_add_comment_with_attachments in order", async () => {
     clientMock.rpc.mockResolvedValue({ data: [commentRow({ id: "c9" })], error: null });
 
     const comment = await addComment("p1", "look", null, [
@@ -594,7 +594,7 @@ describe("addComment atomic RPC (FB-AUD-02)", () => {
       },
     ]);
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_add_comment_with_attachments", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_add_comment_with_attachments", {
       p_post_id: "p1",
       p_body: "look",
       p_parent_id: null,
@@ -627,7 +627,7 @@ describe("addComment atomic RPC (FB-AUD-02)", () => {
 
     await addComment("p1", "thanks!");
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_add_comment_with_attachments", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_add_comment_with_attachments", {
       p_post_id: "p1",
       p_body: "thanks!",
       p_parent_id: null,
@@ -642,7 +642,7 @@ describe("addComment", () => {
 
     const comment = await addComment("p1", "thanks!");
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_add_comment_with_attachments", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_add_comment_with_attachments", {
       p_post_id: "p1",
       p_body: "thanks!",
       p_parent_id: null,
@@ -659,7 +659,7 @@ describe("addComment", () => {
 
     const reply = await addComment("p1", "me too", "c1");
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_add_comment_with_attachments", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_add_comment_with_attachments", {
       p_post_id: "p1",
       p_body: "me too",
       p_parent_id: "c1",
@@ -708,7 +708,7 @@ describe("deleteComment", () => {
 
     await deleteComment("p1", "c1");
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_delete_comment_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_delete_comment_client", {
       p_comment_id: "c1",
     });
   });
@@ -731,7 +731,7 @@ describe("reactToPost", () => {
 
     const res = await reactToPost("p1", "LIKE");
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_react_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_react_client", {
       p_post_id: "p1",
       p_type: "LIKE",
     });
@@ -756,7 +756,7 @@ describe("reactToPost", () => {
       error: null,
     });
     const result = await reactToPost("p1", "DISLIKE");
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_react_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_react_client", {
       p_post_id: "p1",
       p_type: "DISLIKE",
     });
@@ -784,7 +784,7 @@ describe("fetchSocialState", () => {
 
     const state = await fetchSocialState("p1");
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_post_social_state_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_post_social_state_client", {
       p_post_id: "p1",
     });
     expect(state).toEqual({ myReaction: "DISLIKE", myRating: 2 });
@@ -973,7 +973,7 @@ describe("O5 block bit mapping (CF-060 R10)", () => {
     const page = await fetchFeed({ nearLat: 23.8, nearLng: 90.4, radiusM: 5000 });
 
     expect(clientMock.rpc).toHaveBeenCalledWith(
-      "findback_query_posts_nearby_client",
+      "norfold_query_posts_nearby_client",
       expect.objectContaining({ p_near_lat: 23.8, p_radius_m: 5000 }),
     );
     expect(page.items[0]!.blockedAuthor).toBe(true);
@@ -985,7 +985,7 @@ describe("O5 block bit mapping (CF-060 R10)", () => {
     const post = await fetchPost("p1");
 
     expect(clientMock.rpc).toHaveBeenCalledWith(
-      "findback_query_posts_client",
+      "norfold_query_posts_client",
       expect.objectContaining({ p_post_id: "p1", p_limit: 1 }),
     );
     expect(post.blockedAuthor).toBe(true);
@@ -998,7 +998,7 @@ describe("O5 block bit mapping (CF-060 R10)", () => {
     const page = await fetchMyPosts();
 
     expect(clientMock.rpc).toHaveBeenCalledWith(
-      "findback_query_posts_client",
+      "norfold_query_posts_client",
       expect.objectContaining({ p_user_id: "u1" }),
     );
     expect(page.items[0]!.blockedAuthor).toBe(false);

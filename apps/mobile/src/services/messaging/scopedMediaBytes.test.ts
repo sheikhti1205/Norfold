@@ -100,7 +100,7 @@ describe("scoped production media byte ownership", () => {
 
   it("keeps a v1 registered owner's bytes and binding through the deletion-registry upgrade", async () => {
     const db = await new Promise<IDBDatabase>((resolve) => {
-      const request = indexedDB.open("findback-chat-media-owners-v1", 1);
+      const request = indexedDB.open("norfold-chat-media-owners-v1", 1);
       request.onupgradeneeded = () => request.result.createObjectStore("owners", { keyPath: "metadataKey" });
       request.onsuccess = () => resolve(request.result);
     });
@@ -113,7 +113,7 @@ describe("scoped production media byte ownership", () => {
     });
     db.close();
     const raw = await openMediaBytes({ indexedDB,
-      databaseName: `findback-chat-media-bytes-v1:${JSON.stringify(["web", A, DEVICE, "https://backend-a.example.test"])}` });
+      databaseName: `norfold-chat-media-bytes-v1:${JSON.stringify(["web", A, DEVICE, "https://backend-a.example.test"])}` });
     try { await raw.put(A, ATTACHMENT, payload); } finally { await raw.close(); }
     const upgraded = await open();
     expect(await upgraded.get(A, ATTACHMENT)).toEqual(payload);
@@ -153,7 +153,7 @@ describe("scoped production media byte ownership", () => {
   it("refuses corrupt ownership inventory rather than silently completing an empty account", async () => {
     await open(); await beginMessagingAccountDeletion(A, indexedDB);
     const db = await new Promise<IDBDatabase>((resolve) => {
-      const request = indexedDB.open("findback-chat-media-owners-v1");
+      const request = indexedDB.open("norfold-chat-media-owners-v1");
       request.onsuccess = () => resolve(request.result);
     });
     await new Promise<void>((resolve) => {
@@ -286,7 +286,7 @@ describe("scoped production media byte ownership", () => {
       openedNames.push(name); return connect(name, version);
     });
     await expect(open()).rejects.toThrow(/strict/i);
-    expect(openedNames.filter((name) => name.startsWith("findback-chat-media-bytes"))).toEqual([]);
+    expect(openedNames.filter((name) => name.startsWith("norfold-chat-media-bytes"))).toEqual([]);
     vi.restoreAllMocks();
     // Failed registration did not bind A; another backend may now register.
     const alternate = await open({ ...owner, backendUrl: "https://backend-b.example.test" });

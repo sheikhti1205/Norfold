@@ -44,7 +44,7 @@ export function createSupabaseMessagingSession(identity: MessagingScope, history
         return open({ ...scope, backendUrl: getSupabaseBackendUrl() });
       },
       challenge: async publicKey => {
-        const { data, error } = await getSupabase().rpc("findback_device_enrollment_challenge", {
+        const { data, error } = await getSupabase().rpc("norfold_device_enrollment_challenge", {
           p_device_id: scope.deviceId, p_public_key: publicKey,
           // A specific default ("Chrome on Windows", "Pixel 7") is what makes
           // two installations distinguishable in Devices. The reader can rename
@@ -68,25 +68,25 @@ export function createSupabaseMessagingSession(identity: MessagingScope, history
   const session = createMessagingSession(scope, history, async ({ accountId, deviceId, action, args, signal }) => {
     const sdk = getSupabase();
     const request = action === "MUTE"
-      ? sdk.rpc("findback_chat_set_muted", { p_account_id: accountId, p_device_id: deviceId,
+      ? sdk.rpc("norfold_chat_set_muted", { p_account_id: accountId, p_device_id: deviceId,
           p_conversation_id: args.conversationId, p_muted: args.muted })
       : action === "PIN"
-      ? sdk.rpc("findback_chat_set_pin", { p_account_id: accountId, p_device_id: deviceId,
+      ? sdk.rpc("norfold_chat_set_pin", { p_account_id: accountId, p_device_id: deviceId,
           p_conversation_id: args.conversationId, p_message_id: args.messageId, p_pinned: args.pinned })
       : action === "RECEIPT_VIEW"
-      ? sdk.rpc("findback_chat_receipt_view", { p_account_id: accountId, p_device_id: deviceId,
+      ? sdk.rpc("norfold_chat_receipt_view", { p_account_id: accountId, p_device_id: deviceId,
           p_conversation_id: args.conversationId, p_message_ids: args.messageIds })
       : action === "RECEIPT_OBSERVE"
-        ? sdk.rpc("findback_chat_receipt_observe", { p_account_id: accountId, p_device_id: deviceId,
+        ? sdk.rpc("norfold_chat_receipt_observe", { p_account_id: accountId, p_device_id: deviceId,
             p_conversation_id: args.conversationId, p_context: args.context, p_message_id: args.messageId })
         // One device-scoped cursor settles a caught-up page. The server keeps the
         // greatest position, so a retry or a duplicate cannot lower or scatter
         // it; the legacy per-row acknowledgement remains callable for installed
         // clients, but this client never sends a row list here.
         : action === "ACK_CONVERSATION"
-        ? sdk.rpc("findback_chat_ack_conversation", { p_device_id: deviceId,
+        ? sdk.rpc("norfold_chat_ack_conversation", { p_device_id: deviceId,
             p_conversation_id: args.conversationId, p_applied_through: args.appliedThrough })
-        : sdk.rpc("findback_chat_exchange", {
+        : sdk.rpc("norfold_chat_exchange", {
             p_account_id: accountId, p_device_id: deviceId, p_action: action, p_args: args,
           });
     const { data, error, status } = await request.abortSignal(signal);
@@ -101,14 +101,14 @@ export function createSupabaseMessagingSession(identity: MessagingScope, history
   }, (mediaScope, signal) => createSupabaseMediaTransport(mediaScope, signal, () => session.prepare()), admission);
   const peerRpc = async (action: string, args: Record<string,unknown>, signal: AbortSignal) => {
     await session.prepare();signal.throwIfAborted();session.signal.throwIfAborted();
-    const {data,error}=await getSupabase().rpc("findback_history_peer",{p_action:action,p_args:args}).abortSignal(signal);
+    const {data,error}=await getSupabase().rpc("norfold_history_peer",{p_action:action,p_args:args}).abortSignal(signal);
     signal.throwIfAborted();session.signal.throwIfAborted();
     if(error)throw new Error("Peer could not connect");return data;
   };
   return {...session,peerRpc,
     async peerAuthority(sessionId: string,candidates: HistoryCandidate[],signal: AbortSignal) {
       await session.prepare();signal.throwIfAborted();session.signal.throwIfAborted();
-      const {data,error}=await getSupabase().rpc("findback_peer_history_authority",{p_session_id:sessionId,p_candidates:candidates}).abortSignal(signal);
+      const {data,error}=await getSupabase().rpc("norfold_peer_history_authority",{p_session_id:sessionId,p_candidates:candidates}).abortSignal(signal);
       signal.throwIfAborted();session.signal.throwIfAborted();
       if(error)throw new Error("History could not sync");return data;
     },

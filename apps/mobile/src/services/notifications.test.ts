@@ -43,7 +43,7 @@ describe("fetchNotifications", () => {
 
     const items = await fetchNotifications();
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_list_notifications_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_list_notifications_client", {
       p_deleted: false,
     });
     expect(items).toEqual([
@@ -115,7 +115,7 @@ describe("fetchNotifications", () => {
   it("reads the soft-deleted view when asked", async () => {
     clientMock.rpc.mockResolvedValue({ data: [], error: null });
     await fetchNotifications({ deleted: true });
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_list_notifications_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_list_notifications_client", {
       p_deleted: true,
     });
   });
@@ -147,7 +147,7 @@ describe("markNotificationsRead", () => {
 
     const updated = await markNotificationsRead(["n1", "n2"]);
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_mark_notifications_read_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_mark_notifications_read_client", {
       p_ids: ["n1", "n2"],
     });
     expect(updated).toBe(2);
@@ -158,7 +158,7 @@ describe("markNotificationsRead", () => {
 
     const updated = await markNotificationsRead();
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_mark_notifications_read_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_mark_notifications_read_client", {
       p_ids: null,
     });
     expect(updated).toBe(5);
@@ -171,7 +171,7 @@ describe("markNotificationsUnread", () => {
 
     expect(await markNotificationsUnread(["n1"])).toBe(1);
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_mark_notifications_unread_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_mark_notifications_unread_client", {
       p_ids: ["n1"],
     });
   });
@@ -179,7 +179,7 @@ describe("markNotificationsUnread", () => {
   it("marks the whole active inbox unread when no ids are given", async () => {
     clientMock.rpc.mockResolvedValue({ data: 4, error: null });
     await markNotificationsUnread();
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_mark_notifications_unread_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_mark_notifications_unread_client", {
       p_ids: null,
     });
   });
@@ -191,7 +191,7 @@ describe("deleteNotifications / restoreNotifications", () => {
 
     expect(await deleteNotifications(["n1", "n2"])).toBe(2);
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_delete_notifications_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_delete_notifications_client", {
       p_ids: ["n1", "n2"],
     });
   });
@@ -199,7 +199,7 @@ describe("deleteNotifications / restoreNotifications", () => {
   it("soft-deletes everything when no ids are given", async () => {
     clientMock.rpc.mockResolvedValue({ data: 3, error: null });
     await deleteNotifications();
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_delete_notifications_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_delete_notifications_client", {
       p_ids: null,
     });
   });
@@ -207,7 +207,7 @@ describe("deleteNotifications / restoreNotifications", () => {
   it("restores the given ids", async () => {
     clientMock.rpc.mockResolvedValue({ data: 1, error: null });
     expect(await restoreNotifications(["n9"])).toBe(1);
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_restore_notifications_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_restore_notifications_client", {
       p_ids: ["n9"],
     });
   });

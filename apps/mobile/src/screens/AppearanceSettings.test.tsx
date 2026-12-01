@@ -55,7 +55,7 @@ describe("AppearanceSettings", () => {
   it("theme selection applies and persists immediately in the stable object format", () => {
     renderScreen();
     act(() => { screen.getByRole("radio", { name: /^Dark/ }).click(); });
-    expect(JSON.parse(localStorage.getItem("findback.theme")!)).toEqual({ theme: "dark", trueBlackDark: false });
+    expect(JSON.parse(localStorage.getItem("norfold.theme")!)).toEqual({ theme: "dark", trueBlackDark: false });
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(document.documentElement.classList.contains("amoled")).toBe(false);
@@ -78,10 +78,10 @@ describe("AppearanceSettings", () => {
   });
 
   it("true-black toggle persists and applies AMOLED while keeping dark", () => {
-    localStorage.setItem("findback.theme", "dark");
+    localStorage.setItem("norfold.theme", "dark");
     renderScreen();
     act(() => { screen.getByRole("switch", { name: /true black/i }).click(); });
-    expect(JSON.parse(localStorage.getItem("findback.theme")!)).toEqual({ theme: "dark", trueBlackDark: true });
+    expect(JSON.parse(localStorage.getItem("norfold.theme")!)).toEqual({ theme: "dark", trueBlackDark: true });
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(document.documentElement.classList.contains("amoled")).toBe(true);
   });

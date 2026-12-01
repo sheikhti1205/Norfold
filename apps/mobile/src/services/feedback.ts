@@ -121,7 +121,7 @@ export async function submitFeedback(draft: FeedbackDraft): Promise<string> {
     throw new ApiError(`Feedback must be at most ${FEEDBACK_MESSAGE_MAX} characters.`, 400, "MESSAGE_TOO_LONG");
   }
 
-  const { data, error } = await getSupabase().rpc("findback_submit_feedback", {
+  const { data, error } = await getSupabase().rpc("norfold_submit_feedback", {
     p_category: draft.category,
     p_message: message,
     p_include_technical_info: draft.includeTechnicalInfo,
@@ -199,14 +199,14 @@ function parseAppRating(value: unknown): AppRatingContext {
 }
 
 export async function fetchAppRatingContext(): Promise<AppRatingContext> {
-  const { data, error } = await getSupabase().rpc("findback_app_rating_context");
+  const { data, error } = await getSupabase().rpc("norfold_app_rating_context");
   if (error) throw feedbackError(error.message, error.code);
   return parseAppRating(data);
 }
 
 export async function rateApp(score: number): Promise<AppRatingContext> {
   if (!Number.isInteger(score) || score < 1 || score > 5) throw new ApiError("Choose a score from 1 to 5.", 400, "INVALID_SCORE");
-  const { data, error } = await getSupabase().rpc("findback_rate_app_client", { p_score: score });
+  const { data, error } = await getSupabase().rpc("norfold_rate_app_client", { p_score: score });
   if (error) throw feedbackError(error.message, error.code);
   return parseAppRating(data);
 }
@@ -221,7 +221,7 @@ function staffFeedbackSummary(value: unknown): MyFeedback | null {
 export async function listStaffFeedback(options: { status?: FeedbackStatus; limit?: number; before?: FeedbackCursor } = {}): Promise<{ items: MyFeedback[]; nextCursor: FeedbackCursor | null }> {
   if ((options.status && !isStatus(options.status)) || (options.before && (!exactId(options.before.id) || !feedbackTime(options.before.createdAt)))) throw new ApiError("Choose a valid feedback page.", 400, "INVALID_CURSOR");
   const limit = options.limit ?? 25;
-  const { data, error } = await getSupabase().rpc("findback_staff_feedback", {
+  const { data, error } = await getSupabase().rpc("norfold_staff_feedback", {
     p_status: options.status ?? null, p_limit: Number.isFinite(limit) ? Math.min(100, Math.max(1, Math.floor(limit))) : 25,
     p_before_created_at: options.before?.createdAt ?? null, p_before_id: options.before?.id ?? null,
   });
@@ -236,7 +236,7 @@ export async function listStaffFeedback(options: { status?: FeedbackStatus; limi
 
 export async function fetchStaffFeedback(id: string): Promise<StaffFeedbackDetail> {
   if (!exactId(id)) throw new ApiError("Choose feedback to review.", 400, "MISSING_TARGET");
-  const { data, error } = await getSupabase().rpc("findback_staff_feedback_detail", { p_feedback_id: id });
+  const { data, error } = await getSupabase().rpc("norfold_staff_feedback_detail", { p_feedback_id: id });
   if (error) throw feedbackError(error.message, error.code);
   const row = record(data);
   const summary = staffFeedbackSummary(row);
@@ -258,7 +258,7 @@ export async function fetchStaffFeedback(id: string): Promise<StaffFeedbackDetai
 export async function reviewFeedback(id: string, status: FeedbackStatus, expectedStatus: FeedbackStatus, note?: string): Promise<void> {
   const adminNote = optionalScalar(note);
   if (!exactId(id) || !isStatus(status) || !isStatus(expectedStatus) || (adminNote?.length ?? 0) > 2000) throw new ApiError("Choose feedback and a valid review status.", 400, "INVALID_REVIEW");
-  const { error } = await getSupabase().rpc("findback_review_feedback", {
+  const { error } = await getSupabase().rpc("norfold_review_feedback", {
     p_feedback_id: id, p_status: status, p_expected_status: expectedStatus, p_admin_note: adminNote,
   });
   if (error) throw feedbackError(error.message, error.code);

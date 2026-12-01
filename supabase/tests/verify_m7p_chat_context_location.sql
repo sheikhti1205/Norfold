@@ -9,8 +9,8 @@ grant execute on function pg_temp.fixture_claim(text,text) to authenticated;
 -- Current-client admission; original payload/authority assertions stay intact.
 create function pg_temp.ready_send(p_account text,p_device text,p_action text,p_args jsonb)
 returns jsonb language plpgsql as $$ begin
- return public.findback_chat_exchange(p_account,p_device,p_action,p_args||jsonb_build_object('expectedHead',
-  public.findback_chat_exchange(p_account,p_device,'HEAD',jsonb_build_object('conversationId',p_args->>'conversationId'))));
+ return public.norfold_chat_exchange(p_account,p_device,p_action,p_args||jsonb_build_object('expectedHead',
+  public.norfold_chat_exchange(p_account,p_device,'HEAD',jsonb_build_object('conversationId',p_args->>'conversationId'))));
 end $$;
 grant execute on function pg_temp.ready_send(text,text,text,jsonb) to authenticated;
 insert into public.users(id,username,email,phone,created_at,updated_at) values
@@ -27,8 +27,8 @@ insert into auth.sessions(id,user_id) values
 do $$ declare s record; c jsonb; begin
  for s in select id,user_id from auth.sessions where id::text like '00000000-0000-4000-9800-%' loop
   perform pg_temp.fixture_claim(s.user_id::text,s.id::text);
-  c:=public.findback_device_enrollment_challenge(s.id::text,'04'||repeat('ab',64),'Context fixture','web');
-  perform public.findback_device_enrollment_commit(s.user_id::text,s.id,(c->>'challengeId')::uuid);
+  c:=public.norfold_device_enrollment_challenge(s.id::text,'04'||repeat('ab',64),'Context fixture','web');
+  perform public.norfold_device_enrollment_commit(s.user_id::text,s.id,(c->>'challengeId')::uuid);
  end loop;
 end $$;
 insert into public.item_posts(id,user_id,type,title,description,category,status,event_date,latitude,longitude,
@@ -42,17 +42,17 @@ values('00000000-0000-4000-9800-000000000101','00000000-0000-4000-9800-000000000
 update public.item_posts set moderation_visibility='HIDDEN' where id='00000000-0000-4000-9800-000000000102';
 
 create function pg_temp.ctx_view(p_device text) returns jsonb language sql as $$
- select value from jsonb_array_elements(public.findback_chat_exchange(auth.uid()::text,p_device,'VIEWS','{}')) value
+ select value from jsonb_array_elements(public.norfold_chat_exchange(auth.uid()::text,p_device,'VIEWS','{}')) value
  where value->>'conversationId'=current_setting('ctx.conversation')
 $$;
 grant execute on function pg_temp.ctx_view(text) to authenticated;
 
 set local role authenticated;
 select pg_temp.fixture_claim('00000000-0000-4000-9800-000000000002','00000000-0000-4000-9800-000000000021');
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000021','REGISTER','{"platform":"android"}');
+select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000021','REGISTER','{"platform":"android"}');
 select pg_temp.fixture_claim('00000000-0000-4000-9800-000000000001','00000000-0000-4000-9800-000000000011');
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000011','REGISTER','{"platform":"web"}');
-select set_config('ctx.conversation',public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000011',
+select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000011','REGISTER','{"platform":"web"}');
+select set_config('ctx.conversation',public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000011',
  'CREATE','{"otherId":"00000000-0000-4000-9800-000000000002"}')#>>'{}',true);
 
 -- Request-stage report context is the "Connect about this report" path.
@@ -62,7 +62,7 @@ select pg_temp.ready_send(auth.uid()::text,'00000000-0000-4000-9800-000000000011
  'contextReportId','00000000-0000-4000-9800-000000000101',
  'expectedEpoch',pg_temp.ctx_view('00000000-0000-4000-9800-000000000011')->>'epoch'));
 do $$ declare v jsonb; begin
- select value into v from jsonb_array_elements(public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000011','SYNC','{}')) value
+ select value into v from jsonb_array_elements(public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000011','SYNC','{}')) value
   where value->'event'->'message'->>'id'='00000000-0000-4000-9800-000000000201';
  assert v->'event'->'message'->>'contextReportId'='00000000-0000-4000-9800-000000000101',
   'authorized mailbox carries the live report reference';
@@ -95,7 +95,7 @@ end $$;
 
 -- Connect, then the same explicit share is allowed with an empty caption.
 select pg_temp.fixture_claim('00000000-0000-4000-9800-000000000002','00000000-0000-4000-9800-000000000021');
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000021','ACCEPT',jsonb_build_object(
+select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000021','ACCEPT',jsonb_build_object(
  'conversationId',current_setting('ctx.conversation'),'expectedEpoch',pg_temp.ctx_view('00000000-0000-4000-9800-000000000021')->>'epoch'));
 select pg_temp.fixture_claim('00000000-0000-4000-9800-000000000001','00000000-0000-4000-9800-000000000011');
 select pg_temp.ready_send(auth.uid()::text,'00000000-0000-4000-9800-000000000011','SEND',jsonb_build_object(
@@ -104,7 +104,7 @@ select pg_temp.ready_send(auth.uid()::text,'00000000-0000-4000-9800-000000000011
  'location',jsonb_build_object('lat',23.8103,'lng',90.4125,'accuracy',25),
  'expectedEpoch',pg_temp.ctx_view('00000000-0000-4000-9800-000000000011')->>'epoch'));
 do $$ declare v jsonb; begin
- select value into v from jsonb_array_elements(public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000011','SYNC','{}')) value
+ select value into v from jsonb_array_elements(public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000011','SYNC','{}')) value
   where value->'event'->'message'->>'id'='00000000-0000-4000-9800-000000000204';
  assert v->'event'->'message'->>'messageType'='LOCATION','location keeps its own type';
  assert (v->'event'->'message'->'location'->>'lat')::double precision=23.8103,'latitude round-trips';
@@ -121,7 +121,7 @@ select pg_temp.ready_send(auth.uid()::text,'00000000-0000-4000-9800-000000000011
  'location',jsonb_build_object('lat',23.81,'lng',90.413,'accuracy',null),
  'expectedEpoch',pg_temp.ctx_view('00000000-0000-4000-9800-000000000011')->>'epoch'));
 do $$ declare v jsonb; begin
- select value into v from jsonb_array_elements(public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000011','SYNC','{}')) value
+ select value into v from jsonb_array_elements(public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000011','SYNC','{}')) value
   where value->'event'->'message'->>'id'='00000000-0000-4000-9800-000000000208';
  assert v->'event'->'message'->'location'->'accuracy'='null'::jsonb,'manual pin retains unknown accuracy';
  assert (v->'event'->'message'->'location'->>'lng')::double precision=90.413,'manual approximate pin round-trips';
@@ -173,22 +173,22 @@ end $$;
 -- readable, so the client renders "Report unavailable" instead of a snapshot.
 select pg_temp.fixture_claim('00000000-0000-4000-9800-000000000002','00000000-0000-4000-9800-000000000021');
 do $$ declare v jsonb; begin
- select value into v from jsonb_array_elements(public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000021','SYNC','{}')) value
+ select value into v from jsonb_array_elements(public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000021','SYNC','{}')) value
   where value->'event'->'message'->>'id'='00000000-0000-4000-9800-000000000201';
  assert v->'event'->'message'->>'contextReportId'='00000000-0000-4000-9800-000000000101','recipient sees the same live id';
- assert public.findback_can_read_post('00000000-0000-4000-9800-000000000101'),'report is readable now';
+ assert public.norfold_can_read_post('00000000-0000-4000-9800-000000000101'),'report is readable now';
 end $$;
 reset role;
 update public.item_posts set moderation_visibility='HIDDEN' where id='00000000-0000-4000-9800-000000000101';
 set local role authenticated;
 do $$ begin
- assert not public.findback_can_read_post('00000000-0000-4000-9800-000000000101'),
+ assert not public.norfold_can_read_post('00000000-0000-4000-9800-000000000101'),
   'a later-hidden report stops resolving for the recipient';
 end $$;
 
 -- Outsiders and closed callables stay closed.
 select pg_temp.fixture_claim('00000000-0000-4000-9800-000000000003','00000000-0000-4000-9800-000000000031');
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000031','REGISTER','{"platform":"web"}');
+select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9800-000000000031','REGISTER','{"platform":"web"}');
 do $$ begin
  begin
   perform pg_temp.ready_send(auth.uid()::text,'00000000-0000-4000-9800-000000000031','SEND',jsonb_build_object(
@@ -197,7 +197,7 @@ do $$ begin
    'expectedEpoch',pg_temp.ctx_view('00000000-0000-4000-9800-000000000031')->>'epoch'));
   raise exception 'nonparticipant send accepted';
  exception when insufficient_privilege then null; end;
- assert not has_function_privilege('authenticated','public.findback_chat_send_internal(text,text,text,text,text,jsonb)','execute'),
+ assert not has_function_privilege('authenticated','public.norfold_chat_send_internal(text,text,text,text,text,jsonb)','execute'),
   'internal admission stays closed to clients';
 end $$;
 reset role;

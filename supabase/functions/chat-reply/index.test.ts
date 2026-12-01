@@ -151,7 +151,7 @@ Deno.test("the RPC is called with the hashed token, trimmed text and message id"
     }),
   );
   assertEquals(calls.length, 1);
-  assertEquals(calls[0]!.name, "findback_consume_chat_reply_token");
+  assertEquals(calls[0]!.name, "norfold_consume_chat_reply_token");
   assertEquals(calls[0]!.args, {
     p_token_hash: "hashed",
     p_text: "on my way",

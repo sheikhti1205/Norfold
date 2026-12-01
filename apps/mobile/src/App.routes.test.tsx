@@ -356,21 +356,21 @@ describe("consumer route map", () => {
     native.platform = false;
     signedIn(); rememberAccount(auth.user!); auth.user = null;
     auth.needsProfile = { accountId: "u1", email: "route@test.example", name: null, avatarUrl: null, suggestedUsername: "route_user" };
-    sessionStorage.setItem("findback.pendingReportLink", JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }));
+    sessionStorage.setItem("norfold.pendingReportLink", JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }));
     renderAt(route);
     expect(screen.getByText("CompleteProfile screen")).toBeTruthy();
     expect(router?.state.location.pathname).toBe("/complete-profile");
-    expect(sessionStorage.getItem("findback.pendingReportLink")).toContain(postId);
+    expect(sessionStorage.getItem("norfold.pendingReportLink")).toContain(postId);
   });
 
   it("keeps a fresh Web guest's pending report intact and bypasses onboarding to unified auth", () => {
     native.platform = false;
     signedIn(); rememberAccount(auth.user!); auth.user = null;
-    sessionStorage.setItem("findback.pendingReportLink", JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }));
+    sessionStorage.setItem("norfold.pendingReportLink", JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }));
     renderAt("/");
     expect(screen.getByText("Gateway:email")).toBeTruthy();
     expect(router?.state.location.pathname).toBe("/auth");
-    expect(sessionStorage.getItem("findback.pendingReportLink")).toContain(postId);
+    expect(sessionStorage.getItem("norfold.pendingReportLink")).toContain(postId);
     expect(localStorage.getItem(ONBOARDING_STORAGE_KEY)).toBeNull();
   });
 
@@ -818,7 +818,7 @@ describe("consumer route map", () => {
 
   it("keeps a protected destination and a pending share through a legal detour", async () => {
     native.platform = false;
-    sessionStorage.setItem("findback.pendingReportLink",
+    sessionStorage.setItem("norfold.pendingReportLink",
       JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }));
     window.history.replaceState(null, "", "/profile/edit");
     router = createAppRouter();
@@ -829,18 +829,18 @@ describe("consumer route map", () => {
     await act(async () => { await router!.navigate("/privacy"); });
     expect(screen.getByRole("heading", { level: 1, name: "Privacy policy" })).toBeTruthy();
     expect(peekAuthReturnTo()).toBe("/profile/edit");
-    expect(sessionStorage.getItem("findback.pendingReportLink")).toContain(postId);
+    expect(sessionStorage.getItem("norfold.pendingReportLink")).toContain(postId);
 
     // The public Home link keeps both, and signing in still honours the share.
     await act(async () => { await router!.navigate("/", { state: { showPublic: true } }); });
     expect(screen.getByRole("heading", { name: "Lost or found something?" })).toBeTruthy();
     expect(peekAuthReturnTo()).toBe("/profile/edit");
-    expect(sessionStorage.getItem("findback.pendingReportLink")).toContain(postId);
+    expect(sessionStorage.getItem("norfold.pendingReportLink")).toContain(postId);
 
     signedIn();
     await act(async () => { await router!.navigate("/auth"); });
     expect(await screen.findByText("PostDetail screen")).toBeTruthy();
-    expect(sessionStorage.getItem("findback.pendingReportLink")).toBeNull();
+    expect(sessionStorage.getItem("norfold.pendingReportLink")).toBeNull();
   });
 
   it("requires sign-in for the retired administrator address, then opens the window", async () => {
@@ -857,12 +857,12 @@ describe("consumer route map", () => {
 
   it("resumes a pending shared-report link after sign-in", () => {
     sessionStorage.setItem(
-      "findback.pendingReportLink",
+      "norfold.pendingReportLink",
       JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }),
     );
     signedIn();
     renderAt("/");
     expect(screen.getByText("PostDetail screen")).toBeTruthy();
-    expect(sessionStorage.getItem("findback.pendingReportLink")).toBeNull();
+    expect(sessionStorage.getItem("norfold.pendingReportLink")).toBeNull();
   });
 });

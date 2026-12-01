@@ -73,14 +73,14 @@ function lenientProvider(provider: unknown): ProviderId | null {
 
 /**
  * Per-account, per-provider storage key. The `openrouter` shape is exactly
- * the legacy `findback.ai.openrouter.v1.<user>` record, so previously saved
+ * the legacy `norfold.ai.openrouter.v1.<user>` record, so previously saved
  * OpenRouter keys stay readable; every other provider gets a disjoint slot.
  * Isolation is by distinct keys (same-origin `localStorage` scoping applies);
  * the record format (version 1, AAD = userId) is unchanged on purpose so old
  * saves keep decrypting.
  */
 function recordKey(userId: string, provider: ProviderId): string {
-  return `findback.ai.${provider}.v1.${encodeURIComponent(userId)}`;
+  return `norfold.ai.${provider}.v1.${encodeURIComponent(userId)}`;
 }
 
 function sessionKey(userId: string, provider: ProviderId): string {

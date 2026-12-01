@@ -14,10 +14,10 @@ from clients. Legacy service-role JWT keys are not supported by this auth owner.
 The function-local frozen Deno lock preserves its SDK dependency graph without
 changing the unrelated root lockfile. No scheduler is installed by this code.
 
-The worker discovers jobs through `findback_claim_chat_media_evidence_job`,
+The worker discovers jobs through `norfold_claim_chat_media_evidence_job`,
 verifies exact length and SHA-256 using bounded streams, writes with
 `upsert:false`, verifies destination bytes, then calls only the lease-aware
-`findback_finish_chat_media_evidence_job`. A matching destination can finish a
+`norfold_finish_chat_media_evidence_job`. A matching destination can finish a
 retry even if the original source is gone. An upload error or duplicate is not
 success unless destination bytes match. It never deletes or transforms media.
 Trusted MIME/dimensions travel with cryptographically identical bytes; this is

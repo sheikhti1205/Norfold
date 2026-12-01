@@ -1,6 +1,6 @@
 import { parseReportLink } from "./reportLinks";
 
-const KEY = "findback.pendingReportLink";
+const KEY = "norfold.pendingReportLink";
 const TTL_MS = 60 * 60 * 1000;
 
 export function rememberReportLink(url: string): void {

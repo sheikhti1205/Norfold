@@ -63,7 +63,7 @@ describe("uploadImage", () => {
       expect.any(Blob),
       { contentType: "image/jpeg", upsert: false },
     );
-    expect(rpcMock).toHaveBeenCalledWith("findback_stage_upload", {
+    expect(rpcMock).toHaveBeenCalledWith("norfold_stage_upload", {
       p_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       p_object_key: expect.stringMatching(/^user-1\/[0-9a-f-]{36}\.jpg$/),
       p_file_name: "photo.jpg",
@@ -115,7 +115,7 @@ describe("uploadImage", () => {
     // The feed lays out a natural-ratio grid from these values, so they must be
     // the dimensions of the blob that was actually stored — not the raw file's.
     expect(rpcMock).toHaveBeenCalledWith(
-      "findback_stage_upload",
+      "norfold_stage_upload",
       expect.objectContaining({ p_width: 1234, p_height: 987 }),
     );
     expect(stored).toMatchObject({ width: 1234, height: 987 });
@@ -259,7 +259,7 @@ describe("removeStagedUpload", () => {
   it("discards the staging row, then removes the exact object", async () => {
     await removeStagedUpload(stored, "trace-1");
 
-    expect(rpcMock).toHaveBeenCalledWith("findback_discard_staged_upload", { p_id: "stage-1" });
+    expect(rpcMock).toHaveBeenCalledWith("norfold_discard_staged_upload", { p_id: "stage-1" });
     expect(removeMock).toHaveBeenCalledWith(["user-1/key.jpg"]);
   });
 
@@ -274,7 +274,7 @@ describe("removeStagedUpload", () => {
 
     expect(diagMock).toHaveBeenCalledWith(
       "posts.upload.remove_stage_error",
-      expect.objectContaining({ rpc: "findback_discard_staged_upload", id: "stage-1" }),
+      expect.objectContaining({ rpc: "norfold_discard_staged_upload", id: "stage-1" }),
       { traceId: "trace-2" },
     );
     // The fast path is still attempted, so a transient RPC failure does not also

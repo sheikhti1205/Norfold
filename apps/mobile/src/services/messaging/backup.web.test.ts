@@ -81,7 +81,7 @@ describe("portable IndexedDB history, not live delivery authority", () => {
     // v5 did not understand snapshotSuppressed: reopening it would admit erased
     // image-only parents. An IDB version fence must reject that old executable.
     const oldOpen = new Promise<void>((resolve, reject) => {
-      const request = factory.open(`findback-human-history-v1:${A}:${scope.deviceId}`, 5);
+      const request = factory.open(`norfold-human-history-v1:${A}:${scope.deviceId}`, 5);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => { request.result.close(); resolve(); };
     });
@@ -239,7 +239,7 @@ describe("portable IndexedDB history, not live delivery authority", () => {
     expect(await history.importSnapshot(snapshot())).toEqual({ conversations: 1, messages: 1, attachments: 0, tombstones: 0, deletedForMe: 0, clears: 0 });
     expect(completed).toBe(true);
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = factory.open(`findback-human-history-v1:${A}:${scope.deviceId}`);
+      const request = factory.open(`norfold-human-history-v1:${A}:${scope.deviceId}`);
       request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
     });
     try {
@@ -273,7 +273,7 @@ describe("portable IndexedDB history, not live delivery authority", () => {
     input.deletedForMe.push({ messageId: id(101), conversationId: CHAT, deletedAt: first });
     await source.importSnapshot(input);
     // Disposable, single-test database, not a worktree or retained evidence.
-    const dir = mkdtempSync(join(tmpdir(), "findback-web-backup-")); scratch.push(dir);
+    const dir = mkdtempSync(join(tmpdir(), "norfold-web-backup-")); scratch.push(dir);
     const db = new DatabaseSync(join(dir, "roundtrip.db"));
     const native = await openSqliteMessagingHistory({ exec: (sql) => { db.exec(sql); },
       all: (sql, params = []) => db.prepare(sql).all(...params) as never,

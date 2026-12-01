@@ -46,7 +46,7 @@ export function cacheSessionToken(token: string, startedAtRevision: number): voi
 }
 
 /** Email awaiting pending-signup verification (Supabase Confirm-email ON). */
-const PENDING_EMAIL_KEY = "findback.auth.pendingEmail";
+const PENDING_EMAIL_KEY = "norfold.auth.pendingEmail";
 
 function read(key: string): string | null {
   try {

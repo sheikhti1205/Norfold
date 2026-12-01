@@ -46,7 +46,7 @@ declare n integer; r record;
 begin
   for n in 1..6 loop
     begin
-      select * into strict r from public.findback_consume_reply_token_and_add_comment(
+      select * into strict r from public.norfold_consume_reply_token_and_add_comment(
         repeat(md5('rs-token-'||n),2),'restricted token reply');
       raise exception 'RS1 FAILED: serious author % returned ok=% reason=% instead of refusal',n,r.ok,r.reason
         using errcode='0A000';
@@ -72,7 +72,7 @@ do $$
 declare n integer; r record;
 begin
   for n in 1..6 loop
-    select * into strict r from public.findback_consume_reply_token_and_add_comment(
+    select * into strict r from public.norfold_consume_reply_token_and_add_comment(
       repeat(md5('rs-token-'||n),2),'allowed after restriction revoked');
     if not coalesce(r.ok,false) or r.reason is not null or r.comment_id is null then
       raise exception 'RS2 FAILED: unburned token % did not recover after restriction revoked',n;

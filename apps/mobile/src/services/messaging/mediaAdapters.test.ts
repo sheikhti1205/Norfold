@@ -17,7 +17,7 @@ import { deferred, mediaFixture } from "./mediaTestDoubles";
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 const A = id(1), B = id(2), DEVICE = id(3), CONVERSATION = id(20);
 const scope = { accountId: A, deviceId: DEVICE };
-const LOCK = `findback-messaging:${A}`;
+const LOCK = `norfold-messaging:${A}`;
 const message = (n: number): HumanMessage => ({ id: id(100 + n), conversationId: CONVERSATION,
   authorId: A, recipientId: B, body: "caption" });
 

@@ -18,7 +18,7 @@ import {
  * Norfold has no SMS provider. The number is verified only when Telegram
  * returns the reader's own shared contact to the server RPC; a typed number on
  * this device is never proof. Every state here mirrors `telegram_links`
- * (`findback_telegram_account_state`), so a failed or unavailable connection
+ * (`norfold_telegram_account_state`), so a failed or unavailable connection
  * leaves the number unverified instead of pretending otherwise.
  */
 

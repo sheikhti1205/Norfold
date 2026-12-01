@@ -35,7 +35,7 @@ const BASE = [
   "permissions:",
   "  contents: read",
   "concurrency:",
-  "  group: findback-cleanup-comment-media",
+  "  group: norfold-cleanup-comment-media",
   "  cancel-in-progress: false",
   "jobs:",
   "  sweep:",

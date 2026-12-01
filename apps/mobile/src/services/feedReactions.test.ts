@@ -63,7 +63,7 @@ describe("fetchFeedReactionState (batch hydration)", () => {
     const state = await fetchFeedReactionState(["p1", "p2", "p3"]);
 
     expect(clientMock.rpc).toHaveBeenCalledTimes(1);
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_feed_reaction_state_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_feed_reaction_state_client", {
       p_post_ids: ["p1", "p2", "p3"],
     });
     expect(state).toEqual({
@@ -79,7 +79,7 @@ describe("fetchFeedReactionState (batch hydration)", () => {
     await fetchFeedReactionState(["p1", "p2"]);
 
     expect(clientMock.rpc).not.toHaveBeenCalledWith(
-      "findback_post_social_state_client",
+      "norfold_post_social_state_client",
       expect.anything(),
     );
   });
@@ -103,10 +103,10 @@ describe("fetchFeedReactionState (batch hydration)", () => {
     await fetchFeedReactionState(ids);
 
     expect(clientMock.rpc).toHaveBeenCalledTimes(2);
-    expect(clientMock.rpc).toHaveBeenNthCalledWith(1, "findback_feed_reaction_state_client", {
+    expect(clientMock.rpc).toHaveBeenNthCalledWith(1, "norfold_feed_reaction_state_client", {
       p_post_ids: ids.slice(0, 20),
     });
-    expect(clientMock.rpc).toHaveBeenNthCalledWith(2, "findback_feed_reaction_state_client", {
+    expect(clientMock.rpc).toHaveBeenNthCalledWith(2, "norfold_feed_reaction_state_client", {
       p_post_ids: ids.slice(20),
     });
   });
@@ -117,7 +117,7 @@ describe("fetchFeedReactionState (batch hydration)", () => {
     await fetchFeedReactionState(["p1", "p1", "p2"]);
 
     expect(clientMock.rpc).toHaveBeenCalledTimes(1);
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_feed_reaction_state_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_feed_reaction_state_client", {
       p_post_ids: ["p1", "p2"],
     });
   });

@@ -19,14 +19,14 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Canonical findback-release certificate (matches the deployed assetlinks). */
+/** Canonical norfold-release certificate (matches the deployed assetlinks). */
 export const CANONICAL_CERT_SHA256 =
   "34:11:5A:E9:B5:97:68:27:6B:54:D4:0B:B0:33:68:2A:46:EF:0F:39:18:D5:B7:83:26:3E:A1:83:3A:07:62:4C";
 
 export const CANONICAL_CERT_SHA1 =
   "61:E9:32:D5:14:A0:28:7B:7B:6E:49:F1:90:70:2C:F4:F7:CF:D1:8A";
 
-/** True when a digest names the canonical findback-release certificate. */
+/** True when a digest names the canonical norfold-release certificate. */
 export function isCanonicalSigner(digest) {
   return normalizeDigest(digest) === normalizeDigest(CANONICAL_CERT_SHA256);
 }
@@ -94,11 +94,11 @@ export function verifyApkSigner(apkPath, options = {}) {
   if (!isCanonicalSigner(digest)) {
     return {
       ok: false,
-      reason: `signer ${digest} is not the canonical findback-release certificate`,
+      reason: `signer ${digest} is not the canonical norfold-release certificate`,
       digest,
     };
   }
-  return { ok: true, reason: "canonical findback-release signer", digest };
+  return { ok: true, reason: "canonical norfold-release signer", digest };
 }
 
 /** Newest APK produced for one Gradle variant, or null. */

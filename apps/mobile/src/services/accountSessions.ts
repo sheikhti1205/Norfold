@@ -6,7 +6,7 @@ export interface AccountSession {
   expires_at?: number;
 }
 
-const KEY = "findback.accountSessions";
+const KEY = "norfold.accountSessions";
 const LIMIT = 6;
 
 function valid(value: unknown): value is AccountSession {

@@ -46,18 +46,18 @@ grant insert, select on cflr_guard to authenticated;
 -- Scenario A: mutual confirmation, then mutual handover.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
-select set_config('cflr.match_a', public.findback_propose_match('cflr-lost','cflr-found'), true);
+select set_config('cflr.match_a', public.norfold_propose_match('cflr-lost','cflr-found'), true);
 select 'L0 owner A confirmation is PARTIAL' as probe
-where public.findback_confirm_match(current_setting('cflr.match_a'))='PARTIAL';
+where public.norfold_confirm_match(current_setting('cflr.match_a'))='PARTIAL';
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000002',true);
 select 'L0b owner B confirmation is MATCHED' as probe
-where public.findback_confirm_match(current_setting('cflr.match_a'))='MATCHED';
+where public.norfold_confirm_match(current_setting('cflr.match_a'))='MATCHED';
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 select 'L0c owner A handover is PARTIAL' as probe
-where public.findback_handover_match(current_setting('cflr.match_a'))='PARTIAL';
+where public.norfold_handover_match(current_setting('cflr.match_a'))='PARTIAL';
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000002',true);
 select 'L0d owner B handover is RECOVERED' as probe
-where public.findback_handover_match(current_setting('cflr.match_a'))='RECOVERED';
+where public.norfold_handover_match(current_setting('cflr.match_a'))='RECOVERED';
 reset role;
 
 -- L1/L2: the handover must leave a canonical successful_returns relationship.
@@ -87,7 +87,7 @@ where (select count(*) from public.match_confirmations where match_id=current_se
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 select 'L9 a repeated handover still answers RECOVERED' as probe
-where public.findback_handover_match(current_setting('cflr.match_a'))='RECOVERED';
+where public.norfold_handover_match(current_setting('cflr.match_a'))='RECOVERED';
 reset role;
 
 select 'L9b the repeat added no second recovery row' as probe
@@ -98,7 +98,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 do $$
 begin
-  perform public.findback_cancel_match(current_setting('cflr.match_a'));
+  perform public.norfold_cancel_match(current_setting('cflr.match_a'));
   insert into cflr_guard values ('L10','succeeded');
 exception when others then
   insert into cflr_guard values ('L10', sqlstate);
@@ -120,16 +120,16 @@ values ('cflr2-match','cflr2-lost','cflr2-found','00000000-0000-4000-9700-000000
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 select 'L7a first confirmation on the second pair is PARTIAL' as probe
-where public.findback_confirm_match('cflr2-match')='PARTIAL';
+where public.norfold_confirm_match('cflr2-match')='PARTIAL';
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000002',true);
 select 'L7b second confirmation on the second pair is MATCHED' as probe
-where public.findback_confirm_match('cflr2-match')='MATCHED';
+where public.norfold_confirm_match('cflr2-match')='MATCHED';
 
 -- L8: D25 must not desynchronize a linked report.
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 do $$
 begin
-  perform public.findback_mark_recovered('cflr2-lost','OUTSIDE');
+  perform public.norfold_mark_recovered('cflr2-lost','OUTSIDE');
   insert into cflr_guard values ('L8','succeeded');
 exception when others then
   insert into cflr_guard values ('L8', sqlstate);
@@ -149,7 +149,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 do $$
 begin
-  perform public.findback_change_post_status_client('cflr2-lost','RECOVERED');
+  perform public.norfold_change_post_status_client('cflr2-lost','RECOVERED');
   insert into cflr_guard values ('L11','succeeded');
 exception when others then
   insert into cflr_guard values ('L11', sqlstate);
@@ -227,7 +227,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 do $$
 begin
-  perform public.findback_change_post_status_client('cflr5-lost','RECOVERED');
+  perform public.norfold_change_post_status_client('cflr5-lost','RECOVERED');
   insert into cflr_guard values ('L18','succeeded');
 exception when others then
   insert into cflr_guard values ('L18', sqlstate);
@@ -249,7 +249,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 do $$
 begin
-  perform public.findback_cancel_match('cflr2-match');
+  perform public.norfold_cancel_match('cflr2-match');
   insert into cflr_guard values ('L13','cancelled');
 exception when others then
   insert into cflr_guard values ('L13', sqlstate);
@@ -275,7 +275,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 do $$
 begin
-  perform public.findback_propose_match('cflr2-lost','cflr2-found');
+  perform public.norfold_propose_match('cflr2-lost','cflr2-found');
   insert into cflr_guard values ('L16','ok');
 exception when others then
   insert into cflr_guard values ('L16', sqlstate);
@@ -295,7 +295,7 @@ where (select count(*) from public.report_matches
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 select 'L13c ordinary close works with only a pending proposal' as probe
-where public.findback_change_post_status_client('cflr2-lost','CLOSED')=true;
+where public.norfold_change_post_status_client('cflr2-lost','CLOSED')=true;
 reset role;
 
 select 'L13d the ordinary close was applied' as probe
@@ -305,7 +305,7 @@ where (select status from public.item_posts where id='cflr2-lost')='CLOSED';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 select 'L20 editing a legacy MATCHED report still works' as probe
-where public.findback_update_post_client('cflr3-lost', p_title => 'Umbrella edited')=true;
+where public.norfold_update_post_client('cflr3-lost', p_title => 'Umbrella edited')=true;
 reset role;
 
 select 'L20b the edit changed the title and left the status alone' as probe
@@ -316,7 +316,7 @@ where (select title from public.item_posts where id='cflr3-lost')='Umbrella edit
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 select 'L5 a legacy MATCHED report with no match row still recovers' as probe
-where public.findback_mark_recovered('cflr3-lost','SELF_OR_PRIVATE') is not null;
+where public.norfold_mark_recovered('cflr3-lost','SELF_OR_PRIVATE') is not null;
 reset role;
 
 select 'L5b the legacy recovery wrote its row and status' as probe
@@ -331,7 +331,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 do $$
 begin
-  perform public.findback_change_post_status_client('cflr3-lost','OPEN');
+  perform public.norfold_change_post_status_client('cflr3-lost','OPEN');
   insert into cflr_guard values ('L19','succeeded');
 exception when others then
   insert into cflr_guard values ('L19', sqlstate);
@@ -350,7 +350,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000003',true);
 do $$
 begin
-  perform public.findback_change_post_status_client('cflr3-lost','OPEN');
+  perform public.norfold_change_post_status_client('cflr3-lost','OPEN');
   insert into cflr_guard values ('L19c','succeeded');
 exception when others then
   insert into cflr_guard values ('L19c', sqlstate);
@@ -369,10 +369,10 @@ where (select outcome from cflr_guard where label='L19c')='42501';
 -- cancelled row; no counterpart consent is invented.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000002',true);
-select set_config('cflr.match_c', public.findback_propose_match('cflr7-lost','cflr7-found'), true);
+select set_config('cflr.match_c', public.norfold_propose_match('cflr7-lost','cflr7-found'), true);
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000001',true);
 select 'L21 the owner recovers a report that has a pending proposal' as probe
-where public.findback_mark_recovered('cflr7-lost','SELF_OR_PRIVATE') is not null;
+where public.norfold_mark_recovered('cflr7-lost','SELF_OR_PRIVATE') is not null;
 reset role;
 
 select 'L21b the pending proposal was closed, not left dangling' as probe
@@ -451,7 +451,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000002',true);
 do $$
 begin
-  perform public.findback_change_post_status_client('cflr-found','OPEN');
+  perform public.norfold_change_post_status_client('cflr-found','OPEN');
   insert into cflr_guard values ('L22','succeeded');
 exception when others then
   -- Record the message, not only the SQLSTATE: P0001 is also the link guard's

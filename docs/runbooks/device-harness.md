@@ -64,7 +64,7 @@ Google markers must read ABSENT), Sentry PRESENT/MISSING. Names/presence/
 shapes only — never values. Requires `aapt`, `apksigner`, `unzip`, `git`.
 
 `node scripts/verify-apk-signer.mjs <apk>` checks the signer against the canonical
-findback-release certificate directly, and `npm run apk -- --variant
+norfold-release certificate directly, and `npm run apk -- --variant
 signeddev|release` runs the same gate after packaging. A debug-signed APK is not
 device-acceptance evidence: Credential Manager cannot issue a Google ID token for
 an unregistered package/SHA-1 pair, and App Links verification fails.
@@ -107,9 +107,9 @@ scripts/device-harness/captures.sh ai-bench --out <evidence-dir>
 node scripts/device-harness/write-manifest.mjs --dir <evidence-dir>  # re-run after adding files
 ```
 
-`ANDROID_SERIAL`, `FINDBACK_SERIAL` (default `emulator-5554`),
-`FINDBACK_AVD` (default `Norfolk_API36`), `FINDBACK_PACKAGE` (default
-`com.norfold.app`), and `HARNESS_OUT` (default `/tmp/findback-device-harness`)
+`ANDROID_SERIAL`, `NORFOLD_SERIAL` (default `emulator-5554`),
+`NORFOLD_AVD` (default `Norfolk_API36`), `NORFOLD_PACKAGE` (default
+`com.norfold.app`), and `HARNESS_OUT` (default `/tmp/norfold-device-harness`)
 override defaults. `captures.sh` stubs print the manual matrix steps, run the
 automatable captures, and point at `NOTES.md` — fill those tables on device
 day. Record retained Needle extraction, USE matching and cloud Chat timings

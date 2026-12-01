@@ -171,13 +171,13 @@ jobs:
         run: |
           set -euo pipefail
           PG="psql -h localhost -U postgres -v ON_ERROR_STOP=1"
-          $PG -c "create database findback_test;"
-          $PG -d findback_test -f supabase/tests/_phone_verification_harness.sql
-          $PG -d findback_test -f supabase/migrations/20261006120000_auth_phone_verification_sync.sql
+          $PG -c "create database norfold_test;"
+          $PG -d norfold_test -f supabase/tests/_phone_verification_harness.sql
+          $PG -d norfold_test -f supabase/migrations/20261006120000_auth_phone_verification_sync.sql
       - name: Run behavioral phone-verification assertions
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d findback_test -v ON_ERROR_STOP=1 -f supabase/tests/auth_phone_verification_sync.test.sql
+        run: psql -h localhost -U postgres -d norfold_test -v ON_ERROR_STOP=1 -f supabase/tests/auth_phone_verification_sync.test.sql
       - name: Run static migration-parity suite
         run: node --test supabase/tests/migration_parity.test.mjs
       - name: Run migration SQL syntax guard
@@ -210,7 +210,7 @@ jobs:
         image: postgres:17
         env:
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: findback_sql_test
+          POSTGRES_DB: norfold_sql_test
         ports:
           - 5432:5432
         options: >-
@@ -222,7 +222,7 @@ jobs:
       PGHOST: 127.0.0.1
       PGUSER: postgres
       PGPASSWORD: postgres
-      PGDATABASE: findback_sql_test
+      PGDATABASE: norfold_sql_test
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -249,7 +249,7 @@ jobs:
         image: postgres:17
         env:
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: findback_sql_test
+          POSTGRES_DB: norfold_sql_test
         ports:
           - 5432:5432
         options: >-
@@ -261,7 +261,7 @@ jobs:
       PGHOST: 127.0.0.1
       PGUSER: postgres
       PGPASSWORD: postgres
-      PGDATABASE: findback_sql_test
+      PGDATABASE: norfold_sql_test
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -341,7 +341,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - name: Install pinned NDK + CMake (findback_probe native lib)
+      - name: Install pinned NDK + CMake (norfold_probe native lib)
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.13113456" "cmake;3.31.6"
       - run: npm ci
@@ -370,7 +370,7 @@ jobs:
         run: |
           VERSION=$(node -p "require('./apps/mobile/package.json').version")
           SHA=$(git rev-parse --short=12 HEAD)
-          SENTRY_RELEASE="findback-mobile@${VERSION}+${SHA}"
+          SENTRY_RELEASE="norfold-mobile@${VERSION}+${SHA}"
           # GITHUB_ENV applies to LATER steps only; export for the shape check
           # in THIS shell, then publish for the build + upload steps below.
           export SENTRY_RELEASE
@@ -380,7 +380,7 @@ jobs:
           # apps/mobile/src/services/monitoring/release.ts) is derived from the
           # exact same string passed to the sourcemap upload.
           echo "VITE_SENTRY_RELEASE=${SENTRY_RELEASE}" >> "$GITHUB_ENV"
-          node -e 'const r=process.env.SENTRY_RELEASE; if(!/^findback-mobile@\d+\.\d+\.\d+[-+0-9A-Za-z.]*\+[0-9a-f]{12}$/i.test(r)){console.error(`bad release identity: ${r}`);process.exit(1)} console.log(`release identity OK: ${r}`)'
+          node -e 'const r=process.env.SENTRY_RELEASE; if(!/^norfold-mobile@\d+\.\d+\.\d+[-+0-9A-Za-z.]*\+[0-9a-f]{12}$/i.test(r)){console.error(`bad release identity: ${r}`);process.exit(1)} console.log(`release identity OK: ${r}`)'
       # SYNC-6/7: trace rate from repo variable VITE_SENTRY_TRACES_SAMPLE_RATE
       # (default 0.1, fail closed on garbage: non-numeric or outside 0..1).
       # Exports VITE_SENTRY_TRACES_SAMPLE_RATE + VITE_SENTRY_DIST for the build
@@ -529,7 +529,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
-          name: findback-debug-apk-${{ github.sha }}
+          name: norfold-debug-apk-${{ github.sha }}
           path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           # Short: this is a manual device-verification artifact, not a release.

@@ -184,9 +184,9 @@ function prefixSearchSql(): string {
  * a bounded prefix match, and no private contact columns anywhere.
  */
 describe("profile prefix-search migration", () => {
-  it("creates findback_search_profiles_client with a prefix arg and the 4 safe columns", () => {
+  it("creates norfold_search_profiles_client with a prefix arg and the 4 safe columns", () => {
     const text = prefixSearchSql();
-    expect(text).toMatch(/create.+function public\.findback_search_profiles_client\(p_prefix text\)/i);
+    expect(text).toMatch(/create.+function public\.norfold_search_profiles_client\(p_prefix text\)/i);
     expect(text).toMatch(/returns table \(/i);
     expect(text).toMatch(/\bid text\b/i);
     expect(text).toMatch(/\busername text\b/i);
@@ -206,10 +206,10 @@ describe("profile prefix-search migration", () => {
     const text = prefixSearchSql();
     expect(text).toMatch(/errcode = '28000'/i);
     expect(text).toMatch(
-      /revoke execute on function public\.findback_search_profiles_client\(text\) from anon/i,
+      /revoke execute on function public\.norfold_search_profiles_client\(text\) from anon/i,
     );
     expect(text).toMatch(
-      /grant execute on function public\.findback_search_profiles_client\(text\) to authenticated/i,
+      /grant execute on function public\.norfold_search_profiles_client\(text\) to authenticated/i,
     );
   });
 
@@ -233,7 +233,7 @@ describe("searchProfilesByPrefix", () => {
 
     await searchProfilesByPrefix("  al ");
 
-    expect(clientMock.rpc).toHaveBeenCalledWith("findback_search_profiles_client", {
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_search_profiles_client", {
       p_prefix: "al",
     });
   });
@@ -311,7 +311,7 @@ describe("phone cooldown + avatar-key migration", () => {
   it("reads eligibility self-only on the server clock, revoked from anon", () => {
     const text = cooldownSql();
     expect(text).toMatch(/create or replace function public\.phone_change_eligibility\(\)/i);
-    expect(text).toMatch(/v_uid\s+text := public\.findback_uid\(\)/i);
+    expect(text).toMatch(/v_uid\s+text := public\.norfold_uid\(\)/i);
     expect(text).toMatch(/now\(\) at time zone 'utc'\) >= \(v_eligible_at\)::timestamptz/i);
     expect(text).not.toMatch(/p_now|p_client_time/i);
     expect(text).toMatch(/revoke execute on function public\.phone_change_eligibility\(\) from anon/i);
@@ -321,7 +321,7 @@ describe("phone cooldown + avatar-key migration", () => {
   it("gates replacement server-side: first/same-number allowed, different held with the stable marker", () => {
     const text = cooldownSql();
     expect(text).toMatch(/create or replace function public\.request_phone_change\(p_new_phone text\)/i);
-    expect(text).toMatch(/findback_normalize_bd_phone/i);
+    expect(text).toMatch(/norfold_normalize_bd_phone/i);
     expect(text).toMatch(/PHONE_CHANGE_COOLDOWN eligible_at=%/i);
     expect(text).toMatch(/using errcode = 'P0001'/i);
     expect(text).toMatch(/revoke execute on function public\.request_phone_change\(text\) from anon/i);
@@ -330,7 +330,7 @@ describe("phone cooldown + avatar-key migration", () => {
 
   it("adds the missing owner-scoped avatar UPDATE policy without touching report policies", () => {
     const text = cooldownSql();
-    expect(text).toMatch(/findback_images_avatar_update_own/i);
+    expect(text).toMatch(/norfold_images_avatar_update_own/i);
     expect(text).toMatch(/for update to authenticated/i);
     expect(text).toMatch(/\(storage\.foldername\(name\)\)\[1\] = 'avatars'/i);
     expect(text).toMatch(/\(storage\.foldername\(name\)\)\[2\] = \(select auth\.uid\(\)\)::text/i);
@@ -341,14 +341,14 @@ describe("phone cooldown + avatar-key migration", () => {
     const text = cooldownSql();
     expect(text).toMatch(/create or replace function public\.update_my_avatar_by_key\(\s*p_object_key text,\s*p_avatar_url text\s*\)/i);
     expect(text).toMatch(/security definer\s+set search_path = public, pg_temp/i);
-    expect(text).toMatch(/v_uid\s+text := public\.findback_uid\(\)/i);
+    expect(text).toMatch(/v_uid\s+text := public\.norfold_uid\(\)/i);
     expect(text).not.toMatch(/p_user_id|p_uid/i);
     expect(text).toMatch(/v_parts\[1\] <> 'avatars'/i);
     expect(text).toMatch(/v_parts\[2\] <> v_uid/i);
     expect(text).toMatch(/position\('..' in v_key\)/i);
     expect(text).toMatch(/storage\.objects/i);
     expect(text).toMatch(/avatar object not found/i);
-    expect(text).toMatch(/\/findback-images\//i);
+    expect(text).toMatch(/\/norfold-images\//i);
     expect(text).toMatch(/revoke execute on function public\.update_my_avatar_by_key\(text, text\) from anon/i);
     expect(text).toMatch(/grant execute on function public\.update_my_avatar_by_key\(text, text\) to authenticated/i);
   });

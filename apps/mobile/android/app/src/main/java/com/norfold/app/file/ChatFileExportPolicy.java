@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
  *
  * <p>The accepted object is the one the web uploader already writes
  * ({@code apps/mobile/src/services/messaging/files.ts}):
- * {@code findback-chat-files/files/<uploader-uuid>/<conversation-uuid>/
+ * {@code norfold-chat-files/files/<uploader-uuid>/<conversation-uuid>/
  * <file-uuid>-<safeName>}. Only a short-lived signed URL for exactly that
  * object is allowed; no other Storage path, bucket, host or query shape is.
  * The refusal sets below are a verbatim copy of the web lists, and the JVM
@@ -70,7 +70,7 @@ public final class ChatFileExportPolicy {
 
     public static final String OCTET_STREAM = "application/octet-stream";
 
-    public static final String BUCKET = "findback-chat-files";
+    public static final String BUCKET = "norfold-chat-files";
 
     /** View cache budget and age rules (owned cache only). */
     public static final long VIEW_CACHE_BUDGET_BYTES = 50L * 1024L * 1024L;
@@ -266,7 +266,7 @@ public final class ChatFileExportPolicy {
     /**
      * True only for a short-lived signed URL for the chat-file bucket on the
      * configured origin: exact scheme/host/port, exact
-     * {@code /storage/v1/object/sign/findback-chat-files/files/<uuid>/<uuid>/<uuid>-name}
+     * {@code /storage/v1/object/sign/norfold-chat-files/files/<uuid>/<uuid>/<uuid>-name}
      * path, and a single JWT {@code token} query parameter. No credentials,
      * fragment, extra query field, encoded separator, dot segment or second
      * decode is accepted.
@@ -624,7 +624,7 @@ public final class ChatFileExportPolicy {
 
     /**
      * Prunes only {@code viewRoot} (the plugin's own
-     * {@code cache/findback-chat-view} tree): first anything older than the
+     * {@code cache/norfold-chat-view} tree): first anything older than the
      * 24 h retention window, then the oldest eligible files until
      * {@code incomingBytes} fits inside the 50 MiB budget. A file younger than
      * 10 minutes is never deleted (a viewer opened moments ago may still page

@@ -19,11 +19,11 @@ import {
   alignmentExitCode,
   formatAlignment,
 } from "./check-push-config.mjs";
-import { FINDBACK_FIREBASE_PROJECT_ID } from "./firebase-project-id.mjs";
+import { NORFOLD_FIREBASE_PROJECT_ID } from "./firebase-project-id.mjs";
 
 const FULL_ENV = {
   FIREBASE_SERVICE_ACCOUNT_JSON: '{"type":"service_account"}',
-  FCM_PROJECT_ID: FINDBACK_FIREBASE_PROJECT_ID,
+  FCM_PROJECT_ID: NORFOLD_FIREBASE_PROJECT_ID,
   PUBLIC_SHARE_ORIGIN: "https://findbackapp.social",
   PUSH_DISPATCH_SECRET: "s3cr3t-value",
 };
@@ -89,7 +89,7 @@ describe("check-push-config probe (hermetic, names only)", () => {
 
 describe("check-push-config client/server project alignment", () => {
   it("ALIGNED when the server project equals the canonical client project", () => {
-    const alignment = checkProjectAlignment({ FCM_PROJECT_ID: FINDBACK_FIREBASE_PROJECT_ID });
+    const alignment = checkProjectAlignment({ FCM_PROJECT_ID: NORFOLD_FIREBASE_PROJECT_ID });
     assert.equal(alignment.status, "ALIGNED");
     assert.equal(alignmentExitCode(alignment), 0);
     assert.match(formatAlignment(alignment), /ALIGNED/);

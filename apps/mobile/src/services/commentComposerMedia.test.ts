@@ -154,14 +154,14 @@ describe("uploadCommentAttachment", () => {
       postId: "post-1",
       onProgress: (p) => seen.push(p),
     });
-    expect(res.remoteUrl).toContain("/object/authenticated/findback-comment-media/");
-    expect(supaMock.rpc).toHaveBeenCalledWith("findback_reserve_comment_media", { p_post_id: "post-1", p_extension: "jpg" });
+    expect(res.remoteUrl).toContain("/object/authenticated/norfold-comment-media/");
+    expect(supaMock.rpc).toHaveBeenCalledWith("norfold_reserve_comment_media", { p_post_id: "post-1", p_extension: "jpg" });
     expect(supaMock.rpc.mock.invocationCallOrder.at(-1)).toBeLessThan(supaMock.upload.mock.invocationCallOrder.at(-1)!);
     expect(res.objectKey).toBe("u-1/reserved.jpg");
     expect(res.objectKey.startsWith("u-1/")).toBe(true);
     expect(supaMock.fromBucket).toHaveBeenCalledWith(COMMENT_MEDIA_BUCKET);
     // The report image bucket must never receive comment media (FBX-013).
-    expect(supaMock.fromBucket).not.toHaveBeenCalledWith("findback-images");
+    expect(supaMock.fromBucket).not.toHaveBeenCalledWith("norfold-images");
     expect(seen[0]).toEqual({ loaded: 0, total: 2048 });
     expect(seen[seen.length - 1]).toEqual({ loaded: 2048, total: 2048 });
     expect(supaMock.upload).toHaveBeenCalledTimes(1);
@@ -186,7 +186,7 @@ describe("uploadCommentAttachment", () => {
     await expect(
       removeCommentAttachment({ ...entry, objectKey: "u-1/x.jpg", remoteUrl: "https://cdn/x.jpg" }),
     ).resolves.toBeUndefined();
-    expect(supaMock.rpc).toHaveBeenCalledWith("findback_discard_comment_media", { p_key: "u-1/x.jpg" });
+    expect(supaMock.rpc).toHaveBeenCalledWith("norfold_discard_comment_media", { p_key: "u-1/x.jpg" });
     expect(supaMock.remove).not.toHaveBeenCalled();
   });
 });
@@ -238,7 +238,7 @@ describe("commentMediaProvenance (FBX-014)", () => {
     expect(commentMediaProvenance(TRUSTED_STORAGE(COMMENT_MEDIA_BUCKET, "u-1/a.jpg"))).toBe(
       "storage",
     );
-    expect(commentMediaProvenance(TRUSTED_STORAGE("findback-images", "u-1/legacy.png"))).toBe(
+    expect(commentMediaProvenance(TRUSTED_STORAGE("norfold-images", "u-1/legacy.png"))).toBe(
       "storage",
     );
     expect(commentMediaProvenance("https://media.klipy.com/gifs/happy.gif")).toBe("klipy");
@@ -268,17 +268,17 @@ describe("commentMediaProvenance (FBX-014)", () => {
   it("rejects the substring-attack shape (marker inside a foreign URL)", () => {
     expect(
       commentMediaProvenance(
-        "https://evil.example/x/storage/v1/object/public/findback-images/u-1/f.png",
+        "https://evil.example/x/storage/v1/object/public/norfold-images/u-1/f.png",
       ),
     ).toBeNull();
     expect(
       commentMediaProvenance(
-        "https://evil.example/?next=/storage/v1/object/public/findback-images/u-1/f.png",
+        "https://evil.example/?next=/storage/v1/object/public/norfold-images/u-1/f.png",
       ),
     ).toBeNull();
     expect(
       commentMediaProvenance(
-        "https://nfjhpigbsyyoaaktfaev.supabase.co.evil.example/storage/v1/object/public/findback-images/u-1/f.png",
+        "https://nfjhpigbsyyoaaktfaev.supabase.co.evil.example/storage/v1/object/public/norfold-images/u-1/f.png",
       ),
     ).toBeNull();
   });
@@ -311,7 +311,7 @@ describe("provenance enforcement (FBX-014)", () => {
       {
         kind: "video",
         remoteUrl:
-          "http://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/findback-comment-media/u-1/x.mp4",
+          "http://nfjhpigbsyyoaaktfaev.supabase.co/storage/v1/object/public/norfold-comment-media/u-1/x.mp4",
       },
     ]);
     expect(body).toBe("hi");

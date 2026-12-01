@@ -150,7 +150,7 @@ select 'P11 writer validates report target' as probe
 where exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_add_comment_with_attachments'
+  where n.nspname = 'public' and p.proname = 'norfold_add_comment_with_attachments'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g') like '%ifv_kind=''report''then%'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g')
         like '%ifnotexists(select1frompublic.item_postspwherep.id=v_report)then%'
@@ -163,7 +163,7 @@ select 'P12 body rule relaxed only with descriptors' as probe
 where exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_add_comment_with_attachments'
+  where n.nspname = 'public' and p.proname = 'norfold_add_comment_with_attachments'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g')
         like '%ifchar_length(btrim(p_body))<1andv_count=0then%'
     and regexp_replace(lower(p.prosrc), '\s', '', 'g')
@@ -176,14 +176,14 @@ select 'P13 reader projection + security modes' as probe
 where exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_list_comments_client'
+  where n.nspname = 'public' and p.proname = 'norfold_list_comments_client'
     and p.prosecdef = false
     and regexp_replace(lower(p.prosrc), '\s', '', 'g') like '%''report_post_id'',a.report_post_id%'
 )
 and exists (
   select 1 from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname = 'findback_add_comment_with_attachments'
+  where n.nspname = 'public' and p.proname = 'norfold_add_comment_with_attachments'
     and p.prosecdef = true
     and regexp_replace(lower(coalesce(array_to_string(p.proconfig, ','), '')), '\s', '', 'g')
         like '%search_path=public,pg_temp%'
@@ -197,10 +197,10 @@ where has_table_privilege('authenticated', 'public.comment_attachments', 'SELECT
   and has_table_privilege('authenticated', 'public.comment_attachments', 'UPDATE')
   and has_table_privilege('authenticated', 'public.comment_attachments', 'DELETE')
   and not has_any_column_privilege('anon', 'public.comment_attachments', 'SELECT')
-  and has_function_privilege('authenticated', 'public.findback_add_comment_with_attachments(text,text,text,jsonb)', 'EXECUTE')
-  and has_function_privilege('authenticated', 'public.findback_list_comments_client(text)', 'EXECUTE')
-  and not has_function_privilege('anon', 'public.findback_add_comment_with_attachments(text,text,text,jsonb)', 'EXECUTE')
-  and not has_function_privilege('anon', 'public.findback_list_comments_client(text)', 'EXECUTE');
+  and has_function_privilege('authenticated', 'public.norfold_add_comment_with_attachments(text,text,text,jsonb)', 'EXECUTE')
+  and has_function_privilege('authenticated', 'public.norfold_list_comments_client(text)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.norfold_add_comment_with_attachments(text,text,text,jsonb)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.norfold_list_comments_client(text)', 'EXECUTE');
 
 -- P15. The untouched coherence checks are still there and still NOT VALID, so
 -- the apply rescanned nothing and no live row changed.
@@ -385,7 +385,7 @@ where (
 -- (q) THE COMMENT READ IS COMMENT-BOUND, NOT GLOBAL (review R2 MAJOR-R2-1).
 --   This is the probe MAJOR-R2-1 asked for, and it is the only probe that calls
 --   the list RPC and inspects the returned `attachments` array.
---   (q1) As TEST_USER_B: POST /rest/v1/rpc/findback_list_comments_client with
+--   (q1) As TEST_USER_B: POST /rest/v1/rpc/norfold_list_comments_client with
 --     -d '{"p_post_id":"<REPORT_C_ID>"}'
 --   then take the row whose id is <COMMENT_A_ID>. EXPECT: its `attachments`
 --   array has exactly ONE element, and that element's `id` is <ATTACH_REF_A_ID>

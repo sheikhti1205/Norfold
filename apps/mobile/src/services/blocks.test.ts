@@ -34,7 +34,7 @@ describe("the caller's own block list", () => {
       { userId: "user-2", blockedAt: "2026-10-22T10:00:00.000Z" },
       { userId: "user-3", blockedAt: "2026-10-21T09:00:00.000Z" },
     ]);
-    expect(lastCall("findback_my_blocks")).toEqual({});
+    expect(lastCall("norfold_my_blocks")).toEqual({});
   });
 
   it("drops a row the client cannot name instead of rendering an empty entry", async () => {
@@ -55,7 +55,7 @@ describe("blocking", () => {
   it("sends the target and nothing else — no rated/blocked direction is ever named", async () => {
     clientMock.rpc.mockResolvedValue({ data: null, error: null });
     await blockUser("  user-2  ");
-    expect(lastCall("findback_block_user")).toEqual({ p_user_id: "user-2" });
+    expect(lastCall("norfold_block_user")).toEqual({ p_user_id: "user-2" });
   });
 
   it("refuses an empty target without a round trip", async () => {
@@ -82,7 +82,7 @@ describe("unblocking", () => {
   it("reports that the pair is still hidden while a direction remains (D22)", async () => {
     clientMock.rpc.mockResolvedValue({ data: true, error: null });
     await expect(unblockUser("user-2")).resolves.toEqual({ stillHidden: true });
-    expect(lastCall("findback_unblock_user")).toEqual({ p_user_id: "user-2" });
+    expect(lastCall("norfold_unblock_user")).toEqual({ p_user_id: "user-2" });
   });
 
   it("reports the pair restored only when the server says both directions are gone", async () => {
@@ -100,7 +100,7 @@ describe("the caller-scoped block bit", () => {
   it("is the server's boolean, and only a literal true counts", async () => {
     clientMock.rpc.mockResolvedValue({ data: true, error: null });
     await expect(isBlockedWithMe("user-2")).resolves.toBe(true);
-    expect(lastCall("findback_is_blocked_with_me")).toEqual({ p_other: "user-2" });
+    expect(lastCall("norfold_is_blocked_with_me")).toEqual({ p_other: "user-2" });
 
     clientMock.rpc.mockResolvedValue({ data: "true", error: null });
     await expect(isBlockedWithMe("user-2")).resolves.toBe(false);

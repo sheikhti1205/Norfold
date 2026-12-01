@@ -33,8 +33,8 @@ async function assertRequestAccount(expectedAccountId: string | undefined): Prom
  * be split by a session swap between two client reads.
  */
 const BOUND_CREATE_RPC: Record<string, string> = {
-  findback_create_post_client: "findback_create_post_client_bound",
-  findback_create_post_client_multi: "findback_create_post_client_multi_bound",
+  norfold_create_post_client: "norfold_create_post_client_bound",
+  norfold_create_post_client_multi: "norfold_create_post_client_multi_bound",
 };
 
 async function createRpc(
@@ -109,12 +109,12 @@ export interface CreatePostMultiInput extends Omit<CreatePostInput, "attachmentK
   attachmentKeys?: string[];
 }
 
-/** Mirrors the DB contract (`findback_create_post_client_multi`: at most 5 keys). */
+/** Mirrors the DB contract (`norfold_create_post_client_multi`: at most 5 keys). */
 export const MAX_ATTACHMENT_KEYS = 5;
 
 export async function createPost(input: CreatePostInput, traceId?: string, isCurrent?: () => boolean): Promise<string> {
   const start = Date.now();
-  const id = await createRpc("findback_create_post_client", {
+  const id = await createRpc("norfold_create_post_client", {
     p_type: input.type,
     p_title: input.title,
     p_description: input.description,
@@ -127,7 +127,7 @@ export async function createPost(input: CreatePostInput, traceId?: string, isCur
     p_attachment_key: input.attachmentKey ?? null,
   }, traceId, input.expectedAccountId, isCurrent);
   diag("posts.create.rpc.success", {
-    rpc: "findback_create_post_client",
+    rpc: "norfold_create_post_client",
     ms: Date.now() - start,
     hasAttachmentKey: !!input.attachmentKey,
   }, { traceId });
@@ -152,7 +152,7 @@ export async function createPostMulti(input: CreatePostMultiInput, traceId?: str
     throw new ApiError("Attachment key must not be empty", 400);
   }
   const start = Date.now();
-  const id = await createRpc("findback_create_post_client_multi", {
+  const id = await createRpc("norfold_create_post_client_multi", {
     p_type: input.type,
     p_title: input.title,
     p_description: input.description,
@@ -165,7 +165,7 @@ export async function createPostMulti(input: CreatePostMultiInput, traceId?: str
     p_youtube_url: input.youtubeUrl ?? null,
   }, traceId, input.expectedAccountId, isCurrent);
   diag("posts.create.rpc.success", {
-    rpc: "findback_create_post_client_multi",
+    rpc: "norfold_create_post_client_multi",
     ms: Date.now() - start,
     attachmentCount: keys.length,
   }, { traceId });

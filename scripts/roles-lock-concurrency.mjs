@@ -13,14 +13,14 @@
  *
  *   1. A revokes B while holding the role lock (A's transaction sleeps after
  *      the revoke so B has a real wait).
- *   2. B's queued `findback_role_grant` is refused with SQLSTATE 42501.
+ *   2. B's queued `norfold_role_grant` is refused with SQLSTATE 42501.
  *   3. B is left roleless (A's revoke committed), the target gained nothing,
  *      and no ROLE_GRANTED audit row exists for the target.
  *
  * Node builtins + psql only, like scripts/sql-behavior.mjs. Local loopback
  * database only: this is a platform stub, never hosted acceptance evidence.
  *
- * Run: PGHOST=127.0.0.1 PGDATABASE=findback_sql_test PGUSER=postgres \
+ * Run: PGHOST=127.0.0.1 PGDATABASE=norfold_sql_test PGUSER=postgres \
  *      node scripts/roles-lock-concurrency.mjs
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -94,13 +94,13 @@ const aSql = `
 begin;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '${A}', true);
-select public.findback_role_revoke('${B_EMAIL}');
+select public.norfold_role_revoke('${B_EMAIL}');
 select pg_sleep(${HOLD_SECONDS});
 commit;
 `;
 
 const a = spawn(psql, ["-X", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-f", "-"], {
-  env: env({ PGAPPNAME: "findback-lock-a" }),
+  env: env({ PGAPPNAME: "norfold-lock-a" }),
   stdio: ["pipe", "pipe", "pipe"],
 });
 // Created at spawn time so close cannot fire before a listener exists.
@@ -120,7 +120,7 @@ let holding = false;
 while (Date.now() < deadline) {
   const n = scalar(`
 select count(*) from pg_stat_activity
- where application_name = 'findback-lock-a' and wait_event = 'PgSleep';
+ where application_name = 'norfold-lock-a' and wait_event = 'PgSleep';
 `);
   if (n === "1") { holding = true; break; }
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -134,7 +134,7 @@ if (!holding) {
 // B still SEES its own ADMIN row (A's revoke is uncommitted), so it passes
 // the pre-lock check and blocks on the advisory lock.
 const b = spawn(psql, ["-X", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-f", "-"], {
-  env: env({ PGAPPNAME: "findback-lock-b" }),
+  env: env({ PGAPPNAME: "norfold-lock-b" }),
   stdio: ["pipe", "pipe", "pipe"],
 });
 // Captured before B can finish; `once` avoids a double resolve. `close` waits
@@ -149,7 +149,7 @@ set statement_timeout = '20s';
 begin;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '${B}', true);
-select public.findback_role_grant('${C_EMAIL}', 'MODERATOR', array['reports_review']);
+select public.norfold_role_grant('${C_EMAIL}', 'MODERATOR', array['reports_review']);
 commit;
 `);
 
@@ -162,7 +162,7 @@ let queued = false;
 while (Date.now() < bDeadline) {
   const n = scalar(`
 select count(*) from pg_stat_activity
- where application_name = 'findback-lock-b' and wait_event_type = 'Lock';
+ where application_name = 'norfold-lock-b' and wait_event_type = 'Lock';
 `);
   if (n === "1") { queued = true; break; }
   await new Promise((resolve) => setTimeout(resolve, 50));

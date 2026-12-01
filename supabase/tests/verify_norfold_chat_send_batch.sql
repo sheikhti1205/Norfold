@@ -82,19 +82,19 @@ begin
 end $$;
 create function pg_temp.batch_enroll(p_device text) returns text language plpgsql
 security definer set search_path=public,pg_temp as $$ declare c jsonb; begin
-  c:=public.findback_device_enrollment_challenge(p_device,'04'||repeat('ab',64),'Batch fixture','web');
-  perform public.findback_device_enrollment_commit(auth.uid()::text,(auth.jwt()->>'session_id')::uuid,
+  c:=public.norfold_device_enrollment_challenge(p_device,'04'||repeat('ab',64),'Batch fixture','web');
+  perform public.norfold_device_enrollment_commit(auth.uid()::text,(auth.jwt()->>'session_id')::uuid,
    (c->>'challengeId')::uuid);
   return 'ok';
 end $$;
 create function pg_temp.batch_register(p_platform text) returns jsonb language plpgsql as $$
 begin
-  return public.findback_chat_exchange(auth.uid()::text,current_setting('batch.device'),'REGISTER',
+  return public.norfold_chat_exchange(auth.uid()::text,current_setting('batch.device'),'REGISTER',
    jsonb_build_object('platform',p_platform));
 end $$;
 create function pg_temp.batch_head(p_conversation text) returns jsonb language plpgsql as $$
 begin
-  return public.findback_chat_exchange(auth.uid()::text,current_setting('batch.device'),'HEAD',
+  return public.norfold_chat_exchange(auth.uid()::text,current_setting('batch.device'),'HEAD',
    jsonb_build_object('conversationId',p_conversation));
 end $$;
 create function pg_temp.batch_position(p_conversation text) returns bigint language plpgsql as $$
@@ -112,7 +112,7 @@ begin
 end $$;
 create function pg_temp.batch_call(p_args jsonb) returns jsonb language plpgsql as $$
 begin
-  return public.findback_chat_exchange(auth.uid()::text,current_setting('batch.device'),'SEND_BATCH',p_args);
+  return public.norfold_chat_exchange(auth.uid()::text,current_setting('batch.device'),'SEND_BATCH',p_args);
 end $$;
 create function pg_temp.batch_send(p_conversation text,p_recipient text,p_messages jsonb,
  p_overrides jsonb default '{}'::jsonb) returns jsonb language plpgsql as $$
@@ -177,7 +177,7 @@ returns jsonb language plpgsql as $$
 declare h jsonb;
 begin
   h:=pg_temp.batch_head(p_conversation);
-  return public.findback_chat_exchange(auth.uid()::text,current_setting('batch.device'),'SEND',
+  return public.norfold_chat_exchange(auth.uid()::text,current_setting('batch.device'),'SEND',
    jsonb_build_object('conversationId',p_conversation,'recipientId',p_recipient,'messageId',p_message,
     'body',p_body,'expectedEpoch',h->>'epoch','expectedHead',h));
 end $$;
@@ -192,7 +192,7 @@ end $$;
 create function pg_temp.batch_send_bare(p_conversation text,p_recipient text,p_message text,p_body text)
 returns jsonb language plpgsql as $$
 begin
-  return public.findback_chat_exchange(auth.uid()::text,current_setting('batch.device'),'SEND',
+  return public.norfold_chat_exchange(auth.uid()::text,current_setting('batch.device'),'SEND',
    jsonb_build_object('conversationId',p_conversation,'recipientId',p_recipient,'messageId',p_message,
     'body',p_body));
 end $$;
@@ -544,7 +544,7 @@ begin
   -- The peer accepts; the relationship epoch moves and the connection is warm.
   perform pg_temp.batch_claim('00000000-0000-4000-9955-000000000003','00000000-0000-4000-9955-000000000033');
   v_head:=pg_temp.batch_head('batch-9955-request');
-  perform public.findback_chat_exchange(auth.uid()::text,current_setting('batch.device'),'ACCEPT',
+  perform public.norfold_chat_exchange(auth.uid()::text,current_setting('batch.device'),'ACCEPT',
    jsonb_build_object('conversationId','batch-9955-request','expectedEpoch',v_head->>'epoch'));
   perform pg_temp.batch_claim('00000000-0000-4000-9955-000000000001','00000000-0000-4000-9955-000000000011');
   v_head:=pg_temp.batch_head('batch-9955-request');
@@ -899,15 +899,15 @@ begin
 
   -- One canonical client endpoint: no separately granted batch RPC.
   if exists(select 1 from pg_proc p where p.pronamespace='public'::regnamespace
-   and p.proname in('findback_chat_send_batch_internal','findback_chat_batch_head_internal',
-    'findback_chat_send_item_internal','findback_chat_send_internal')
+   and p.proname in('norfold_chat_send_batch_internal','norfold_chat_batch_head_internal',
+    'norfold_chat_send_item_internal','norfold_chat_send_internal')
    and has_function_privilege('authenticated',p.oid,'EXECUTE')) then
     raise exception 'a private batch or send helper is client-executable'; end if;
   if exists(select 1 from pg_proc p where p.pronamespace='public'::regnamespace
    and p.proname like '%send%batch%' and has_function_privilege('authenticated',p.oid,'EXECUTE')) then
     raise exception 'SEND_BATCH is exposed as a second client endpoint'; end if;
-  if not has_function_privilege('authenticated','public.findback_chat_exchange(text,text,text,jsonb)','EXECUTE')
-   or has_function_privilege('anon','public.findback_chat_exchange(text,text,text,jsonb)','EXECUTE') then
+  if not has_function_privilege('authenticated','public.norfold_chat_exchange(text,text,text,jsonb)','EXECUTE')
+   or has_function_privilege('anon','public.norfold_chat_exchange(text,text,text,jsonb)','EXECUTE') then
     raise exception 'canonical exchange grants changed'; end if;
 end $$;
 

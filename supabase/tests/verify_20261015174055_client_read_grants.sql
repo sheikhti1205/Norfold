@@ -76,10 +76,10 @@ where (
   select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prosecdef = false
     and p.proname in (
-      'findback_list_comments_client',
-      'findback_add_comment_client',
-      'findback_query_posts_client',
-      'findback_query_posts_nearby_client'
+      'norfold_list_comments_client',
+      'norfold_add_comment_client',
+      'norfold_query_posts_client',
+      'norfold_query_posts_nearby_client'
     )
 ) = 4;
 -- EXPECT: 1 row.
@@ -89,7 +89,7 @@ where (
 -- nobody asks for.
 select 'P4 the comments reader still returns parent_id and depth' as probe
 where (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'public' and p.proname = 'findback_list_comments_client'
+       where n.nspname = 'public' and p.proname = 'norfold_list_comments_client'
          and pg_get_function_result(p.oid) like '%parent_id%'
          and pg_get_function_result(p.oid) like '%depth%') = 1;
 -- EXPECT: 1 row.
@@ -138,16 +138,16 @@ rollback;
 -- TEST_SUPABASE_PUBLISHABLE_KEY, TEST_USER_A_JWT). Never production, values
 -- never printed.
 --
--- (a) Feed: `findback_query_posts_client` returns rows as the signed-in user,
+-- (a) Feed: `norfold_query_posts_client` returns rows as the signed-in user,
 --     which it cannot do while reactions.user_id is unreadable.
---   POST "$TEST_SUPABASE_URL/rest/v1/rpc/findback_query_posts_client"
+--   POST "$TEST_SUPABASE_URL/rest/v1/rpc/norfold_query_posts_client"
 --        -H "apikey: $TEST_SUPABASE_PUBLISHABLE_KEY"
 --        -H "Authorization: Bearer $TEST_USER_A_JWT" -d '{}'
 --   EXPECT: HTTP 200 and a JSON array (possibly empty), never a 42501 body.
 --
 -- (b) Comments: list and reply on a post the user can see.
---   POST "$TEST_SUPABASE_URL/rest/v1/rpc/findback_list_comments_client"
+--   POST "$TEST_SUPABASE_URL/rest/v1/rpc/norfold_list_comments_client"
 --        -d '{"p_post_id":"<POST_ID>"}'
---   POST "$TEST_SUPABASE_URL/rest/v1/rpc/findback_add_comment_client"
+--   POST "$TEST_SUPABASE_URL/rest/v1/rpc/norfold_add_comment_client"
 --        -d '{"p_post_id":"<POST_ID>","p_body":"reply","p_parent_id":"<COMMENT_ID>"}'
 --   EXPECT: 200 with parent_id/depth present on threaded rows.

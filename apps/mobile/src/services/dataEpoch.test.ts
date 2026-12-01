@@ -13,16 +13,16 @@ class MemoryStorage implements Storage {
 }
 function fixture(){
   const local=new MemoryStorage(),session=new MemoryStorage(),idb=new IDBFactory();
-  const cacheNames=new Set(['findback-products','legacy-app-shell']);
+  const cacheNames=new Set(['norfold-products','legacy-app-shell']);
   let registrations=2;
   const env:DataEpochEnvironment={local,session,indexedDB:idb,
     caches:{keys:async()=>[...cacheNames],delete:async(name:string)=>cacheNames.delete(name)},
     workers:{getRegistrations:async()=>Array.from({length:registrations},()=>({unregister:async()=>{registrations--;return true;}}))}};
-  local.setItem('findback:reportDraft:v1:synthetic','saved draft');
+  local.setItem('norfold:reportDraft:v1:synthetic','saved draft');
   local.setItem('sb-synthetic-auth-token','synthetic auth fixture');
-  local.setItem('findback.appearance.v1','dark');
-  local.setItem('findback.ai.openrouter.v1.synthetic','synthetic provider fixture');
-  session.setItem('findback.authReturnTo','/saved');
+  local.setItem('norfold.appearance.v1','dark');
+  local.setItem('norfold.ai.openrouter.v1.synthetic','synthetic provider fixture');
+  session.setItem('norfold.authReturnTo','/saved');
   return {env,local,session,idb,cacheNames,registrations:()=>registrations};
 }
 async function seedDatabase(idb:IDBFactory,name:string){
@@ -52,12 +52,12 @@ async function readHistory(idb:IDBFactory,name:string){
   });
 }
 function assertPreferencesPreserved(f:ReturnType<typeof fixture>){
-  expect(f.local.getItem('findback:reportDraft:v1:synthetic')).toBe('saved draft');
+  expect(f.local.getItem('norfold:reportDraft:v1:synthetic')).toBe('saved draft');
   expect(f.local.getItem('sb-synthetic-auth-token')).toBe('synthetic auth fixture');
-  expect(f.local.getItem('findback.appearance.v1')).toBe('dark');
-  expect(f.local.getItem('findback.ai.openrouter.v1.synthetic')).toBe('synthetic provider fixture');
-  expect(f.session.getItem('findback.authReturnTo')).toBe('/saved');
-  expect([...f.cacheNames]).toEqual(['findback-products','legacy-app-shell']);
+  expect(f.local.getItem('norfold.appearance.v1')).toBe('dark');
+  expect(f.local.getItem('norfold.ai.openrouter.v1.synthetic')).toBe('synthetic provider fixture');
+  expect(f.session.getItem('norfold.authReturnTo')).toBe('/saved');
+  expect([...f.cacheNames]).toEqual(['norfold-products','legacy-app-shell']);
   expect(f.registrations()).toBe(2);
 }
 
@@ -65,12 +65,12 @@ describe('non-destructive launch preparation',()=>{
   it.each([null,'old',DATA_EPOCH])('preserves account data with marker %s',async(marker)=>{
     const f=fixture();
     if(marker!==null)f.local.setItem(DATA_EPOCH_KEY,marker);
-    await seedDatabase(f.idb,'findback-human-history-v1:synthetic');
-    await seedDatabase(f.idb,'findback-verified-models');
+    await seedDatabase(f.idb,'norfold-human-history-v1:synthetic');
+    await seedDatabase(f.idb,'norfold-verified-models');
     await resetLocalDataEpoch(f.env);
     assertPreferencesPreserved(f);
-    expect(await readHistory(f.idb,'findback-human-history-v1:synthetic')).toBe('synthetic accepted history');
-    expect(await readHistory(f.idb,'findback-verified-models')).toBe('synthetic accepted history');
+    expect(await readHistory(f.idb,'norfold-human-history-v1:synthetic')).toBe('synthetic accepted history');
+    expect(await readHistory(f.idb,'norfold-verified-models')).toBe('synthetic accepted history');
     expect(f.local.getItem(DATA_EPOCH_KEY)).toBe(DATA_EPOCH);
   });
   it('does not require database enumeration or touch unavailable cache/worker APIs',async()=>{
@@ -81,16 +81,16 @@ describe('non-destructive launch preparation',()=>{
     assertPreferencesPreserved(f);
   });
   it('preserves an open history database rather than requesting deletion',async()=>{
-    const f=fixture();await seedDatabase(f.idb,'findback-open-history');
-    const db=await new Promise<IDBDatabase>(resolve=>{const r=f.idb.open('findback-open-history');r.onsuccess=()=>resolve(r.result);});
-    try{await resetLocalDataEpoch(f.env);expect(await readHistory(f.idb,'findback-open-history')).toBe('synthetic accepted history');}
+    const f=fixture();await seedDatabase(f.idb,'norfold-open-history');
+    const db=await new Promise<IDBDatabase>(resolve=>{const r=f.idb.open('norfold-open-history');r.onsuccess=()=>resolve(r.result);});
+    try{await resetLocalDataEpoch(f.env);expect(await readHistory(f.idb,'norfold-open-history')).toBe('synthetic accepted history');}
     finally{db.close();}
   });
   it('a second tab does not clear its pending protected destination',async()=>{
     const f=fixture();f.local.setItem(DATA_EPOCH_KEY,DATA_EPOCH);
-    f.session.setItem('findback.draft','second tab draft');
+    f.session.setItem('norfold.draft','second tab draft');
     await expect(resetLocalDataEpoch(f.env)).resolves.toBe(false);
-    expect(f.session.getItem('findback.draft')).toBe('second tab draft');
+    expect(f.session.getItem('norfold.draft')).toBe('second tab draft');
     assertPreferencesPreserved(f);
   });
   it('marker read denial fails without modifying user stores',async()=>{
@@ -101,13 +101,13 @@ describe('non-destructive launch preparation',()=>{
   });
   it('marker write failure preserves data and can retry safely',async()=>{
     const f=fixture();f.local.setItem(DATA_EPOCH_KEY,'old');
-    await seedDatabase(f.idb,'findback-history');
+    await seedDatabase(f.idb,'norfold-history');
     const set=f.local.setItem.bind(f.local);
     f.local.setItem=(key,value)=>{if(key===DATA_EPOCH_KEY)throw new Error('quota');set(key,value);};
     await expect(resetLocalDataEpoch(f.env)).rejects.toThrow();
     assertPreferencesPreserved(f);
     expect(f.local.getItem(DATA_EPOCH_KEY)).toBe('old');
-    expect(await readHistory(f.idb,'findback-history')).toBe('synthetic accepted history');
+    expect(await readHistory(f.idb,'norfold-history')).toBe('synthetic accepted history');
     f.local.setItem=set;await resetLocalDataEpoch(f.env);assertPreferencesPreserved(f);
   });
   it('does not publish the web marker before native preparation settles',async()=>{

@@ -10,10 +10,10 @@ import { defineConfig } from "vitest/config";
 // bundle. No API base URL is needed.
 export function resolveSupabaseBuildEnv(
   mode: string,
-  // FINDBACK_ENV_DIR isolates the env-file root for hermetic tests (CI-local
+  // NORFOLD_ENV_DIR isolates the env-file root for hermetic tests (CI-local
   // .env files must never satisfy a test that asserts scrubbed-env failure).
   // Production/CI never set it, so the repo root stays the single live root.
-  envDir = process.env.FINDBACK_ENV_DIR || resolve(import.meta.dirname, "../.."),
+  envDir = process.env.NORFOLD_ENV_DIR || resolve(import.meta.dirname, "../.."),
 ) {
   const env = loadEnv(mode, envDir, "");
   return {
@@ -40,12 +40,12 @@ export const DEFAULT_NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org
 
 export function resolveMapBuildEnv(
   mode: string,
-  // Same FINDBACK_ENV_DIR hermeticity rule as resolveSupabaseBuildEnv above.
-  envDir = process.env.FINDBACK_ENV_DIR || resolve(import.meta.dirname, "../.."),
+  // Same NORFOLD_ENV_DIR hermeticity rule as resolveSupabaseBuildEnv above.
+  envDir = process.env.NORFOLD_ENV_DIR || resolve(import.meta.dirname, "../.."),
 ) {
   const env = loadEnv(mode, envDir, "");
-  const style = env.FINDBACK_MAP_STYLE_URL?.trim() || "";
-  const contact = env.FINDBACK_MAP_CONTACT?.trim() || "";
+  const style = env.NORFOLD_MAP_STYLE_URL?.trim() || "";
+  const contact = env.NORFOLD_MAP_CONTACT?.trim() || "";
   const search = env.VITE_NOMINATIM_SEARCH_URL?.trim() || "";
   const googleKey = env.VITE_GOOGLE_MAPS_API_KEY?.trim() || "";
   return {
@@ -69,16 +69,16 @@ export function resolveMapBuildEnv(
  * bundle), so they exist solely to be uploaded to Sentry and then stripped before
  * Capacitor sync. Pure and unit-tested (see src/vite.sourcemaps.test.ts).
  *
- * FINDBACK_BUILD_SOURCEMAPS=true is the diagnostic twin: same `hidden` output,
+ * NORFOLD_BUILD_SOURCEMAPS=true is the diagnostic twin: same `hidden` output,
  * no SentryUpload assumption, for investigating production-only failures (for
  * example a background push handled by the app) on a local build. It is not a
  * release switch — see docs/BUILD_PERFORMANCE.md.
  */
 export function resolveSourcemapMode(env: {
   SENTRY_UPLOAD_SOURCEMAPS?: string | undefined;
-  FINDBACK_BUILD_SOURCEMAPS?: string | undefined;
+  NORFOLD_BUILD_SOURCEMAPS?: string | undefined;
 }): "hidden" | false {
-  return env.SENTRY_UPLOAD_SOURCEMAPS === "true" || env.FINDBACK_BUILD_SOURCEMAPS === "true"
+  return env.SENTRY_UPLOAD_SOURCEMAPS === "true" || env.NORFOLD_BUILD_SOURCEMAPS === "true"
     ? "hidden"
     : false;
 }
@@ -170,13 +170,13 @@ export default defineConfig(({ command, mode }) => {
     if (preflight.status !== 0) throw new Error("Supabase build configuration preflight failed");
   }
   const { publishableKey, url } = resolveSupabaseBuildEnv(mode);
-  const shareOrigin = loadEnv(mode, process.env.FINDBACK_ENV_DIR || resolve(import.meta.dirname, "../.."), "").VITE_PUBLIC_SHARE_ORIGIN?.trim() || "";
+  const shareOrigin = loadEnv(mode, process.env.NORFOLD_ENV_DIR || resolve(import.meta.dirname, "../.."), "").VITE_PUBLIC_SHARE_ORIGIN?.trim() || "";
   const mapEnv = resolveMapBuildEnv(mode);
   // Drive backup authorization is a web public client id. It may be the same
   // OAuth client as sign-in (the client is not an identity), but the backup
   // flow requests only `drive.appdata` and never exchanges its token for a
   // Norfold session.
-  const buildEnv = loadEnv(mode, process.env.FINDBACK_ENV_DIR || resolve(import.meta.dirname, "../.."), "");
+  const buildEnv = loadEnv(mode, process.env.NORFOLD_ENV_DIR || resolve(import.meta.dirname, "../.."), "");
   const driveClientId = buildEnv.VITE_GOOGLE_DRIVE_CLIENT_ID?.trim()
     || buildEnv.GOOGLE_WEB_CLIENT_ID?.trim() || "";
   if (command === "build") {

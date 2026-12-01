@@ -3,7 +3,7 @@ import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import type { PublicUser } from "@norfold/shared";
 import { readRememberedAccounts, rememberAccount, refreshRememberedAccount, removeRememberedAccount, subscribeRememberedAccounts } from "./rememberedAccounts";
 
-const KEY = "findback.rememberedAccounts";
+const KEY = "norfold.rememberedAccounts";
 const user = (id = "account-a"): PublicUser => ({ id, username: `person_${id}`, displayName: "A Person", email: `${id}@example.com`, phone: "private-phone", emailVerified: true, phoneVerified: false, avatarUrl: "https://example.com/signed?token=private", createdAt: "2026-01-01" });
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());

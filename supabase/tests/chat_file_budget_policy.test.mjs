@@ -107,13 +107,13 @@ const BUDGET = 104857600;
 
 describe("the chat-file budget migration is shaped for the hosted schema", () => {
   it("measures the account total with a definer, pinned search path and no client grant", () => {
-    const parts = functionParts("findback_chat_file_bytes_used");
-    assert.ok(parts, "public.findback_chat_file_bytes_used is declared");
+    const parts = functionParts("norfold_chat_file_bytes_used");
+    assert.ok(parts, "public.norfold_chat_file_bytes_used is declared");
     assert.match(parts.header, /returns\s+bigint/i);
     assert.match(parts.header, /security\s+definer/i);
     assert.match(parts.header, /set\s+search_path\s*=\s*public,\s*pg_temp\s*$/i);
     assert.match(parts.body, /from\s+storage\.objects\s+o/i, "the total is read from storage.objects");
-    assert.match(parts.body, /o\.bucket_id\s*=\s*'findback-chat-files'/i);
+    assert.match(parts.body, /o\.bucket_id\s*=\s*'norfold-chat-files'/i);
     assert.match(
       parts.body,
       /starts_with\(o\.name,\s*'files\/'\s*\|\|\s*p_user_id\s*\|\|\s*'\/'\)/i,
@@ -129,14 +129,14 @@ describe("the chat-file budget migration is shaped for the hosted schema", () =>
     assert.match(parts.body, /coalesce/i, "an empty account totals zero");
     assert.match(
       flat,
-      /revoke all on function public\.findback_chat_file_bytes_used\(text\) from public, anon, authenticated;/i,
+      /revoke all on function public\.norfold_chat_file_bytes_used\(text\) from public, anon, authenticated;/i,
       "the aggregate is not executable by any client role",
     );
   });
 
   it("enforces the cumulative 100 MB budget and refuses anything it cannot scope to the caller", () => {
-    const parts = functionParts("findback_chat_file_budget_ok");
-    assert.ok(parts, "public.findback_chat_file_budget_ok is declared");
+    const parts = functionParts("norfold_chat_file_budget_ok");
+    assert.ok(parts, "public.norfold_chat_file_budget_ok is declared");
     assert.match(parts.header, /p_user_id\s+text/i);
     assert.match(parts.header, /p_incoming\s+bigint/i);
     assert.match(parts.header, /security\s+definer/i);
@@ -144,7 +144,7 @@ describe("the chat-file budget migration is shaped for the hosted schema", () =>
     assert.ok(parts.body.includes(String(BUDGET)), `the 100 MB constant (${BUDGET}) is present`);
     assert.match(
       parts.body,
-      /public\.findback_chat_file_bytes_used\(p_user_id\)\s*\+\s*p_incoming\s*<=\s*104857600/i,
+      /public\.norfold_chat_file_bytes_used\(p_user_id\)\s*\+\s*p_incoming\s*<=\s*104857600/i,
       "used + incoming is compared against the budget",
     );
     assert.match(
@@ -156,19 +156,19 @@ describe("the chat-file budget migration is shaped for the hosted schema", () =>
     assert.match(parts.body, /coalesce\(\s*[\s\S]*false\s*\)/i, "an unknown answer fails closed");
     assert.match(
       flat,
-      /revoke all on function public\.findback_chat_file_budget_ok\(text, bigint\) from public, anon, authenticated;/i,
+      /revoke all on function public\.norfold_chat_file_budget_ok\(text, bigint\) from public, anon, authenticated;/i,
       "the predicate starts revoked from every client role",
     );
     assert.match(
       flat,
-      /grant execute on function public\.findback_chat_file_budget_ok\(text, bigint\) to authenticated;/i,
+      /grant execute on function public\.norfold_chat_file_budget_ok\(text, bigint\) to authenticated;/i,
       "the Storage policy runs as authenticated, so the predicate is granted back to exactly that role",
     );
   });
 
   it("offers the sweeper an exact, service-only reference probe", () => {
-    const parts = functionParts("findback_chat_file_marker_present");
-    assert.ok(parts, "public.findback_chat_file_marker_present is declared");
+    const parts = functionParts("norfold_chat_file_marker_present");
+    assert.ok(parts, "public.norfold_chat_file_marker_present is declared");
     assert.match(parts.header, /returns\s+boolean/i);
     assert.match(parts.header, /security\s+definer/i);
     assert.match(parts.header, /set\s+search_path\s*=\s*public,\s*pg_temp\s*$/i);
@@ -180,11 +180,11 @@ describe("the chat-file budget migration is shaped for the hosted schema", () =>
       "a short fragment is refused instead of matching everything");
     assert.match(
       flat,
-      /revoke all on function public\.findback_chat_file_marker_present\(text\) from public, anon, authenticated;/i,
+      /revoke all on function public\.norfold_chat_file_marker_present\(text\) from public, anon, authenticated;/i,
     );
     assert.match(
       flat,
-      /grant execute on function public\.findback_chat_file_marker_present\(text\) to service_role;/i,
+      /grant execute on function public\.norfold_chat_file_marker_present\(text\) to service_role;/i,
       "only the sweep may ask",
     );
   });
@@ -193,12 +193,12 @@ describe("the chat-file budget migration is shaped for the hosted schema", () =>
     // The live policy is the one from the fix-forward migration; it must charge
     // the completed `size`, else the in-flight `contentLength`, and defer to the
     // completion probe when Storage has not measured the upload yet.
-    const dropAt = fixCode.search(/drop policy if exists findback_chat_files_insert_own on storage\.objects;/i);
-    const createAt = fixCode.search(/create policy findback_chat_files_insert_own\s+on storage\.objects for insert to authenticated/i);
+    const dropAt = fixCode.search(/drop policy if exists norfold_chat_files_insert_own on storage\.objects;/i);
+    const createAt = fixCode.search(/create policy norfold_chat_files_insert_own\s+on storage\.objects for insert to authenticated/i);
     assert.ok(dropAt >= 0, "the prior policy is dropped first");
     assert.ok(createAt > dropAt, "the policy is re-created after the drop");
     const policy = fixCode.slice(createAt, fixCode.indexOf(";", createAt));
-    assert.match(policy, /bucket_id\s*=\s*'findback-chat-files'/);
+    assert.match(policy, /bucket_id\s*=\s*'norfold-chat-files'/);
     assert.match(policy, /\(storage\.foldername\(name\)\)\[1\]\s*=\s*'files'/);
     assert.match(
       policy,
@@ -207,22 +207,22 @@ describe("the chat-file budget migration is shaped for the hosted schema", () =>
     );
     assert.match(
       policy,
-      /public\.findback_chat_file_participant\(\(storage\.foldername\(name\)\)\[3\]\)/,
+      /public\.norfold_chat_file_participant\(\(storage\.foldername\(name\)\)\[3\]\)/,
       "the participant predicate is carried over unchanged",
     );
     assert.match(
       policy,
-      /case\s+when\s+\(metadata ->> 'size'\) ~ '\^\[0-9\]\{1,12\}\$'\s+then\s+public\.findback_chat_file_budget_ok\(\s*\(select auth\.uid\(\)\)::text,\s*\(metadata ->> 'size'\)::bigint\s*\)\s+when\s+\(metadata ->> 'contentLength'\) ~ '\^\[0-9\]\{1,12\}\$'\s+then\s+public\.findback_chat_file_budget_ok\(\s*\(select auth\.uid\(\)\)::text,\s*\(metadata ->> 'contentLength'\)::bigint\s*\)\s+else\s+true\s+end/,
+      /case\s+when\s+\(metadata ->> 'size'\) ~ '\^\[0-9\]\{1,12\}\$'\s+then\s+public\.norfold_chat_file_budget_ok\(\s*\(select auth\.uid\(\)\)::text,\s*\(metadata ->> 'size'\)::bigint\s*\)\s+when\s+\(metadata ->> 'contentLength'\) ~ '\^\[0-9\]\{1,12\}\$'\s+then\s+public\.norfold_chat_file_budget_ok\(\s*\(select auth\.uid\(\)\)::text,\s*\(metadata ->> 'contentLength'\)::bigint\s*\)\s+else\s+true\s+end/,
       "size first, then the insert-time content length, else defer to the completion probe",
     );
-    assert.doesNotMatch(fixCode, /create policy (?!findback_chat_files_insert_own)/i,
+    assert.doesNotMatch(fixCode, /create policy (?!norfold_chat_files_insert_own)/i,
       "this migration creates no other policy");
   });
 
   it("leaves the bucket definition and the other policies alone", () => {
     assert.doesNotMatch(code, /insert into storage\.buckets/i, "the bucket is not redefined here");
-    assert.doesNotMatch(code, /drop policy if exists findback_chat_files_select_participant/i);
-    assert.doesNotMatch(code, /drop policy if exists findback_chat_files_delete_own/i);
+    assert.doesNotMatch(code, /drop policy if exists norfold_chat_files_select_participant/i);
+    assert.doesNotMatch(code, /drop policy if exists norfold_chat_files_delete_own/i);
     // The per-file ceiling belongs to the transport migration; this lane only
     // adds the cumulative budget.
     assert.match(read(TRANSPORT_MIGRATION), /20971520/, "the 20 MB per-file ceiling stays where it was");

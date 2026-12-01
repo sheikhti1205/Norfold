@@ -66,7 +66,7 @@ end $$;
 create function pg_temp.wake_head(p_device text,p_conversation text) returns jsonb language plpgsql as $$
 begin
  perform pg_temp.wake_use(p_device);
- return public.findback_chat_exchange(auth.uid()::text,p_device,'HEAD',
+ return public.norfold_chat_exchange(auth.uid()::text,p_device,'HEAD',
   jsonb_build_object('conversationId',p_conversation));
 end $$;
 -- SEND is fenced on the head this installation has already applied, so the same
@@ -76,8 +76,8 @@ create function pg_temp.wake_send(p_device text,p_conversation text,p_recipient 
 declare h jsonb;
 begin
  perform pg_temp.wake_use(p_device);
- h:=public.findback_chat_exchange(auth.uid()::text,p_device,'HEAD',jsonb_build_object('conversationId',p_conversation));
- return public.findback_chat_exchange(auth.uid()::text,p_device,'SEND',jsonb_build_object(
+ h:=public.norfold_chat_exchange(auth.uid()::text,p_device,'HEAD',jsonb_build_object('conversationId',p_conversation));
+ return public.norfold_chat_exchange(auth.uid()::text,p_device,'SEND',jsonb_build_object(
   'conversationId',p_conversation,'recipientId',p_recipient,'messageId',p_message,'body',p_body,
   'messageType','TEXT','expectedEpoch',h->>'epoch','expectedHead',h));
 end $$;
@@ -87,16 +87,16 @@ grant execute on function pg_temp.wake_use(text),pg_temp.wake_head(text,text),
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9e00-000000000001',true);
 select pg_temp.wake_use('00000000-0000-4000-9e00-000000000011');
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9e00-000000000011','REGISTER','{"platform":"web"}');
+select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9e00-000000000011','REGISTER','{"platform":"web"}');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9e00-000000000002',true);
 select pg_temp.wake_use('00000000-0000-4000-9e00-000000000021');
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9e00-000000000021','REGISTER','{"platform":"android"}');
+select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9e00-000000000021','REGISTER','{"platform":"android"}');
 
 -- A's first approach (message 101): a CHAT_REQUEST, content-free in FCM but a
 -- full delivery object.
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9e00-000000000001',true);
 select pg_temp.wake_use('00000000-0000-4000-9e00-000000000011');
-select set_config('wake.conversation',public.findback_chat_exchange(
+select set_config('wake.conversation',public.norfold_chat_exchange(
  auth.uid()::text,'00000000-0000-4000-9e00-000000000011','CREATE',
  '{"otherId":"00000000-0000-4000-9e00-000000000002"}')#>>'{}',true);
 select pg_temp.wake_send('00000000-0000-4000-9e00-000000000011',current_setting('wake.conversation'),
@@ -112,11 +112,11 @@ reset role;
 do $$
 declare claim record; v jsonb; v_wake_message text;
 begin
- select d.wake_id,d.device_id,d.claim_token into claim from public.findback_claim_chat_external_wakes(100) d
+ select d.wake_id,d.device_id,d.claim_token into claim from public.norfold_claim_chat_external_wakes(100) d
   join public.chat_external_wakes w on w.id=d.wake_id
   where w.message_id='00000000-0000-4000-9e00-000000000101';
  assert claim.wake_id is not null,'the request wake was not queued';
- v:=public.findback_chat_external_wake_delivery(claim.wake_id,claim.device_id,claim.claim_token);
+ v:=public.norfold_chat_external_wake_delivery(claim.wake_id,claim.device_id,claim.claim_token);
  assert v is not null,'the request wake is no longer deliverable';
  select w.message_id into v_wake_message from public.chat_external_wakes w where w.id=claim.wake_id;
  assert v->>'messageId'=v_wake_message,'the delivery does not name the wake''s own message';
@@ -143,7 +143,7 @@ end $$;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9e00-000000000002',true);
 select pg_temp.wake_use('00000000-0000-4000-9e00-000000000021');
-select public.findback_chat_exchange(auth.uid()::text,'00000000-0000-4000-9e00-000000000021','ACCEPT',
+select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9e00-000000000021','ACCEPT',
  jsonb_build_object('conversationId',current_setting('wake.conversation'),
   'expectedEpoch',pg_temp.wake_head('00000000-0000-4000-9e00-000000000021',
    current_setting('wake.conversation'))->>'epoch'));
@@ -156,11 +156,11 @@ reset role;
 do $$
 declare claim record; v jsonb;
 begin
- select d.wake_id,d.device_id,d.claim_token into claim from public.findback_claim_chat_external_wakes(100) d
+ select d.wake_id,d.device_id,d.claim_token into claim from public.norfold_claim_chat_external_wakes(100) d
   join public.chat_external_wakes w on w.id=d.wake_id
   where w.message_id='00000000-0000-4000-9e00-000000000102';
  assert claim.wake_id is not null,'the accepted wake was not queued';
- v:=public.findback_chat_external_wake_delivery(claim.wake_id,claim.device_id,claim.claim_token);
+ v:=public.norfold_chat_external_wake_delivery(claim.wake_id,claim.device_id,claim.claim_token);
  assert v is not null,'the accepted wake is no longer deliverable';
  assert v->>'messageId'='00000000-0000-4000-9e00-000000000102','the accepted delivery names another message';
  assert v->>'messageId'<>claim.wake_id,'the accepted delivery names the wake, not the message';
@@ -186,7 +186,7 @@ end $$;
 --    the admitted wrapper - no grant moved to a client role or to service_role.
 -- ---------------------------------------------------------------------------
 do $$
-declare v_oid regprocedure:='public.findback_chat_external_wake_delivery_authority_legacy_internal(text,text,text)';
+declare v_oid regprocedure:='public.norfold_chat_external_wake_delivery_authority_legacy_internal(text,text,text)';
 begin
  assert (select prosecdef from pg_proc where oid=v_oid),'the delivery reader is no longer security definer';
  assert (select provolatile from pg_proc where oid=v_oid)='v','the delivery reader is no longer volatile';
@@ -197,7 +197,7 @@ begin
  assert not has_function_privilege('service_role',v_oid,'execute'),
   'service_role gained a direct grant on the delivery reader';
  assert has_function_privilege('service_role',
-  'public.findback_chat_external_wake_delivery(text,text,text)','execute'),
+  'public.norfold_chat_external_wake_delivery(text,text,text)','execute'),
   'service_role lost the admitted wrapper';
 end $$;
 

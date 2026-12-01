@@ -42,9 +42,9 @@ const VIDEO_EXT_RE = /\.(mp4|webm|mov)(\?[^#\s]*)?(#[^\s]*)?$/i;
 export type CommentMediaProvenance = "storage" | "klipy";
 
 /** Buckets whose objects may render in the comment gallery. */
-const COMMENT_MEDIA_BUCKETS = new Set(["findback-comment-media", "findback-images"]);
+const COMMENT_MEDIA_BUCKETS = new Set(["norfold-comment-media", "norfold-images"]);
 const STORAGE_PUBLIC_MARKER = "/storage/v1/object/public/";
-const STORAGE_PRIVATE_COMMENT_MARKER = "/storage/v1/object/authenticated/findback-comment-media/";
+const STORAGE_PRIVATE_COMMENT_MARKER = "/storage/v1/object/authenticated/norfold-comment-media/";
 
 /**
  * Classify a URL's provenance. Pure and total: never throws, returns null

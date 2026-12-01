@@ -18,7 +18,7 @@ export interface TelegramAccount { linked: boolean; phone: string | null; userna
 export const TELEGRAM_BOT_URL = "https://t.me/Norfold_auth_bot";
 
 export async function getTelegramAccount(): Promise<TelegramAccount> {
-  const { data, error } = await getSupabase().rpc("findback_telegram_account_state");
+  const { data, error } = await getSupabase().rpc("norfold_telegram_account_state");
   if (error) throw rpcError(error);
   const row = record(data);
   if (!row || typeof row.linked !== "boolean" || !scalar(row.phone) || !scalar(row.telegram_username)) throw unexpected();
@@ -26,7 +26,7 @@ export async function getTelegramAccount(): Promise<TelegramAccount> {
 }
 
 export async function createTelegramLink(): Promise<{ token: string; deepLink: string; expiresAt: string }> {
-  const { data, error } = await getSupabase().rpc("findback_telegram_create_link_token");
+  const { data, error } = await getSupabase().rpc("norfold_telegram_create_link_token");
   if (error) throw rpcError(error);
   const row = record(data);
   if (!row || !validToken(row.token) || typeof row.expires_at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(row.expires_at) || !Number.isFinite(Date.parse(row.expires_at))) throw unexpected();
@@ -38,7 +38,7 @@ export async function createTelegramLink(): Promise<{ token: string; deepLink: s
 
 export async function getTelegramLinkState(token: string): Promise<{ state: "pending" | "linked" | "expired"; phone: string | null }> {
   if (!validToken(token)) throw new ApiError("The connection is invalid.", 400, "INVALID_TOKEN");
-  const { data, error } = await getSupabase().rpc("findback_telegram_link_state", { p_token: token });
+  const { data, error } = await getSupabase().rpc("norfold_telegram_link_state", { p_token: token });
   if (error) throw rpcError(error);
   const row = record(data);
   if (!row || (row.state !== "pending" && row.state !== "linked" && row.state !== "expired") || !scalar(row.phone)) throw unexpected();
@@ -46,7 +46,7 @@ export async function getTelegramLinkState(token: string): Promise<{ state: "pen
 }
 
 export async function unlinkTelegram(): Promise<void> {
-  const { data, error } = await getSupabase().rpc("findback_telegram_unlink");
+  const { data, error } = await getSupabase().rpc("norfold_telegram_unlink");
   if (error) throw rpcError(error);
   if (record(data)?.unlinked !== true) throw unexpected();
 }

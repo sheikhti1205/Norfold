@@ -160,7 +160,7 @@ describe("SEN-01 positive build boundaries (real builds, synthetic config)", () 
     const url = "https://synthetic-sen01.supabase.co";
     const sentryDsn = "https://synthetic987@o999999.ingest.sentry.io/9999999";
     const shareOrigin = "https://synthetic-sen01-build.test";
-    const release = "findback-mobile@0.7.0-beta.2+abcdef123456";
+    const release = "norfold-mobile@0.7.0-beta.2+abcdef123456";
     const built = buildWeb(
       {
         ...scrubbedEnv(),
@@ -189,7 +189,7 @@ describe("SEN-01 positive build boundaries (real builds, synthetic config)", () 
     // A valid share origin on disk proves the failure is the Supabase
     // preflight specifically, not the share gate.
     writeFileSync(join(envDir, ".env"), "VITE_PUBLIC_SHARE_ORIGIN=https://synthetic-sen01-scrub.test\n");
-    const built = buildWeb({ ...scrubbedEnv(), FINDBACK_ENV_DIR: envDir }, outDir);
+    const built = buildWeb({ ...scrubbedEnv(), NORFOLD_ENV_DIR: envDir }, outDir);
     const out = `${built.stdout ?? ""}${built.stderr ?? ""}`;
     expect(built.status).not.toBe(0);
     expect(out).toMatch(/preflight|VITE_SUPABASE_URL/);

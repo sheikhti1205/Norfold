@@ -751,7 +751,7 @@ export function PostDetail({ contextual = false }: { contextual?: boolean } = {}
    * C3 comment write path: the composer owns text, mentions, emoji, and
    * attachments and hands over a complete body (text + `https://` media
    * lines, never base64) plus the ordered attachment descriptors for the
-   * atomic `findback_add_comment_with_attachments` RPC (FB-AUD-02). The
+   * atomic `norfold_add_comment_with_attachments` RPC (FB-AUD-02). The
    * 1000-character backend limit is enforced here too — the composer
    * already blocks over-limit sends, this stays as the defensive second
    * gate. Failures surface inline + announce (never silent). A body-only

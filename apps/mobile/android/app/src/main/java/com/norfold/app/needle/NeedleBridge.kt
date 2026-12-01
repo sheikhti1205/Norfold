@@ -1,7 +1,7 @@
 package com.norfold.app.needle
 
 /**
- * Thin JNI surface over `findback_needle`. All calls serialize on the
+ * Thin JNI surface over `norfold_needle`. All calls serialize on the
  * plugin-side lock in [NorfoldNeedle] — the engine is process-global and
  * non-thread-safe. Throws [NativeNeedleException] on engine failures.
  */
@@ -11,7 +11,7 @@ internal object NeedleBridge {
     fun ensureLoaded(): Boolean {
         if (loaded) return true
         return try {
-            System.loadLibrary("findback_needle")
+            System.loadLibrary("norfold_needle")
             loaded = true
             true
         } catch (_: UnsatisfiedLinkError) {

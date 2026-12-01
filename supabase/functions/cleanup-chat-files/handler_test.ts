@@ -56,7 +56,7 @@ function fixture(
     const path = new URL(req.url).pathname;
     paths.push(`${req.method} ${path}`);
     ok(req.signal instanceof AbortSignal);
-    if (path === "/rest/v1/rpc/findback_chat_file_sweep_state" && req.method === "POST") {
+    if (path === "/rest/v1/rpc/norfold_chat_file_sweep_state" && req.method === "POST") {
       if (options.stateFailure) return Response.json({ message: "boom" }, { status: 500 });
       const body = await req.json() as {
         p_action?: string;
@@ -77,7 +77,7 @@ function fixture(
       stateWrites.push(state);
       return Response.json({ ok: true });
     }
-    if (path === "/storage/v1/object/list/findback-chat-files" && req.method === "POST") {
+    if (path === "/storage/v1/object/list/norfold-chat-files" && req.method === "POST") {
       if (options.listFailure) return Response.json({ message: "boom" }, { status: 503 });
       const body = await req.json() as { prefix?: string; limit?: number; offset?: number };
       const prefix = body.prefix ?? "";
@@ -101,7 +101,7 @@ function fixture(
       const limit = body.limit ?? 100;
       return Response.json(all.slice(offset, offset + limit));
     }
-    if (path === "/storage/v1/object/findback-chat-files" && req.method === "DELETE") {
+    if (path === "/storage/v1/object/norfold-chat-files" && req.method === "DELETE") {
       const body = await req.json() as { prefixes: string[] };
       deletes.push(body.prefixes);
       if (options.declineDelete) return Response.json([]);
@@ -115,7 +115,7 @@ function fixture(
       }
       return Response.json(removed);
     }
-    if (path === "/rest/v1/rpc/findback_chat_file_marker_present" && req.method === "POST") {
+    if (path === "/rest/v1/rpc/norfold_chat_file_marker_present" && req.method === "POST") {
       if (options.probeFailure) return Response.json({ message: "boom" }, { status: 500 });
       const body = await req.json() as { p_marker: string };
       probes.push(body.p_marker);
@@ -239,7 +239,7 @@ Deno.test("method and body cannot turn the sweep into a caller-selected deletion
   equal((await endpoint(new Request("https://edge.example.invalid/cleanup-chat-files", {
     method: "POST",
     headers: { apikey: env.secretKeys.default },
-    body: '{"bucket":"findback-chat-files"}',
+    body: '{"bucket":"norfold-chat-files"}',
   }))).status, 400);
   equal(f.paths, []);
 });
@@ -264,7 +264,7 @@ Deno.test("overlapping sweep is rejected before listing and capacity reopens aft
   const hold = new Promise<void>((resolve) => { release = resolve; });
   let lists = 0;
   const transport: typeof fetch = async (input, init) => {
-    if (new URL(new Request(input, init).url).pathname.endsWith("/object/list/findback-chat-files")) {
+    if (new URL(new Request(input, init).url).pathname.endsWith("/object/list/norfold-chat-files")) {
       lists += 1;
       if (lists === 1) {
         entered();

@@ -108,7 +108,7 @@ export interface CommentComposerProps {  postId: string;
    * Parent writes the comment (addComment + list append). May throw.
    * Body carries text + `https://` media lines (legacy readers); the
    * optional ordered descriptors feed the atomic
-   * `findback_add_comment_with_attachments` RPC (FB-AUD-02). Body-only
+   * `norfold_add_comment_with_attachments` RPC (FB-AUD-02). Body-only
    * callers stay valid — the second arg is optional.
    */
   onSubmit: (body: string, attachments?: CommentAttachmentDescriptor[]) => Promise<void>;

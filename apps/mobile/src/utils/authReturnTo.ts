@@ -9,7 +9,7 @@
 
 import { getPendingReportRoute } from "./pendingReportLink";
 
-const KEY = "findback.authReturnTo";
+const KEY = "norfold.authReturnTo";
 const TTL_MS = 10 * 60 * 1000;
 
 /** A safe in-app route: starts with a single `/`, no scheme, no backslash. */

@@ -3,14 +3,14 @@ begin;
 -- Synthetic elevated commit models the independently verified Edge signature.
 -- It exists only inside this rolled-back test; production never grants commit.
 create function pg_temp.head_enroll() returns void language plpgsql security definer as $$ declare c jsonb; begin
- c:=public.findback_device_enrollment_challenge(current_setting('head.device'),'04'||repeat('ab',64),'Head fixture','web');
- perform public.findback_device_enrollment_commit(auth.uid()::text,(auth.jwt()->>'session_id')::uuid,(c->>'challengeId')::uuid);
+ c:=public.norfold_device_enrollment_challenge(current_setting('head.device'),'04'||repeat('ab',64),'Head fixture','web');
+ perform public.norfold_device_enrollment_commit(auth.uid()::text,(auth.jwt()->>'session_id')::uuid,(c->>'challengeId')::uuid);
 end $$;
 grant execute on function pg_temp.head_enroll() to authenticated;
 create function pg_temp.head_call(action text,args jsonb default '{}'::jsonb) returns jsonb language plpgsql as $$ begin
  perform set_config('request.jwt.claims',jsonb_build_object('session_id',current_setting('head.device'))::text,true);
  if action='REGISTER' then perform pg_temp.head_enroll(); end if;
- return public.findback_chat_exchange(auth.uid()::text,current_setting('head.device'),action,
+ return public.norfold_chat_exchange(auth.uid()::text,current_setting('head.device'),action,
   jsonb_build_object('conversationId','00000000-0000-4000-9944-000000000099')||args);
 end
 $$;
@@ -73,16 +73,16 @@ select set_config('head.peerbefore',pg_temp.head_get()::text,true);
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9944-000000000001',true);
 select set_config('head.device','00000000-0000-4000-9944-000000000011',true);
 select pg_temp.head_send(151);
-select public.findback_reserve_chat_media(auth.uid()::text,'00000000-0000-4000-9944-000000000150','00000000-0000-4000-9944-000000000250');
-select set_config('head.authority',public.findback_device_admission(current_setting('head.device'))::text,true);
+select public.norfold_reserve_chat_media(auth.uid()::text,'00000000-0000-4000-9944-000000000150','00000000-0000-4000-9944-000000000250');
+select set_config('head.authority',public.norfold_device_admission(current_setting('head.device'))::text,true);
 reset role;
 select set_config('head.gen',(select generation from public.chat_media_attachments where id='00000000-0000-4000-9944-000000000250'),true);
 select set_config('head.key',(select object_key from public.chat_media_attachments where id='00000000-0000-4000-9944-000000000250'),true);
 set local role service_role;
-select public.findback_commit_chat_media_for_device('00000000-0000-4000-9944-000000000001',
+select public.norfold_commit_chat_media_for_device('00000000-0000-4000-9944-000000000001',
  (current_setting('head.authority')::jsonb->>'sessionId')::uuid,current_setting('head.authority')::jsonb->>'deviceId',
  (current_setting('head.authority')::jsonb->>'generation')::uuid,'00000000-0000-4000-9944-000000000250',current_setting('head.gen'),current_setting('head.key'),repeat('a',64),'image/jpeg',100,64,64);
-select public.findback_commit_chat_media_for_device('00000000-0000-4000-9944-000000000001',
+select public.norfold_commit_chat_media_for_device('00000000-0000-4000-9944-000000000001',
  (current_setting('head.authority')::jsonb->>'sessionId')::uuid,current_setting('head.authority')::jsonb->>'deviceId',
  (current_setting('head.authority')::jsonb->>'generation')::uuid,'00000000-0000-4000-9944-000000000250',current_setting('head.gen'),current_setting('head.key'),repeat('a',64),'image/jpeg',100,64,64);
 set local role authenticated;
@@ -90,7 +90,7 @@ select set_config('request.jwt.claim.sub','00000000-0000-4000-9944-000000000002'
 select set_config('head.device','00000000-0000-4000-9944-000000000022',true);
 do $$ declare page jsonb; begin
   if pg_temp.head_get()->>'position'<>'13' then raise exception 'late photo not appended once after text'; end if;
-  if public.findback_chat_media_target_client('00000000-0000-4000-9944-000000000250','READ')->>'sha256'<>repeat('a',64) then
+  if public.norfold_chat_media_target_client('00000000-0000-4000-9944-000000000250','READ')->>'sha256'<>repeat('a',64) then
    raise exception 'Current recipient cannot read committed media through session gate'; end if;
  page:=pg_temp.head_call('CONVERSATION_SYNC',jsonb_build_object('head',pg_temp.head_get(),'afterPosition',11));
  if page#>>'{entries,0,messageId}'<>'00000000-0000-4000-9944-000000000151'

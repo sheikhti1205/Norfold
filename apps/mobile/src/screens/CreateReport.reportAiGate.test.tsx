@@ -111,7 +111,7 @@ import { clearDraft, saveDraft } from "../services/reportDraft";
 import { clearPhotoStore } from "../services/photoStore";
 import { todayInputValue } from "../utils/dates";
 
-const DRAFT_KEY = "findback:reportDraft:v1:u1";
+const DRAFT_KEY = "norfold:reportDraft:v1:u1";
 
 function seedStoredNote(note: string): void {
   window.localStorage.setItem(

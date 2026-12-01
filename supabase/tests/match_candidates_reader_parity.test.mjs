@@ -51,19 +51,19 @@ function assertExecutableContract(source) {
   );
   assert.match(text, /language sql stable security invoker set search_path = public, pg_temp as \$\$/i);
   const required = [
-    "with target as ( select t.id, t.type from public.findback_visible_posts t where t.id = p_target_id ),",
+    "with target as ( select t.id, t.type from public.norfold_visible_posts t where t.id = p_target_id ),",
     "cross join target t where c.type <> t.type and c.status = 'OPEN' and c.id <> t.id and c.user_id <> (select auth.uid())::text and not c.blocked_author ) select",
     "count(*) over() as total_count,",
     "(select count(r.id) from reactions r where r.post_id = c.id and r.type = 'DISLIKE') as dislike_count,",
     "order by created_at desc, id desc limit least(greatest(coalesce(p_limit, 20), 1), 20);",
-    "where n.nspname = 'public' and p.proname = 'findback_match_candidates_client' ) then raise exception 'Match-candidate reader already exists; use a new migration' using errcode = '42723'; end if;",
+    "where n.nspname = 'public' and p.proname = 'norfold_match_candidates_client' ) then raise exception 'Match-candidate reader already exists; use a new migration' using errcode = '42723'; end if;",
   ];
   for (const expected of required) assert.ok(text.includes(expected), `missing executable contract: ${expected}`);
-  const outputs = returnsTableColumns(source, "findback_match_candidates_client");
+  const outputs = returnsTableColumns(source, "norfold_match_candidates_client");
   const bodyProjection = text.match(/\) select ([\s\S]+?) from filtered order by/);
   assert.ok(bodyProjection, "final SELECT projection");
   assert.deepEqual(bodyProjection[1].split(",").map((s) => s.trim()), outputs, "body positions equal declared outputs");
-  assert.equal((text.match(/create (?:or replace )?function public\.findback_match_candidates_client\(/g) ?? []).length, 1);
+  assert.equal((text.match(/create (?:or replace )?function public\.norfold_match_candidates_client\(/g) ?? []).length, 1);
   assert.ok(text.startsWith("begin;"));
   assert.ok(text.endsWith("commit;"));
   assert.doesNotMatch(text, /grant[^;]+to (?:anon|public)\b/i);
@@ -100,7 +100,7 @@ describe("the match-candidate reader is shaped for the hosted schema", () => {
   it("declares the reader with the target id and a clamped limit", () => {
     assert.match(
       code,
-      /create function public\.findback_match_candidates_client\(\s*p_target_id text,\s*p_limit integer default 20\s*\)/i,
+      /create function public\.norfold_match_candidates_client\(\s*p_target_id text,\s*p_limit integer default 20\s*\)/i,
       "the reader takes the target id and a limit",
     );
     assert.match(code, /language\s+sql/i);
@@ -110,8 +110,8 @@ describe("the match-candidate reader is shaped for the hosted schema", () => {
   });
 
   it("projects the feed reader's shape with exactly one column removed", () => {
-    const feed = returnsTableColumns(feedSql, "findback_query_posts_client");
-    const candidate = returnsTableColumns(sql, "findback_match_candidates_client");
+    const feed = returnsTableColumns(feedSql, "norfold_query_posts_client");
+    const candidate = returnsTableColumns(sql, "norfold_match_candidates_client");
 
     assert.ok(feed.includes("blocked_author"), "the feed reader projects the block bit");
     assert.deepEqual(
@@ -139,10 +139,10 @@ describe("the match-candidate reader is shaped for the hosted schema", () => {
     // predicate, no new block atom.
     assert.doesNotMatch(
       code,
-      /findback_is_blocked_pair|findback_is_blocked_with_me|user_blocks|content_reports/i,
+      /norfold_is_blocked_pair|norfold_is_blocked_with_me|user_blocks|content_reports/i,
       "the reader reads no privileged moderation table and adds no second predicate",
     );
-    assert.doesNotMatch(code, /findback_has_role|user_roles/i, "the reader reads no role table");
+    assert.doesNotMatch(code, /norfold_has_role|user_roles/i, "the reader reads no role table");
   });
 
   it("keeps the five agreed filter terms", () => {
@@ -156,12 +156,12 @@ describe("the match-candidate reader is shaped for the hosted schema", () => {
   it("reads the target from the visible view, so it cannot be lied about", () => {
     const targetCte = code.match(/with target as \(([\s\S]*?)\),\s*filtered/i);
     assert.ok(targetCte, "the target is a CTE");
-    assert.match(targetCte[1], /from public\.findback_visible_posts t/i, "the target comes from the visible view");
+    assert.match(targetCte[1], /from public\.norfold_visible_posts t/i, "the target comes from the visible view");
     assert.match(targetCte[1], /where t\.id = p_target_id/i, "the target is looked up by id");
     assert.match(targetCte[1], /select t\.id, t\.type/i, "the target projects BOTH columns referenced later");
     assert.match(code, /cross join target t/i, "the target drives the candidate filters");
     // The candidate side is the same view.
-    assert.match(code, /from public\.findback_visible_posts c/i);
+    assert.match(code, /from public\.norfold_visible_posts c/i);
   });
 
   it("clamps the page size so a NULL limit cannot return everything", () => {
@@ -175,15 +175,15 @@ describe("the match-candidate reader is shaped for the hosted schema", () => {
   it("is granted to a signed-in caller only", () => {
     assert.match(
       code,
-      /revoke all on function public\.findback_match_candidates_client\(text, integer\) from public, anon;/i,
+      /revoke all on function public\.norfold_match_candidates_client\(text, integer\) from public, anon;/i,
       "the reader is revoked from anon and from public",
     );
     assert.match(
       code,
-      /grant execute on function public\.findback_match_candidates_client\(text, integer\) to authenticated;/i,
+      /grant execute on function public\.norfold_match_candidates_client\(text, integer\) to authenticated;/i,
       "the reader is executable by a signed-in caller",
     );
-    assert.match(sql, /comment on function public\.findback_match_candidates_client\(text, integer\) is/i);
+    assert.match(sql, /comment on function public\.norfold_match_candidates_client\(text, integer\) is/i);
   });
 
   it("adds nothing else: no table, no view, no policy, no drop", () => {
@@ -194,7 +194,7 @@ describe("the match-candidate reader is shaped for the hosted schema", () => {
     assert.doesNotMatch(code, /create\s+policy/i, "no policy is created");
     assert.doesNotMatch(code, /grant\s+[^;]*on\s+table/i, "no table privilege is granted");
     // The feed reader and its neighbours are frozen (§13.9).
-    assert.doesNotMatch(code, /findback_query_posts_client|findback_query_posts_nearby_client/i);
+    assert.doesNotMatch(code, /norfold_query_posts_client|norfold_query_posts_nearby_client/i);
   });
 
   it("is forward-only and names its verifier", () => {
@@ -221,7 +221,7 @@ describe("the match-candidate reader is shaped for the hosted schema", () => {
   });
 
   it("carries the behavioural readback in the verification file", () => {
-    assert.match(verify, /findback_match_candidates_client/i);
+    assert.match(verify, /norfold_match_candidates_client/i);
     assert.match(verify, /rollback/i, "the verifier rolls its scratch rows back");
     assert.match(verify, /UNRUN|NOT been applied/i, "the verifier states that it has not been applied");
   });
@@ -288,9 +288,9 @@ function effectiveReturnsTable(functionName, sources = chainSources()) {
 
 describe("the effective chain keeps the candidate projection aligned with the feed", () => {
   it("still projects the live feed shape minus exactly blocked_author", () => {
-    const feed = effectiveReturnsTable("findback_query_posts_client");
-    const legacy = effectiveReturnsTable("findback_match_candidates_client");
-    const v2 = effectiveReturnsTable("findback_match_candidates_v2");
+    const feed = effectiveReturnsTable("norfold_query_posts_client");
+    const legacy = effectiveReturnsTable("norfold_match_candidates_client");
+    const v2 = effectiveReturnsTable("norfold_match_candidates_v2");
     assert.ok(feed, "the feed reader is declared in the chain");
     assert.ok(legacy, "the legacy candidate reader is declared in the chain");
     assert.ok(v2, "the shipping candidate reader is declared in the chain");
@@ -304,12 +304,12 @@ describe("the effective chain keeps the candidate projection aligned with the fe
   });
 
   it("detects a feed column that never reaches the candidate readers", () => {
-    const feed = effectiveReturnsTable("findback_query_posts_client", [
+    const feed = effectiveReturnsTable("norfold_query_posts_client", [
       ...chainSources(),
-      "create or replace function public.findback_query_posts_client() returns table (id text, blocked_author boolean, caption text) language sql as $$ select 'x', false, 'y' $$;",
+      "create or replace function public.norfold_query_posts_client() returns table (id text, blocked_author boolean, caption text) language sql as $$ select 'x', false, 'y' $$;",
     ]);
     assert.notDeepEqual(
-      effectiveReturnsTable("findback_match_candidates_client"),
+      effectiveReturnsTable("norfold_match_candidates_client"),
       feed.filter((column) => column !== "blocked_author boolean"),
       "a feed-only trailing column is drift, not parity",
     );
@@ -337,11 +337,11 @@ const mutations = [
   ["type bypass", "c.type <> t.type", "(c.type <> t.type or true)"],
   ["closed admitted", "c.status = 'OPEN'", "c.status in ('OPEN','CLOSED')"],
   ["swapped text outputs", "type, title, description, category,", "type, description, title, category,"],
-  ["anon execute", "to authenticated;", "to authenticated; grant execute on function public.findback_match_candidates_client(text, integer) to anon;"],
+  ["anon execute", "to authenticated;", "to authenticated; grant execute on function public.norfold_match_candidates_client(text, integer) to anon;"],
   ["hard-coded type", "select t.id, t.type", "select t.id, 'LOST'::text as type"],
   ["wrong total", "count(*) over() as total_count", "count(*) over()+1000 as total_count"],
   ["missing tiebreak", "order by created_at desc, id desc", "order by created_at desc"],
-  ["second overload", "commit;", "create function public.findback_match_candidates_client(text) returns int language sql as $$select 1$$; commit;"],
+  ["second overload", "commit;", "create function public.norfold_match_candidates_client(text) returns int language sql as $$select 1$$; commit;"],
   ["unprojected target id", "select t.id, t.type", "select t.type"],
 ];
 for (const [label, before, after] of mutations) it(`rejects known mutation: ${label}`, () => {

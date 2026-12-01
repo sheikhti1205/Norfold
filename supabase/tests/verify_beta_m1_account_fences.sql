@@ -16,10 +16,10 @@ create temp table m1fence_failures(label text primary key,detail text) on commit
 grant insert,select on m1fence_failures to authenticated;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9865-000000000001',true);
-select set_config('m1fence.confirm',public.findback_propose_match('m1fence-confirm-l','m1fence-confirm-f'),true);
-select set_config('m1fence.handover',public.findback_propose_match('m1fence-handover-l','m1fence-handover-f'),true);
+select set_config('m1fence.confirm',public.norfold_propose_match('m1fence-confirm-l','m1fence-confirm-f'),true);
+select set_config('m1fence.handover',public.norfold_propose_match('m1fence-handover-l','m1fence-handover-f'),true);
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9865-000000000002',true);
-select public.findback_confirm_match(current_setting('m1fence.handover'));
+select public.norfold_confirm_match(current_setting('m1fence.handover'));
 reset role;
 insert into public.account_deletion_fences(user_id) values('00000000-0000-4000-9865-000000000001');
 set local role authenticated;
@@ -28,9 +28,9 @@ declare cmd text; label text;
 begin
   foreach label in array array['proposal','confirm','handover'] loop
     cmd:=case label
-      when 'proposal' then $sql$select public.findback_propose_match('m1fence-proposal-l','m1fence-proposal-f')$sql$
-      when 'confirm' then format('select public.findback_confirm_match(%L)',current_setting('m1fence.confirm'))
-      else format('select public.findback_handover_match(%L)',current_setting('m1fence.handover')) end;
+      when 'proposal' then $sql$select public.norfold_propose_match('m1fence-proposal-l','m1fence-proposal-f')$sql$
+      when 'confirm' then format('select public.norfold_confirm_match(%L)',current_setting('m1fence.confirm'))
+      else format('select public.norfold_handover_match(%L)',current_setting('m1fence.handover')) end;
     begin
       execute cmd;
       insert into m1fence_failures values(label,'accepted new operation involving deleting account');
@@ -49,7 +49,7 @@ do $$ declare lane text; first_id text; second_id text; begin
     first_id:=' m1fence-'||lane||'-l ';
     second_id:=case lane when 'padded-both' then ' m1fence-'||lane||'-f ' else 'm1fence-'||lane||'-f' end;
     begin
-      perform public.findback_propose_match(first_id,second_id);
+      perform public.norfold_propose_match(first_id,second_id);
       insert into m1fence_failures values(lane,'padding bypassed deleting LOST owner');
     exception when others then
       if sqlstate<>'P0002' or sqlerrm<>'Match unavailable' then
@@ -64,7 +64,7 @@ insert into public.account_deletion_fences(user_id) values('00000000-0000-4000-9
 set local role authenticated;
 do $$ begin
   begin
-    perform public.findback_propose_match('m1fence-padded-f-l',' m1fence-padded-f-f ');
+    perform public.norfold_propose_match('m1fence-padded-f-l',' m1fence-padded-f-f ');
     insert into m1fence_failures values('padded-f','padding bypassed deleting FOUND owner');
   exception when others then
     if sqlstate<>'P0002' or sqlerrm<>'Match unavailable' then
@@ -89,7 +89,7 @@ end $$;
 -- Escaping an unrecovered relationship remains possible; a fence must not lock
 -- a surviving participant into a link with an account that is being removed.
 set local role authenticated;
-select public.findback_cancel_match(current_setting('m1fence.handover'));
+select public.norfold_cancel_match(current_setting('m1fence.handover'));
 reset role;
 select 'PASS account deletion fence gates proposal/consent/handover but not safe cancellation' as result;
 rollback;

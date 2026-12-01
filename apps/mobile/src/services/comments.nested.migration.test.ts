@@ -19,8 +19,8 @@ describe("nested comments migration", () => {
 
   it("replaces both comment RPCs so PostgREST resolves one signature", () => {
     const text = sql();
-    expect(text).toMatch(/drop function if exists public\.findback_list_comments_client\(text\)/i);
-    expect(text).toMatch(/drop function if exists public\.findback_add_comment_client\(text, text\)/i);
+    expect(text).toMatch(/drop function if exists public\.norfold_list_comments_client\(text\)/i);
+    expect(text).toMatch(/drop function if exists public\.norfold_add_comment_client\(text, text\)/i);
     expect(text).toMatch(/p_parent_id text default null/i);
   });
 
@@ -50,11 +50,11 @@ describe("nested comments migration", () => {
     expect(current).not.toMatch(/'comment:added'/);
     expect(current).toMatch(/'comment:invalidate','post:'\|\|v_post,true/);
     expect(current).toMatch(/'postId',v_post,'entity','comment','invalidate',true,'op',tg_op/);
-    const start = current.indexOf("create or replace function public.findback_broadcast_comment_change");
+    const start = current.indexOf("create or replace function public.norfold_broadcast_comment_change");
     expect(start).toBeGreaterThan(-1);
     const triggerBody = current.slice(
       start,
-      current.indexOf("revoke all on function public.findback_broadcast_comment_change", start),
+      current.indexOf("revoke all on function public.norfold_broadcast_comment_change", start),
     );
     // A shared room may carry no body, author, child id or reaction counts.
     expect(triggerBody).not.toMatch(/body|user_id|author|reaction/);

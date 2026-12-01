@@ -326,7 +326,7 @@ describe("buildUsernameSuggestion (W0.6 local stopgap)", () => {
       buildUsernameSuggestion("***", "c@example.com"),
       buildUsernameSuggestion(null, "d@example.com"),
     ]) {
-      expect(value).not.toBe("findback_user");
+      expect(value).not.toBe("norfold_user");
       expect(value).toMatch(/^[A-Za-z0-9_]{3,20}$/);
     }
   });

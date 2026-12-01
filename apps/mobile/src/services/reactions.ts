@@ -295,7 +295,7 @@ export async function setCommentReaction(
   kind: ReactionKind | null,
 ): Promise<CommentReactionSummary> {
   assertWritableReactionKind(kind);
-  const { data, error } = await getSupabase().rpc("findback_react_comment_client", {
+  const { data, error } = await getSupabase().rpc("norfold_react_comment_client", {
     p_comment_id: commentId,
     p_type: kind,
   });
