@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { LocationPicker, type LocationValue } from "./LocationPicker";
 
 // The sheet can never be mistaken for a form control: the picker's own form
@@ -666,11 +666,14 @@ describe("LocationPicker place suggestions (explicit submit only)", () => {
     fireEvent.change(field, { target: { value: "Mirpur" } });
     fireEvent.keyDown(field, { key: "Enter" });
 
-    expect(await screen.findByText("Search unavailable")).toBeTruthy();
-    expect(screen.getByText("Tap to retry")).toBeTruthy();
+    // The visible row and the sr-only status announce the same words, so the
+    // row is matched inside the results region, where only a row can live.
+    const list = await screen.findByRole("listbox", { name: "Place suggestions" });
+    expect(within(list).getByText("Search unavailable")).toBeTruthy();
+    expect(within(list).getByText("Tap to retry")).toBeTruthy();
 
     // The failed attempt already spent the floor, so the retry is instant.
-    fireEvent.click(screen.getByText("Search unavailable"));
+    fireEvent.click(within(list).getByText("Search unavailable"));
     await waitFor(() => expect(searchPlaces).toHaveBeenCalledTimes(2));
     expect(searchPlaces).toHaveBeenLastCalledWith("Mirpur", expect.objectContaining({ maxResults: 6 }));
     expect(await screen.findByRole("option")).toBeTruthy();
@@ -690,7 +693,9 @@ describe("LocationPicker place suggestions (explicit submit only)", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
 
     await act(async () => settle([]));
-    expect(await screen.findByText(/No places found/i)).toBeTruthy();
+    // "No places found" is also the sr-only announcement; assert the row.
+    const list = await screen.findByRole("listbox", { name: "Place suggestions" });
+    expect(within(list).getByText(/No places found/i)).toBeTruthy();
     expect(screen.queryByTestId("location-search-progress")).toBeNull();
   });
 });
