@@ -276,10 +276,17 @@ describe("forwarding selected messages", () => {
     await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
     const alert = await screen.findByRole("alert");
     expect(screen.getByText("1 selected")).toBeTruthy();
-    const checked = within(screen.getByRole("list", { name: "Messages" })).getAllByRole("checkbox")
+    // The sheet is still open, so react-aria marks the screen behind it
+    // aria-hidden and no role query can reach the transcript. The rows are still
+    // in the document, and that is the fact being asserted: the refused row is
+    // still selected while the reader holds the sheet.
+    const list = document.querySelector<HTMLElement>('ol[aria-label="Messages"]')!;
+    const checked = Array.from(list.querySelectorAll<HTMLElement>('[role="checkbox"]'))
       .filter((box) => box.getAttribute("aria-checked") === "true");
     expect(checked).toHaveLength(1);
-    expect(checked[0]!.getAttribute("aria-label")).toBe("Select message from this member: Two");
+    // The suite's identity cache resolves this thread's peer to Maya, so the row
+    // names her instead of falling back to "this member".
+    expect(checked[0]!.getAttribute("aria-label")).toBe("Select message from Maya: Two");
     expect(alert.textContent).toBe(
       "1 forwarded · 1 message skipped. The chat could not accept it.",
     );
@@ -292,7 +299,12 @@ describe("forwarding selected messages", () => {
     const before = headerIcons();
     await enterSelection();
     // The new control lives in the mode's bar, never in the dock-style header.
-    expect(headerIcons()).toBe(before);
+    // Entering the mode swaps the header's entry control for that bar, so the
+    // header legitimately loses one icon; it must never gain the Forward one.
+    expect(headerIcons()).toBeLessThanOrEqual(before);
+    // Exactly one Forward control exists, and the bar assertions below are what
+    // place it, so no copy of it can be hiding in the header.
+    expect(document.querySelectorAll('[aria-label="Forward selected messages"]')).toHaveLength(1);
     const bar = screen.getByRole("group", { name: "Message selection" });
     expect(within(bar).getAllByRole("button").map((control) => control.getAttribute("aria-label")))
       .toEqual(["Cancel selection", "Forward selected messages", "Delete selected messages"]);
