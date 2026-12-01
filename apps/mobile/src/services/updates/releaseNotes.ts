@@ -30,6 +30,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.18.0",
+    about:
+      "This release updates one of the tools the project uses while it is built. Nothing you see or do in the app changes.",
+    changes: [
+      "A development-only library that reads file patterns during the build was updated to a release that fixes a limit on how many patterns one call can handle. It is not part of the app that ships.",
+    ],
+    features: [],
+  },
+  {
     versionName: "0.17.0",
     about:
       "This release is about getting in and staying in touch: sign-up and sign-in finish in one step, chat keeps both people in time, and an Android phone gives the whole screen to the page.",
