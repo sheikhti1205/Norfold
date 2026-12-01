@@ -43,6 +43,7 @@ import { Help } from "./screens/Help";
 import { AiConnection } from "./screens/AiConnection";
 import { Notifications } from "./screens/Notifications";
 import { CommunityGuidelines, PrivacyPolicy, Terms } from "./screens/Legal";
+import { DeleteAccountRequest } from "./screens/DeleteAccountRequest";
 import { ReportLinkHandler } from "./components/ReportLinkHandler";
 import { RouteHead } from "./components/RouteHead";
 import { ChatPushLinkHandler } from "./components/ChatPushLinkHandler";
@@ -237,6 +238,7 @@ function AppRouteTree() {
             <Routes location={background ?? location}>
               <Route path="/shared/:id" element={<SharedReport />} />
               <Route path="/privacy" element={<main className="nf-public-document"><PrivacyPolicy publicView /></main>} />
+              <Route path="/delete-account" element={<main className="nf-public-document"><DeleteAccountRequest publicView /></main>} />
               <Route path="/terms" element={<main className="nf-public-document"><Terms publicView /></main>} />
               <Route path="/community-guidelines" element={<main className="nf-public-document"><CommunityGuidelines publicView /></main>} />
              <Route path="/" element={<StartScreen />}>

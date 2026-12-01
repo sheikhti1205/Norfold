@@ -1,14 +1,14 @@
 /**
- * Per-route document head for the four static public pages.
+ * Per-route document head for the static public pages.
  *
  * The served index.html used to carry one static canonical pointing at "/", so
  * every route (the legal pages included) told Google it was a duplicate of the
  * homepage. Search Console reflected exactly that: one indexed URL and one
  * sitemap entry.
  *
- * Only these four pages are indexable by product decision. Reports and profiles
- * are user data: every other path gets an explicit noindex and no canonical
- * rather than a wrong one.
+ * Only these pages are indexable by product decision. Reports and profiles are
+ * user data: every other path gets an explicit noindex and no canonical rather
+ * than a wrong one.
  */
 
 export interface RouteHead {
@@ -56,6 +56,11 @@ export const PUBLIC_PAGES: readonly PublicPage[] = [
     path: "/community-guidelines",
     title: "Community guidelines · Norfold",
     description: "How people are expected to behave when posting reports and contacting each other.",
+  },
+  {
+    path: "/delete-account",
+    title: "Delete your account · Norfold",
+    description: "Request deletion of a Norfold account and the data tied to it, without signing in.",
   },
 ];
 

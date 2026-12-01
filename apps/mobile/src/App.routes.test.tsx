@@ -299,6 +299,16 @@ describe("consumer route map", () => {
     expect(window.location.pathname).toBe(path);
     expect(window.location.search).toBe("?from=footer");
   });
+  it("serves the public account deletion request page without auth", () => {
+    renderAt("/delete-account");
+    expect(screen.getByRole("heading", { level: 1, name: "Delete your account" })).toBeTruthy();
+    // The form exists before any session: the email field and its submit button
+    // are the proof this is a usable route, not a sign-in redirect.
+    expect(screen.getByLabelText("Email address on the account")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send deletion request" })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
+    expect(router?.state.location.pathname).toBe("/delete-account");
+  });
   it.each([false, true])("opens the public root with approved onboarding (native=%s)", platform => {
     native.platform = platform;
     renderAt("/");

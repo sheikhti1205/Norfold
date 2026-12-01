@@ -91,6 +91,10 @@ on:
         description: "Deploy the appeal expiry and report-evidence maintenance worker (M3 migrations required)"
         type: boolean
         default: false
+      deploy_account_deletion_request:
+        description: "Deploy the public account-deletion-request Edge Function (after 20261201191000)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -349,3 +353,22 @@ jobs:
           supabase link --project-ref "$PROJECT_REF"
           # Internal secret-auth worker; only after accepted M3 migration rollout.
           supabase functions deploy trust-maintenance --no-verify-jwt --yes
+      - name: Deploy account-deletion-request
+        if: inputs.deploy_account_deletion_request
+        run: |
+          set -euo pipefail
+          supabase link --project-ref "$PROJECT_REF"
+          # Public intake for a person who can no longer sign in: that page has
+          # no session, so the gateway must not demand a JWT. The function only
+          # files a request through a service-role RPC; deletion still runs only
+          # through the authenticated delete-account function. Deploy after
+          # 20261201191000 (request table + RPC) is live.
+          supabase functions deploy account-deletion-request --no-verify-jwt --yes
+          # Live proof the gateway is open and the handler is reached: an
+          # anonymous malformed POST must be answered by the handler (422), not
+          # stopped by the gateway JWT check (401).
+          STATUS=$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+            "https://${PROJECT_REF}.supabase.co/functions/v1/account-deletion-request" \
+            -H 'content-type: application/json' \
+            --data '{}')
+          [ "$STATUS" = '422' ] || { echo "Public intake returned HTTP $STATUS, expected 422"; exit 1; }

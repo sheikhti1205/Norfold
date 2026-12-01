@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { SettingsGroup, SettingsPage } from "../components/settings";
 
 /**
@@ -194,6 +195,11 @@ export function PrivacyPolicy({ publicView = false }: { publicView?: boolean }) 
           reports and their photos, comments and reactions. You can also delete your own comments;
           the person who published a report can delete comments on it. Deletion cannot erase
           copies already kept by another person.
+        </Paragraph>
+        <Paragraph>
+          If you cannot sign in, you can{" "}
+          <Link to="/delete-account" className="underline">request deletion without signing in</Link>.
+          We review it and normally action it within 30 days.
         </Paragraph>
         <Paragraph>
           Limited safety records are retained after account deletion: reported-content evidence

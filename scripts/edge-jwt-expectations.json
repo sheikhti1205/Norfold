@@ -9,6 +9,27 @@
     "live": "read-only observation of the deployed function's verify_jwt via the Supabase management API"
   },
   "functions": {
+    "account-deletion-request": {
+      "verifyJwt": false,
+      "status": "DERIVED",
+      "evidence": [
+        {
+          "class": "source-auth",
+          "source": "supabase/functions/account-deletion-request/index.ts",
+          "detail": "\"No user JWT is required or read. The handler ignores `Authorization`; deploy with `--no-verify-jwt` so the gateway does not demand a session.\" The handler validates only the request shape and writes through a service-role RPC; it never reads a session or an account row."
+        },
+        {
+          "class": "caller",
+          "source": "apps/mobile/src/services/accountDeletionRequest.ts",
+          "detail": "getSupabase().functions.invoke(\"account-deletion-request\", ...) from the unauthenticated /delete-account page; no bearer token is attached by this module."
+        },
+        {
+          "class": "deploy",
+          "source": ".github/workflows/backend-deploy.yml",
+          "detail": "supabase functions deploy account-deletion-request --no-verify-jwt --yes, followed by an anonymous POST {} that must reach the handler and return 422 rather than the gateway's 401."
+        }
+      ]
+    },
     "chat-media": {
       "verifyJwt": false,
       "status": "DERIVED",

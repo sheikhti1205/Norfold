@@ -98,6 +98,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..");
 
 export const EDGE_FUNCTIONS = [
+  "account-deletion-request",
   "chat-media",
   "chat-reply",
   "chat-wake",

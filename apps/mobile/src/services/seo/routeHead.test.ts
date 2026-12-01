@@ -11,8 +11,8 @@ describe("resolveRouteHead", () => {
     expect(head.canonical).toBe("https://example.test/");
   });
 
-  it("keeps each legal page indexable under its own canonical", () => {
-    for (const path of ["/privacy", "/terms", "/community-guidelines"]) {
+  it("keeps each legal and deletion page indexable under its own canonical", () => {
+    for (const path of ["/privacy", "/terms", "/community-guidelines", "/delete-account"]) {
       const head = resolveRouteHead(path, ORIGIN);
       expect(head.robots).toBe("index,follow");
       expect(head.canonical).toBe(`${ORIGIN}${path}`);

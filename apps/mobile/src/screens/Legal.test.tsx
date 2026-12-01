@@ -132,6 +132,12 @@ describe("legal documents", () => {
     expect(screen.getByText(/delete your own comments/i)).toBeTruthy();
   });
 
+  it("links a reader who cannot sign in to the public deletion request page", () => {
+    renderScreen(<PrivacyPolicy />);
+    const link = screen.getByRole("link", { name: "request deletion without signing in" });
+    expect(link.getAttribute("href")).toBe("/delete-account");
+  });
+
   it("keeps the community rules about behaviour, not about enforcement", () => {
     renderScreen(<CommunityGuidelines />);
     expect(screen.getByRole("heading", { level: 1, name: "Community guidelines" })).toBeTruthy();

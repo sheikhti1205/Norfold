@@ -33,6 +33,7 @@ import {
 } from "./check-edge-parity.mjs";
 
 const FIXTURE_SOURCE = {
+  "account-deletion-request": "account-deletion-request source v1",
   "chat-media": "chat-media source v1",
   "chat-reply": "chat-reply source v1",
   "chat-wake": "chat-wake source v1",
@@ -89,6 +90,7 @@ const fileManifestFor = (name, paths, overrides = {}) => ({
 describe("check-edge-parity fixtures", () => {
   it("covers every deployed edge function", () => {
     assert.deepEqual([...EDGE_FUNCTIONS].sort(), [
+      "account-deletion-request",
       "chat-media",
       "chat-reply",
       "chat-wake",
