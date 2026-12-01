@@ -540,11 +540,21 @@ begin
        and n.nspname !~ '^pg_'
        and strpos(p.proname, 'findback') > 0
     union all
+    -- pg_get_functiondef decompiles functions only; on an aggregate it raises
+    -- `"array_agg" is an aggregate function`. This arm's namespace test is a
+    -- join qual, so on a fresh chain (no norfold_reset namespace) the plan
+    -- cannot drive from that namespace and evaluates the predicate across the
+    -- whole pg_proc scan, reaching pg_catalog aggregates. The kind test is
+    -- therefore inside a CASE, so no plan choice can reach the decompiler with
+    -- a non-function. Same shape as Part A's assertion.
     select 'norfold_reset function body', n.nspname || '.' || p.proname
       from pg_proc p
       join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'norfold_reset'
-       and pg_get_functiondef(p.oid) ~ 'findback[-_]'
+       and case when p.prokind = 'f'
+                then pg_get_functiondef(p.oid) ~ 'findback[-_]'
+                else false
+            end
   )
   select string_agg(kind || ': ' || object_name, E'\n' order by kind, object_name)
     into v_findings
