@@ -48,10 +48,11 @@
 --   * 1 view `findback_visible_posts` -> `norfold_visible_posts`, with the
 --     relation's row type and array type (see section 3).
 --   * 17 public triggers and 2 triggers on storage.objects, re-created.
---   * Every policy whose *name* carries the brand (14 on storage.objects, 1 on
---     realtime.messages). Expressions are copied from the catalogue; a bucket
---     literal inside one is left exactly as it is, because the bucket still has
---     that id until the later migration.
+--   * Every policy whose name or expression carries the brand: 26 on production,
+--     of which 16 also carry it in the name (15 on storage.objects, 1 on
+--     realtime.messages) and 10 only in the expression. Expressions are copied
+--     from the catalogue; a bucket literal inside one is left exactly as it is,
+--     because the bucket still has that id until the later migration.
 --   * 2 pg_cron rows: `findback-prune-report-views` (jobid 1, `23 3 * * *`,
 --     `select public.findback_prune_report_views(90)`) and
 --     `findback_push_dispatch` (jobid 4, `* * * * *`,
@@ -86,13 +87,13 @@
 -- then parent, and restores immediate before asserting: no cascade is assumed and
 -- no constraint DDL is issued.
 --
--- THE END OF THE TRANSACTION. The file opens its transaction and never ends it:
--- there is no explicit commit or rollback statement, and the applying command owns
--- that boundary. `supabase db push` applies a migration file as one unit; the CI
--- replay strips the wrapper and runs these statements inside its own transaction,
--- which it rolls back. Never apply this file with a runner that ends the session
--- with the transaction still open — that would discard the rename without an
--- error.
+-- THE TRANSACTION. The file opens and closes its own transaction: `begin;` near
+-- the top, `commit;` as the last statement. The explicit pair matters, because a
+-- runner that ends the session with a transaction still open rolls it back and
+-- can still report success: the rename would silently not happen. `supabase db
+-- push` applies a migration file as one unit, and the CI replay strips the
+-- wrapper and runs these statements inside its own transaction; both tolerate
+-- the explicit pair. Never rely on an implicit end.
 --
 -- THE CI PRIVILEGE REPLAY. `scripts/migration-privilege-replay.mjs` runs the
 -- newest files under `SET LOCAL ROLE` to a fresh NOSUPERUSER role, handing over
@@ -686,13 +687,22 @@ begin
 end $mig$;
 
 -- ============================================================================
--- A7. Re-create the brand-NAMED policies under their new names.
+-- A7. Re-create the brand-bearing policies: keyed on the name or the expression.
 --
 --     Why re-creation and not a rename: `ALTER POLICY ... RENAME` was measured
 --     on storage.objects and refused with `42501 must be owner of table
 --     objects`, while `drop policy` and `create policy` were both measured as
 --     allowed. A policy has no ACL or owner of its own, so nothing grantable is
 --     lost; the table's grants and RLS flag are untouched.
+--
+--     The selector reads the NAME and BOTH expression clauses. On production
+--     (measured 2026-12-01) 26 policies carry `findback` in `qual` or
+--     `with_check`: 16 also carry it in `policyname` (the 15 storage policies
+--     and the realtime one) and 10 carry it only in the expression. A selector
+--     keyed on the name silently skipped those ten, and the closing assertion
+--     caught them after the fact; this reader now selects on either. `newname`
+--     is `replace()` on the name, so a brand-free name is re-created under
+--     exactly its original name (a same-name drop/recreate is intended).
 --
 --     The expressions are copied from pg_policies, which deparses function
 --     references by OID (so they already read `norfold_*` when the policy names
@@ -706,7 +716,8 @@ end $mig$;
 --     and every other role is quoted.
 -- ============================================================================
 -- pg_policies is a VIEW: its column is policyname, aliased to polname so the
--- loop below (r.polname, order by polname) is unchanged.
+-- loop below (r.polname, order by polname) is unchanged. `qual` and `with_check`
+-- are the deparsed expression clauses.
 create temporary table norfold_rename_policies on commit drop as
 select p.schemaname,
        p.tablename,
@@ -719,7 +730,9 @@ select p.schemaname,
        public.norfold_brand_rename_ident(p.with_check) as new_check
   from pg_policies p
  where p.schemaname in ('public', 'storage', 'realtime')
-   and strpos(p.policyname, 'findback') > 0;
+   and (strpos(p.policyname, 'findback') > 0
+        or strpos(coalesce(p.qual, ''), 'findback') > 0
+        or strpos(coalesce(p.with_check, ''), 'findback') > 0);
 
 do $mig$
 declare
@@ -756,7 +769,7 @@ begin
                    v_clauses);
     v_n := v_n + 1;
   end loop;
-  raise notice 'part A: % policy(ies) re-created under the norfold name', v_n;
+  raise notice 'part A: % policy(ies) re-created (name and/or expression rewritten)', v_n;
 end $mig$;
 
 -- ============================================================================
@@ -989,8 +1002,9 @@ end $mig$;
 
 
 -- PostgREST caches the schema (function names and the view included) until it is
--- told to reload. Queued inside the transaction, so it is delivered when the
--- applying command commits.
+-- told to reload. Queued inside the transaction, so it is delivered on commit.
 notify pgrst, 'reload schema';
 
--- The transaction ends with the applying command, not here.
+-- The transaction is explicit at both ends. A runner that closes the session
+-- while it is still open would roll the rename back and still report success.
+commit;
