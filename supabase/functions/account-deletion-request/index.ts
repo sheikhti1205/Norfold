@@ -36,6 +36,7 @@
  *   deno test supabase/functions/account-deletion-request/
  */
 import { createAdminClient } from "npm:@supabase/server@1.6.0/core";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.116.0";
 import { corsJson, preflight } from "../_shared/cors.js";
 
 /** The public page and this endpoint share these limits. */
@@ -155,11 +156,17 @@ export async function handleDeletionRequest(
   return corsJson({ ok: true }, 202);
 }
 
-function adminStore(): DeletionRequestStore {
-  const admin = createAdminClient();
+/**
+ * The admin client is typed at the SDK boundary, before any call: the generated
+ * schema in `@supabase/server` does not know this repo's RPCs (there is no
+ * `database.types.ts`), so the untyped `SupabaseClient` is what gives `rpc`
+ * its `(fn: string, args?: any)` shape. Same widening as
+ * `delete-account/index.ts`; the RPC name and payload stay literal here.
+ */
+function adminStore(client: SupabaseClient = createAdminClient()): DeletionRequestStore {
   return {
     file: (email, reason) =>
-      admin.rpc("norfold_file_account_deletion_request", {
+      client.rpc("norfold_file_account_deletion_request", {
         p_email: email,
         p_reason: reason,
       }),
