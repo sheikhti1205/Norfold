@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({
   native: false,
   platform: "web" as string,
+  capacitor: {} as {
+    isNativePlatform?: () => boolean;
+    getPlatform?: () => string;
+  },
   bridge: {
     isImmersive: vi.fn(),
     setImmersive: vi.fn(),
@@ -13,10 +17,7 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock("@capacitor/core", () => ({
-  Capacitor: {
-    isNativePlatform: () => m.native,
-    getPlatform: () => m.platform,
-  },
+  Capacitor: m.capacitor,
   registerPlugin: (name: string) => m.registerPlugin(name),
 }));
 
@@ -31,6 +32,8 @@ import {
 beforeEach(() => {
   m.native = false;
   m.platform = "web";
+  m.capacitor.isNativePlatform = () => m.native;
+  m.capacitor.getPlatform = () => m.platform;
   m.registerPlugin.mockReset();
   m.registerPlugin.mockReturnValue(m.bridge);
   m.bridge.isImmersive.mockReset();
@@ -92,5 +95,16 @@ describe("system bars bridge", () => {
 
     m.bridge.setBarAppearance.mockRejectedValue(new Error("missing"));
     await expect(syncAppearance(false)).resolves.toBeNull();
+  });
+
+  it("resolves off the native path when the Capacitor probe is missing", async () => {
+    m.native = true;
+    m.platform = "android";
+    delete m.capacitor.isNativePlatform;
+    delete m.capacitor.getPlatform;
+    await expect(syncAppearance(true)).resolves.toBeNull();
+    expect(isImmersiveSupported()).toBe(false);
+    expect(m.registerPlugin).not.toHaveBeenCalled();
+    expect(m.bridge.setBarAppearance).not.toHaveBeenCalled();
   });
 });

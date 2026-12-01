@@ -18,8 +18,9 @@ interface NativeSystemBars {
 let bridge: NativeSystemBars | null = null;
 
 function nativeBridge(): NativeSystemBars | null {
-  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== "android") return null;
+  // The probe itself throws when the bridge is absent or partially mocked.
   try {
+    if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== "android") return null;
     return (bridge ??= registerPlugin<NativeSystemBars>("NorfoldSystemBars"));
   } catch {
     return null;
