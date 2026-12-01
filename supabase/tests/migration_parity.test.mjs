@@ -1154,11 +1154,45 @@ function* deviceAdmissionEvents(statement) {
   }
 }
 
+/** A short label for an unmodelled `do` block: its first `--` comment line if the
+ * text still carries one, otherwise its opening 60 characters.
+ */
+function dynamicBlockLabel(statement) {
+  const comment = statement.split("\n").find(line => line.trim().startsWith("--"));
+  const text = comment ? comment.trim().replace(/^--\s*/, "") : statement.trim().slice(0, 60);
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > 100 ? `${flat.slice(0, 100)}…` : flat;
+}
+
+/** Every unmodelled block in ONE failure: which file, which loop, exact hash.
+ * The bare 64-character hashes repeat on their own lines so they can be pasted
+ * into NON_FUNCTION_DYNAMIC_DDL without being re-hashed or retyped.
+ */
+function unmodelledDynamicMessage(unmodelled) {
+  const lines = [
+    "Unmodelled dynamic function ACL; verify and extend the static model before proceeding.",
+    `${unmodelled.length} do+execute ${unmodelled.length === 1 ? "block is" : "blocks are"} not recognised:`,
+  ];
+  for (const { file, hash, label } of unmodelled) lines.push(`- ${file} "${label}" ${hash}`);
+  lines.push("Bare hashes for NON_FUNCTION_DYNAMIC_DDL (one per line):");
+  for (const { hash } of unmodelled) lines.push(hash);
+  return lines.join("\n");
+}
+
 /** Top-level DDL in actual statement order; bodies/data cannot declare objects.
  * splitSql removes inline signature comments while preserving quoted bodies.
  * Dynamic DDL is outside this static model; disposable PostgreSQL is final truth.
+ *
+ * Unknown dynamic blocks are collected across the WHOLE chain and reported in a
+ * single throw, because CI is the only place this file runs: failing on the
+ * first one would cost a round trip per block. The events are also built
+ * eagerly, so the throw does not depend on a consumer draining the generator —
+ * a caller that takes one event still sees every unmodelled-hash error.
  */
 function* functionEvents(migrations) {
+  const events = [];
+  const unmodelled = [];
+  let missingReviewedR4 = false;
   for (const { file, sql } of migrations) {
     const reviewedR4 = new Set();
     for (const statement of splitSql(sql)) {
@@ -1169,8 +1203,8 @@ function* functionEvents(migrations) {
         const args = parenBodyAt(statement, statement.indexOf("("));
         const key = signatureKey(name, args, kind === "create" ? "declaration" : "reference");
         const rename = kind === "alter" && statement.match(/\brename\s+to\s+"?([a-z0-9_]+)"?\s*$/i);
-        yield { kind: rename ? "rename" : kind, key, name, statement,
-          ...(rename ? { nextName: rename[1].toLowerCase(), nextKey: signatureKey(rename[1].toLowerCase(), args, "reference") } : {}) };
+        events.push({ kind: rename ? "rename" : kind, key, name, statement,
+          ...(rename ? { nextName: rename[1].toLowerCase(), nextKey: signatureKey(rename[1].toLowerCase(), args, "reference") } : {}) });
       }
       if (/^do\b/i.test(statement) && /\bexecute\b/i.test(statement)) {
         // Only reviewed immutable catalog/admission loops are modelled, not arbitrary
@@ -1178,18 +1212,21 @@ function* functionEvents(migrations) {
         // data, comments and format spelling cannot collide or skip the gate.
         const hash = createHash("sha256").update(statement).digest("hex");
         if (hash === DEVICE_ADMISSION_LOOP_HASH) {
-          yield* deviceAdmissionEvents(statement);
+          events.push(...deviceAdmissionEvents(statement));
           continue;
         }
         if (NON_FUNCTION_DYNAMIC_DDL.has(hash)) continue;
         const revoke = R4_DYNAMIC_ACL[hash] === "revoke";
         const grant = R4_DYNAMIC_ACL[hash] === "grant";
-        if (!revoke && !grant) throw new Error("Unmodelled dynamic function ACL; verify and extend the static model before proceeding");
+        if (!revoke && !grant) {
+          unmodelled.push({ file, hash, label: dynamicBlockLabel(statement) });
+          continue;
+        }
         reviewedR4.add(R4_DYNAMIC_ACL[hash]);
         const code = flattenSql(statement);
-        yield { kind: "catalog-acl", op: revoke ? "revoke" : "grant", contains: revoke ? "chat" : null,
+        events.push({ kind: "catalog-acl", op: revoke ? "revoke" : "grant", contains: revoke ? "chat" : null,
           names: [...code.match(/p\.proname in \(([^)]*)\)/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]),
-          roles: revoke ? ["public", "anon", "authenticated"] : ["service_role"] };
+          roles: revoke ? ["public", "anon", "authenticated"] : ["service_role"] });
       }
       if (!/^(?:grant|revoke)\s/i.test(statement)) continue;
       const acl = flattenSql(stripSqlNoise(statement)).match(/^(grant|revoke) ([a-z, ]*?) on function\s+(.+?) (?:to|from) ([a-z_, ]+)$/i);
@@ -1197,14 +1234,21 @@ function* functionEvents(migrations) {
       for (const target of topLevelParts(acl[3])) {
         const m = target.match(new RegExp(`^${PUBLIC_FN}\\s*(?:\\(([^)]*)\\))?$`, "i"));
         if (!m) throw new Error(`Unmodelled function ACL target: ${target}`);
-        yield { kind: acl[1], name: m[1].toLowerCase(), argList: m[2] ?? null,
-          roles: acl[4].split(",").map(r => r.trim()) };
+        events.push({ kind: acl[1], name: m[1].toLowerCase(), argList: m[2] ?? null,
+          roles: acl[4].split(",").map(r => r.trim()) });
       }
     }
     if (file === "20261029020000_chat_r4_consolidation.sql" && reviewedR4.size !== 2) {
-      throw new Error("Missing reviewed R4 dynamic function ACL; both immutable loops must be recognized");
+      missingReviewedR4 = true;
     }
   }
+  // Unmodelled blocks outrank the missing-R4 signal, as they did when the throw
+  // was immediate: a mutated reviewed loop is first an unknown hash.
+  if (unmodelled.length) throw new Error(unmodelledDynamicMessage(unmodelled));
+  if (missingReviewedR4) {
+    throw new Error("Missing reviewed R4 dynamic function ACL; both immutable loops must be recognized");
+  }
+  yield* events;
 }
 
 /** The DDL body of a function, in the two spellings this chain can use. */
@@ -2012,6 +2056,30 @@ describe("reader-driven grant coverage (the whole client-read surface)", () => {
       assert.notEqual(mutant, block);
       assert.throws(() => readExecuteModel([{ file, sql: `${mutant};` }]), /Unmodelled dynamic function ACL/);
     }
+  });
+
+  it("lists every unmodelled dynamic block in one failure, with paste-ready hashes", () => {
+    const blocks = [
+      `do $$ begin execute 'grant execute on function public.first() to authenticated'; end $$`,
+      `do $$ begin execute 'revoke all on function public.second() from public'; end $$`,
+    ];
+    const chain = [{ file: "two-unknown.sql", sql: blocks.join(";\n") }];
+    const hashes = splitSql(chain[0].sql).map(s => createHash("sha256").update(s).digest("hex"));
+    assert.equal(hashes.length, 2);
+    let message = "";
+    assert.throws(() => readFunctionModel(chain), (error) => {
+      message = error.message;
+      return /Unmodelled dynamic function ACL/.test(message);
+    });
+    for (const hash of hashes) {
+      assert.ok(message.includes(hash), `every unknown hash is reported: ${message}`);
+      assert.ok(message.split("\n").includes(hash), `hash sits alone on its own line: ${message}`);
+    }
+    assert.ok(message.includes("two-unknown.sql"), message);
+    assert.ok(message.includes("public.first(") && message.includes("public.second("), message);
+    // The build is eager: one event is enough to surface every unknown block.
+    const partial = functionEvents(chain);
+    assert.throws(() => partial.next(), /Unmodelled dynamic function ACL/);
   });
 
   it("M4 resolves a unique bare-name revoke without narrowing ambiguous siblings", () => {
