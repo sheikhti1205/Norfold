@@ -1,5 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, MapPin, Pencil, TriangleAlert, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Link2,
+  LocateFixed,
+  MapPin,
+  Pencil,
+  Search,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { MapPickerSheet } from "./MapPickerSheet";
 import {
   parseLocationInput,
@@ -7,9 +17,21 @@ import {
   roundToApproximate,
 } from "../utils/location";
 import {
+  accuracyReviewMessage,
   createProductionLocationAdapter,
+  FIX_MICROCOPY,
+  needsAccuracyReview,
+  requestFixWithGeneration,
   type LocationAdapter,
 } from "../services/locationAdapter";
+import {
+  attributionForSource,
+  PlacesSearchSession,
+  PLACES_SEARCH_MAX_RESULTS,
+  PLACES_SEARCH_MIN_CHARS,
+  type PlaceResult,
+} from "../services/location/placesSearch";
+import "./LocationPicker.css";
 
 export interface LocationValue {
   label: string;
@@ -38,11 +60,55 @@ interface LocationPickerProps {
 
 const MANUAL_ENTRY_ID = "location-manual-entry";
 
+/** Idle: nothing submitted yet. Results/empty/error only after a settle. */
+type SearchPhase = "idle" | "loading" | "results" | "empty" | "error";
+
+/**
+ * The UI locale the request should be answered in. A browser refuses a
+ * custom User-Agent but honours `Accept-Language`, which is also the only
+ * locale signal the app actually holds.
+ */
+function uiLanguage(): string {
+  try {
+    const declared = document.documentElement.lang.trim();
+    if (declared) return declared;
+    return navigator.language.trim() || "en";
+  } catch {
+    return "en";
+  }
+}
+
+/**
+ * `accept-language` on the one explicit search request. Kept at the transport
+ * seam so the service and its endpoint stay the only search owner.
+ */
+const localeFetcher: typeof fetch = (input, init) => {
+  const headers = new Headers(init?.headers);
+  if (!headers.has("Accept-Language")) {
+    headers.set("Accept-Language", uiLanguage());
+  }
+  return fetch(input, { ...init, headers });
+};
+
+/** Nominatim returns one comma-joined string; the row shows two lines. */
+function splitPlaceName(displayName: string): { title: string; subtitle: string } {
+  const [first, ...rest] = displayName.split(",");
+  return {
+    title: (first ?? "").trim() || displayName,
+    subtitle: rest.join(",").trim(),
+  };
+}
+
 /**
  * One-time approximate location: a primary "Choose on map" row that opens the
  * map picker sheet for search, GPS preview and map selection. The optional
  * place/coordinate/Maps-link field stays available behind a disclosure. No
  * tracking.
+ *
+ * The field offers place suggestions, but never as keystroke autocomplete:
+ * Nominatim's usage policy forbids a client-side auto-complete service, so a
+ * request happens only on an explicit submit (Enter or the search control),
+ * at most once per second, with settled rows cached for the session.
  */
 export function LocationPicker({ value, onChange, maxLength, locationAdapter, disabled = false, visibility = "public" }: LocationPickerProps) {
   const disabledRef = useRef(disabled);
@@ -63,19 +129,58 @@ export function LocationPicker({ value, onChange, maxLength, locationAdapter, di
   // The last value this picker emitted, so an external reset (discard draft)
   // can be told apart from the echo of our own onChange.
   const emittedRef = useRef(value);
+  // One session per field: its cache, its ≤1 req/s floor, its in-flight abort.
+  const [searchSession] = useState(
+    () => new PlacesSearchSession({ fetcher: localeFetcher, maxResults: PLACES_SEARCH_MAX_RESULTS }),
+  );
+  const [searchPhase, setSearchPhase] = useState<SearchPhase>("idle");
+  const [searchResults, setSearchResults] = useState<PlaceResult[]>([]);
+  const [searchedQuery, setSearchedQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [listOpen, setListOpen] = useState(false);
+  // Polite status text, set only after a response settles — never per keystroke.
+  const [searchStatus, setSearchStatus] = useState("");
+  // One-shot GPS: true only between an explicit tap and its settled outcome.
+  const [locating, setLocating] = useState(false);
+  // A coarse fix is shown, but never allowed to pass as a precise one.
+  const [fixNotice, setFixNotice] = useState<string | null>(null);
+  const searchSeq = useRef(0);
+  // A bump discards the fix of a superseded tap, unmount or disable.
+  const fixGeneration = useRef(0);
+  const retryTimer = useRef<number | null>(null);
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const fieldId = useId();
+  const listId = useId();
+
+  // Rows stay on screen while a same-query retry runs (the list dims instead
+  // of being replaced by a spinner); a new query clears them first.
+  const options = searchPhase === "empty" || searchPhase === "error" ? [] : searchResults;
+  const listVisible = listOpen && (options.length > 0 || searchPhase === "empty" || searchPhase === "error");
+  const activeOptionId = activeIndex >= 0 && options[activeIndex] ? `${listId}-${activeIndex}` : undefined;
+  const searchEnabled = !disabled && isSearchable(sourceText);
+  const showActions = listVisible === false && sourceText.trim() === "";
 
   useEffect(() => {
     if (!disabled) return;
     resolveSeq.current += 1;
     setResolving(false);
     setMapOpen(false);
-  }, [disabled]);
+    searchSeq.current += 1;
+    searchSession.cancel();
+    fixGeneration.current += 1;
+    setLocating(false);
+    setFixNotice(null);
+    setSearchPhase("idle");
+    setListOpen(false);
+    setActiveIndex(-1);
+  }, [disabled, searchSession]);
 
   useEffect(() => {
     if (value === emittedRef.current) return;
     emittedRef.current = value;
     setSourceText(value.label);
     setParseError(null);
+    setFixNotice(null);
     // A docked or restored draft with a place label but no pin keeps its text
     // in view rather than losing it behind the collapsed manual entry.
     if (value.label.trim() && value.latitude == null && value.longitude == null) {
@@ -83,7 +188,13 @@ export function LocationPicker({ value, onChange, maxLength, locationAdapter, di
     }
   }, [value]);
 
-  useEffect(() => () => { resolveSeq.current += 1; }, []);
+  useEffect(() => () => {
+    resolveSeq.current += 1;
+    searchSeq.current += 1;
+    fixGeneration.current += 1;
+    searchSession.cancel();
+    if (retryTimer.current != null) window.clearTimeout(retryTimer.current);
+  }, [searchSession]);
 
   function emit(next: LocationValue) {
     if (disabledRef.current) return;
@@ -113,10 +224,40 @@ export function LocationPicker({ value, onChange, maxLength, locationAdapter, di
       ...(visibility === "conversation" && accuracy !== undefined ? { accuracy } : {}) });
   }
 
+  /** Only plain place text is searchable: coordinates, geo URIs and Maps links
+   * keep their existing parse/commit path and never spend a request. */
+  function isSearchable(input: string): boolean {
+    if (input.trim().length < PLACES_SEARCH_MIN_CHARS) return false;
+    const parsed = parseLocationInput(input);
+    return !parsed.fromUrl && !parsed.needsResolve && parsed.latitude == null && parsed.error == null;
+  }
+
+  function clearRetry() {
+    if (retryTimer.current == null) return;
+    window.clearTimeout(retryTimer.current);
+    retryTimer.current = null;
+  }
+
+  function closeList() {
+    clearRetry();
+    setListOpen(false);
+    setActiveIndex(-1);
+    setSearchStatus("");
+  }
+
   function handleInput(raw: string) {
     if (disabledRef.current) return;
     resolveSeq.current += 1;
     setResolving(false);
+    // Typing is local: it aborts an in-flight submit but never issues one.
+    searchSeq.current += 1;
+    searchSession.cancel();
+    // A pending fix must never overwrite text the user is now typing.
+    fixGeneration.current += 1;
+    setLocating(false);
+    setFixNotice(null);
+    setSearchPhase("idle");
+    closeList();
     setSourceText(raw);
     const parsed = parseLocationInput(raw);
     setParseError(parsed.error);
@@ -153,6 +294,113 @@ export function LocationPicker({ value, onChange, maxLength, locationAdapter, di
     });
   }
 
+  /** One explicit submit: same path for Enter, the search control and retry. */
+  async function submitSearch() {
+    if (disabledRef.current || !isSearchable(sourceText)) return;
+    const query = sourceText.trim();
+    const request = searchSession.search(query);
+    // A too-short query, a cached hit or the client floor refuses here; the
+    // submit then leaves whatever is on screen untouched.
+    if (!request) return;
+    if (query !== searchedQuery) setSearchResults([]);
+    setSearchedQuery(query);
+    setSearchPhase("loading");
+    const seq = ++searchSeq.current;
+    try {
+      const places = await request;
+      if (seq !== searchSeq.current || disabledRef.current) return;
+      setSearchResults(places);
+      setSearchPhase(places.length === 0 ? "empty" : "results");
+      setActiveIndex(-1);
+      setListOpen(true);
+      setSearchStatus(places.length === 0
+        ? "No places found"
+        : `${places.length} ${places.length === 1 ? "result" : "results"}`);
+    } catch (error) {
+      if (seq !== searchSeq.current || disabledRef.current) return;
+      // An aborted request is our own cancel, not a failure to report.
+      if ((error as { name?: string } | null)?.name === "AbortError") return;
+      setSearchPhase("error");
+      setActiveIndex(-1);
+      setListOpen(true);
+      setSearchStatus("Search unavailable");
+    }
+  }
+
+  /**
+   * The error row's retry (and Enter while it is showing). A tap inside the
+   * client floor waits the remainder out instead of doing nothing, so the one
+   * request still respects ≤1 req/s.
+   */
+  function retrySearch() {
+    if (disabledRef.current) return;
+    const wait = searchSession.retryAfterMs();
+    if (wait > 0) {
+      clearRetry();
+      retryTimer.current = window.setTimeout(() => {
+        retryTimer.current = null;
+        void submitSearch();
+      }, wait);
+      return;
+    }
+    void submitSearch();
+  }
+
+  /** Same commit path as a confirmed map pin: label + centre through setCoords. */
+  function acceptPlace(place: PlaceResult) {
+    if (disabledRef.current) return;
+    setSourceText(place.displayName);
+    setParseError(null);
+    setFixNotice(null);
+    closeList();
+    setSearchPhase("idle");
+    setCoords(place.displayName, place.latitude, place.longitude, "APPROXIMATE");
+    fieldRef.current?.focus();
+  }
+
+  function handleFieldKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Escape") {
+      // First Escape closes the suggestions, the second clears the field.
+      if (listOpen) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeList();
+        return;
+      }
+      if (sourceText !== "" || value.latitude != null) {
+        event.preventDefault();
+        event.stopPropagation();
+        clearLocation();
+      }
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!listOpen || options.length === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setActiveIndex((current) => {
+        if (current < 0) return step > 0 ? 0 : options.length - 1;
+        return (current + step + options.length) % options.length;
+      });
+      return;
+    }
+    if (event.key === "Enter") {
+      if (listOpen && activeIndex >= 0 && options[activeIndex]) {
+        event.preventDefault();
+        event.stopPropagation();
+        acceptPlace(options[activeIndex]);
+        return;
+      }
+      if (isSearchable(sourceText)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (searchPhase === "error") retrySearch();
+        else void submitSearch();
+      }
+    }
+  }
+
   function handleMapConfirm(next: LocationValue) {
     if (disabledRef.current) return;
     // The sheet already commits through the same approximate-by-default path;
@@ -160,6 +408,7 @@ export function LocationPicker({ value, onChange, maxLength, locationAdapter, di
     // confirmed label in the text field.
     setSourceText(next.label);
     setParseError(null);
+    setFixNotice(null);
     setCoords(
       next.label,
       next.preciseLatitude ?? next.latitude,
@@ -169,10 +418,60 @@ export function LocationPicker({ value, onChange, maxLength, locationAdapter, di
     );
   }
 
+  /**
+   * "Use my location": the one explicit tap runs the shared one-shot fix
+   * (coarse, bounded, permission-aware) and drops the pin straight from the
+   * returned coordinates — the same approximate commit path as a confirmed map
+   * pin, so the reader never has to tap twice.
+   */
+  function useMyLocation() {
+    if (disabledRef.current) return;
+    const generation = ++fixGeneration.current;
+    setLocating(true);
+    setParseError(null);
+    setFixNotice(null);
+    void requestFixWithGeneration(adapter, {
+      generation: () => fixGeneration.current,
+    }).then((outcome) => {
+      if (generation !== fixGeneration.current || disabledRef.current) return;
+      setLocating(false);
+      if (outcome.kind === "fix") {
+        if (!Number.isFinite(outcome.lat) || !Number.isFinite(outcome.lng)) {
+          setParseError(FIX_MICROCOPY.unavailable);
+          return;
+        }
+        // The label is the published pair, exactly what the readout shows.
+        const label = `${outcome.lat.toFixed(3)}, ${outcome.lng.toFixed(3)}`;
+        setSourceText(label);
+        closeList();
+        setSearchPhase("idle");
+        setFixNotice(
+          needsAccuracyReview(outcome.accuracy)
+            ? accuracyReviewMessage(outcome.accuracy)
+            : null,
+        );
+        setCoords(label, outcome.lat, outcome.lng, "APPROXIMATE", outcome.accuracy);
+        return;
+      }
+      // Progress states never reach a caller; a settled failure has its copy.
+      if (outcome.kind === "idle" || outcome.kind === "requesting-permission" || outcome.kind === "locating") {
+        return;
+      }
+      setParseError(outcome.message);
+    });
+  }
+
   function clearLocation() {
     if (disabledRef.current) return;
     resolveSeq.current += 1;
+    searchSeq.current += 1;
+    searchSession.cancel();
+    fixGeneration.current += 1;
+    setLocating(false);
+    setFixNotice(null);
     setResolving(false);
+    setSearchPhase("idle");
+    closeList();
     setSourceText("");
     setParseError(null);
     emit({
@@ -199,6 +498,32 @@ export function LocationPicker({ value, onChange, maxLength, locationAdapter, di
   const exactWarning = visibility === "conversation"
     ? "Exact pin will be shared in this chat"
     : "Exact pin will be public";
+
+  /** One suggestion row: 56px with a subtitle, 54px without. */
+  function renderPlaceRow(place: PlaceResult, index: number) {
+    const { title, subtitle } = splitPlaceName(place.displayName);
+    const active = index === activeIndex;
+    return (
+      <li
+        key={`${index}-${place.latitude}-${place.longitude}`}
+        id={`${listId}-${index}`}
+        role="option"
+        aria-selected={active}
+        className={subtitle ? "lp-row" : "lp-row lp-row--compact"}
+        // Keeps DOM focus in the combobox: a row is never a tab stop.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => acceptPlace(place)}
+      >
+        <span className="lp-tile" aria-hidden="true">
+          <MapPin size={15} />
+        </span>
+        <span className="lp-text">
+          <span className="lp-title">{title}</span>
+          {subtitle && <span className="lp-subtitle">{subtitle}</span>}
+        </span>
+      </li>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-2">
@@ -272,26 +597,132 @@ export function LocationPicker({ value, onChange, maxLength, locationAdapter, di
           and the display class is only added while open so no utility class can
           override the hidden state. */}
       <div id={MANUAL_ENTRY_ID} hidden={!manualOpen} className={manualOpen ? "flex flex-col gap-2" : undefined}>
-        <label className="block">
-          <span className="mb-1 block text-sm font-medium text-on-surface">
-            Approximate location
-          </span>
+        <label htmlFor={fieldId} className="block text-sm font-medium text-on-surface">
+          Approximate location
+        </label>
+        <div className="lp-field">
           <input
+            ref={fieldRef}
+            id={fieldId}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={listVisible}
+            aria-controls={listVisible ? listId : undefined}
+            aria-activedescendant={activeOptionId}
             disabled={disabled}
             value={sourceText}
             onChange={(e) => handleInput(e.target.value)}
+            onKeyDown={handleFieldKeyDown}
             placeholder="Place, decimal coords, or a Google Maps link"
-            aria-busy={resolving || undefined}
+            aria-busy={resolving || locating || searchPhase === "loading" || undefined}
             className="w-full rounded-m3-sm border border-outline-variant bg-surface px-3.5 py-3 text-base placeholder:text-on-surface-variant focus:border-on-surface focus:outline-none"
             maxLength={maxLength}
           />
-          {value.label && value.label !== sourceText && (
-            <p className="mt-1 text-xs text-on-surface-variant">Parsed: {value.label}</p>
-          )}
-        </label>
+          <button
+            type="button"
+            className="lp-search-button"
+            aria-label="Search places"
+            disabled={!searchEnabled}
+            onClick={() => void submitSearch()}
+          >
+            <Search size={18} aria-hidden />
+          </button>
+        </div>
+        {searchPhase === "loading" && (
+          <div className="lp-progress" data-testid="location-search-progress" aria-hidden="true">
+            <span />
+          </div>
+        )}
+        {locating && (
+          <p className="text-xs text-on-surface-variant">Finding your location…</p>
+        )}
+        {fixNotice && (
+          <p className="text-xs text-on-surface-variant">{fixNotice}</p>
+        )}
+        {value.label && value.label !== sourceText && (
+          <p className="text-xs text-on-surface-variant">Parsed: {value.label}</p>
+        )}
         <p className="text-xs text-on-surface-variant">
-          Paste decimal coordinates or a Maps link, or type a place name. The map sets the pin.
+          Press Enter to search, or paste coordinates or a Maps link. The map sets the pin.
         </p>
+
+        {/* No query yet: the field's own actions, never an empty list. */}
+        {showActions && (
+          <div className="lp-actions">
+            <button
+              type="button"
+              className="lp-row lp-row--trailing"
+              disabled={disabled}
+              aria-busy={locating || undefined}
+              onClick={useMyLocation}
+            >
+              <span className="lp-tile" aria-hidden="true"><LocateFixed size={15} /></span>
+              <span className="lp-text"><span className="lp-title">Use my location</span></span>
+              <ChevronRight size={16} aria-hidden className="lp-trailing" />
+            </button>
+            <button
+              type="button"
+              className="lp-row"
+              disabled={disabled}
+              onClick={() => fieldRef.current?.focus()}
+            >
+              <span className="lp-tile" aria-hidden="true"><Link2 size={15} /></span>
+              <span className="lp-text"><span className="lp-title">Paste a Google Maps link</span></span>
+            </button>
+            <button
+              type="button"
+              className="lp-row lp-row--trailing"
+              disabled={disabled}
+              onClick={() => setMapOpen(true)}
+            >
+              <span className="lp-tile" aria-hidden="true"><MapPin size={15} /></span>
+              <span className="lp-text"><span className="lp-title">Drop a pin on the map</span></span>
+              <ChevronRight size={16} aria-hidden className="lp-trailing" />
+            </button>
+          </div>
+        )}
+
+        {listVisible && (
+          <div className="lp-list" data-loading={searchPhase === "loading" ? "true" : undefined}>
+            <ul
+              id={listId}
+              role="listbox"
+              aria-label="Place suggestions"
+              className="lp-options"
+            >
+              {options.map(renderPlaceRow)}
+              {searchPhase === "empty" && (
+                <li role="option" aria-disabled="true" aria-selected="false" className="lp-row lp-row--compact">
+                  <span className="lp-tile lp-tile--quiet" aria-hidden="true"><Search size={15} /></span>
+                  <span className="lp-text">
+                    <span className="lp-title">No places found for “{searchedQuery}”</span>
+                    <span className="lp-subtitle">Check the spelling, or paste coordinates</span>
+                  </span>
+                </li>
+              )}
+              {searchPhase === "error" && (
+                <li
+                  role="option"
+                  aria-disabled="true"
+                  aria-selected="false"
+                  className="lp-row lp-row--compact"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => retrySearch()}
+                >
+                  <span className="lp-tile lp-tile--warning" aria-hidden="true"><TriangleAlert size={15} /></span>
+                  <span className="lp-text">
+                    <span className="lp-title">Search unavailable</span>
+                    <span className="lp-subtitle">Tap to retry</span>
+                  </span>
+                </li>
+              )}
+            </ul>
+            {options.length > 0 && <p className="lp-attribution">{attributionForSource()}</p>}
+          </div>
+        )}
+
+        {/* Announced only when a response settles, never per keystroke. */}
+        <p role="status" aria-live="polite" className="sr-only">{searchStatus}</p>
       </div>
 
       {resolving && (

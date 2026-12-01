@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { attributionForSource, searchPlacesUnified } from "./placesSearch";
+import {
+  attributionForSource,
+  PlacesSearchSession,
+  PLACES_SEARCH_MAX_RESULTS,
+  PLACES_SEARCH_MIN_CHARS,
+  PLACES_SEARCH_MIN_INTERVAL_MS,
+  searchPlacesUnified,
+} from "./placesSearch";
 import { NominatimRateLimitError, NominatimThrottler } from "./nominatimSearch";
 
 const nominatimPayload = [
@@ -14,6 +21,23 @@ function nominatimFetch(): typeof fetch {
     ok: true,
     json: () => Promise.resolve(nominatimPayload),
   }) as unknown as typeof fetch;
+}
+
+/** Captures every request and the AbortSignal it was given. */
+function sessionFetch() {
+  const signals: Array<AbortSignal | undefined> = [];
+  const urls: string[] = [];
+  const fetcher = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    urls.push(String(input));
+    signals.push(init?.signal ?? undefined);
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: () => Promise.resolve(nominatimPayload),
+    });
+  });
+  return { fetcher: fetcher as unknown as typeof fetch, calls: fetcher, signals, urls };
 }
 
 describe("placesSearch (unified, Nominatim-only)", () => {
@@ -55,5 +79,81 @@ describe("placesSearch (unified, Nominatim-only)", () => {
 
   it("labels attribution for the answering source", () => {
     expect(attributionForSource()).toMatch(/openstreetmap/i);
+  });
+});
+
+describe("PlacesSearchSession (explicit submit only)", () => {
+  function session(options: {
+    fetcher: typeof fetch;
+    now?: () => number;
+  }) {
+    return new PlacesSearchSession({
+      fetcher: options.fetcher,
+      throttler: new NominatimThrottler(),
+      now: options.now ?? (() => 5_000),
+      maxResults: PLACES_SEARCH_MAX_RESULTS,
+    });
+  }
+
+  it("never submits a query shorter than three characters", async () => {
+    const { fetcher, calls } = sessionFetch();
+    const field = session({ fetcher });
+    expect(PLACES_SEARCH_MIN_CHARS).toBe(3);
+    expect(field.canSearch("ab")).toBe(false);
+    expect(field.canSearch("  ab  ")).toBe(false);
+    expect(field.canSearch("abc")).toBe(true);
+    expect(field.search("ab")).toBeNull();
+    expect(calls).not.toHaveBeenCalled();
+  });
+
+  it("asks for the six-row window and caches settled rows per normalised query", async () => {
+    const { fetcher, calls, urls } = sessionFetch();
+    const field = session({ fetcher });
+    const first = await field.search("Mirpur,  Dhaka");
+    expect(calls).toHaveBeenCalledTimes(1);
+    expect(urls[0]).toContain("limit=6");
+    expect(first).toHaveLength(1);
+
+    // Same query, different case/whitespace: served from the session cache.
+    const again = await field.search("  mirpur, dhaka ");
+    expect(calls).toHaveBeenCalledTimes(1);
+    expect(again).toEqual(first);
+    expect(field.cached("MIRPUR, DHAKA")).toEqual(first);
+  });
+
+  it("holds a 1000 ms client floor between two issued requests", async () => {
+    let now = 10_000;
+    const { fetcher, calls } = sessionFetch();
+    const field = session({ fetcher, now: () => now });
+
+    expect(PLACES_SEARCH_MIN_INTERVAL_MS).toBe(1_000);
+    await field.search("mirpur");
+    expect(calls).toHaveBeenCalledTimes(1);
+
+    now = 10_500;
+    // A different query is still refused inside the floor — no request.
+    expect(field.search("dhaka")).toBeNull();
+    expect(calls).toHaveBeenCalledTimes(1);
+    expect(field.retryAfterMs()).toBe(500);
+
+    now = 11_200;
+    expect(field.retryAfterMs()).toBe(0);
+    await field.search("dhaka");
+    expect(calls).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts the previous in-flight request and never caches its answer", async () => {
+    let now = 1_000;
+    const { fetcher, signals } = sessionFetch();
+    const field = session({ fetcher, now: () => now });
+
+    const first = field.search("mirpur");
+    now = 2_200;
+    const second = field.search("dhaka");
+    expect(signals[0]?.aborted).toBe(true);
+    await second;
+    await first;
+    // The aborted answer is dropped: re-submitting it must ask again.
+    expect(field.cached("mirpur")).toBeUndefined();
   });
 });

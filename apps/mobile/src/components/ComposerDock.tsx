@@ -1,8 +1,20 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useCallback, useEffect, useRef, useState,
+  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent,
+  type ReactNode, type RefObject,
+} from "react";
 import { Keyboard, Smile } from "lucide-react";
 import { KEYBOARD_OPEN_THRESHOLD_PX, useKeyboardInset } from "../hooks/keyboardInset";
 import { registerBackInterceptor } from "./backNavigation";
 import { useHoverLabel } from "./HoverLabel";
+import {
+  clampPickerHeight,
+  pickerHeightBounds,
+  readPickerGeometry,
+  usePickerBucket,
+  writePickerGeometry,
+  PICKER_MIN_HEIGHT_PX,
+} from "./pickerGeometry";
 import "./composerDock.css";
 
 /**
@@ -11,6 +23,24 @@ import "./composerDock.css";
  * hard-coded replacement for a real measurement.
  */
 export const DOCK_FALLBACK_HEIGHT_PX = 300;
+
+/**
+ * Hard ceiling for the docked pane: never more than this share of the visible
+ * viewport, so the conversation above the composer can never be squeezed out.
+ *
+ * At 873 x 393 the ceiling is 216px, so a palette that tall leaves 168px of
+ * grid below its 48px chrome row: three full 42px rows (134px with their 4px
+ * gutters) plus part of a fourth, and at least three full rows hold whenever
+ * the palette's own height is 190px or more (142px of grid).
+ */
+export const DOCK_VIEWPORT_CEILING_RATIO = 0.55;
+
+/** The pane's floor — three full rows plus the chrome — owned by the geometry module. */
+export const DOCK_MIN_HEIGHT_PX = PICKER_MIN_HEIGHT_PX;
+
+/** How far one keyboard press moves the separator. */
+export const DOCK_RESIZE_STEP_PX = 16;
+export const DOCK_RESIZE_PAGE_PX = 64;
 
 /**
  * The band the on-screen keyboard occupies, remembered across its dismissal.
@@ -28,6 +58,36 @@ export function useComposerDockBand(): number {
     if (insetPx > KEYBOARD_OPEN_THRESHOLD_PX) setRemembered(insetPx);
   }, [insetPx]);
   return remembered > 0 ? remembered : DOCK_FALLBACK_HEIGHT_PX;
+}
+
+/** The visible viewport, read only for the ceiling — never to size the pane. */
+function viewportHeightPx(): number {
+  return typeof window === "undefined" ? 0 : window.innerHeight;
+}
+
+function viewportWidthPx(): number {
+  return typeof window === "undefined" ? 0 : window.innerWidth;
+}
+
+function dockCeilingPx(): number {
+  const ceiling = Math.round(viewportHeightPx() * DOCK_VIEWPORT_CEILING_RATIO);
+  return ceiling > 0 ? ceiling : DOCK_FALLBACK_HEIGHT_PX;
+}
+
+/** The 55% ceiling, re-read on rotation and on every window resize. */
+export function useDockCeilingPx(): number {
+  const [ceiling, setCeiling] = useState(dockCeilingPx);
+  useEffect(() => {
+    const measure = () => setCeiling(dockCeilingPx());
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("orientationchange", measure);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("orientationchange", measure);
+    };
+  }, []);
+  return ceiling;
 }
 
 export interface ComposerDockState {
@@ -82,11 +142,21 @@ export function useComposerDock(fieldRef: RefObject<HTMLTextAreaElement | null>)
 export interface ComposerDockProps {
   /** Measured IME band, from `useComposerDock`. */
   heightPx: number;
-  /** Accessible name of the pane. */
+  /**
+   * The signed-in account, used to scope the remembered pane height. Without
+   * it the memory is still device-local, just shared by every account.
+   */
+  accountId?: string | null;
   label: string;
   onRequestClose: () => void;
   children: ReactNode;
   testId?: string;
+}
+
+interface DockDrag {
+  pointerId: number;
+  startY: number;
+  startHeight: number;
 }
 
 /**
@@ -97,13 +167,41 @@ export interface ComposerDockProps {
  * the attachment sheet used) and Escape from anywhere inside it. Both close the
  * pane and leave the caret with the field; the comments sheet and the
  * conversation underneath are never dismissed by the same press.
+ *
+ * The pane is the one owner of its height. It starts from the remembered height
+ * for this account and this screen, falls back to the measured band and then to
+ * the default, and is always clamped between the three-row floor and the 55%
+ * viewport ceiling. Its top edge is a separator: dragging it changes the height
+ * live (no transition, pointer captured), and the height is written back once
+ * the gesture settles — never per frame.
  */
-export function ComposerDock({ heightPx, label, onRequestClose, children, testId = "composer-dock" }: ComposerDockProps) {
+export function ComposerDock({
+  heightPx, accountId, label, onRequestClose, children, testId = "composer-dock",
+}: ComposerDockProps) {
   const pane = useRef<HTMLDivElement>(null);
+  const drag = useRef<DockDrag | null>(null);
+  const settleTimer = useRef<number | null>(null);
+  const ceilingPx = useDockCeilingPx();
+  const bucket = usePickerBucket();
+  const bounds = pickerHeightBounds(ceilingPx);
+  const [height, setHeight] = useState(() => clampPickerHeight(
+    readPickerGeometry(accountId, bucket)?.heightPx ?? heightPx,
+    ceilingPx,
+  ));
+  const [resizing, setResizing] = useState(false);
 
   useEffect(() => {
     pane.current?.focus({ preventScroll: true });
   }, []);
+
+  // Restore, don't re-derive: a height this account chose on this screen wins
+  // over the band, and a rotation (a new bucket) or an account switch restores
+  // that screen's own memory. A drag in flight is left alone.
+  useEffect(() => {
+    if (drag.current) return;
+    const remembered = readPickerGeometry(accountId, bucket)?.heightPx;
+    setHeight(clampPickerHeight(remembered ?? heightPx, ceilingPx));
+  }, [accountId, bucket, ceilingPx, heightPx]);
 
   // Back: registered for exactly the pane's lifetime, so a press with no dock
   // open is never consumed here.
@@ -112,30 +210,119 @@ export function ComposerDock({ heightPx, label, onRequestClose, children, testId
     return true;
   }), [onRequestClose]);
 
-  // Escape: capture phase, because the pane's own focus can sit on a tab or a
-  // grid item by then. Stopping the event keeps an outer layer from acting on
-  // the same press.
+  // Escape from inside the pane closes it; the transcript underneath keeps the
+  // key when it is not the pane's.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!pane.current?.contains(event.target as Node)) return;
       event.preventDefault();
-      event.stopPropagation();
       onRequestClose();
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
   }, [onRequestClose]);
 
+  const commit = useCallback((next: number) => {
+    writePickerGeometry(accountId, bucket, { heightPx: next, widthPx: viewportWidthPx() });
+  }, [accountId, bucket]);
+
+  useEffect(() => () => {
+    if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+  }, []);
+
+  function heightAt(clientY: number, current: DockDrag): number {
+    // The handle is the pane's top edge: dragging up makes the pane taller.
+    return clampPickerHeight(current.startHeight - (clientY - current.startY), ceilingPx);
+  }
+
+  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    // No text selection and no scroll gesture starts from the handle.
+    event.preventDefault();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Engines without pointer capture still get the move/up handlers.
+    }
+    drag.current = { pointerId: event.pointerId, startY: event.clientY, startHeight: height };
+    setResizing(true);
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    setHeight(heightAt(event.clientY, current));
+  }
+
+  function endDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    drag.current = null;
+    setResizing(false);
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // Nothing captured; nothing to release.
+    }
+    const settled = heightAt(event.clientY, current);
+    setHeight(settled);
+    commit(settled);
+  }
+
+  function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const step = event.key === "ArrowUp" ? DOCK_RESIZE_STEP_PX
+      : event.key === "ArrowDown" ? -DOCK_RESIZE_STEP_PX
+      : event.key === "PageUp" ? DOCK_RESIZE_PAGE_PX
+      : event.key === "PageDown" ? -DOCK_RESIZE_PAGE_PX
+      : 0;
+    const next = step !== 0
+      ? clampPickerHeight(height + step, ceilingPx)
+      : event.key === "Home" ? bounds.min
+      : event.key === "End" ? bounds.max
+      : null;
+    if (next === null) return;
+    event.preventDefault();
+    if (next === height) return;
+    setHeight(next);
+    // A held key repeats; one write per settled run, not one per repeat.
+    if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+    settleTimer.current = window.setTimeout(() => {
+      settleTimer.current = null;
+      commit(next);
+    }, 200);
+  }
+
   return (
     <div
       ref={pane}
       className="fb-composer-pane"
-      style={{ height: `${heightPx}px` }}
+      style={{ height: `${height}px` }}
+      data-resizing={resizing ? "true" : undefined}
       role="dialog"
       aria-label={label}
       tabIndex={-1}
       data-testid={testId}
     >
+      {/* Painted on the pane's top edge, so it costs the grid no layout height. */}
+      <div
+        className="fb-composer-resize"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize picker"
+        aria-valuemin={bounds.min}
+        aria-valuemax={bounds.max}
+        aria-valuenow={Math.round(height)}
+        tabIndex={0}
+        data-testid={`${testId}-resize`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onKeyDown={onKeyDown}
+      >
+        <span className="fb-composer-resize-grip" aria-hidden="true" />
+      </div>
       {children}
     </div>
   );

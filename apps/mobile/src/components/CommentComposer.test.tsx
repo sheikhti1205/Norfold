@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommentComposer, toCommentAttachmentDescriptors } from "./CommentComposer";
 import { consumeBackIntercept, resetBackInterceptors } from "./backNavigation";
+import { pickerBucket, readPickerGeometry, writePickerGeometry } from "./pickerGeometry";
 
 const { attachMock, profileMock } = vi.hoisted(() => ({
   attachMock: {
@@ -290,6 +291,21 @@ describe("CommentComposer expression dock", () => {
     expect((screen.getByTestId("comment-input") as HTMLTextAreaElement).value).toBe("hello");
     expect(screen.getByRole("button", { name: /emoji, gifs and stickers/i })
       .getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("scopes the remembered pane height to the signed-in account", () => {
+    globalThis.localStorage?.clear();
+    const bucket = pickerBucket(window.innerWidth, window.innerHeight);
+    writePickerGeometry("u-9", bucket, { heightPx: 236, widthPx: window.innerWidth });
+    render(<CommentComposer {...baseProps()} />);
+    fireEvent.click(screen.getByRole("button", { name: /emoji, gifs and stickers/i }));
+    const pane = screen.getByRole("dialog", { name: "Emoji, GIFs and stickers picker" });
+    // baseProps' reader ("u-9") owns this memory, so the pane starts there. A
+    // dock without the account id reads the shared "local" bucket and stays at
+    // the measured band instead.
+    expect(pane.style.height).toBe("236px");
+    expect(readPickerGeometry("local", bucket)).toBeNull();
+    globalThis.localStorage?.clear();
   });
 
   it("closes on Android Back, leaving the draft and the caret in the field", async () => {

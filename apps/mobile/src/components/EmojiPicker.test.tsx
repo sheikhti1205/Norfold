@@ -85,7 +85,8 @@ describe("picker presentation", () => {
     expect(picker.closest(".fb-picker-layer")).toBeNull();
     expect(picker.parentElement).not.toBe(document.body);
     expect(container.contains(picker)).toBe(true);
-    expect(picker.querySelector(".fb-expression-drag")?.getAttribute("aria-hidden")).toBe("true");
+    // The pane owns the resize handle; the picker never draws a fake one.
+    expect(picker.querySelector(".fb-expression-drag")).toBeNull();
   });
 
   it("exposes the tab list, the active tabpanel and the close control", () => {
@@ -151,12 +152,16 @@ describe("docked emoji-only header", () => {
 
 /**
  * jsdom has no layout, so these read the declarations that own the palette's
- * hit boxes. The emoji cell and every picker control must be a real 48px box;
- * rendered confirmation at 320dp and a large text scale stays a deployed
- * browser check.
+ * geometry. The numbers they pin are the pane's whole budget: one 48px chrome
+ * row, a grid of 42px cells and a fixed ceiling, with no viewport unit and no
+ * second scroll region anywhere. Rendered confirmation at 873 x 393 landscape
+ * stays a deployed-browser check.
  */
 describe("picker hit boxes", () => {
   const css = readFileSync("src/components/EmojiPicker.css", "utf8");
+  const dockCss = readFileSync("src/components/composerDock.css", "utf8");
+  const dockTsx = readFileSync("src/components/ComposerDock.tsx", "utf8");
+  const pickerTsx = readFileSync("src/components/EmojiPicker.tsx", "utf8");
 
   function rule(selector: string): string {
     const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -165,9 +170,12 @@ describe("picker hit boxes", () => {
     return match[1]!;
   }
 
-  it("makes emoji cells and the palette input 48px", () => {
-    expect(rule(".fb-emoji-grid")).toContain("minmax(48px, 1fr)");
-    expect(rule(".fb-emoji-cell")).toContain("min-height: 48px;");
+  it("gives the grid 42px cells and keeps the floating field at 48px", () => {
+    expect(rule(".fb-emoji-grid")).toContain("grid-template-columns: repeat(auto-fill, 42px);");
+    expect(rule(".fb-emoji-cell")).toContain("width: 42px;");
+    expect(rule(".fb-emoji-cell")).toContain("height: 42px;");
+    // The glyph sits inside the 42px box at 24px, within the 24-26px band.
+    expect(rule(".fb-emoji-cell")).toContain("font-size: 1.5rem;");
     expect(rule(".fb-emoji-search")).toContain("min-height: 48px;");
   });
 
@@ -180,25 +188,224 @@ describe("picker hit boxes", () => {
 
   it("raises the shared expression and attachment rows to 48px", () => {
     expect(rule(".fb-expression-tab")).toContain("min-height: 48px;");
+    expect(rule(".fb-expression-search")).toContain("width: 48px; height: 48px;");
     expect(rule(".fb-expression-close")).toContain("width: 48px; height: 48px;");
     expect(rule(".fb-expression-recent")).toContain("width: 48px; height: 48px;");
     expect(rule(".fb-peer-attach-menu button")).toContain("min-height: 48px;");
   });
 
-  it("docks the pane in normal flow with a fallback height", () => {
+  it("docks the pane in normal flow and fills the pane it is given", () => {
     const dock = rule(".fb-expression-dock");
     expect(dock).toContain("position: relative;");
     expect(dock).toContain("width: 100%;");
-    expect(dock).toContain("height: 100%;");
-    expect(dock).toContain("min-height: 260px;");
+    // A docked panel with no pane host keeps one fixed height of its own.
+    expect(dock).toContain("height: 26.25rem;");
+    expect(dock).toContain("min-height: 0;");
+    expect(dock).toContain("overflow: hidden;");
     expect(dock).not.toContain("position: absolute");
     expect(dock).not.toContain("position: fixed");
+    // The old 260px floor pushed the panel past a 177px pane and clipped the
+    // grid instead of scrolling it.
+    expect(dock).not.toContain("min-height: 260px");
+    // No viewport unit sizes the picker: the pane's height is the only size
+    // source, and the 55% ceiling is applied in the composer.
+    expect(css).not.toMatch(/[\d.]vh\b/);
+    expect(/\.fb-composer-pane \{([^}]*)\}/.exec(dockCss)?.[1] ?? "").not.toMatch(/[\d.]vh/);
+    const docked = /\.fb-composer-pane \.fb-expression-dock \{([^}]*)\}/.exec(dockCss)?.[1] ?? "";
+    expect(docked).toContain("min-height: 0;");
+    // The pane's height is a definite px value, so the palette fills exactly it
+    // and follows a drag frame by frame.
+    expect(docked).toContain("height: 100%;");
+    expect(docked).toContain("max-height: none;");
   });
 
-  it("draws a 40 x 4 grab handle with 8px vertical padding", () => {
-    expect(rule(".fb-expression-drag")).toContain("padding: 8px 0;");
-    expect(rule(".fb-expression-drag-bar")).toContain("width: 40px;");
-    expect(rule(".fb-expression-drag-bar")).toContain("height: 4px;");
+  it("clamps the pane between the 55% ceiling and the three-row floor", () => {
+    expect(dockTsx).toContain("DOCK_VIEWPORT_CEILING_RATIO = 0.55;");
+    expect(dockTsx).toContain("clampPickerHeight(");
+    expect(dockTsx).toContain("PICKER_MIN_HEIGHT_PX");
+    // The ceiling is re-derived on rotation as well as on resize.
+    expect(dockTsx).toContain('"orientationchange"');
+    // The pane publishes its own height: inline px plus the separator's value.
+    expect(dockTsx).toContain("height: `${height}px`");
+    expect(dockTsx).toContain("aria-valuenow={Math.round(height)}");
+  });
+
+  it("spends exactly one 48px chrome row and puts it at the bottom", () => {
+    const head = rule(".fb-expression-head");
+    expect(head).toContain("height: 48px;");
+    expect(head).toContain("flex: none;");
+    // The divider is drawn, so it cannot eat into the 48px budget.
+    expect(head).toContain("box-shadow: inset 0 1px 0 var(--fb-outline-variant);");
+    render(
+      <ExpressionPicker
+        onPickEmoji={() => undefined}
+        onPickKlipy={() => undefined}
+        onClose={() => undefined}
+        dock="ime"
+      />,
+    );
+    const pane = screen.getByTestId("expression-picker");
+    // Visual order is DOM order: the rail is the last thing in the panel, and
+    // it is the only row of controls above the grid's content.
+    expect(pane.lastElementChild?.classList.contains("fb-expression-head")).toBe(true);
+    expect(pane.querySelectorAll(".fb-expression-head").length).toBe(1);
+    // Tabs, the search toggle and the close control, all in that one row.
+    expect(pane.querySelector(".fb-expression-head")?.children.length).toBe(3);
+  });
+
+  it("shows three full rows from a 190px palette, and part of a fourth in landscape", () => {
+    // Three 42px rows with their 4px gutters need 134px. A 190px palette
+    // leaves 142px of grid below the 48px chrome row, so the guarantee holds
+    // from there up; at 873 x 393 the 55% ceiling is 216px and the grid gets
+    // 168px, which is three full rows plus 30px of a fourth.
+    const threeRows = 3 * 42 + 2 * 4;
+    expect(threeRows).toBe(134);
+    expect(190 - 48).toBeGreaterThanOrEqual(threeRows);
+
+    const landscapeGrid = Math.floor(393 * 0.55) - 48;
+    expect(landscapeGrid).toBe(168);
+    expect(landscapeGrid).toBeGreaterThanOrEqual(threeRows);
+    expect(landscapeGrid).toBeGreaterThan(3 * 42 + 3 * 4);
+    expect(landscapeGrid).toBeLessThan(4 * 42 + 3 * 4);
+  });
+
+  it("caps the docked palette at 420px, holding the grid to eight columns", () => {
+    const dock = rule(".fb-expression-dock");
+    expect(dock).toContain("max-inline-size: min(26.25rem, 100%);");
+    expect(dock).toContain("margin-inline: auto;");
+    // n cells of 42px with (n-1) gutters of 4px, inside the grid's 8px inline
+    // padding on each side: 46n - 4 <= panel - 16, so n = (panel - 12) / 46.
+    const columns = (panelPx: number) => Math.floor((panelPx - 12) / 46);
+    // The panel is the smaller of the 26.25rem cap and the composer band, which
+    // on a phone is the viewport width.
+    const panel = (viewportPx: number) => Math.min(420, viewportPx);
+    // Realised counts. At the 420px cap the grid has 404px, which fits eight
+    // columns (8 x 42 + 7 x 4 = 364); nine would need 410px of grid and so a
+    // 426px panel. The cap still holds the count below nine at every width.
+    expect(columns(panel(420))).toBe(8);
+    expect(columns(panel(873))).toBe(8);
+    expect(columns(panel(375))).toBe(7);
+    expect(9 * 42 + 8 * 4).toBe(410);
+    expect(columns(426)).toBe(9);
+    for (const viewport of [320, 375, 420, 873]) {
+      expect(columns(panel(viewport))).toBeLessThanOrEqual(9);
+    }
+  });
+
+  it("keeps the grid's cell size, gutters and padding as one fixed rule", () => {
+    const grid = rule(".fb-emoji-grid");
+    expect(grid).toContain("column-gap: 4px;");
+    expect(grid).toContain("row-gap: 4px;");
+    expect(grid).toContain("padding: 0 8px;");
+    expect(grid).toContain("align-content: start;");
+  });
+
+  it("shrinks GIF and sticker tiles to six 56px-minimum columns", () => {
+    const tiles = rule(".fb-klipy-grid");
+    expect(tiles).toContain("grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));");
+    expect(tiles).toContain("gap: 6px;");
+    // The docked panel is 420px wide with 8px of grid padding each side: 404px
+    // of content. auto-fill fits floor((404 + 6) / (56 + 6)) = 6 tracks, each
+    // (404 - 5 x 6) / 6 = 62.3px wide.
+    const content = 420 - 16;
+    const columns = Math.floor((content + 6) / (56 + 6));
+    expect(columns).toBe(6);
+    expect((content - (columns - 1) * 6) / columns).toBeCloseTo(62.33, 2);
+  });
+
+  it("paints the resize handle and the preview without adding a row", () => {
+    const handle = /(?:^|\n)\.fb-composer-resize \{([^}]*)\}/.exec(dockCss)?.[1] ?? "";
+    const grip = /(?:^|\n)\.fb-composer-resize-grip \{([^}]*)\}/.exec(dockCss)?.[1] ?? "";
+    expect(handle).toContain("position: absolute;");
+    expect(handle).toContain("height: 16px;");
+    expect(handle).toContain("pointer-events: none;");
+    // Only the grip takes the pointer, so the grid's top edge still takes taps.
+    expect(grip).toContain("pointer-events: auto;");
+    expect(grip).toContain("touch-action: none;");
+    expect(dockCss).toContain('.fb-composer-pane[data-resizing="true"] { transition: none; }');
+    expect(dockCss).toContain("prefers-reduced-motion: reduce");
+    // The preview is an overlay outside the panel's clipping box.
+    expect(rule(".fb-picker-preview")).toContain("position: fixed;");
+    expect(rule(".fb-picker-preview")).toContain("pointer-events: none;");
+    expect(css).toContain('.fb-picker-preview[data-kind="emoji"] { width: 120px; height: 120px; }');
+    expect(css).toContain('.fb-picker-preview[data-kind="media"] { width: 160px; height: 160px; padding: 6px; }');
+    expect(css).toContain("font-size: 96px;");
+  });
+
+  it("hides search behind the magnifier as a 38px overlay over the grid", () => {
+    const overlay = rule(".fb-emoji-search-overlay");
+    expect(overlay).toContain("position: absolute;");
+    expect(overlay).toContain("height: 38px;");
+    expect(overlay).toContain("inset-inline: 8px;");
+    expect(overlay).toContain("top: 0;");
+  });
+
+  it("opens the emoji grid with search closed and closes it back to the grid", () => {
+    render(
+      <ExpressionPicker
+        onPickEmoji={() => undefined}
+        onPickKlipy={() => undefined}
+        onClose={() => undefined}
+        dock="ime"
+      />,
+    );
+    expect(screen.queryByRole("searchbox", { name: "Search emoji" })).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Search emoji" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(toggle);
+    const field = screen.getByRole("searchbox", { name: "Search emoji" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.change(field, { target: { value: "pizza" } });
+    expect(screen.queryByRole("button", { name: "sushi" })).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("searchbox", { name: "Search emoji" })).toBeNull();
+    // Closing search returns the whole grid, not a filtered one with no field
+    // left to explain it.
+    expect(screen.getByRole("button", { name: "sushi" })).toBeTruthy();
+  });
+
+  it("keeps recents inside the grid's scroll region, so they cost the grid no height", () => {
+    globalThis.localStorage?.clear();
+    render(
+      <ExpressionPicker
+        onPickEmoji={() => undefined}
+        onPickKlipy={() => undefined}
+        onClose={() => undefined}
+        dock="ime"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "party popper" }));
+    const recents = screen.getByTestId("expression-recents");
+    // Content, not chrome: the block sits in the scroll region and scrolls
+    // away instead of taking height from the grid above the 48px row.
+    expect(recents.parentElement?.classList.contains("fb-emoji-scroll")).toBe(true);
+    expect(recents.closest(".fb-expression-tabpanel")).not.toBeNull();
+
+    // The GIF and sticker tabs give the same block the same home: inside the
+    // results body, not above it.
+    fireEvent.click(screen.getByRole("tab", { name: "GIFs" }));
+    const gifRecents = screen.getByTestId("expression-recents");
+    expect(gifRecents.parentElement?.classList.contains("fb-klipy-body")).toBe(true);
+  });
+
+  it("sticks 32px category headers without reserving category height", () => {
+    const header = rule(".fb-emoji-scroll h4");
+    expect(header).toContain("position: sticky;");
+    expect(header).toContain("top: 0;");
+    expect(header).toContain("height: 32px;");
+    // Opaque, or the cells scroll through the label.
+    expect(header).toContain("background: var(--fb-surface);");
+    // No per-category height is written into the DOM.
+    expect(pickerTsx).not.toMatch(/minHeight/);
+  });
+
+  it("moved the grip to the pane, so the picker draws no handle of its own", () => {
+    // The 4px bar now lives on the pane's separator (composerDock.css) and is
+    // the resize handle; the picker's old decorative copy is gone.
+    expect(css).not.toContain(".fb-expression-drag");
+    expect(css).not.toContain(".fb-expression-drag-bar");
   });
 
   it("scrolls the grid under fixed chrome inside a docked pane", () => {
@@ -207,5 +414,17 @@ describe("picker hit boxes", () => {
     expect(rule(".fb-expression-dock .fb-emoji-scroll")).toContain("overflow-y: auto;");
     expect(rule(".fb-expression-dock .fb-klipy-body")).toContain("min-height: 0;");
     expect(rule(".fb-expression-dock .fb-klipy-body")).toContain("overflow-y: auto;");
+  });
+
+  it("makes the grid the only scroll container: the panel never scrolls", () => {
+    // Anchored at a line start: the docked override comes first in the sheet,
+    // and the base rule is the one that owns the scroll region.
+    const scroll = /(?:^|\n)\.fb-emoji-scroll \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(scroll).toContain("overflow-y: auto;");
+    expect(scroll).toContain("overscroll-behavior: contain;");
+    expect(rule(".fb-expression-dock")).toContain("overflow: hidden;");
+    expect(rule(".fb-expression-dock .fb-expression-tabpanel")).toContain("overflow: hidden;");
+    // Neither the panel nor its tabpanel ever takes a scroll region of its own.
+    expect(css).not.toMatch(/\.fb-expression-(?:dock|picker|tabpanel)\s*\{[^}]*overflow(?:-y)?:\s*(?:auto|scroll)/);
   });
 });

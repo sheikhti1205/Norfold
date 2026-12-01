@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Smile, X } from "lucide-react";
+import { Search, Smile, X } from "lucide-react";
 import { EmojiPicker } from "./EmojiPicker";
 import { useHoverLabel } from "./HoverLabel";
 
@@ -26,15 +26,18 @@ export interface EmojiPickerButtonProps {
  * returning focus to its field, because only the caller owns the textarea.
  *
  * Docked (`dock="ime"`), the palette is part of the composer rather than an
- * overlay: it renders inline with its own drag handle and close control, and
- * no outside-press listener is installed. This is the emoji-only entry point;
- * the three-tab emoji/GIF/sticker pane is `ExpressionPicker`.
+ * overlay: it renders inline with one 48px chrome row at its bottom edge (the
+ * label, the search toggle and the close control), and search paints over the
+ * top of the grid instead of taking a row of its own. No outside-press listener
+ * is installed in that mode. This is the emoji-only entry point; the three-tab
+ * emoji/GIF/sticker pane is `ExpressionPicker`.
  */
 export function EmojiPickerButton({
   onPick, disabled = false, className = "fb-icon-control", align = "start", label = "Emoji",
   dock = "popover",
 }: EmojiPickerButtonProps) {
   const [open, setOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const { hoverLabel } = useHoverLabel();
@@ -76,15 +79,20 @@ export function EmojiPickerButton({
         aria-haspopup={docked ? undefined : "dialog"}
         aria-expanded={open}
         disabled={disabled}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          // Closing the pane also closes its search overlay, so reopening
+          // starts on the whole grid.
+          if (open) setSearchOpen(false);
+          setOpen(!open);
+        }}
         {...hoverLabel(label)}
       >
         <Smile size={21} aria-hidden="true" />
       </button>
       {open && (docked ? (
-        <div className="fb-expression-picker fb-expression-dock" data-dock="ime">
-          <div className="fb-expression-drag" aria-hidden="true">
-            <span className="fb-expression-drag-bar" />
+        <div className="fb-expression-picker fb-expression-dock" data-dock="ime" data-search={searchOpen ? "open" : "closed"}>
+          <div className="fb-expression-tabpanel" role="tabpanel" id={panelId} aria-labelledby={labelId}>
+            <EmojiPicker label={label} onPick={onPick} searchOpen={searchOpen} />
           </div>
           <div className="fb-expression-head">
             {/* Emoji is the only content here, so it is a label, not a
@@ -92,15 +100,21 @@ export function EmojiPickerButton({
             <p id={labelId} className="fb-expression-label" style={{ marginInlineEnd: "auto" }}>{label}</p>
             <button
               type="button"
+              className="fb-expression-search"
+              aria-label="Search emoji"
+              aria-expanded={searchOpen}
+              onClick={() => setSearchOpen((value) => !value)}
+            >
+              <Search size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
               className="fb-expression-close"
               aria-label="Close picker"
-              onClick={() => { setOpen(false); trigger.current?.focus(); }}
+              onClick={() => { setOpen(false); setSearchOpen(false); trigger.current?.focus(); }}
             >
               <X size={16} aria-hidden="true" />
             </button>
-          </div>
-          <div className="fb-expression-tabpanel" role="tabpanel" id={panelId} aria-labelledby={labelId}>
-            <EmojiPicker label={label} onPick={onPick} />
           </div>
         </div>
       ) : (

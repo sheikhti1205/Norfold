@@ -305,7 +305,8 @@ export function PeerChatComposer({
       </>
     )}
     {dock.open && (
-      <ComposerDock heightPx={dock.heightPx} label="Emoji, GIFs and stickers picker"
+      <ComposerDock heightPx={dock.heightPx} accountId={userId}
+        label="Emoji, GIFs and stickers picker"
         onRequestClose={dock.close} testId="chat-expression-pane">
         <ExpressionPicker dock="ime" userId={userId} testIdPrefix="chat-expression"
           onPickEmoji={pickEmoji} onPickKlipy={pickKlipy}

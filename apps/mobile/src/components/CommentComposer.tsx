@@ -694,7 +694,7 @@ export function CommentComposer({
             disabled={disabled || sending}
             testId="comment-expression" />}
           panel={dock.open ? (
-            <ComposerDock heightPx={dock.heightPx}
+            <ComposerDock heightPx={dock.heightPx} accountId={currentUser?.id}
               label="Emoji, GIFs and stickers picker" onRequestClose={dock.close}
               testId="comment-expression-pane">
               <ExpressionPicker dock="ime" userId={currentUser?.id} testIdPrefix="comment-gif"

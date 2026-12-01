@@ -5,14 +5,16 @@ import { createRef } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { PeerChatComposer, type ChatFileKind } from "./PeerChatComposer";
 import { consumeBackIntercept, resetBackInterceptors } from "./backNavigation";
+import { pickerBucket, readPickerGeometry, writePickerGeometry } from "./pickerGeometry";
 
 afterEach(() => { cleanup(); resetBackInterceptors(); vi.unstubAllEnvs(); });
 
 /** Controlled wrapper: the composer always owns only a draft and callbacks. */
-function Harness({ connected = true, voiceAvailable = false, locked = false, onVoice, onPickKlipy, onFiles, onLocation }: {
+function Harness({ connected = true, voiceAvailable = false, locked = false, userId = null, onVoice, onPickKlipy, onFiles, onLocation }: {
   connected?: boolean;
   voiceAvailable?: boolean;
   locked?: boolean;
+  userId?: string | null;
   onVoice?: () => void;
   onPickKlipy?: (item: { mediaUrl: string }) => void;
   onFiles?: (files: File[], kind: ChatFileKind) => void;
@@ -22,7 +24,7 @@ function Harness({ connected = true, voiceAvailable = false, locked = false, onV
   return <PeerChatComposer value={value} onChange={setValue} onSend={() => setValue("")}
     inputRef={createRef()} busy={false} locked={locked} canSend={!!value.trim()}
     photoAllowed={connected} onCamera={() => undefined} onPhotos={() => undefined}
-    voiceAvailable={voiceAvailable} onVoice={onVoice}
+    voiceAvailable={voiceAvailable} onVoice={onVoice} userId={userId}
     {...(onFiles ? { onFiles } : {})}
     {...(onLocation ? { onLocation } : {})}
     {...(onPickKlipy ? { onPickKlipy: onPickKlipy as never } : {})} />;
@@ -150,6 +152,20 @@ it("inserts a picked emoji at the caret through the docked unified picker", () =
   // Picking an emoji leaves the pane open for the next one; it never summons
   // the keyboard underneath the dock.
   expect(screen.getByRole("dialog", { name: "Emoji, GIFs and stickers picker" })).toBeTruthy();
+});
+
+it("scopes the remembered pane height to the signed-in account", () => {
+  localStorage.clear();
+  const bucket = pickerBucket(window.innerWidth, window.innerHeight);
+  writePickerGeometry("chat-reader", bucket, { heightPx: 236, widthPx: window.innerWidth });
+  render(<Harness userId="chat-reader" />);
+  fireEvent.click(screen.getByRole("button", { name: "Emoji, GIFs and stickers" }));
+  const pane = screen.getByRole("dialog", { name: "Emoji, GIFs and stickers picker" });
+  // The composer hands its reader to the pane, so this account's memory wins.
+  // An unwired dock reads the shared "local" bucket and stays at the band.
+  expect(pane.style.height).toBe("236px");
+  expect(readPickerGeometry("local", bucket)).toBeNull();
+  localStorage.clear();
 });
 
 it("remembers a used emoji on this device and offers it as a recent", () => {

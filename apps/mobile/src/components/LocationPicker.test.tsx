@@ -1,12 +1,22 @@
 // @vitest-environment jsdom
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { LocationPicker, type LocationValue } from "./LocationPicker";
 
 // The sheet can never be mistaken for a form control: the picker's own form
 // shows one field and one row, and the sheet is a separate surface.
 vi.mock("./LiveRegion", () => ({ announce: vi.fn() }));
+
+// Place search is the picker's only network seam. The submit-only policy
+// (3-character minimum, 1 req/s floor, session cache, abort) is unit-tested in
+// placesSearch.test.ts; here the real session runs against a mocked Nominatim
+// call, so no request can leave the process.
+const { searchPlaces } = vi.hoisted(() => ({ searchPlaces: vi.fn() }));
+vi.mock("../services/location/nominatimSearch", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/location/nominatimSearch")>();
+  return { ...actual, searchPlaces };
+});
 
 // Stub the sheet: its internals (map start-order, submit-only search,
 // WebGL fallbacks, GPS preview, exact opt-in) are covered in
@@ -70,6 +80,9 @@ vi.mock("./MapPickerSheet", () => ({
 afterEach(cleanup);
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+afterEach(() => {
+  searchPlaces.mockReset();
 });
 // The geolocation API must never leak between tests: an installed stub is an
 // own navigator property and is removed again here.
@@ -493,5 +506,250 @@ describe("LocationPicker compact layout", () => {
     expect(detail.textContent).toBe(`${longLabel} · 23.810, 90.412`);
     expect(detail.className).toContain("break-words");
     expect(detail.className).not.toContain("truncate");
+  });
+});
+
+describe("LocationPicker place suggestions (explicit submit only)", () => {
+  function places(count: number) {
+    return Array.from({ length: count }, (_, index) => ({
+      displayName: `Place ${index + 1}, Dhaka`,
+      latitude: 23.81 + index / 100,
+      longitude: 90.41 + index / 100,
+    }));
+  }
+
+  function openField(): HTMLInputElement {
+    fireEvent.click(screen.getByRole("button", { name: "Enter location" }));
+    return input();
+  }
+
+  async function searchFor(query: string, count = 6): Promise<HTMLInputElement> {
+    searchPlaces.mockResolvedValue(places(count));
+    renderPicker(emptyValue);
+    const field = openField();
+    fireEvent.change(field, { target: { value: query } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(searchPlaces).toHaveBeenCalledTimes(1));
+    return field;
+  }
+
+  it("exposes a combobox and never searches while typing", () => {
+    renderPicker(emptyValue);
+    const field = openField();
+
+    expect(field.getAttribute("role")).toBe("combobox");
+    expect(field.getAttribute("aria-autocomplete")).toBe("list");
+    expect(field.getAttribute("aria-expanded")).toBe("false");
+    // Nothing to suggest yet: the field's own actions, not an empty list.
+    expect(screen.getByRole("button", { name: "Use my location" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Paste a Google Maps link" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Drop a pin on the map" })).toBeTruthy();
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    fireEvent.change(field, { target: { value: "Dh" } });
+    expect(screen.getByRole("button", { name: "Search places" })).toHaveProperty("disabled", true);
+    fireEvent.change(field, { target: { value: "Dhanmondi Lake" } });
+    expect(screen.getByRole("button", { name: "Search places" })).toHaveProperty("disabled", false);
+    expect(searchPlaces).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("issues one request on Enter, caps the list at six rows and credits OpenStreetMap", async () => {
+    // The provider answers with more rows than the list may show.
+    const field = await searchFor("Dhaka", 9);
+
+    expect(searchPlaces).toHaveBeenCalledWith("Dhaka", expect.objectContaining({ maxResults: 6 }));
+    const rows = await screen.findAllByRole("option");
+    expect(rows).toHaveLength(6);
+    const list = screen.getByRole("listbox", { name: "Place suggestions" });
+    expect(field.getAttribute("aria-expanded")).toBe("true");
+    expect(field.getAttribute("aria-controls")).toBe(list.id);
+    // The credit lives inside the same scroll box as the rows, so it is clipped
+    // by the container rather than adding a line under it.
+    const credit = screen.getByText(/© OpenStreetMap contributors/i);
+    expect(credit.parentElement?.className).toBe("lp-list");
+    expect(credit.parentElement?.contains(list)).toBe(true);
+    // The live status is set once, after the response settles.
+    expect(screen.getByRole("status").textContent).toBe("6 results");
+  });
+
+  it("does not issue a second request for a repeat submit straight after the first", async () => {
+    const field = await searchFor("Dhaka");
+    await screen.findAllByRole("option");
+
+    fireEvent.keyDown(field, { key: "Enter" });
+    await Promise.resolve();
+    expect(searchPlaces).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves aria-activedescendant with Down/Up, wraps, and keeps focus in the field", async () => {
+    const field = await searchFor("Dhaka");
+    const rows = await screen.findAllByRole("option");
+    field.focus();
+
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(field.getAttribute("aria-activedescendant")).toBe(rows[0].id);
+    expect(rows[0].getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(field, { key: "ArrowUp" });
+    expect(field.getAttribute("aria-activedescendant")).toBe(rows[5].id);
+    expect(rows[5].getAttribute("aria-selected")).toBe("true");
+    expect(rows[0].getAttribute("aria-selected")).toBe("false");
+
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(field.getAttribute("aria-activedescendant")).toBe(rows[0].id);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("accepts the active row on Enter through the existing approximate pin path", async () => {
+    const place = { displayName: "Mirpur, Dhaka", latitude: 23.8103, longitude: 90.4125 };
+    searchPlaces.mockResolvedValue([place]);
+    const { onChange } = renderPicker(emptyValue);
+    const field = openField();
+    field.focus();
+    fireEvent.change(field, { target: { value: "Mirpur" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await screen.findByRole("option");
+
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(onChange).toHaveBeenCalledWith({
+      label: "Mirpur, Dhaka",
+      latitude: 23.81,
+      longitude: 90.413,
+      precision: "APPROXIMATE",
+      preciseLatitude: 23.8103,
+      preciseLongitude: 90.4125,
+    });
+    expect(field.value).toBe("Mirpur, Dhaka");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("closes the list on Escape and clears the field on a second Escape", async () => {
+    const field = await searchFor("Dhaka");
+    await screen.findAllByRole("option");
+
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(field.value).toBe("Dhaka");
+
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(field.value).toBe("");
+  });
+
+  it("renders the single 0-result row instead of an empty list", async () => {
+    searchPlaces.mockResolvedValue([]);
+    renderPicker(emptyValue);
+    const field = openField();
+    fireEvent.change(field, { target: { value: "Nowhere" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(await screen.findByText(/No places found for “Nowhere”/)).toBeTruthy();
+    expect(screen.getByText("Check the spelling, or paste coordinates")).toBeTruthy();
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(screen.queryByText(/© OpenStreetMap contributors/i)).toBeNull();
+  });
+
+  it("renders the error row and re-issues the same query on retry", async () => {
+    searchPlaces
+      .mockImplementationOnce(
+        () => new Promise((_, reject) => setTimeout(() => reject(new Error("offline")), 1_050)),
+      )
+      .mockResolvedValueOnce(places(1));
+    renderPicker(emptyValue);
+    const field = openField();
+    fireEvent.change(field, { target: { value: "Mirpur" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(await screen.findByText("Search unavailable")).toBeTruthy();
+    expect(screen.getByText("Tap to retry")).toBeTruthy();
+
+    // The failed attempt already spent the floor, so the retry is instant.
+    fireEvent.click(screen.getByText("Search unavailable"));
+    await waitFor(() => expect(searchPlaces).toHaveBeenCalledTimes(2));
+    expect(searchPlaces).toHaveBeenLastCalledWith("Mirpur", expect.objectContaining({ maxResults: 6 }));
+    expect(await screen.findByRole("option")).toBeTruthy();
+  });
+
+  it("shows a 2px progress bar instead of a spinner while the submit is in flight", async () => {
+    let settle!: (value: never[]) => void;
+    searchPlaces.mockImplementationOnce(
+      () => new Promise((resolve) => { settle = resolve; }),
+    );
+    renderPicker(emptyValue);
+    const field = openField();
+    fireEvent.change(field, { target: { value: "Dhaka" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(await screen.findByTestId("location-search-progress")).toBeTruthy();
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    await act(async () => settle([]));
+    expect(await screen.findByText(/No places found/i)).toBeTruthy();
+    expect(screen.queryByTestId("location-search-progress")).toBeNull();
+  });
+});
+
+describe("LocationPicker one-shot location", () => {
+  it("drops the pin from the returned coarse fix and never opens the map", async () => {
+    const geo = installGeolocation();
+    const { onChange } = renderPicker(emptyValue);
+    fireEvent.click(screen.getByRole("button", { name: "Enter location" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Use my location" }));
+    await waitFor(() => expect(geo.getCurrentPosition).toHaveBeenCalledTimes(1));
+    // The shared one-shot seam owns the options: coarse and bounded.
+    const [request] = geo.pending;
+    expect(request?.options).toMatchObject({ enableHighAccuracy: false, timeout: 8000 });
+    expect(screen.getByText("Finding your location…")).toBeTruthy();
+    expect(screen.queryByTestId("map-picker-stub")).toBeNull();
+
+    await act(async () => geo.grant({ latitude: 23.8103321, longitude: 90.4125189, accuracy: 42 }));
+
+    expect(onChange).toHaveBeenCalledWith({
+      label: "23.810, 90.413",
+      latitude: 23.81,
+      longitude: 90.413,
+      precision: "APPROXIMATE",
+      preciseLatitude: 23.810332,
+      preciseLongitude: 90.412519,
+    });
+    expect(input().value).toBe("23.810, 90.413");
+    expect(screen.queryByText("Finding your location…")).toBeNull();
+    // One tap was enough: the sheet that owns the pin stayed closed.
+    expect(screen.queryByTestId("map-picker-stub")).toBeNull();
+  });
+
+  it("reports a refused fix instead of inventing a pin", async () => {
+    const geo = installGeolocation();
+    const { onChange } = renderPicker(emptyValue);
+    fireEvent.click(screen.getByRole("button", { name: "Enter location" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use my location" }));
+    await waitFor(() => expect(geo.pending).toHaveLength(1));
+
+    await act(async () => geo.reject(1));
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Location access is off for Norfold",
+    );
+    expect(screen.queryByText("Finding your location…")).toBeNull();
+    expect(input().value).toBe("");
+  });
+
+  it("flags a coarse fix instead of letting it pass as a precise pin", async () => {
+    const geo = installGeolocation();
+    renderPicker(emptyValue);
+    fireEvent.click(screen.getByRole("button", { name: "Enter location" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use my location" }));
+    await waitFor(() => expect(geo.pending).toHaveLength(1));
+
+    await act(async () =>
+      geo.grant({ latitude: 23.810332, longitude: 90.412519, accuracy: 4_200 }),
+    );
+
+    expect(screen.getByText(/This estimate is around 4\.2 km/)).toBeTruthy();
   });
 });

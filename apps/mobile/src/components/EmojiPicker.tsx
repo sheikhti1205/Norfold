@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { PickerPreview, useExpressionPreview } from "./PickerPreview";
 import "./EmojiPicker.css";
 
 /**
@@ -83,10 +84,40 @@ export function insertEmoji(value: string, start: number, end: number, emoji: st
 export interface EmojiPickerProps {
   onPick: (emoji: string) => void;
   label?: string;
+  /**
+   * Controlled search for the docked pane. When this prop is present the field
+   * is not a row: the shared 48px chrome row owns the magnifier, and the field
+   * exists only while this is true, painted over the top 38px of the grid.
+   *
+   * Leaving it undefined keeps the always-visible field of the floating
+   * palette, which has no chrome row of its own.
+   */
+  searchOpen?: boolean;
+  /**
+   * The recents block. It belongs inside the grid's scroll region, so it
+   * scrolls away with the palette instead of taking height from the grid.
+   */
+  leading?: ReactNode;
 }
 
-export function EmojiPicker({ onPick, label = "Emoji" }: EmojiPickerProps) {
+export function EmojiPicker({ onPick, label = "Emoji", searchOpen, leading }: EmojiPickerProps) {
   const [query, setQuery] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const { preview, hide, itemHandlers } = useExpressionPreview(root);
+  const overlay = searchOpen !== undefined;
+
+  useEffect(() => {
+    if (!overlay) return;
+    if (searchOpen) {
+      field.current?.focus();
+      return;
+    }
+    // Closing search returns the reader to the whole grid, not to a filtered
+    // one with no visible field left to explain it.
+    setQuery("");
+  }, [overlay, searchOpen]);
+
   const groups = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return GROUPS;
@@ -99,18 +130,27 @@ export function EmojiPicker({ onPick, label = "Emoji" }: EmojiPickerProps) {
       }))
       .filter((group) => group.emoji.length > 0);
   }, [query]);
+
+  const search = (
+    <input
+      ref={field}
+      type="search"
+      value={query}
+      onChange={(event) => setQuery(event.target.value)}
+      aria-label="Search emoji"
+      placeholder="Search emoji"
+      className="fb-emoji-search"
+      autoComplete="off"
+    />
+  );
+
   return (
-    <div className="fb-emoji-picker" role="group" aria-label={label}>
-      <input
-        type="search"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        aria-label="Search emoji"
-        placeholder="Search emoji"
-        className="fb-emoji-search"
-        autoComplete="off"
-      />
-      <div className="fb-emoji-scroll">
+    <div ref={root} className="fb-emoji-picker" role="group" aria-label={label}>
+      {/* Overlay: the field paints over the grid's top and takes no height from
+          it, so the grid keeps every pixel the 55% budget allows. */}
+      {overlay ? searchOpen && <div className="fb-emoji-search-overlay">{search}</div> : search}
+      <div className="fb-emoji-scroll" onScroll={hide}>
+        {leading}
         {groups.map((group) => (
           <section key={group.name} aria-label={group.name}>
             <h4>{group.name}</h4>
@@ -121,7 +161,7 @@ export function EmojiPicker({ onPick, label = "Emoji" }: EmojiPickerProps) {
                   type="button"
                   className="fb-emoji-cell"
                   aria-label={name}
-                  onClick={() => onPick(glyph)}
+                  {...itemHandlers({ kind: "emoji", glyph }, () => onPick(glyph))}
                 >
                   {glyph}
                 </button>
@@ -131,6 +171,7 @@ export function EmojiPicker({ onPick, label = "Emoji" }: EmojiPickerProps) {
         ))}
         {groups.length === 0 && <p className="fb-emoji-empty" role="status">No emoji match that word.</p>}
       </div>
+      <PickerPreview content={preview?.content ?? null} anchor={preview?.anchor ?? null} />
     </div>
   );
 }

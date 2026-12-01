@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Film, ImageOff, Search, Sticker, X } from "lucide-react";
+import { PickerPreview, useExpressionPreview } from "./PickerPreview";
 import {
   KLIPY_ATTRIBUTION,
   KLIPY_ATTRIBUTION_URL,
@@ -24,6 +25,18 @@ export interface KlipyPickerProps {
   testIdPrefix?: string;
   /** The unified expression picker owns the tab row; hide this one's. */
   showTabs?: boolean;
+  /**
+   * Controlled search, set by the shared expression chrome. When it is present
+   * the field is not a row: it paints over the top of the grid and exists only
+   * while this is true. Undefined keeps the standalone panel's own always
+   * visible field.
+   */
+  searchOpen?: boolean;
+  /**
+   * The recents block. It belongs inside the results scroll region, so it
+   * scrolls away with them instead of taking height from them.
+   */
+  leading?: ReactNode;
   onPick: (item: KlipyItem) => void;
   onClose: () => void;
   /** Close when Escape is pressed and hand focus back to the caller. */
@@ -56,7 +69,8 @@ function tileAspect(item: KlipyItem): string {
  * attribution line and one set of test ids (`testIdPrefix`).
  */
 export function KlipyPicker({
-  userId = null, initialTab = "gifs", testIdPrefix = "klipy", showTabs = true, onPick, onClose, onDismiss,
+  userId = null, initialTab = "gifs", testIdPrefix = "klipy", showTabs = true, searchOpen, leading,
+  onPick, onClose, onDismiss,
 }: KlipyPickerProps) {
   const [tab, setTab] = useState<KlipyKind>(initialTab);
   const [query, setQuery] = useState("");
@@ -66,8 +80,11 @@ export function KlipyPicker({
   const controller = useRef<KlipySearchController | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const { preview, hide, itemHandlers } = useExpressionPreview(root);
   const enabled = isKlipyEnabled();
   const testId = (suffix: string) => `${testIdPrefix}-${suffix}`;
+  // Undefined is the standalone panel, which owns its field and shows it.
+  const overlaySearch = searchOpen !== undefined;
 
   function current(): KlipySearchController {
     if (!controller.current) {
@@ -111,7 +128,20 @@ export function KlipyPicker({
     };
   }, [onClose, onDismiss, showTabs]);
 
-  useEffect(() => { searchRef.current?.focus(); }, []);
+  // The field is the point of the open state, so it takes focus both on mount
+  // (standalone panel, or a GIF tab that opens with search up) and whenever the
+  // shared chrome's magnifier opens it.
+  useEffect(() => {
+    if (searchOpen === false) return;
+    searchRef.current?.focus();
+  }, [searchOpen]);
+
+  // Closing the overlay returns the panel to trending instead of leaving it on
+  // a filtered result set with no visible field to explain it.
+  useEffect(() => {
+    if (searchOpen !== false) return;
+    setQuery("");
+  }, [searchOpen]);
 
   if (!enabled) {
     // The control exists even when the deployment has no provider key. It
@@ -127,6 +157,7 @@ export function KlipyPicker({
           </button>
         </div>
         <div className="fb-klipy-body">
+          {leading}
           <div role="status" data-testid={testId("unavailable")} className="fb-klipy-status">
             <ImageOff size={20} aria-hidden="true" />
             <p>GIFs and stickers aren't available right now.</p>
@@ -141,28 +172,30 @@ export function KlipyPicker({
 
   return (
     <div ref={root} className="fb-klipy-picker" data-testid={testId("panel")} role={showTabs ? "dialog" : "group"} aria-label="GIF and sticker picker">
-      <div className="fb-klipy-search-row">
-        <div className="fb-klipy-search-wrap">
-          <Search size={16} aria-hidden="true" />
-          <input
-            ref={searchRef}
-            data-testid={testId("search")}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={KLIPY_SEARCH_PLACEHOLDER}
-            aria-label="Search GIFs and stickers"
-            enterKeyHint="search"
-            className="fb-klipy-search min-h-[48px]"
-            autoComplete="off"
-          />
-          {query !== "" && (
-            <button type="button" data-testid={testId("search-clear")} onClick={() => setQuery("")}
-              aria-label="Clear search" className="fb-klipy-clear min-h-[48px]">
-              <X size={14} aria-hidden="true" />
-            </button>
-          )}
+      {(!overlaySearch || searchOpen) && (
+        <div className={overlaySearch ? "fb-klipy-search-row fb-klipy-search-overlay" : "fb-klipy-search-row"}>
+          <div className="fb-klipy-search-wrap">
+            <Search size={16} aria-hidden="true" />
+            <input
+              ref={searchRef}
+              data-testid={testId("search")}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={KLIPY_SEARCH_PLACEHOLDER}
+              aria-label="Search GIFs and stickers"
+              enterKeyHint="search"
+              className="fb-klipy-search min-h-[48px]"
+              autoComplete="off"
+            />
+            {query !== "" && (
+              <button type="button" data-testid={testId("search-clear")} onClick={() => setQuery("")}
+                aria-label="Clear search" className="fb-klipy-clear min-h-[48px]">
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {showTabs && (
         <div role="tablist" aria-label="GIF or stickers" className="fb-klipy-tabs">
@@ -183,7 +216,8 @@ export function KlipyPicker({
         </div>
       )}
 
-      <div className="fb-klipy-body">
+      <div className="fb-klipy-body" onScroll={hide}>
+        {leading}
         {state.status === "error" ? (
           <div role="alert" className="fb-klipy-status">
             <ImageOff size={20} aria-hidden="true" />
@@ -215,10 +249,10 @@ export function KlipyPicker({
                   key={`${item.kind}:${item.slug}`}
                   type="button"
                   data-testid={testId(`result-${item.slug}`)}
-                  onClick={() => onPick(item)}
                   aria-label={`Add ${item.title}`}
                   className="fb-klipy-tile"
                   style={{ aspectRatio: tileAspect(item) }}
+                  {...itemHandlers({ kind: "media", src: item.previewUrl }, () => onPick(item))}
                 >
                   <img src={item.previewUrl} alt="" loading="lazy" />
                 </button>
@@ -231,6 +265,7 @@ export function KlipyPicker({
       <p className="fb-klipy-attribution">
         <a href={KLIPY_ATTRIBUTION_URL} target="_blank" rel="noreferrer">{KLIPY_ATTRIBUTION}</a>
       </p>
+      <PickerPreview content={preview?.content ?? null} anchor={preview?.anchor ?? null} />
     </div>
   );
 }
