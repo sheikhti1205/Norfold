@@ -57,28 +57,34 @@ describe("Downloaded models", () => {
     const { service } = device({ probe });
     render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
     await screen.findByText("Norfold couldn't check this device.");
-    expect(screen.queryByRole("button", { name: /download ·/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^download$/i })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("button", { name: "Download · 35.3 MB" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Download" })).toBeTruthy();
     expect(probe).toHaveBeenCalledTimes(2);
   });
   it("explains a known incompatible device without a retry or download", async () => {
     const { service } = device({ probe: async () => ["x86_64", "x86"] });
-    render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
+    const { container } = render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
     await screen.findByText("The helper needs a 64-bit ARM Android device.");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /download ·/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^download$/i })).toBeNull();
+    // No control slot and no size claim on a device that cannot run the file.
+    expect(container.querySelector(".fb-model-row-action")).toBeNull();
+    expect(container.textContent).not.toMatch(/35\.3 MB/);
   });
   it("uses the real lifecycle for explicit download, pause, resume and confirmed removal", async () => {
     const { service, offsets, removed } = device();
     await service.ready;
     render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
-    const download = await screen.findByRole("button", { name: "Download · 35.3 MB" });
+    const download = await screen.findByRole("button", { name: "Download" });
     await waitFor(() => expect((download as HTMLButtonElement).disabled).toBe(false));
     expect(offsets).toEqual([]);
     fireEvent.click(download);
     const pause = await screen.findByRole("button", { name: "Pause" });
-    expect(screen.getByRole("progressbar", { name: "Local search helper download progress" })).toBeTruthy();
+    // The bar stays inside the row; the percentage is in the row's own state
+    // text, so the progress element itself is decorative.
+    const bar = screen.getByRole("progressbar", { hidden: true });
+    expect(bar.getAttribute("aria-label")).toBe("Local search helper download progress");
     fireEvent.click(pause);
     const resume = await screen.findByRole("button", { name: "Resume" });
     await waitFor(() => expect((resume as HTMLButtonElement).disabled).toBe(false));
@@ -109,12 +115,13 @@ describe("Downloaded models", () => {
     expect(within(builtIn).getByText("Semantic text matching")).toBeTruthy();
     expect(within(builtIn).queryByRole("button")).toBeNull();
     expect(screen.getByRole("region", { name: "Smart Search" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Matching" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Possible Matches" })).toBeTruthy();
     await screen.findByText("Downloads need the Android app.");
-    // Once the check has settled, an empty device is stated honestly.
-    expect(screen.getByText("Nothing downloaded yet.")).toBeTruthy();
-    expect(screen.queryByText("Total storage use unavailable")).toBeNull();
+    // The row itself is the empty state: no summary claim and no invented total.
+    expect(screen.queryByText("Nothing downloaded yet.")).toBeNull();
+    expect(container.textContent).not.toMatch(/Total storage use unavailable/);
     expect(container.textContent).not.toMatch(/0\.0 MB/);
+    expect(container.textContent).not.toMatch(/35\.3 MB/);
     expect(container.textContent).not.toMatch(/Qwen|Smol|checksum|runtime|SHA|Balanced|Best/);
     // No stale pointer to the retired generative catalogue on a clean install.
     expect(container.textContent).not.toMatch(/other on-device models|AI & models/);
@@ -132,21 +139,21 @@ describe("Downloaded models", () => {
     const { container } = render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
     await screen.findByText("Installed");
     const smart = screen.getByRole("region", { name: "Smart Search" });
-    expect(within(smart).getByText("35.3 MB on this device")).toBeTruthy();
+    expect(within(smart).getByText(/35\.3 MB on this device/)).toBeTruthy();
+    expect(smart.textContent).toContain("Installed · 35.3 MB on this device");
     // One install aggregates nothing: the row states its size and no summary
     // element is rendered at all.
-    expect(container.querySelector("div.px-1 > p")).toBeNull();
     expect(screen.queryByText("Total storage use unavailable")).toBeNull();
-    expect(screen.queryByText("Nothing downloaded yet.")).toBeNull();
+    expect(container.textContent).not.toMatch(/Nothing downloaded yet/);
   });
   it("states no storage fact while the download check is still running", async () => {
     const service = new ApplicationAiService({ android: false });
     const { container } = render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
     // Before the check settles the screen has established nothing.
     expect(screen.getByText("Checking downloads…")).toBeTruthy();
-    expect(container.querySelector("div.px-1 > p")).toBeNull();
+    expect(container.textContent).not.toMatch(/\d+\.\d+ MB/);
     await screen.findByText("Downloads need the Android app.");
-    expect(screen.getByText("Nothing downloaded yet.")).toBeTruthy();
+    expect(container.textContent).not.toMatch(/\d+\.\d+ MB/);
   });
   it("describes the helper size as stored once installed and as a download before", async () => {
     const before = device();
@@ -154,7 +161,8 @@ describe("Downloaded models", () => {
     act(() => { before.service.manager.dispatch(descriptor.modelId, { type: "FAIL", reason: "transfer failed" }); });
     const first = render(<MemoryRouter><DownloadedModels service={before.service} /></MemoryRouter>);
     const pending = screen.getByRole("region", { name: "Smart Search" });
-    expect(await within(pending).findByText("35.3 MB download")).toBeTruthy();
+    expect(await within(pending).findByText("Download couldn't reach the server")).toBeTruthy();
+    expect(within(pending).getByText(/35\.3 MB/)).toBeTruthy();
     first.unmount();
 
     const after = device();
@@ -168,8 +176,54 @@ describe("Downloaded models", () => {
     render(<MemoryRouter><DownloadedModels service={after.service} /></MemoryRouter>);
     await screen.findByText("Installed");
     const installed = screen.getByRole("region", { name: "Smart Search" });
-    expect(within(installed).getByText("35.3 MB on this device")).toBeTruthy();
-    expect(within(installed).queryByText("35.3 MB download")).toBeNull();
+    expect(within(installed).getByText(/35\.3 MB on this device/)).toBeTruthy();
+    expect(within(installed).queryByText(/35\.3 MB download/)).toBeNull();
+  });
+  it("states the size on the row's secondary line, never inside the action", async () => {
+    const { service } = device();
+    await service.ready;
+    render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
+    const download = await screen.findByRole("button", { name: "Download" });
+    expect(download.textContent).toBe("Download");
+    const smart = screen.getByRole("region", { name: "Smart Search" });
+    expect(within(smart).getByText("Not downloaded")).toBeTruthy();
+    expect(smart.textContent).toContain("Not downloaded · 35.3 MB");
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.textContent).not.toMatch(/\d+\.\d MB/);
+    }
+  });
+  it("keeps one row shape through the download lifecycle", async () => {
+    const { service } = device();
+    await service.ready;
+    render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
+    const download = await screen.findByRole("button", { name: "Download" });
+    const shape = () => {
+      const row = document.querySelector(".fb-model-row") as HTMLElement;
+      return {
+        children: [...row.children].map((child) => child.className),
+        slots: row.querySelectorAll(".fb-model-row-action").length,
+        progress: row.querySelectorAll("progress").length,
+        descriptionBlocks: row.querySelectorAll(".fb-settings-row-description > *").length,
+      };
+    };
+    const idle = shape();
+    fireEvent.click(download);
+    await screen.findByRole("button", { name: "Pause" });
+    const downloading = shape();
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await screen.findByRole("button", { name: "Resume" });
+    const paused = shape();
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    await screen.findByText("Installed");
+    const installed = shape();
+    // Same row, same slot, same one progress line: only the action's label
+    // changes, so the state changes never insert a second block or move the
+    // row's geometry between lifecycle states.
+    expect(downloading).toEqual(idle);
+    expect(paused).toEqual(idle);
+    expect(installed).toEqual(idle);
+    expect(idle.progress).toBe(1);
+    expect(idle.slots).toBe(1);
   });
   it("removes an unfinished download as the confirmation promises", async () => {
     const { service, files } = device();
@@ -238,7 +292,6 @@ describe("Downloaded models", () => {
     act(() => { service.manager.dispatch(descriptor.modelId, { type: "FAIL", reason: "Download stopped (HTTP_404)." }); });
     const { container } = render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
     expect(await screen.findByText("Download couldn't reach the server")).toBeTruthy();
-    expect(screen.getByText("The download couldn't reach the server. Retry to continue.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     expect(container.textContent).not.toMatch(/HTTP_404|Download stopped/);
   });
@@ -275,11 +328,11 @@ describe("Downloaded models", () => {
   it("fails closed when disk reconciliation cannot check the files", async () => {
     const { service } = device({ failStorage: true });
     await service.ready;
-    render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
+    const { container } = render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
     await screen.findByText("Couldn't check the downloaded files on this device.");
-    expect(screen.getByText("Total storage use unavailable")).toBeTruthy();
     expect(screen.queryByText("Not downloaded")).toBeNull();
-    expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^download$/i })).toBeNull();
+    expect(container.textContent).not.toMatch(/\d+\.\d+ MB/);
   });
   it("does not offer a download on an incompatible device", async () => {
     const { service } = device({ abi: "x86_64" });

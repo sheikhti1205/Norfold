@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Archive, Cpu, Search, Sparkles, Trash2, type LucideIcon } from "lucide-react";
 import { ConfirmDialog } from "../components/AdaptiveTaskSurface";
 import { Button } from "../components/Button";
-import { SettingsGroup, SettingsPage, SettingsRow } from "../components/settings";
+import { SettingIconTile, SettingsGroup, SettingsPage, SettingsRow } from "../components/settings";
 import { getApplicationAi } from "../services/ai/applicationAi";
 import type { ModelDescriptor } from "../services/ai/modelDescriptors";
 import { acquisitionBytes } from "../services/ai/modelSupply";
@@ -9,15 +10,62 @@ import {
   localOperationNotice, localSearchHelperView, megabytes, olderGenerativeDownloads, useLocalIntelligenceService,
   type LocalAssetAction, type LocalIntelligenceService,
 } from "../services/ai/localIntelligenceView";
+import "./DownloadedModels.css";
+
+/**
+ * One settings row with a trailing control.
+ *
+ * `SettingsRow` deliberately has no action slot: every row it renders is a
+ * single focusable target. A download row needs the lifecycle control beside
+ * the state, so this composes the same row anatomy (`fb-settings-row`, the
+ * shared icon tile, title and secondary styles) instead of nesting a control
+ * inside a link or button. No second card style is introduced.
+ */
+function ModelRow({ icon, title, state, size, guidance, progress, action }: {
+  icon: LucideIcon;
+  title: string;
+  state?: ReactNode;
+  /** Download size or transfer position; joins the state on the secondary line. */
+  size?: string | null;
+  /** A second honest sentence (a recovery step), never a documentation block. */
+  guidance?: string | null;
+  /**
+   * Always rendered while supplied, so the row keeps the same geometry whether
+   * or not a transfer is running. The percentage stays in the visible state
+   * text, which is part of the row's accessible description.
+   */
+  progress?: { label: string; value: number | null; active: boolean } | null;
+  action?: ReactNode;
+}) {
+  const id = useId();
+  return <div className="fb-settings-row fb-model-row" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`}>
+    <SettingIconTile icon={icon} />
+    <span className="fb-settings-row-copy">
+      <span id={`${id}-title`} className="fb-settings-row-title">{title}</span>
+      <span id={`${id}-description`} className="fb-settings-row-description">
+        {state != null && <span className="fb-model-row-state">{state}</span>}
+        {size && <span className="fb-model-row-size">{state != null ? " · " : ""}{size}</span>}
+        {guidance && <span className="fb-model-row-guidance">{guidance}</span>}
+        {progress && <progress
+          aria-hidden="true"
+          aria-label={progress.label}
+          className="fb-model-row-progress"
+          max={100}
+          value={progress.active ? (progress.value ?? undefined) : 0}
+          data-idle={progress.active ? undefined : ""}
+        />}
+      </span>
+    </span>
+    {action != null && <span className="fb-model-row-action">{action}</span>}
+  </div>;
+}
 
 /** Shared helper row; the two screens read and act on the same lifecycle. */
-export function LocalSearchHelperRow({ service, descriptor, phase, onRemove, description = "Understands search phrases and helps with report text and categories.", onBusyChange }: {
+export function LocalSearchHelperRow({ service, descriptor, phase, onRemove, onBusyChange }: {
   service: LocalIntelligenceService;
   descriptor: ModelDescriptor | undefined;
   phase: "checking" | "ready" | "storage-unverified" | "failed";
   onRemove?: () => void;
-  /** Search already explains the offer; settings retain the fuller guidance. */
-  description?: ReactNode;
   /**
    * The device is busy with this row's operation.
    *
@@ -28,7 +76,6 @@ export function LocalSearchHelperRow({ service, descriptor, phase, onRemove, des
    */
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const titleId = useId();
   const [pending, setPending] = useState<LocalAssetAction | null>(null);
   const [retrying, setRetrying] = useState(false);
   const operation = useRef(0);
@@ -61,6 +108,19 @@ export function LocalSearchHelperRow({ service, descriptor, phase, onRemove, des
                 : compatibility?.state === "unknown" ? "Norfold couldn't check this device."
                   : "The helper needs a 64-bit ARM Android device."
               : view?.state ?? "Unavailable in this app.";
+  // The size belongs on the row's secondary line. Before installing it is the
+  // download's size; during a transfer the exact position replaces it; once
+  // installed it is storage used. An unsupported or unreadable store makes no
+  // size claim at all.
+  const size = !available || !view ? null
+    : view.installed ? `${view.downloadSize} on this device`
+      : view.transferDetail?.replace(/ downloaded$/, "") ?? view.downloadSize;
+  const active = status?.download === "downloading" || status?.download === "paused";
+  const progress = {
+    label: "Local search helper download progress",
+    value: view?.progress ?? null,
+    active,
+  };
 
   function run(action: LocalAssetAction) {
     if (!modelId || locked) return;
@@ -93,30 +153,36 @@ export function LocalSearchHelperRow({ service, descriptor, phase, onRemove, des
     });
   }
 
-  return <article aria-labelledby={titleId} className="flex min-w-0 flex-col gap-2 px-1 py-3">
-    <div className="min-w-0">
-      <h3 id={titleId} className="text-sm font-medium">Local search helper</h3>
-      {description && <p className="text-sm text-on-surface-variant">{description}</p>}
-    </div>
-    <p role="status" className="text-sm text-on-surface-variant">{state}</p>
-    {view && <>
-      {!view.sizeInAction && <p className="text-xs text-on-surface-variant">{view.downloadSize} {view.installed ? "on this device" : "download"}</p>}
-      {view.transferDetail && <p className="text-xs text-on-surface-variant">{view.transferDetail}</p>}
-      {status?.download === "downloading" && <progress className="w-full accent-primary" aria-label="Local search helper download progress" max={100} value={view.progress ?? undefined} />}
-      {available && view.notice && <p className="text-sm text-on-surface-variant">{view.notice}</p>}
-      <div className="flex flex-wrap items-center gap-2">
-        {phase === "ready" && service.android && compatibility?.state === "unknown" && <Button variant="outline" disabled={locked} onClick={retryCompatibility}>Try again</Button>}
-        {available && descriptor?.downloadable && view.primary && <Button variant="outline" disabled={locked} onClick={() => run(view.primary!.action)}>{view.primary.label}</Button>}
-        {service.android && removable && onRemove && <Button variant="text" disabled={locked} aria-label="Remove local search helper" onClick={onRemove}>Remove</Button>}
-      </div>
-      {available && view.installed && onRemove && <details>
-        <summary className="min-h-[48px] cursor-pointer py-3 text-sm">File options</summary>
-        <Button variant="text" disabled={locked || pending !== null} onClick={() => run("verify")}>Check downloaded file</Button>
-      </details>}
-    </>}
-    {feedback && <p role="status" className="text-sm text-on-surface-variant">{feedback}</p>}
-    {error && <p role="alert" className="text-sm text-error">{error}</p>}
-  </article>;
+  // The action label never carries the size: "Download" is the action, the
+  // size is a fact about the row.
+  const primaryLabel = view?.primary?.label.replace(/\s·\s.*$/, "") ?? null;
+  // A recovery sentence is shown only when it says something the state line
+  // does not, so a failed transfer never repeats itself under the state.
+  const guidance = available && view?.notice && !view.notice.toLowerCase().includes(state.toLowerCase())
+    ? view.notice : null;
+  const primary = available && descriptor?.downloadable && view?.primary
+    ? <Button variant="text" className="fb-model-row-action-button" disabled={locked} onClick={() => run(view.primary!.action)}>{primaryLabel}</Button>
+    : null;
+  const retry = phase === "ready" && service.android && compatibility?.state === "unknown"
+    ? <Button variant="text" className="fb-model-row-action-button" disabled={locked} onClick={retryCompatibility}>Try again</Button>
+    : null;
+  const remove = service.android && removable && onRemove
+    ? <button type="button" className="fb-icon-control fb-model-row-remove" aria-label="Remove local search helper" disabled={locked} onClick={onRemove}>
+      <Trash2 size={18} aria-hidden="true" />
+    </button>
+    : null;
+  const action = (primary || retry || remove) ? <>{primary}{retry}{remove}</> : null;
+
+  return <>
+    <ModelRow icon={Cpu} title="Local search helper" state={state} size={size}
+      guidance={guidance} progress={progress} action={action} />
+    {available && view?.installed && onRemove && <details className="fb-model-file-options">
+      <summary>File options</summary>
+      <Button variant="text" disabled={locked || pending !== null} onClick={() => run("verify")}>Check downloaded file</Button>
+    </details>}
+    {feedback && <p role="status" className="fb-model-row-status">{feedback}</p>}
+    {error && <p role="alert" className="fb-model-row-status fb-model-row-error">{error}</p>}
+  </>;
 }
 
 /** Runs after the shared sheet's exit, when the removed trigger no longer exists. */
@@ -146,22 +212,16 @@ export function DownloadedModels({ service = getApplicationAi(), backTo = "/sett
     }),
   ];
   const installedBytes = installedTools.map(acquisitionBytes);
-  // A summary only aggregates more than one installed tool; a single install
-  // is already stated on its own row. Nothing is claimed before the download
+  // A total only speaks for more than one tool: a single install already
+  // states its size on its own row. Nothing is claimed before the download
   // check finishes, and an unreadable store makes no total claim either.
-  const storageSummary = phase === "checking"
+  const storageSummary = olderDownloads.length === 0
     ? null
-    : phase === "storage-unverified" || phase === "failed"
+    : phase === "storage-unverified" || phase === "failed" || installedBytes.some((bytes) => bytes <= 0)
       ? "Total storage use unavailable"
-      : installedTools.length === 0
-        ? "Nothing downloaded yet."
-        : installedTools.length === 1
-          ? null
-          : installedBytes.some((bytes) => bytes <= 0)
-            // An installed tool with no pinned size makes the total unknowable;
-            // say so instead of printing a number that would understate it.
-            ? "Total storage use unavailable"
-            : `${megabytes(installedBytes.reduce((total, bytes) => total + bytes, 0))} on this device`;
+      : installedTools.length > 1
+        ? `${megabytes(installedBytes.reduce((total, bytes) => total + bytes, 0))} on this device`
+        : null;
   const [removing, setRemoving] = useState(false);
   const removingRef = useRef(false);
   const removalSucceeded = useRef(false);
@@ -191,25 +251,23 @@ export function DownloadedModels({ service = getApplicationAi(), backTo = "/sett
 
   return <>
     <div inert={confirmRemove || undefined}>
-      <SettingsPage title="Downloaded models" description="Manage the local tools stored on this device." backTo={backTo} backLabel="Back to Local intelligence">
-        {storageSummary && <div className="px-1 text-sm text-on-surface-variant">
-          <p>{storageSummary}</p>
-        </div>}
-        <SettingsGroup title="Smart Search">
+      <SettingsPage title="Downloaded models" description="Manage the local tools stored on this device. They stay when you sign out." backTo={backTo} backLabel="Back to Local intelligence">
+        <SettingsGroup title="Smart Search" description="Understands search phrases and helps with report text and categories.">
           <LocalSearchHelperRow service={service} descriptor={helper} phase={phase} onRemove={() => confirm("helper")} />
         </SettingsGroup>
-        <SettingsGroup title="Matching" description="Possible Matches suggests reports using text, category, date and location — not photos.">
-          <p className="px-1 text-sm text-on-surface-variant">Photo matching isn't available in this app yet, so there's no matching download to manage.</p>
+        <SettingsGroup title="Possible Matches">
+          <SettingsRow title="Text-based suggestions" icon={Search}
+            description={service.android ? "Uses text, category, date and location. Photo matching isn't available in this app yet." : "Text matching needs the Android app."} />
         </SettingsGroup>
         <SettingsGroup title="Built-in">
-          <SettingsRow title="Semantic text matching" description={service.android ? "Included with Norfold · Not removable separately" : "Included with the Android app · Unavailable here"} />
+          <SettingsRow title="Semantic text matching" icon={Sparkles}
+            description={service.android ? "Included with Norfold · Not removable separately" : "Included with the Android app · Unavailable here"} />
         </SettingsGroup>
-        {phase !== "checking" && olderDownloads.length > 0 && <SettingsGroup title="Older downloads">
-          <p className="px-1 text-sm text-on-surface-variant">Norfold no longer uses these on-device chat and photo tools. Remove them to free space. Your local search helper stays.</p>
-          <Button variant="text" onClick={() => confirm("older")}>Remove older downloads</Button>
+        {phase !== "checking" && olderDownloads.length > 0 && <SettingsGroup title="Storage" description={storageSummary ?? undefined}>
+          <ModelRow icon={Archive} title="Older downloads" guidance="Norfold no longer uses these. Removing them frees space."
+            action={<Button variant="text" className="fb-model-row-action-button" onClick={() => confirm("older")}>Remove older downloads</Button>} />
         </SettingsGroup>}
-        <p className="px-1 text-sm text-on-surface-variant">Downloaded tools stay on this device when you sign out.</p>
-        {feedback && <p ref={feedbackRef} tabIndex={-1} role="status" className="text-sm text-on-surface-variant">{feedback}</p>}
+        {feedback && <p ref={feedbackRef} tabIndex={-1} role="status" className="fb-model-row-status">{feedback}</p>}
       </SettingsPage>
     </div>
     <ConfirmDialog open={confirmRemove} title={removalKind === "helper" ? "Remove local search helper?" : "Remove older downloads?"} description={removalKind === "helper"

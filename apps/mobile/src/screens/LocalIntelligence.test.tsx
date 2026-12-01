@@ -41,9 +41,8 @@ describe("Local intelligence", () => {
     expect(screen.getByText(/normal search works without this helper/i)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Downloaded models" }).getAttribute("href")).toBe("/settings/local-intelligence/downloads");
     expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
-    expect(screen.getByText(/photo matching isn't available/i)).toBeTruthy();
-    // Possible Matches weighs text, category, date and location — not photos.
-    expect(screen.getByText(/text, category, date and location/i)).toBeTruthy();
+    // Possible Matches is one row now; on web it says what it needs.
+    expect(screen.getByText("Text matching needs the Android app.")).toBeTruthy();
     expect(screen.queryByRole("radio")).toBeNull();
     expect(download).not.toHaveBeenCalled();
   });
@@ -52,6 +51,10 @@ describe("Local intelligence", () => {
     await service.ready;
     const { container } = render(<MemoryRouter><LocalIntelligence service={service} /></MemoryRouter>);
     await screen.findByText("Not downloaded");
+    // The platform where Possible Matches runs states its basis once, in the
+    // row's secondary line.
+    expect(screen.getByText(/text, category, date and location/i)).toBeTruthy();
+    expect(screen.getByText(/photo matching isn't available/i)).toBeTruthy();
     act(() => {
       service.manager.dispatch(NEEDLE_DESCRIPTOR.modelId, { type: "QUEUE_DOWNLOAD", userInitiated: true });
       service.manager.dispatch(NEEDLE_DESCRIPTOR.modelId, { type: "START" });
@@ -82,6 +85,6 @@ describe("Local intelligence", () => {
     expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
     await act(async () => finish(["arm64-v8a"]));
     expect(service.compatibility(NEEDLE_DESCRIPTOR.modelId).state).toBe("compatible");
-    expect(await screen.findByRole("button", { name: "Download · 35.3 MB" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Download" })).toBeTruthy();
   });
 });
