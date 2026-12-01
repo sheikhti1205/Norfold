@@ -2,20 +2,15 @@
   "schemaVersion": 1,
   "channel": "beta",
   "signingChannel": "beta",
-  "version": "0.16.0",
-  "versionCode": 101078,
-  "classificationBase": "e4559a0b30823ff90ce4454ee8501986e672fb16",
-  "pendingRelease": {
+  "version": "0.17.0",
+  "versionCode": 101079,
+  "classificationBase": "85365ba51c27c1581650f010377e0791842e8b48",
+  "pendingRelease": null,
+  "lastRelease": {
     "tag": "v0.17.0",
     "version": "0.17.0",
     "versionCode": 101079,
-    "commit": "85365ba51c27c1581650f010377e0791842e8b48"
-  },
-  "lastRelease": {
-    "tag": "v0.16.0",
-    "version": "0.16.0",
-    "versionCode": 101078,
-    "commit": "e4559a0b30823ff90ce4454ee8501986e672fb16",
-    "publishedAt": "2026-11-25T03:02:22Z"
+    "commit": "85365ba51c27c1581650f010377e0791842e8b48",
+    "publishedAt": "2026-12-01T15:54:17Z"
   }
 }
