@@ -1133,6 +1133,29 @@ const NON_FUNCTION_DYNAMIC_DDL = new Set([
   // Touches no function and no application grant; the job itself is verified by
   // the live readback, and a missing extension only warns.
   "01066062a5ef379ec54d6d3eecdadb0b6b89915d5ce30a7e73c6dab76ad434a5",
+  // Brand rename (20261201000000_norfold_brand_rename.sql), pinned to that file
+  // as committed at 6bf18055. These ten belong to the non-function dynamic DDL
+  // class, not reviewed R4 ACL: no block executes GRANT or REVOKE. The blocks
+  // run only `alter function|view|type|schema … rename to`, CREATE OR REPLACE
+  // FUNCTION through `execute v_new` (twice), trigger drop/create/enable, policy
+  // drop/create, and one cron.job readback. The file's only privilege statement
+  // is `revoke all on function public.norfold_brand_rename_ident(text)` — a
+  // STATIC statement outside any `execute`, so the static ACL model already sees
+  // it. That is why these hashes are here and not in R4_DYNAMIC_ACL.
+  // 802a9828… is the A0 preflight: it executes no dynamic SQL at all and is
+  // hashed only because its has_function_privilege checks spell `'EXECUTE'`.
+  // f366f0ac… is the closing assertion block, so any future edit to that
+  // assertion changes its hash and the gate refuses until it is re-pinned here.
+  "802a9828f6e1c2550c643eeb35a790ddabf6f74f67d5cbee100fa996921af005",
+  "9ffdfdb2ab897b4e3faf71f84cdec6157469daf951dbc4996af4496ca9a52ac1",
+  "f2245220fa083bec76b0e7aef4f9db6633c6ab9cad1636be12614611d54d2406",
+  "1681ac1cd9cdb3069a8319bbeac9103c14129a70d3818c967d8b4b53be637e4e",
+  "ef339f02bc76d6ccd8e8e82ea2d13bbee6c5efa00e6eba34e33964790c963bae",
+  "64861351f46879e72fdca8f5791f6cdbecdf18dd6e562cb1dea5420d5983377f",
+  "c02f1fe1a54ae122df29c9a263f547ddd0caaf962fcf3801b8df11b7c95d0896",
+  "0ebb955c9e5946c1abe3dfdfa75a53b8c3acc2444a19c1e0e01014cb21d5623f",
+  "8c0adb35fd6f6172310794dc823d7b96cc8945cfcf94cea9e8b134a2cbd2b327",
+  "f366f0ac34db192a66fdf7fcb9726ebf2b8e3989d2c6acd0d3cda76f7e801493",
 ]);
 
 // Immutable applied admission loop: expand all eight concrete declarations and
