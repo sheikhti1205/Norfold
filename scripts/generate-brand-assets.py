@@ -110,10 +110,10 @@ def generate():
     for size in (16, 32, 48, 180, 192, 512):
         # Opaque neutral tile field remains legible in light/dark browser chrome.
         im = inset(white, size, max(1, round(size * .84)), (26, 26, 26, 255))
-        name = f'findback-{TOKEN}-{size}.png'
+        name = f'norfold-{TOKEN}-{size}.png'
         save(f'apps/mobile/public/icons/{name}', im, 'white ink, 84% on #1a1a1a')
         if size in (180, 192, 512):
-            old = 'apple-touch-icon.png' if size == 180 else f'findback-{size}.png'
+            old = 'apple-touch-icon.png' if size == 180 else f'norfold-{size}.png'
             save(f'apps/mobile/public/icons/{old}', im, 'current compatibility URL')
     ico = inset(white, 48, 40, (26, 26, 26, 255))
     save('apps/mobile/public/favicon.ico', ico, 'multi-size 16/32/48 current fallback',
@@ -128,7 +128,7 @@ def generate():
         foreground = inset(white, int(108 * scale), int(64 * scale))
         save(f'{RES}/mipmap-{density}/ic_launcher_foreground.png', foreground, '64dp ink in 108dp safe zone')
         save(f'{RES}/drawable-{density}/ic_launcher_monochrome.png', foreground, 'same alpha as adaptive foreground')
-        save(f'{RES}/drawable-{density}/ic_stat_findback.png',
+        save(f'{RES}/drawable-{density}/ic_stat_norfold.png',
              inset(white, int(24 * scale), int(22 * scale)), '22dp white ink in 24dp transparent canvas')
         # Unanimated Android 12+/compat splash, within the 192dp safe circle.
         save(f'{RES}/drawable-{density}/brand_splash_icon.png',

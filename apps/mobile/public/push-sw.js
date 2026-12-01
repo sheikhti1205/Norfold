@@ -34,8 +34,8 @@ self.addEventListener("push", (event) => {
     {
       body: request ? "Open Norfold to view your requests." : "Open Norfold to read it.",
       tag: `norfold-chat-${conversationId || wakeId || "message"}`,
-      icon: "/icons/findback-192.png",
-      badge: "/icons/findback-192.png",
+      icon: "/icons/norfold-192.png",
+      badge: "/icons/norfold-192.png",
       // Replacing rather than stacking is what makes a burst readable.
       renotify: false,
       data: { conversationId, wakeId },

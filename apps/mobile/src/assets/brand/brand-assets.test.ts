@@ -48,8 +48,8 @@ describe("brand assets (LOGO2 derived rasters)", () => {
   });
 
   it.each([
-    ["findback-192.png", 192],
-    ["findback-512.png", 512],
+    ["norfold-192.png", 192],
+    ["norfold-512.png", 512],
     ["apple-touch-icon.png", 180],
   ])("web icon %s is %ix%i", (name, size) => {
     expect(pngSize(webPng(name))).toEqual({ width: size, height: size });

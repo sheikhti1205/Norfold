@@ -19,12 +19,12 @@ export function checkBrandConsistency({read=path=>readFileSync(resolve(root,path
  assert.equal(sha(read(manifest.generator.path)),manifest.generator.sha256,'generator differs; regenerate outputs');
  const expected=[];
  for(const shape of ['mark','tile'])for(const v of ['dark','light'])expected.push(`${brand}/brand-${shape}-${v}.png`);
- for(const n of [16,32,48,180,192,512])expected.push(`apps/mobile/public/icons/findback-${token}-${n}.png`);
- for(const n of ['findback-192.png','findback-512.png','apple-touch-icon.png'])expected.push(`apps/mobile/public/icons/${n}`);
+ for(const n of [16,32,48,180,192,512])expected.push(`apps/mobile/public/icons/norfold-${token}-${n}.png`);
+ for(const n of ['norfold-192.png','norfold-512.png','apple-touch-icon.png'])expected.push(`apps/mobile/public/icons/${n}`);
  expected.push('apps/mobile/public/favicon.ico');
  for(const d of ['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi']){
   for(const n of ['ic_launcher','ic_launcher_round','ic_launcher_foreground'])expected.push(`${res}/mipmap-${d}/${n}.png`);
-  for(const n of ['ic_launcher_monochrome','ic_stat_findback','brand_splash_icon'])expected.push(`${res}/drawable-${d}/${n}.png`);
+  for(const n of ['ic_launcher_monochrome','ic_stat_norfold','brand_splash_icon'])expected.push(`${res}/drawable-${d}/${n}.png`);
   for(const orientation of ['port','land'])expected.push(`${res}/drawable-${orientation}-${d}/splash.png`);
  }
  expected.push(`${res}/drawable/splash.png`);
@@ -37,11 +37,11 @@ export function checkBrandConsistency({read=path=>readFileSync(resolve(root,path
   }else{assert.equal(bytes.readUInt16LE(2),1);assert.equal(bytes.readUInt16LE(4),3);}
  }
  const html=text('apps/mobile/index.html');
- for(const n of [16,32,48,180])assert.ok(html.includes(`/icons/findback-${token}-${n}.png`),`HTML missing ${n}`);
+ for(const n of [16,32,48,180])assert.ok(html.includes(`/icons/norfold-${token}-${n}.png`),`HTML missing ${n}`);
  assert.match(html,/sizes="16x16"/);assert.match(html,/sizes="32x32"/);assert.match(html,/rel="apple-touch-icon" sizes="180x180"/);
- assert.doesNotMatch(html,/\/icons\/(?:findback-(?:192|512)|apple-touch-icon)\.png/);
- assert.ok(html.includes(`https://findbackapp.social/icons/findback-${token}-512.png`),'static public social image');
- for(const path of ['drawable/ic_stat_findback.xml','drawable-v24/ic_launcher_foreground.xml']){
+ assert.doesNotMatch(html,/\/icons\/(?:norfold-(?:192|512)|apple-touch-icon)\.png/);
+ assert.ok(html.includes(`https://findbackapp.social/icons/norfold-${token}-512.png`),'static public social image');
+ for(const path of ['drawable/ic_stat_norfold.xml','drawable-v24/ic_launcher_foreground.xml']){
   let exists=false;try{read(`${res}/${path}`);exists=true;}catch(error){if(error.code!=='ENOENT')throw error;}
   assert.equal(exists,false,`competing legacy art: ${path}`);
  }
@@ -54,13 +54,13 @@ export function checkBrandConsistency({read=path=>readFileSync(resolve(root,path
  const android=text('apps/mobile/android/app/src/main/AndroidManifest.xml');
  assert.ok(android.includes('android:icon="@mipmap/ic_launcher"'));
  assert.ok(android.includes('android:roundIcon="@mipmap/ic_launcher_round"'));
- assert.match(android,/com.google.firebase.messaging.default_notification_icon[\s\S]*?@drawable\/ic_stat_findback/);
+ assert.match(android,/com.google.firebase.messaging.default_notification_icon[\s\S]*?@drawable\/ic_stat_norfold/);
  const presenter=text('apps/mobile/android/app/src/main/java/com/norfold/app/push/NotificationPresenter.kt');
  // Every notification path must carry the canonical status icon. The count of
  // channels is allowed to grow; a divergent icon is not.
  const icons=presenter.match(/setSmallIcon\([^)]*\)/g)??[];
  assert.ok(icons.length>=3,'notification presenter lost its channels');
- assert.deepEqual(icons.filter(icon=>icon!=='setSmallIcon(R.drawable.ic_stat_findback)'),[],
+ assert.deepEqual(icons.filter(icon=>icon!=='setSmallIcon(R.drawable.ic_stat_norfold)'),[],
   'every notification must use the canonical status icon');
  // The duplicate mark no longer sits on Home's app bar;
  // the canonical mark now lives once, in the shell's navigation rail.
@@ -72,7 +72,7 @@ export function checkBrandConsistency({read=path=>readFileSync(resolve(root,path
  assert.ok(text('apps/mobile/src/screens/Onboarding.tsx').includes('<BrandMark'));
  assert.doesNotMatch(text('apps/mobile/src/App.tsx'),/PublicLanding|RecoveryDemo/,'app root must not revive the rejected landing');
  const share=text('apps/share-preview/handler.cjs');
- assert.ok(share.includes(`/icons/findback-${token}-32.png`));
+ assert.ok(share.includes(`/icons/norfold-${token}-32.png`));
  return {outputs:expected.length,generation:token};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){

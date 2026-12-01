@@ -22,7 +22,7 @@ class NotificationPresenter(private val context: Context) {
         if (!notificationsAllowed()) return
         PushChannels.ensureCreated(context)
         val notification = NotificationCompat.Builder(context, PushChannels.CHAT_REQUESTS)
-            .setSmallIcon(R.drawable.ic_stat_findback)
+            .setSmallIcon(R.drawable.ic_stat_norfold)
             .setContentTitle(context.getString(R.string.norfold_chat_request_title))
             .setContentText(context.getString(R.string.norfold_chat_request_body))
             .setContentIntent(chatTapIntent(tap))
@@ -89,7 +89,7 @@ class NotificationPresenter(private val context: Context) {
         if (!notificationsAllowed()) return
         PushChannels.ensureCreated(context)
         val builder = NotificationCompat.Builder(context, PushChannels.channelIdFor(push.type))
-            .setSmallIcon(R.drawable.ic_stat_findback)
+            .setSmallIcon(R.drawable.ic_stat_norfold)
             .setContentTitle(push.title)
             .setContentText(text)
             .setAutoCancel(true)
@@ -138,7 +138,7 @@ class NotificationPresenter(private val context: Context) {
         body: String,
         pending: PendingIntent,
     ): NotificationCompat.Builder = NotificationCompat.Builder(context, PushChannels.CHAT_MESSAGES)
-        .setSmallIcon(R.drawable.ic_stat_findback)
+        .setSmallIcon(R.drawable.ic_stat_norfold)
         .setContentTitle(title)
         .setContentText(body)
         .setContentIntent(pending)
@@ -155,7 +155,7 @@ class NotificationPresenter(private val context: Context) {
      */
     private fun publicVersion(pending: PendingIntent, content: ChatNotificationContent): Notification =
         NotificationCompat.Builder(context, PushChannels.CHAT_MESSAGES)
-            .setSmallIcon(R.drawable.ic_stat_findback)
+            .setSmallIcon(R.drawable.ic_stat_norfold)
             .setContentTitle(content.publicTitle)
             .setContentText(content.publicBody)
             .setContentIntent(pending)
@@ -166,7 +166,7 @@ class NotificationPresenter(private val context: Context) {
     /** Group header: says that chat arrived, never who or what. */
     private fun summary(): Notification =
         NotificationCompat.Builder(context, PushChannels.CHAT_MESSAGES)
-            .setSmallIcon(R.drawable.ic_stat_findback)
+            .setSmallIcon(R.drawable.ic_stat_norfold)
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(context.getString(R.string.norfold_chat_group_summary))
             .setGroup(CHAT_GROUP)
@@ -216,7 +216,7 @@ class NotificationPresenter(private val context: Context) {
             .setLabel(context.getString(R.string.norfold_reply_label))
             .build()
         return NotificationCompat.Action.Builder(
-            R.drawable.ic_stat_findback,
+            R.drawable.ic_stat_norfold,
             context.getString(R.string.norfold_reply_label),
             pending,
         )
@@ -227,7 +227,7 @@ class NotificationPresenter(private val context: Context) {
 
     private fun build(push: PushData): Notification {
         val builder = NotificationCompat.Builder(context, PushChannels.channelIdFor(push.type))
-            .setSmallIcon(R.drawable.ic_stat_findback)
+            .setSmallIcon(R.drawable.ic_stat_norfold)
             .setContentTitle(push.title)
             .setContentText(push.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(push.body))
@@ -255,7 +255,7 @@ class NotificationPresenter(private val context: Context) {
             .setLabel(context.getString(R.string.norfold_reply_label))
             .build()
         return NotificationCompat.Action.Builder(
-            R.drawable.ic_stat_findback,
+            R.drawable.ic_stat_norfold,
             context.getString(R.string.norfold_reply_label),
             pending,
         )

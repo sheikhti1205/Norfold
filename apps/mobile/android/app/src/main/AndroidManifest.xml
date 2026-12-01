@@ -108,7 +108,7 @@
         <!-- FCM fallback and every app-owned presenter share the same alpha mark. -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
-            android:resource="@drawable/ic_stat_findback" />
+            android:resource="@drawable/ic_stat_norfold" />
 
         <!-- Google Maps Android SDK key (MAP migration): injected at build time
              through the norfoldMapsApiKey manifest placeholder, never a literal. -->

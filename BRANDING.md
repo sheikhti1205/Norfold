@@ -63,7 +63,7 @@ not a bell or launcher tile. Native and React splash are independently covered.
 
 ### Deployment and acceptance
 
-Current web icon URLs use `findback-birdleaf-v1-*`, not the former stable names.
+Current web icon URLs use `norfold-birdleaf-v1-*`, not the former stable names.
 Compatibility URLs also contain current bytes for existing bookmarks. A new
 identity or changed icon bytes require a new URL generation token. HTML remains
 revalidated (`no-cache`); there is no app PWA/service-worker subsystem to bump.
@@ -82,5 +82,5 @@ version bump or release.
 Current README screenshots are explicitly historical. GitHub social preview,
 console-only email template logos and store graphics are separate admin surfaces;
 a repository commit cannot claim to have updated them. If configured, use the
-current public `findback-birdleaf-v1-512.png` or the generated canonical asset;
+current public `norfold-birdleaf-v1-512.png` or the generated canonical asset;
 never add remote email image tracking just to display a logo.

@@ -6,7 +6,7 @@
   },
   "generator": {
     "path": "scripts/generate-brand-assets.py",
-    "sha256": "04789db45317a33c99cbd71b9f809bbf08abb2b6ba6b7c8b50e1da539e2b1629",
+    "sha256": "5df0cc52d18fe20df68b8cc72396c59fe261cf98959bdd4493dbefd073e9d08c",
     "pillow": "11.1.0"
   },
   "historical_master": "apps/mobile/src/assets/brand/logo2-master.jpg",
@@ -35,25 +35,25 @@
       "height": 512,
       "recipe": "master ink to monochrome alpha"
     },
-    "apps/mobile/public/icons/findback-birdleaf-v1-16.png": {
+    "apps/mobile/public/icons/norfold-birdleaf-v1-16.png": {
       "sha256": "8d363f9e04f808f80630e7b89f9aa18896f2e359ea4bd7b38c473fb199a42aa3",
       "width": 16,
       "height": 16,
       "recipe": "white ink, 84% on #1a1a1a"
     },
-    "apps/mobile/public/icons/findback-birdleaf-v1-32.png": {
+    "apps/mobile/public/icons/norfold-birdleaf-v1-32.png": {
       "sha256": "58c8d49548512cca45fb1d4e36f3bba2adcdceff56fea083e356e8fe97ed307f",
       "width": 32,
       "height": 32,
       "recipe": "white ink, 84% on #1a1a1a"
     },
-    "apps/mobile/public/icons/findback-birdleaf-v1-48.png": {
+    "apps/mobile/public/icons/norfold-birdleaf-v1-48.png": {
       "sha256": "b892c8cda0842e98262b1b5bb2b3e0a973f80e7b1c688d9eead217c728d0ca1d",
       "width": 48,
       "height": 48,
       "recipe": "white ink, 84% on #1a1a1a"
     },
-    "apps/mobile/public/icons/findback-birdleaf-v1-180.png": {
+    "apps/mobile/public/icons/norfold-birdleaf-v1-180.png": {
       "sha256": "caaf7d3bf763b6a198ade5a58848476978125ba2839ce276c7f8b68e1b273f99",
       "width": 180,
       "height": 180,
@@ -65,25 +65,25 @@
       "height": 180,
       "recipe": "current compatibility URL"
     },
-    "apps/mobile/public/icons/findback-birdleaf-v1-192.png": {
+    "apps/mobile/public/icons/norfold-birdleaf-v1-192.png": {
       "sha256": "b34062149cddffe4e9b21c113e7487bc3d141bc28be702ea5f0447a3be428792",
       "width": 192,
       "height": 192,
       "recipe": "white ink, 84% on #1a1a1a"
     },
-    "apps/mobile/public/icons/findback-192.png": {
+    "apps/mobile/public/icons/norfold-192.png": {
       "sha256": "b34062149cddffe4e9b21c113e7487bc3d141bc28be702ea5f0447a3be428792",
       "width": 192,
       "height": 192,
       "recipe": "current compatibility URL"
     },
-    "apps/mobile/public/icons/findback-birdleaf-v1-512.png": {
+    "apps/mobile/public/icons/norfold-birdleaf-v1-512.png": {
       "sha256": "88bd7cd6ab47dd5a546b502e5af9054c0f2fc923a42276ac77f985b19b41c710",
       "width": 512,
       "height": 512,
       "recipe": "white ink, 84% on #1a1a1a"
     },
-    "apps/mobile/public/icons/findback-512.png": {
+    "apps/mobile/public/icons/norfold-512.png": {
       "sha256": "88bd7cd6ab47dd5a546b502e5af9054c0f2fc923a42276ac77f985b19b41c710",
       "width": 512,
       "height": 512,
@@ -119,7 +119,7 @@
       "height": 108,
       "recipe": "same alpha as adaptive foreground"
     },
-    "apps/mobile/android/app/src/main/res/drawable-mdpi/ic_stat_findback.png": {
+    "apps/mobile/android/app/src/main/res/drawable-mdpi/ic_stat_norfold.png": {
       "sha256": "bd382266abb52093d38d28b38ad8a382ae7b63343e0d969834abe2ad2d0e1a7b",
       "width": 24,
       "height": 24,
@@ -155,7 +155,7 @@
       "height": 162,
       "recipe": "same alpha as adaptive foreground"
     },
-    "apps/mobile/android/app/src/main/res/drawable-hdpi/ic_stat_findback.png": {
+    "apps/mobile/android/app/src/main/res/drawable-hdpi/ic_stat_norfold.png": {
       "sha256": "4a5678ddc0d5bb1b4ebb76b2ba47ee72ef1ce2fc732ea99b241af0cd3f663799",
       "width": 36,
       "height": 36,
@@ -191,7 +191,7 @@
       "height": 216,
       "recipe": "same alpha as adaptive foreground"
     },
-    "apps/mobile/android/app/src/main/res/drawable-xhdpi/ic_stat_findback.png": {
+    "apps/mobile/android/app/src/main/res/drawable-xhdpi/ic_stat_norfold.png": {
       "sha256": "61473b6cf9e3ac56db8292c48bd9ed02d5a6edffd9a79e18ed257012cebfba6a",
       "width": 48,
       "height": 48,
@@ -227,7 +227,7 @@
       "height": 324,
       "recipe": "same alpha as adaptive foreground"
     },
-    "apps/mobile/android/app/src/main/res/drawable-xxhdpi/ic_stat_findback.png": {
+    "apps/mobile/android/app/src/main/res/drawable-xxhdpi/ic_stat_norfold.png": {
       "sha256": "4e1fc4469203db8d25cfa78c9066a8c7dc3ffd98f5ab43fc04c0e0f702c5d04d",
       "width": 72,
       "height": 72,
@@ -263,7 +263,7 @@
       "height": 432,
       "recipe": "same alpha as adaptive foreground"
     },
-    "apps/mobile/android/app/src/main/res/drawable-xxxhdpi/ic_stat_findback.png": {
+    "apps/mobile/android/app/src/main/res/drawable-xxxhdpi/ic_stat_norfold.png": {
       "sha256": "071169c7a03703c7fe034cd98f7cc2b070b23e328b25515b82a91d2a833ab6e8",
       "width": 96,
       "height": 96,

@@ -8,11 +8,11 @@ test('all current source brand surfaces have canonical provenance',()=>{
 });
 test('rejects changed art, omitted outputs, stale HTML, old native splash and bell',()=>{
  const cases=[
-  ['apps/mobile/public/icons/findback-birdleaf-v1-32.png',Buffer.from('wrong art')],
+  ['apps/mobile/public/icons/norfold-birdleaf-v1-32.png',Buffer.from('wrong art')],
   [manifest,Buffer.from(JSON.stringify({...JSON.parse(readFileSync(manifest)),outputs:{}}))],
-  ['apps/mobile/index.html',Buffer.from('<link rel="icon" href="/icons/findback-192.png">')],
+  ['apps/mobile/index.html',Buffer.from('<link rel="icon" href="/icons/norfold-192.png">')],
   ['apps/mobile/android/app/src/main/res/values/styles.xml',Buffer.from('windowSplashScreenAnimatedIcon @mipmap/ic_launcher')],
-  ['apps/mobile/android/app/src/main/res/drawable/ic_stat_findback.xml',Buffer.from('<vector>bell</vector>')],
+  ['apps/mobile/android/app/src/main/res/drawable/ic_stat_norfold.xml',Buffer.from('<vector>bell</vector>')],
  ];
  for(const [changed,bytes] of cases){
   assert.throws(()=>checkBrandConsistency({read:path=>path===changed?bytes:readFileSync(path)}),undefined,changed);

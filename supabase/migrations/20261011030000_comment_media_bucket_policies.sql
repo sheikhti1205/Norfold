@@ -9,7 +9,7 @@
 -- client promised a completion the server was required to refuse.
 --
 -- ADDITIVE ONLY: this file creates ONE new bucket. The report image bucket
--- created by 20260914062145_create_findback_images_bucket.sql is NOT touched
+-- created by 20260914062145_create_norfold_images_bucket.sql is NOT touched
 -- here and must stay 8 MB / images-only for report photos.
 --
 -- Delivery: PUBLIC bucket, the same plain public-object-URL model as report

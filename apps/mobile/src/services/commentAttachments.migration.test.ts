@@ -10,7 +10,7 @@ function migration(name: string): string {
 }
 
 const COMMENT_MEDIA_BUCKET_SQL = migration("20261011030000_comment_media_bucket_policies.sql");
-const REPORT_BUCKET_SQL = migration("20260914062145_create_findback_images_bucket.sql");
+const REPORT_BUCKET_SQL = migration("20260914062145_create_norfold_images_bucket.sql");
 
 describe("comment media bucket migration (FBX-013)", () => {
   it("creates a dedicated public bucket sized exactly to the client pre-upload cap", () => {

@@ -109,8 +109,8 @@ export function showDesktopNotification(accountId: string, input: DesktopNotific
     const notification = new api(input.title, {
       body: input.body,
       tag,
-      icon: "/icons/findback-192.png",
-      badge: "/icons/findback-192.png",
+      icon: "/icons/norfold-192.png",
+      badge: "/icons/norfold-192.png",
     });
     if (tag !== undefined) {
       shown.add(tag);

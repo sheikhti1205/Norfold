@@ -29,13 +29,13 @@ class BrandAssets(unittest.TestCase):
 
     def test_notification_alpha_not_bell_or_tile(self):
         for density, scale in brand.DENSITIES.items():
-            path = ROOT / brand.RES / f'drawable-{density}/ic_stat_findback.png'
+            path = ROOT / brand.RES / f'drawable-{density}/ic_stat_norfold.png'
             im = Image.open(path).convert('RGBA')
             self.assertEqual(im.size, (int(24 * scale),) * 2)
             self.assertEqual(im.getpixel((0, 0))[3], 0)
             self.assertTrue(all((r, g, b) == (255, 255, 255) for r, g, b, a in im.getdata() if a))
             self.assertLess(sum(p[3] > 127 for p in im.getdata()), im.width * im.height * .7)
-        self.assertFalse((ROOT / brand.RES / 'drawable/ic_stat_findback.xml').exists())
+        self.assertFalse((ROOT / brand.RES / 'drawable/ic_stat_norfold.xml').exists())
 
     def test_adaptive_safe_zone_and_holes(self):
         for density, scale in brand.DENSITIES.items():
