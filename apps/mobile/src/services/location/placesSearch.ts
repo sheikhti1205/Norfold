@@ -19,6 +19,9 @@ import {
   type PlaceResult,
 } from "./nominatimSearch";
 
+/** The place row this seam returns; surfaces import it from the seam itself. */
+export type { PlaceResult };
+
 export type SearchSource = "nominatim";
 
 export interface UnifiedSearchResult {

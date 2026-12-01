@@ -289,7 +289,7 @@ export async function takePendingShareFor(conversationId: string): Promise<File[
 }
 
 async function readItem(native: NativeShareBridge, token: string, item: SharedItem): Promise<File> {
-  const parts: Uint8Array[] = [];
+  const parts: Uint8Array<ArrayBuffer>[] = [];
   let offset = 0;
   while (offset < item.size) {
     const length = Math.min(SHARE_ITEM_CHUNK_BYTES, item.size - offset);
@@ -302,7 +302,7 @@ async function readItem(native: NativeShareBridge, token: string, item: SharedIt
   return new File(parts, item.name, { type: item.mime });
 }
 
-function decodeBase64(value: unknown): Uint8Array {
+function decodeBase64(value: unknown): Uint8Array<ArrayBuffer> {
   if (typeof value !== "string" || value.length === 0) return new Uint8Array(0);
   const binary = atob(value);
   const bytes = new Uint8Array(binary.length);

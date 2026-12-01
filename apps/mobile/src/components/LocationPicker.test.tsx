@@ -585,19 +585,22 @@ describe("LocationPicker place suggestions (explicit submit only)", () => {
   it("moves aria-activedescendant with Down/Up, wraps, and keeps focus in the field", async () => {
     const field = await searchFor("Dhaka");
     const rows = await screen.findAllByRole("option");
+    const firstRow = rows[0];
+    const lastRow = rows[5];
+    if (!firstRow || !lastRow) throw new Error("expected six place suggestions");
     field.focus();
 
     fireEvent.keyDown(field, { key: "ArrowDown" });
-    expect(field.getAttribute("aria-activedescendant")).toBe(rows[0].id);
-    expect(rows[0].getAttribute("aria-selected")).toBe("true");
+    expect(field.getAttribute("aria-activedescendant")).toBe(firstRow.id);
+    expect(firstRow.getAttribute("aria-selected")).toBe("true");
 
     fireEvent.keyDown(field, { key: "ArrowUp" });
-    expect(field.getAttribute("aria-activedescendant")).toBe(rows[5].id);
-    expect(rows[5].getAttribute("aria-selected")).toBe("true");
-    expect(rows[0].getAttribute("aria-selected")).toBe("false");
+    expect(field.getAttribute("aria-activedescendant")).toBe(lastRow.id);
+    expect(lastRow.getAttribute("aria-selected")).toBe("true");
+    expect(firstRow.getAttribute("aria-selected")).toBe("false");
 
     fireEvent.keyDown(field, { key: "ArrowDown" });
-    expect(field.getAttribute("aria-activedescendant")).toBe(rows[0].id);
+    expect(field.getAttribute("aria-activedescendant")).toBe(firstRow.id);
     expect(document.activeElement).toBe(field);
   });
 

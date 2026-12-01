@@ -893,7 +893,10 @@ describe("saveChatPhoto: the viewer-held-bytes lane", () => {
       .rejects.toMatchObject({ code: "INVALID_REQUEST" });
     await expect(saveChatPhoto({ ...photoAttachment, byteSize: 0 }))
       .rejects.toMatchObject({ code: "INVALID_REQUEST" });
-    await expect(saveChatPhoto({ ...photoAttachment, mime: "text/html" }))
+    // A durable row is untrusted input here: checkedPhoto() re-reads the MIME
+    // at runtime, so the test hands it one the attachment type does not admit.
+    const nonPhoto = { ...photoAttachment, mime: "text/html" } as unknown as ChatPhotoAttachment;
+    await expect(saveChatPhoto(nonPhoto))
       .rejects.toMatchObject({ code: "INVALID_REQUEST" });
     await expect(saveChatPhoto({ ...photoAttachment, id: "attachments/" + PHOTO_ID }))
       .rejects.toMatchObject({ code: "INVALID_REQUEST" });

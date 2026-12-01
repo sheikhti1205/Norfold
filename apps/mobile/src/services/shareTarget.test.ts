@@ -99,16 +99,18 @@ describe("shareTarget", () => {
 
   it("discards the token on cancel and tolerates an already-gone share", async () => {
     const service = await import("./shareTarget");
+    const discard = m.bridge.discard;
+    if (!discard) throw new Error("discard bridge was not registered");
 
     await service.discardShare(TOKEN);
-    expect(m.bridge.discard).toHaveBeenCalledWith({ token: TOKEN });
+    expect(discard).toHaveBeenCalledWith({ token: TOKEN });
 
-    m.bridge.discard.mockRejectedValueOnce(new Error("gone"));
+    discard.mockRejectedValueOnce(new Error("gone"));
     await expect(service.discardShare(TOKEN)).resolves.toBeUndefined();
     // A malformed token never reaches native.
-    m.bridge.discard.mockClear();
+    discard.mockClear();
     await service.discardShare("../../cache");
-    expect(m.bridge.discard).not.toHaveBeenCalled();
+    expect(discard).not.toHaveBeenCalled();
   });
 
   it("treats a throwing bridge as nothing pending, and a failed claim as unavailable", async () => {

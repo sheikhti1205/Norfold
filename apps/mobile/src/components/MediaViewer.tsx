@@ -37,6 +37,9 @@ export interface MediaViewerProps {
  * so the filmstrip can paint it instead of the full-size photo. */
 export type MediaViewerSlide = SlideImage & {
   thumbnail?: string;
+  /** Carried from the item (the engine has no title field) so the save
+   * control can name the photo on screen when its alt is empty. */
+  title?: string;
   /** Carried from the item so the toolbar can save the slide on screen. */
   onSave?: () => Promise<void> | void;
 };
