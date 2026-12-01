@@ -12,11 +12,13 @@ function setWidth(value: number) {
 }
 
 /** The chat panel header's control: the list paints nothing when collapsed, so
- *  the only way back lives beside the detail. */
+ *  the only way back lives beside the detail. Wired the way the real header
+ *  wires it, from the same context: the toggle owns the list it expands. */
 function PaneControl() {
   const pane = useSplitPane();
   if (!pane) return null;
-  return <button type="button" onClick={pane.toggle}>
+  return <button type="button" onClick={pane.toggle}
+    aria-controls={pane.listId} aria-expanded={!pane.collapsed}>
     {pane.collapsed ? "Show conversation list" : "Hide conversation list"}
   </button>;
 }
@@ -129,25 +131,38 @@ describe("the resizable conversation pane", () => {
 
   it("collapses the list to nothing and restores it from the detail header", () => {
     renderSplit(true);
+    const list = listPane()!;
+    // Captured before the collapse: the control must point at this live node,
+    // never at a copy of the generated id (react-aria/React numbers ids per
+    // render tree, so any literal would only match by luck).
+    const listId = list.id;
     const divider = screen.getByRole("separator", { name: "Resize conversation list" });
     divider.focus();
     fireEvent.keyDown(divider, { key: "ArrowRight" });
     fireEvent.keyDown(divider, { key: "Enter" });
 
     const restore = screen.getByRole("button", { name: "Show conversation list" });
-    const list = listPane()!;
     // Gone, not narrow: no track, no pane, and the control names the list.
     expect(list.hidden).toBe(true);
     expect(document.querySelector<HTMLElement>(".fb-split-view")!.style.gridTemplateColumns).toBe("minmax(0, 1fr)");
-    expect(restore.getAttribute("aria-controls")).toBe(list.id);
+    expect(list.isConnected).toBe(true);
+    expect(list.id).toBe(listId);
+    expect(restore.getAttribute("aria-controls")).toBe(listId);
     expect(restore.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("separator")).toBeNull();
     expect(stored()).toEqual({ width: 336, collapsed: true });
 
+    restore.focus();
     fireEvent.click(restore);
     expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("336");
     expect(list.hidden).toBe(false);
-    expect(screen.getByRole("button", { name: "Hide conversation list" }).getAttribute("aria-expanded")).toBe("true");
+    // The reversing control survives the state change as the same DOM node, so
+    // focus is never dropped; only its label and expanded state flip.
+    const hide = screen.getByRole("button", { name: "Hide conversation list" });
+    expect(hide).toBe(restore);
+    expect(hide.getAttribute("aria-controls")).toBe(listId);
+    expect(hide.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(restore);
     expect(stored()).toEqual({ width: 336, collapsed: false });
   });
 
