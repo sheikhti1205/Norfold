@@ -127,7 +127,11 @@ describe("picker height bounds", () => {
   it("clamps a restored height into the floor..ceiling band", () => {
     expect(clampPickerHeight(120, 216)).toBe(190);
     expect(clampPickerHeight(400, 216)).toBe(216);
-    expect(clampPickerHeight(260, 216)).toBe(260);
+    // A 260px height fits the 447px ceiling of an 812px portrait window, so a
+    // rotation back to portrait keeps it; the 216px landscape ceiling is the
+    // hard rule, so a rotation to landscape brings it into the band.
+    expect(clampPickerHeight(260, 447)).toBe(260);
+    expect(clampPickerHeight(260, 216)).toBe(216);
     expect(clampPickerHeight(Number.NaN, 216)).toBe(190);
   });
 
