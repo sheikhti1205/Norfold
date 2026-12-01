@@ -262,6 +262,39 @@ public class PhotoSaveStoreTest {
         }
     }
 
+    // --- photo MIME must match the name ------------------------------------
+
+    @Test
+    public void refusesADeclaredTypeThatDisagreesWithTheNameExtension() throws Exception {
+        // The failing case: a ".jpg" name derives image/jpeg, so a declared
+        // image/gif is not a still image this lane can publish.
+        assertBeginRefused(REQUEST, NAME, "image/gif", 4L);
+        // And the reverse: a declared image/jpeg under a ".png" name disagrees
+        // with the type the name derives.
+        assertBeginRefused(REQUEST, "norfold-photo-" + PHOTO_ID + ".png", MIME, 4L);
+    }
+
+    @Test
+    public void refusesAMissingOrBlankDeclaredMime() throws Exception {
+        assertBeginRefused(REQUEST, NAME, null, 4L);
+        assertBeginRefused(REQUEST, NAME, "", 4L);
+        assertBeginRefused(REQUEST, NAME, "   ", 4L);
+        assertEquals(0, fileCount(root));
+    }
+
+    @Test
+    public void acceptsAMatchingStillImageAndFinishes() throws Exception {
+        byte[] bytes = payload(37);
+        String handle = store.begin(REQUEST, NAME, MIME, bytes.length);
+        assertEquals(bytes.length, store.append(handle, base64(bytes)));
+        PhotoSaveStore.Finished finished = store.finish(handle);
+        assertEquals(NAME, finished.name);
+        assertEquals(MIME, finished.mime);
+        assertEquals(bytes.length, finished.byteSize);
+        store.discard(finished);
+        assertEquals(0, fileCount(root));
+    }
+
     // --- orphan sweep ------------------------------------------------------
 
     @Test

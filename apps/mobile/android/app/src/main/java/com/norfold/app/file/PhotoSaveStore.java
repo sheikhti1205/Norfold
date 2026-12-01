@@ -112,15 +112,27 @@ public final class PhotoSaveStore {
     /**
      * Sanitises the name/MIME with the same policy a chat-file export uses,
      * enforces the 20 MiB ceiling, creates an empty temp file and returns the
-     * opaque handle. A handle is per instance, single use, and never contains a
-     * path: it is a fresh UUID.
+     * opaque handle. The declared MIME must be a still image and must agree
+     * with the type the name derives. A handle is per instance, single use,
+     * and never contains a path: it is a fresh UUID.
      */
     public synchronized String begin(String requestId, String rawName, String declaredMime, long byteSize)
         throws Refused {
         if (!ChatFileExportPolicy.isUuid(requestId)) throw new Refused(ChatFileExportPolicy.CODE_INVALID_REQUEST);
         if (!ChatFileExportPolicy.isAllowedByteSize(byteSize)) throw new Refused(ChatFileExportPolicy.CODE_INVALID_REQUEST);
         ChatFileExportPolicy.ExportFile prepared = ChatFileExportPolicy.prepareFile(rawName, declaredMime);
-        if (!PHOTO_MIMES.contains(prepared.mime)) throw new Refused(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+        // A chat file export lets a known extension win over a lying marker
+        // because the file is saved under its real type. A photo save instead
+        // publishes bytes to a gallery entry whose type it asserts, so the
+        // declared type must name a still image and agree with the type the
+        // name derives. When they disagree, the bytes cannot be trusted to
+        // match either.
+        String declared = ChatFileExportPolicy.normalizeMime(declaredMime);
+        if (declared == null
+            || !PHOTO_MIMES.contains(declared)
+            || !declared.equals(prepared.mime)) {
+            throw new Refused(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+        }
         if (entries.size() + finished.size() >= MAX_ACTIVE_SAVES) {
             throw new Refused(ChatFileExportPolicy.CODE_INVALID_REQUEST);
         }
