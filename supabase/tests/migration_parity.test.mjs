@@ -4734,3 +4734,57 @@ describe("moderation privacy precondition (re-anchored M1/M2/M3)", () => {
     assert.throws(() => guard(mutated));
   });
 });
+
+// ---------------------------------------------------------------------------
+// Brand rename map parity: every literal Part A renames, Part B renames too.
+//
+// On the live database Part A renamed object NAMES only. Its replacement map,
+// `norfold_brand_rename_ident`, is applied to identifiers and is dropped at the
+// end of Part A; no function body was ever rewritten by it. Part B is the only
+// pass that rewrites bodies, so every literal Part A maps has to be mapped there
+// as well - a body that keeps one is left spelling the old brand, and Part B's
+// own closing assertion then rolls the whole file back (which is exactly the
+// live failure this check prevents). A fresh CI chain cannot see the gap: the
+// rename wave rewrote the migration text, so those bodies are CREATED already
+// renamed there, while production was built from the old text.
+//
+// One Part A entry is a pattern, not a literal: `regexp_replace(v, '\mfindback_',
+// ...)` matches every identifier prefix, so no single literal can be required of
+// Part B and that pair is deliberately not compared (the alternation below only
+// reads `replace(`, never `regexp_replace(`). A Part B `from` that is a PREFIX of
+// a Part A `from` covers it when applying that one pair reproduces Part A's `to`:
+// Part B renames the bucket id `findback-chat-files`, which necessarily covers
+// Part A's deliberately distinct lock-key spelling `findback-chat-files:`.
+// ---------------------------------------------------------------------------
+/** The literal `replace(v, '<from>', '<to>')` pairs of one migration helper body. */
+function renameLiteralPairs(sql, fn) {
+  const at = sql.indexOf(`create function public.${fn}(`);
+  assert.ok(at >= 0, `${fn} is declared in the migration`);
+  const open = sql.indexOf("$fn$", at);
+  const close = sql.indexOf("$fn$;", open + 4);
+  assert.ok(open > at && close > open, `${fn} carries a $fn$ body`);
+  return [...sql.slice(open + 4, close).matchAll(/\breplace\(\s*v\s*,\s*'([^']*)'\s*,\s*'([^']*)'\s*\)/g)]
+    .map((m) => ({ from: m[1], to: m[2] }));
+}
+
+describe("brand rename map parity (Part A literals reach Part B)", () => {
+  const PART_A = "20261201000000_norfold_brand_rename.sql";
+  const PART_B = "20261201000100_norfold_bucket_rename.sql";
+
+  it("Part B renames every literal Part A renames, so no live body keeps the old spelling", () => {
+    const ident = renameLiteralPairs(mig(PART_A), "norfold_brand_rename_ident");
+    assert.ok(ident.length > 0, "Part A's literal map is readable");
+    const bucket = renameLiteralPairs(mig(PART_B), "norfold_brand_rename_bucket_text");
+    const uncovered = ident
+      .filter(({ from, to }) =>
+        !bucket.some((pair) => from.startsWith(pair.from) && from.replace(pair.from, pair.to) === to),
+      )
+      .map(({ from }) => from)
+      .sort();
+    assert.deepEqual(
+      uncovered,
+      [],
+      `Part B must also rename every literal Part A renames; its regexp_replace prefix is a pattern, not a literal, so it is not compared. Missing from norfold_brand_rename_bucket_text: ${uncovered.join(", ")}`,
+    );
+  });
+});

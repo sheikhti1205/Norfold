@@ -91,9 +91,16 @@ begin
 end $mig$;
 
 -- ============================================================================
--- B1. The Part B replacement map: the six bucket ids, longest spelling first.
---     Nothing else. The identifier prefix was Part A's job and no longer exists
---     in any definition by the time this runs.
+-- B1. The Part B replacement map: Part A's literal map, then the six bucket ids,
+--     longest spelling first.
+--
+--     Part A's `norfold_brand_rename_ident` map never reached function bodies on
+--     the live database — it was applied to identifiers only, and it is dropped
+--     before this file runs. A fresh chain is clean only because the rename wave
+--     rewrote the migration text itself, so those bodies are created already
+--     spelling the new brand; production was built from the old text and still
+--     holds the three literals below. Part B is the only pass that reaches them,
+--     so it applies both maps.
 -- ============================================================================
 create function public.norfold_brand_rename_bucket_text(p_text text)
 returns text
@@ -103,6 +110,15 @@ as $fn$
 declare
   v text := p_text;
 begin
+  -- Part A's literals, none of which is a bucket id: two advisory-lock namespaces
+  -- and the outbound dispatch header. `supabase/functions/push-dispatch/index.ts`
+  -- already authenticates on `x-norfold-dispatch-secret`, so while a body still
+  -- sends the old header every write-time dispatch from production is rejected.
+  v := replace(v, 'findback-chat-state:',        'norfold-chat-state:');
+  v := replace(v, 'findback-telegram-links',     'norfold-telegram-links');
+  v := replace(v, 'x-findback-dispatch-secret',  'x-norfold-dispatch-secret');
+  -- The six bucket ids. `findback-chat-files:` (Part A's lock-key spelling) is
+  -- covered by the line below as a prefix, so it needs no line of its own.
   v := replace(v, 'findback-chat-moderation-evidence', 'norfold-chat-moderation-evidence');
   v := replace(v, 'findback-chat-files',              'norfold-chat-files');
   v := replace(v, 'findback-chat-media',              'norfold-chat-media');
