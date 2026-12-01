@@ -30,6 +30,27 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.18.0",
+    about:
+      "This release is about moving files in and out of Norfold: share from another app, save a photo or document to the device, and clear several messages at once.",
+    changes: [
+      "The strip above content no longer starts blank at the top edge: pages begin clear of the camera cutout and scroll under it.",
+      "The emoji, sticker and GIF pane keeps the height you chose for each account and screen shape, so it reopens where you left it, and you can drag it to a new height.",
+      "The picker uses smaller tiles that keep whole columns at any width, and shows a larger preview when you hold a tile on a phone or rest on it with a mouse.",
+      "A voice note shows progress on each bar, seeks when you drag the waveform or use the arrow keys, and offers a speed control while it plays.",
+      "A link card with no usable picture shows a small site icon instead of an empty image area.",
+      "Downloaded models use the same row layout as Settings, with one action at the end and a reserved line for download progress.",
+      "A failed Android update now names the cause: the connection, free space, install permission, an incompatible build, or a download that could not be verified.",
+      "Android updates now download instead of failing as soon as they start.",
+    ],
+    features: [
+      { summary: "Share a file or photo to Norfold from another app's share sheet." },
+      { summary: "Save a delivered file or photo to your device, or download it on the web." },
+      { summary: "Select several messages in a conversation and delete them for yourself in one step." },
+      { summary: "Choose whether the app hides the status and navigation bars in Appearance.", destinationId: "appearance" },
+    ],
+  },
+  {
     versionName: "0.17.1",
     about:
       "This release updates one of the tools the project uses while it is built. Nothing you see or do in the app changes.",
