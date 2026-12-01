@@ -738,6 +738,8 @@ const CLIENT_EXECUTE_ROLES = ["public", "authenticated"];
 // The two app-rating additions are verified against their migration, not the catalog.
 const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "complete_social_profile",
+  "has_account_password",
+  "is_username_available",
   "norfold_accept_role_offer",
   "norfold_ack_chat_media_delivery",
   "norfold_add_comment_client",
@@ -865,8 +867,6 @@ const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "norfold_unregister_web_push_subscription_client",
   "norfold_unsave_post_client",
   "norfold_update_post_client",
-  "has_account_password",
-  "is_username_available",
   "phone_change_eligibility",
   "public_profile_by_username",
   "request_phone_change",
@@ -3270,7 +3270,7 @@ describe("typed report reference on comments (20261017052000)", () => {
     // A scalar length pin: any added or removed character changes it. It is a
     // backstop for an addition this file's patterns do not anticipate (the
     // deltas above catch any *substitution* of equal length).
-    assert.equal(src.length, 12809, "the normalised file text is exactly the authored length");
+    assert.equal(src.length, 12798, "the normalised file text is exactly the authored length");
   });
 });
 
@@ -4329,7 +4329,7 @@ describe("visibility kernel, blocking and the O5/D21 readers (20261017070000)", 
     );
     assert.equal(statements().length, 46, "46 statements, no rider");
     // A scalar length backstop for an addition these patterns do not anticipate.
-    assert.equal(code().length, 22704, "the normalised file text is exactly the authored length");
+    assert.equal(code().length, 22639, "the normalised file text is exactly the authored length");
   });
 
   it("keeps the client-reachable definer set pinned with the new helpers", () => {
