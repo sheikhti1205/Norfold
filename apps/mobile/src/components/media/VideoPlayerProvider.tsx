@@ -3,7 +3,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { VideoPlayer, type VideoPlayerMode } from "./VideoPlayer";
+import { VideoPlayer, type VideoPlayerMode, type VideoSaveNotice } from "./VideoPlayer";
 import "./videoPlayer.css";
 
 /**
@@ -33,6 +33,11 @@ export interface VideoPlayerSource {
   revokeOnClose?: boolean;
   /** The element the compact inline presentation renders into. */
   slot?: HTMLElement | null;
+  /**
+   * Saves this source through the row that owns its metadata, so Android can
+   * use the native export bridge while the player only knows a blob URL.
+   */
+  onSave?: () => Promise<VideoSaveNotice | null> | VideoSaveNotice | null;
 }
 
 export interface VideoPlayerApi {
@@ -105,7 +110,12 @@ export function VideoPlayerProvider({ children }: { children: ReactNode }) {
         // Same media, re-homed: keep the element and the playhead, and apply
         // the presentation this caller asked for (inline unless it says more).
         return {
-          source: { ...current.source, slot: source.slot ?? current.source.slot, name: source.name },
+          source: {
+            ...current.source,
+            slot: source.slot ?? current.source.slot,
+            name: source.name,
+            onSave: source.onSave ?? current.source.onSave,
+          },
           mode: requested,
         };
       }
@@ -183,6 +193,7 @@ export function VideoPlayerProvider({ children }: { children: ReactNode }) {
       onExpand={expand}
       onClose={close}
       onAspect={reportAspect}
+      onSave={state.source.onSave}
     /> : null, host)}
   </VideoPlayerContext.Provider>;
 }

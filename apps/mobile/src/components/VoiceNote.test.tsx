@@ -23,89 +23,109 @@ function barAfter(container: HTMLElement, rowSelector: string): boolean {
   return !!row && !!bar && row.nextElementSibling === bar;
 }
 
-describe("one continuous voice progress indicator", () => {
-  it("draws one progress bar and no waveform in the delivered note", () => {
-    const { container } = render(<VoiceMessagePlayer peaks={peaks} durationMs={8_000} positionMs={0}
-      playing={false} ready avatar={<span>Alex</span>} onToggle={noop} rate={1} onRate={noop} />);
-    expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(1);
-    expect(container.querySelectorAll(".fb-chat-voice-progress")).toHaveLength(1);
-    expect(container.querySelectorAll(".fb-chat-voice-bar")).toHaveLength(0);
-    expect(container.querySelectorAll(".fb-chat-voice-cursor")).toHaveLength(0);
-    expect(container.querySelectorAll(".fb-voice-capture-fill")).toHaveLength(0);
-    expect(progress(container)?.getAttribute("aria-valuemin")).toBe("0");
-    expect(progress(container)?.getAttribute("aria-valuemax")).toBe("100");
-    expect(progress(container)?.getAttribute("aria-valuenow")).toBe("0");
-    expect(progress(container)?.getAttribute("aria-valuetext")).toBe("0:00 of 0:08, 0:08 left");
-    expect(fillWidth(container)).toBe("0%");
-    expect(container.textContent).toContain("0:00");
-    expect(container.textContent).toContain("0:08 left");
-    expect(barAfter(container, ".fb-chat-voice-row")).toBe(true);
+function bars(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(".fb-chat-voice-bar"));
+}
+
+describe("delivered voice note", () => {
+  it("draws exactly 46 bars at the 4px baseline before any peak exists", () => {
+    const { container } = render(<VoiceMessagePlayer durationMs={8_000} positionMs={0}
+      playing={false} state="ready" rate={1} onRate={noop} onToggle={noop} />);
+    const list = bars(container);
+    expect(list).toHaveLength(46);
+    for (const bar of list) expect(bar.style.height).toBe("4px");
+    // No invented shape and no second progress element: the bars are the track.
+    expect(container.querySelector('[role="progressbar"]')).toBeNull();
+    expect(container.querySelector(".fb-chat-voice-progress")).toBeNull();
+    expect(container.querySelector("audio")).toBeNull();
   });
 
-  it("moves the delivered clock and bar with playback and honours an explicit zero", () => {
-    const { container, rerender } = render(<VoiceMessagePlayer peaks={peaks} durationMs={8_000} positionMs={0}
-      playing={false} ready avatar={<span>Alex</span>} onToggle={noop} rate={1} onRate={noop} />);
-    rerender(<VoiceMessagePlayer peaks={peaks} durationMs={8_000} positionMs={2_000}
-      playing ready avatar={<span>Alex</span>} onToggle={noop} rate={1} onRate={noop} />);
-    expect(container.textContent).toContain("0:02");
-    expect(container.textContent).toContain("0:06 left");
-    expect(fillWidth(container)).toBe("25%");
-    expect(progress(container)?.getAttribute("aria-valuenow")).toBe("25");
-    expect(screen.getByRole("button", { name: "Pause voice message" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Playback speed 1×" })).toBeTruthy();
-    // The owner pauses on this note: it keeps showing where the take stopped.
-    rerender(<VoiceMessagePlayer peaks={peaks} durationMs={8_000} positionMs={2_000}
-      playing={false} ready avatar={<span>Alex</span>} onToggle={noop} rate={1} onRate={noop} />);
-    expect(container.textContent).toContain("0:02");
-    expect(container.textContent).toContain("0:06 left");
-    // While the element holds a different note the clock is withheld, and this
-    // bubble keeps its own last position instead of reading a stranger's.
-    rerender(<VoiceMessagePlayer peaks={peaks} durationMs={8_000} positionMs={undefined}
-      playing={false} ready avatar={<span>Alex</span>} onToggle={noop} rate={1} onRate={noop} />);
-    expect(container.textContent).toContain("0:02");
-    expect(container.textContent).toContain("0:06 left");
-    expect(fillWidth(container)).toBe("25%");
-    // A supplied 0 is the owner speaking: a seek to the start, or a reset.
-    rerender(<VoiceMessagePlayer peaks={peaks} durationMs={8_000} positionMs={0}
-      playing={false} ready avatar={<span>Alex</span>} onToggle={noop} rate={1} onRate={noop} />);
-    expect(container.querySelector(".fb-chat-voice-time")?.textContent).toBe("0:00");
-    expect(container.querySelector(".fb-chat-voice-remaining")?.textContent).toBe("0:08 left");
-    expect(fillWidth(container)).toBe("0%");
-    expect(progress(container)?.getAttribute("aria-valuenow")).toBe("0");
+  it("paints the measured peak heights, never a uniform or hash-derived shape", () => {
+    const wave = Array.from({ length: 46 }, (_, index) => (index % 2 === 0 ? 1 : 0.1));
+    const { container } = render(<VoiceMessagePlayer peaks={wave} durationMs={8_000} positionMs={0}
+      playing={false} state="ready" rate={1} onRate={noop} onToggle={noop} />);
+    const heights = bars(container).map((bar) => bar.style.height);
+    expect(new Set(heights).size).toBe(2);
+    expect(heights[0]).toBe("20px");
+    expect(heights[1]).toBe("6px");
   });
 
-  it("ends at the full duration and clamps non-finite input", () => {
-    const { container, rerender } = render(<VoiceMessagePlayer peaks={peaks} durationMs={8_000} positionMs={8_000}
-      playing={false} ready avatar={<span>Alex</span>} onToggle={noop} rate={1} onRate={noop} />);
-    expect(container.textContent).toContain("0:08");
-    expect(container.textContent).toContain("0:00 left");
-    expect(fillWidth(container)).toBe("100%");
-    expect(progress(container)?.getAttribute("aria-valuenow")).toBe("100");
-    rerender(<VoiceMessagePlayer peaks={peaks} durationMs={Number.NaN} positionMs={Number.NaN}
-      playing={false} ready avatar={<span>Alex</span>} onToggle={noop} rate={1} onRate={noop} />);
-    expect(container.textContent).toContain("0:00");
-    expect(container.textContent).toContain("0:00 left");
-    expect(fillWidth(container)).toBe("0%");
-    expect(progress(container)?.getAttribute("aria-valuenow")).toBe("0");
-    expect((screen.getByRole("button", { name: "Play voice message" }) as HTMLButtonElement).disabled).toBe(true);
-    rerender(<VoiceMessagePlayer peaks={peaks} durationMs={Number.POSITIVE_INFINITY} positionMs={3_000}
-      playing={false} ready avatar={<span>Alex</span>} onToggle={noop} rate={1} onRate={noop} />);
-    expect(fillWidth(container)).toBe("0%");
-    expect((screen.getByRole("button", { name: "Play voice message" }) as HTMLButtonElement).disabled).toBe(true);
+  it("shows --:-- until metadata exists and counts the remaining time down", () => {
+    const { container, rerender } = render(<VoiceMessagePlayer durationMs={undefined} positionMs={0}
+      playing={false} state="ready" rate={1} onRate={noop} onToggle={noop} />);
+    expect(container.querySelector(".fb-chat-voice-duration")?.textContent).toBe("--:--");
+    rerender(<VoiceMessagePlayer durationMs={8_000} positionMs={5_000}
+      playing={false} state="ready" rate={1} onRate={noop} onToggle={noop} />);
+    expect(container.querySelector(".fb-chat-voice-duration")?.textContent).toBe("0:03");
+    expect(container.textContent).not.toContain("left");
   });
 
-  it("keeps the elapsed and remaining clocks on one whole-second line", () => {
-    const { container } = render(<VoiceMessagePlayer peaks={peaks} durationMs={8_400} positionMs={5_900}
-      playing ready avatar={<span>Alex</span>} onToggle={noop} rate={1} onRate={noop} />);
-    expect(container.querySelector(".fb-chat-voice-time")?.textContent).toBe("0:05");
-    expect(container.querySelector(".fb-chat-voice-remaining")?.textContent).toBe("0:03 left");
-    expect(fillWidth(container)).toBe("70%");
+  it("recolours the completed bars as progress and keeps a paused bubble stable", () => {
+    const { container } = render(<VoiceMessagePlayer peaks={peaks} durationMs={8_000} positionMs={2_000}
+      playing={false} state="ready" rate={1} onRate={noop} onToggle={noop} />);
+    // 25% of 46 bars = 11.5, rounded to 12 painted bars.
+    expect(container.querySelectorAll(".fb-chat-voice-bar.is-played")).toHaveLength(12);
+    expect(container.querySelector(".fb-chat-voice-duration")?.textContent).toBe("0:06");
   });
 
-  it("keeps the play control disabled until the note is ready", () => {
-    render(<VoiceMessagePlayer peaks={peaks} durationMs={8_000} positionMs={0} playing={false}
-      ready={false} avatar={<span>Alex</span>} onToggle={noop} rate={1} onRate={noop} />);
-    expect((screen.getByRole("button", { name: "Play voice message" }) as HTMLButtonElement).disabled).toBe(true);
+  it("shows the speed chip only while playing and names the current rate", () => {
+    const { rerender } = render(<VoiceMessagePlayer durationMs={8_000} positionMs={2_000}
+      playing={false} state="ready" rate={1.5} onRate={noop} onToggle={noop} />);
+    expect(screen.queryByRole("button", { name: /playback speed/i })).toBeNull();
+    rerender(<VoiceMessagePlayer durationMs={8_000} positionMs={2_000}
+      playing state="ready" rate={1.5} onRate={noop} onToggle={noop} />);
+    const chip = screen.getByRole("button", { name: /playback speed/i });
+    expect(chip.getAttribute("aria-label")).toBe("Change playback speed, currently 1.5×");
+    expect(chip.textContent).toBe("1.5×");
+  });
+
+  it("shows a spinner and no sentence while the bytes load", () => {
+    const { container } = render(<VoiceMessagePlayer durationMs={undefined} positionMs={undefined}
+      playing={false} state="loading" rate={1} onRate={noop} onToggle={noop} />);
+    expect(container.querySelector(".fb-chat-video-spin")).not.toBeNull();
+    expect(container.textContent).not.toMatch(/loading|voice loading/i);
+    expect(container.querySelector(".fb-chat-voice-state")).toBeNull();
+  });
+
+  it("keeps a failure remedy in the accessible name, not in the bubble", () => {
+    const retry = vi.fn();
+    const { container } = render(<VoiceMessagePlayer durationMs={undefined} positionMs={undefined}
+      playing={false} state="failed" rate={1} onRate={noop} onToggle={noop} onRetry={retry} />);
+    expect(container.textContent).not.toMatch(/couldn|didn|try again/i);
+    const mark = screen.getByRole("button", { name: /didn’t load/i });
+    fireEvent.click(mark);
+    expect(retry).toHaveBeenCalledOnce();
+    expect(container.querySelector(".fb-chat-voice-state")).toBeNull();
+  });
+
+  it("seeks on pointer down, scrubs on drag and maps the slider keyboard", () => {
+    const rect = { left: 0, right: 200, top: 0, bottom: 48, width: 200, height: 48, x: 0, y: 0,
+      toJSON: () => ({}) } as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect);
+    const seek = vi.fn();
+    const { container } = render(<VoiceMessagePlayer durationMs={8_000} positionMs={1_000}
+      playing={false} state="ready" rate={1} onRate={noop} onToggle={noop} onSeek={seek} />);
+    const slider = container.querySelector<HTMLInputElement>(".fb-chat-voice-seek")!;
+    expect(slider.getAttribute("aria-valuetext")).toBe("0:01 of 0:08");
+    const pointer = (type: string, clientX: number) => {
+      slider.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX }));
+    };
+    // Pointer-down seeks at once; the mocked box is 200px wide from x=0.
+    pointer("pointerdown", 100);
+    expect(seek).toHaveBeenLastCalledWith(4_000);
+    // A drag keeps scrubbing with the pointer captured.
+    pointer("pointermove", 150);
+    expect(seek).toHaveBeenLastCalledWith(6_000);
+    pointer("pointerup", 150);
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    expect(seek).toHaveBeenLastCalledWith(6_000);
+    fireEvent.keyDown(slider, { key: "PageDown" });
+    expect(seek).toHaveBeenLastCalledWith(0);
+    fireEvent.keyDown(slider, { key: "End" });
+    expect(seek).toHaveBeenLastCalledWith(8_000);
+    fireEvent.keyDown(slider, { key: "Home" });
+    expect(seek).toHaveBeenLastCalledWith(0);
+    vi.restoreAllMocks();
   });
 });
 
@@ -427,23 +447,52 @@ describe("voice-note compact and motion contract", () => {
     });
   }
 
-  it("owns one thin progress bar and no waveform or second capture line", () => {
+  it("draws the delivered note as a 46-bar waveform, not a flat progress track", () => {
+    expect(ruleBody(".fb-chat-voice-bars")).toMatch(/gap:2px/);
+    expect(ruleBody(".fb-chat-voice-bar")).toMatch(/width:2px/);
+    expect(ruleBody(".fb-chat-voice-bar")).toMatch(/border-radius:2px/);
+    expect(ruleBody(".fb-chat-voice-wave")).toMatch(/width:182px/);
+    expect(ruleBody(".fb-chat-voice-bar.is-played")).toMatch(/background:var\(--fb-primary\)/);
+    // The old flat 3px delivered-note track is gone; only the recorder keeps it.
+    expect(css).not.toMatch(/fb-chat-voice-track|fb-chat-voice-cursor|fb-voice-capture-/);
+  });
+
+  it("keeps the delivered note on one 64px row with no second line of chrome", () => {
+    expect(ruleBody(".fb-chat-voice-row")).toMatch(/min-height:64px/);
+    expect(ruleBody(".fb-chat-voice-row")).not.toMatch(/flex-wrap:wrap/);
+    expect(ruleBody(".fb-chat-voice")).toMatch(/max-width:100%/);
+    expect(ruleBody(".fb-chat-voice")).not.toMatch(/width:260px/);
+    expect(css).not.toMatch(/fb-chat-voice-state/);
+  });
+
+  it("draws the 36px play control and the 24px speed chip", () => {
+    expect(ruleBody(".fb-chat-voice-toggle")).toMatch(/width:36px/);
+    expect(ruleBody(".fb-chat-voice-toggle")).toMatch(/height:36px/);
+    // The visible controls are small by design; the hit area still reaches 48px.
+    expect(ruleBody(".fb-chat-voice-toggle::after")).toMatch(/inset:-6px/);
+    expect(ruleBody(".fb-chat-voice-rate")).toMatch(/height:24px/);
+    expect(ruleBody(".fb-chat-voice-rate::after")).toMatch(/inset:-12px/);
+  });
+
+  it("keeps the recorder's single progress bar and its 48px targets", () => {
     expect(ruleBody(".fb-chat-voice-progress")).toMatch(/height:3px/);
     expect(ruleBody(".fb-chat-voice-progress-fill")).toMatch(/background:var\(--fb-primary\)/);
-    expect(css).not.toMatch(/fb-chat-voice-bar|fb-chat-voice-track|fb-chat-voice-cursor|fb-voice-capture-/);
     const barRules = allRules()
       .filter(({ selector }) => /(^|[ .>])\.fb-chat-voice-progress(?![-\w])/.test(selector))
       .map(({ selector }) => selector);
     expect(barRules).toEqual([".fb-chat-voice-progress", ".fb-chat-voice-panel .fb-chat-voice-progress"]);
     expect(ruleBody(".fb-chat-voice-panel .fb-chat-voice-progress")).toMatch(/margin-top:\.35rem/);
+    const preview = ruleBody(".fb-voice-panel-preview") ?? "";
+    expect(preview).toMatch(/min-width:48px/);
+    expect(preview).toMatch(/min-height:48px/);
+    for (const selector of [".fb-voice-panel-actions button", ".fb-chat-voice-draft button"]) {
+      const control = ruleBody(selector) ?? "";
+      expect(control).toMatch(/min-width:48px/);
+      expect(control).toMatch(/min-height:48px/);
+    }
   });
 
-  it("keeps the delivered note compact and stretches the recorder to the composer width", () => {
-    expect(ruleBody(".fb-chat-voice")).toMatch(/width:260px/);
-    expect(ruleBody(".fb-chat-voice")).toMatch(/max-width:100%/);
-    // The recorder replaces the composer row, so it must span that row instead
-    // of clamping to a card, and its inline inset must be the row's own. Both
-    // values are read from the sheets so they cannot drift apart silently.
+  it("stretches the recorder to the composer width and keeps its inline inset", () => {
     const panel = ruleBody(".fb-chat-voice-panel") ?? "";
     expect(panel).not.toMatch(/max-width:300px|align-self:flex-start|calc\(100% - 1\.1rem\)/);
     expect(panel).toMatch(/align-self:stretch/);
@@ -456,36 +505,19 @@ describe("voice-note compact and motion contract", () => {
     expect(css).not.toMatch(/18\.5rem|54px 44px|max-width:45%/);
   });
 
-  it("lets elapsed and remaining labels wrap as whole units, never per character", () => {
+  it("keeps the countdown and the recorder labels as whole nowrap units", () => {
+    expect(ruleBody(".fb-chat-voice-duration")).toMatch(/white-space:nowrap/);
     expect(ruleBody(".fb-chat-voice-time")).toMatch(/white-space:nowrap/);
     expect(ruleBody(".fb-chat-voice-remaining")).toMatch(/white-space:nowrap/);
-    expect(ruleBody(".fb-chat-voice-clock")).toMatch(/flex-wrap:wrap/);
     expect(ruleBody(".fb-voice-panel-clock")).toMatch(/flex-wrap:wrap/);
     expect(ruleBody(".fb-chat-message-voice .fb-chat-time")).toMatch(/white-space:nowrap/);
   });
 
-  it("puts the voice timestamp and status in normal flow, never over the bar", () => {
+  it("puts the voice timestamp and status in normal flow, never over the row", () => {
     const status = ruleBody(".fb-chat-message-voice .fb-chat-message-status") ?? "";
     expect(status).toMatch(/position:static/);
     expect(status).toMatch(/max-width:none/);
     expect(status).not.toMatch(/position:absolute|calc\(100% - 5rem\)/);
-  });
-
-  it("gives every voice control a 48px touch target", () => {
-    for (const selector of [".fb-chat-voice-toggle", ".fb-chat-voice-rate", ".fb-voice-panel-preview"]) {
-      const control = ruleBody(selector) ?? "";
-      expect(control).toMatch(/min-width:48px/);
-      expect(control).toMatch(/min-height:48px/);
-    }
-    for (const selector of [
-      ".fb-chat-voice-state button",
-      ".fb-voice-panel-actions button",
-      ".fb-chat-voice-draft button",
-    ]) {
-      const control = ruleBody(selector) ?? "";
-      expect(control).toMatch(/min-width:48px/);
-      expect(control).toMatch(/min-height:48px/);
-    }
   });
 
   it("pulses the last-minute warning once, not on a loop, and holds the bar still under reduced motion", () => {

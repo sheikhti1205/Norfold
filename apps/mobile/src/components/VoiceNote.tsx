@@ -1,10 +1,18 @@
-import { useRef, type ReactNode } from "react";
-import { LoaderCircle, Mic, Pause, Play, SendHorizontal, Trash2 } from "lucide-react";
+import { useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { AlertTriangle, LoaderCircle, Mic, Pause, Play, SendHorizontal, Trash2 } from "lucide-react";
 import { VOICE_MAX_MS } from "../services/messaging/voice";
 import { formatVoiceDuration } from "../services/messaging/voicePlayback";
 import "./voiceNote.css";
 
-/** One bounded whole-number percentage for the bar and its ARIA value. */
+/** Bars in a delivered voice waveform. The fixed Signal geometry:
+ *  46 × 2px bars + 45 × 2px gaps = 182px. */
+export const VOICE_WAVEFORM_BARS = 46;
+/** A bar with no decoded peak, and the floor of every real bar. */
+const VOICE_BAR_BASE = 4;
+/** The tallest bar at full amplitude. */
+const VOICE_BAR_MAX = 20;
+
+/** One bounded whole-number percentage for the recorder bar and its ARIA value. */
 function boundedPercent(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.min(100, Math.max(0, Math.round(value)));
@@ -20,8 +28,8 @@ function clampMillis(value: number, max: number): number {
   return Math.min(max, Math.max(0, Math.round(value)));
 }
 
-/** One whole-second timeline for the two clocks, so elapsed plus remaining
- * always adds up to the printed total. The bar keeps the real percentage. */
+/** One whole-second timeline for the recorder's two clocks, so elapsed plus
+ * remaining always adds up to the printed total. The bar keeps the real percentage. */
 function voiceClock(positionMs: number, totalMs: number) {
   const totalSeconds = Math.floor(safeMillis(totalMs) / 1000);
   const elapsedSeconds = Math.min(totalSeconds, Math.floor(safeMillis(positionMs) / 1000));
@@ -33,9 +41,9 @@ function voiceClock(positionMs: number, totalMs: number) {
   };
 }
 
-/** The one continuous progress control. The recorder, the paused preview and
- * the delivered note all paint this bar and nothing else: no waveform, no
- * second capture line and no banked minute marks. */
+/** The recorder's one continuous progress control. The delivered note no longer
+ * paints this bar: it draws the waveform below, and this bar belongs to the
+ * recording and paused-preview surfaces only. */
 export function VoiceProgress({ value, label, text }: {
   value: number; label: string; text: string;
 }) {
@@ -46,44 +54,150 @@ export function VoiceProgress({ value, label, text }: {
   </span>;
 }
 
-/** The delivered note. One compact control row and one progress bar; the
- * timestamp and receipt stay in normal flow below it, never over the bar. */
-export function VoiceMessagePlayer(props: {
-  peaks?: readonly number[]; playing: boolean; ready: boolean; durationMs: number;
-  /** This note's authoritative clock, including a real 0 after a seek or a
-   * reset. Omitted while the playback owner holds a different note, so this
-   * bubble keeps its own last position instead of reading a stranger's clock. */
-  positionMs?: number;
-  avatar: ReactNode; rate: number; onRate: () => void; onToggle: () => void;
+/** One bar's height from a 0–1 peak. No peak (unknown or undecoded) is the
+ * 4px baseline, which is Signal's own no-data look rather than an invented shape. */
+function voiceBarHeight(peak: number | undefined): number {
+  if (typeof peak !== "number" || !Number.isFinite(peak)) return VOICE_BAR_BASE;
+  return VOICE_BAR_BASE + Math.round(Math.min(1, Math.max(0, peak)) * (VOICE_BAR_MAX - VOICE_BAR_BASE));
+}
+
+/** The 46-bar track and its transparent range overlay. The native range owns
+ * pointer-down seek, drag scrub, touch and the slider keyboard model; the bars
+ * are the visible track and their colour is the progress. */
+function VoiceWaveform({ peaks, positionMs, durationMs, onSeek, disabled }: {
+  peaks: readonly number[] | null;
+  positionMs: number;
+  durationMs: number;
+  onSeek: (milliseconds: number) => void;
+  disabled: boolean;
 }) {
-  const { playing, ready, durationMs, positionMs, rate, onRate, onToggle } = props;
+  const known = durationMs > 0;
+  const position = known ? Math.min(durationMs, Math.max(0, Math.round(positionMs))) : 0;
+  // The bar under the playhead is the target: round, with a floor so any real
+  // progress shows at least the first bar.
+  const filled = known && position > 0
+    ? Math.max(1, Math.min(VOICE_WAVEFORM_BARS, Math.round((position / durationMs) * VOICE_WAVEFORM_BARS)))
+    : 0;
+  const dragging = useRef(false);
+  function seekFromPointer(event: ReactPointerEvent<HTMLInputElement>) {
+    if (!known) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    if (!(box.width > 0)) return;
+    const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+    onSeek(Math.round(ratio * durationMs));
+  }
+  function seekFromKey(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (!known) return;
+    if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      onSeek(event.key === "Home" ? 0 : durationMs);
+      return;
+    }
+    const step = event.key === "ArrowLeft" || event.key === "ArrowRight" ? 5_000
+      : event.key === "PageUp" || event.key === "PageDown" ? 10_000 : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    const backward = event.key === "ArrowLeft" || event.key === "PageDown";
+    onSeek(Math.min(durationMs, Math.max(0, position + (backward ? -step : step))));
+  }
+  return <span className="fb-chat-voice-wave">
+    <span className="fb-chat-voice-bars" aria-hidden="true">
+      {Array.from({ length: VOICE_WAVEFORM_BARS }, (_, index) => (
+        <span key={index} className={index < filled ? "fb-chat-voice-bar is-played" : "fb-chat-voice-bar"}
+          style={{ height: `${voiceBarHeight(peaks?.[index] ?? 0)}px` }} />
+      ))}
+    </span>
+    <input type="range" className="fb-chat-voice-seek"
+      min={0} max={known ? durationMs : 0} step={1}
+      value={known ? position : 0}
+      onChange={(event) => onSeek(Number(event.target.value))}
+      onPointerDown={(event) => {
+        dragging.current = true;
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* no capture */ }
+        seekFromPointer(event);
+      }}
+      onPointerMove={(event) => { if (dragging.current) seekFromPointer(event); }}
+      onPointerUp={(event) => {
+        dragging.current = false;
+        try { event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* already released */ }
+      }}
+      onPointerCancel={() => { dragging.current = false; }}
+      onKeyDown={seekFromKey}
+      aria-label="Seek in voice message"
+      aria-valuetext={known
+        ? `${formatVoiceDuration(position)} of ${formatVoiceDuration(durationMs)}`
+        : "Voice message length unknown"}
+      disabled={disabled || !known} />
+  </span>;
+}
+
+export type VoiceBubbleState = "idle" | "loading" | "ready" | "failed" | "missing" | "unavailable";
+
+/** The remedy is the accessible name of the failure mark, never a sentence in
+ * the bubble. A downloaded copy can be re-fetched when the store still holds it. */
+function voiceFailureLabel(state: VoiceBubbleState, canDownload: boolean): string {
+  if (state === "failed") {
+    return canDownload ? "Voice message didn’t load. Download it again" : "Voice message didn’t load. Try again";
+  }
+  if (state === "missing") {
+    return canDownload ? "Voice message isn’t on this device. Download it again" : "Voice message isn’t on this device";
+  }
+  return "Voice message is no longer available";
+}
+
+/**
+ * The delivered note: one 64px transport row. A 36px circular control, the
+ * 46-bar waveform, and one countdown. Nothing else: no second progress line, no
+ * loading sentence and no clock before the audio has been decoded (`--:--`).
+ */
+export function VoiceMessagePlayer(props: {
+  /** Decoded peaks, 0–1. Undefined until the audio has been decoded. */
+  peaks?: readonly number[] | null;
+  playing: boolean;
+  state?: VoiceBubbleState;
+  /** Decoded length. Undefined until metadata exists: the row shows `--:--`. */
+  durationMs?: number;
+  /** This note's authoritative clock; omitted while the player holds another note. */
+  positionMs?: number;
+  rate: number;
+  onRate: () => void;
+  onToggle: () => void;
+  onSeek?: (milliseconds: number) => void;
+  onRetry?: () => void;
+  canDownload?: boolean;
+}) {
+  const { playing, state = "ready", durationMs, positionMs, rate, onRate, onToggle } = props;
+  const onSeek = props.onSeek ?? (() => undefined);
+  const onRetry = props.onRetry ?? (() => undefined);
   const duration = safeMillis(durationMs);
-  const owned = typeof positionMs === "number" && Number.isFinite(positionMs)
-    ? clampMillis(positionMs, duration)
-    : undefined;
-  // Only an owned clock moves this note. When the element is holding another
-  // note the caller withholds the clock, and this bubble holds its last value.
+  const known = duration > 0;
+  const owned = typeof positionMs === "number" && Number.isFinite(positionMs) ? positionMs : undefined;
   const lastPosition = useRef(0);
-  if (owned !== undefined) lastPosition.current = owned;
-  const position = owned ?? Math.min(duration, lastPosition.current);
-  const percent = duration > 0 ? (position / duration) * 100 : 0;
-  const clock = voiceClock(position, duration);
+  if (owned !== undefined) lastPosition.current = clampMillis(owned, duration || VOICE_MAX_MS);
+  const position = clampMillis(owned ?? lastPosition.current, duration);
+  const remaining = known ? Math.max(0, duration - position) : null;
+  const loading = state === "loading";
+  const failed = state === "failed" || state === "missing" || state === "unavailable";
+  const label = loading ? "Loading voice message"
+    : failed ? voiceFailureLabel(state, props.canDownload === true)
+    : playing ? "Pause voice message" : "Play voice message";
   return <div className="fb-chat-voice">
     <div className="fb-chat-voice-row">
       <button type="button" className="fb-chat-voice-toggle"
-        aria-label={playing ? "Pause voice message" : "Play voice message"}
-        disabled={!ready || duration <= 0} onClick={onToggle}>
-        {playing ? <Pause size={25} aria-hidden="true" /> : <Play size={25} aria-hidden="true" />}
+        aria-label={label} disabled={loading || state === "unavailable"}
+        onClick={() => { if (failed) onRetry(); else onToggle(); }}>
+        {loading ? <LoaderCircle className="fb-chat-video-spin" size={18} aria-hidden="true" />
+          : failed ? <AlertTriangle size={17} aria-hidden="true" />
+          : playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
       </button>
-      {playing && <button type="button" className="fb-chat-voice-rate"
-        aria-label={`Playback speed ${rate}×`} onClick={onRate}>{rate}×</button>}
-      <span className="fb-chat-voice-clock">
-        <span className="fb-chat-voice-time">{clock.elapsed}</span>
-        <span className="fb-chat-voice-remaining">{clock.left}</span>
+      <VoiceWaveform peaks={props.peaks ?? null} positionMs={position} durationMs={duration}
+        onSeek={onSeek} disabled={loading || failed} />
+      <span className="fb-chat-voice-duration" aria-hidden="true">
+        {known ? formatVoiceDuration(remaining ?? 0) : "--:--"}
       </span>
+      {playing && <button type="button" className="fb-chat-voice-rate"
+        aria-label={`Change playback speed, currently ${rate}×`} onClick={onRate}>{rate}×</button>}
     </div>
-    <VoiceProgress value={percent} label="Voice message progress"
-      text={`${clock.elapsed} of ${clock.total}, ${clock.left}`} />
   </div>;
 }
 

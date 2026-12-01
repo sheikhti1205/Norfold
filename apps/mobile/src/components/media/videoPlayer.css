@@ -92,6 +92,21 @@
   gap: 2px;
 }
 
+/* The fixed result of a save, under the overlay's title bar. Only the expanded
+   presentation offers the Download control, so this never renders inline. */
+.fb-vp-save-notice {
+  position: relative;
+  z-index: 1;
+  max-width: min(1100px, 100%);
+  margin: 0;
+  padding-inline: 4px;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--fb-on-media, #fff);
+  opacity: 0.88;
+}
+.fb-vp-save-notice[data-tone="error"] { color: #ffb4ab; opacity: 1; }
+
 /* ---------- mini: the docked pop-up player ------------------------------ */
 
 .fb-vp--mini {

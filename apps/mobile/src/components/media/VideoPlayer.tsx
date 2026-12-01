@@ -239,6 +239,10 @@ export function downloadMedia(src: string, name: string): void {
   anchor.click();
 }
 
+/** The fixed notice a save reports back to the player, or null when the owner
+ * already has the reader's answer. */
+export type VideoSaveNotice = { tone: "status" | "error"; text: string };
+
 export type VideoPlayerMode = "inline" | "expanded" | "mini";
 
 export interface VideoPlayerProps {
@@ -254,6 +258,14 @@ export interface VideoPlayerProps {
    * src it belongs to. The provider is the only owner of that measurement.
    */
   onAspect?: (ratio: number | null, src: string) => void;
+  /**
+   * Saves this source through the surface that owns it. A chat row supplies
+   * this so Android saves through the native bridge — an `<a download>` on a
+   * `blob:` URL is a silent no-op in the WebView — and the notice comes back
+   * here because the transcript row may already be unmounted. Without it (any
+   * other caller) the Download button keeps the plain object-URL anchor.
+   */
+  onSave?: () => Promise<VideoSaveNotice | null> | VideoSaveNotice | null;
 }
 
 const TRANSPORT_SELECTOR = "input, textarea, select, [contenteditable='true']";
@@ -264,7 +276,7 @@ const CONTROL_SELECTOR = "button, a, [role='button']";
  * only classes and a few siblings change — so the <video> node, its decoder
  * and its playhead survive inline → expanded → mini.
  */
-export function VideoPlayer({ src, name, poster, mode, onMinimize, onExpand, onClose, onAspect }: VideoPlayerProps) {
+export function VideoPlayer({ src, name, poster, mode, onMinimize, onExpand, onClose, onAspect, onSave }: VideoPlayerProps) {
   const engine = useMediaEngine();
   const { hoverLabel } = useHoverLabel();
   const {
@@ -274,6 +286,35 @@ export function VideoPlayer({ src, name, poster, mode, onMinimize, onExpand, onC
   const rootRef = useRef<HTMLDivElement>(null);
   const playButtonRef = useRef<HTMLButtonElement>(null);
   const expanded = mode === "expanded";
+  const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<VideoSaveNotice | null>(null);
+
+  // A new source is a new file: the previous save's notice does not belong here.
+  useEffect(() => { setSaveNotice(null); }, [src]);
+
+  /**
+   * One save at a time. With an owner, the save runs through it (native bridge
+   * on Android) and its fixed notice paints here; without one, this is the
+   * player's own object URL and the ordinary anchor is correct.
+   */
+  async function saveSource(): Promise<void> {
+    if (saving) return;
+    if (!onSave) {
+      downloadMedia(src, name);
+      return;
+    }
+    setSaving(true);
+    setSaveNotice(null);
+    try {
+      const notice = await onSave();
+      if (notice) setSaveNotice(notice);
+    } catch {
+      // The owner maps its own failures; this is the last-resort fixed copy.
+      setSaveNotice({ tone: "error", text: "That file couldn’t be saved. Try again." });
+    } finally {
+      setSaving(false);
+    }
+  }
 
   // Escape minimises through the app's one modal layer stack, Tab wraps, and
   // focus returns to whatever launched the overlay when it leaves.
@@ -486,6 +527,9 @@ export function VideoPlayer({ src, name, poster, mode, onMinimize, onExpand, onC
       <p className="fb-vp-title" title={name}>{name}</p>
     </div> : null}
 
+    {expanded && saveNotice && <p role="status" className="fb-vp-save-notice"
+      data-tone={saveNotice.tone}>{saveNotice.text}</p>}
+
     <div className="fb-vp-stage" onClick={onStageClick}>
       <video
         ref={setElement}
@@ -499,9 +543,12 @@ export function VideoPlayer({ src, name, poster, mode, onMinimize, onExpand, onC
       {failed ? <div className="fb-vp-error" role="alert">
         <TriangleAlert size={20} aria-hidden="true" />
         <p>This video can&apos;t play here.</p>
-        <button type="button" className="fb-vp-error-action" onClick={() => downloadMedia(src, name)}>
-          <Download size={16} aria-hidden="true" /> Download
+        <button type="button" className="fb-vp-error-action" onClick={() => void saveSource()}
+          aria-busy={saving} disabled={saving}>
+          {saving ? <LoaderCircle className="fb-vp-spin" size={16} aria-hidden="true" />
+            : <Download size={16} aria-hidden="true" />} Download
         </button>
+        {!expanded && saveNotice && <p role="status" data-tone={saveNotice.tone}>{saveNotice.text}</p>}
       </div> : !ready ? <div className="fb-vp-loading" data-testid="video-loading">
         <LoaderCircle className="fb-vp-spin" size={22} aria-hidden="true" />
         <span className="fb-vp-sr">Loading video</span>
@@ -565,9 +612,11 @@ export function VideoPlayer({ src, name, poster, mode, onMinimize, onExpand, onC
             <PictureInPicture2 size={18} aria-hidden="true" />
           </button> : null}
           {expanded ? <button type="button" className="fb-vp-icon"
-            onClick={() => downloadMedia(src, name)} aria-label={`Download ${name}`}
+            onClick={() => void saveSource()} aria-label={`Download ${name}`}
+            aria-busy={saving} disabled={saving}
             {...hoverLabel(`Download ${name}`)}>
-            <Download size={18} aria-hidden="true" />
+            {saving ? <LoaderCircle className="fb-vp-spin" size={18} aria-hidden="true" />
+              : <Download size={18} aria-hidden="true" />}
           </button> : null}
           {expanded
             ? <button type="button" className="fb-vp-icon" onClick={onMinimize} aria-label="Minimize player"

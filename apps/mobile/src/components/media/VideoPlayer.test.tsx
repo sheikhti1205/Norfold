@@ -104,6 +104,14 @@ function SlotOpenButton() {
   </>;
 }
 
+function SaveOpenButton({ onSave }: { onSave: () => Promise<{ tone: "status" | "error"; text: string } | null> }) {
+  const player = useVideoPlayer();
+  api = player;
+  return <button type="button" onClick={() => player.open({
+    id: "a", src: "blob:one", name: "clip.mp4", revokeOnClose: true, onSave,
+  })}>open</button>;
+}
+
 describe("time formatting", () => {
   it("uses mm:ss below an hour and h:mm:ss above it", () => {
     expect(formatTime(0)).toBe("0:00");
@@ -292,6 +300,69 @@ describe("the one video player", () => {
     expect(within(dialog).getByRole("button", { name: "Download clip.mp4" })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Minimize player" })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Close video" })).toBeTruthy();
+  });
+});
+
+describe("saves routed through the surface that owns the file", () => {
+  /** Open the one player and take it to the overlay, which is where its
+   * Download control lives. */
+  async function openExpanded(): Promise<HTMLElement> {
+    fireEvent.click(screen.getByRole("button", { name: "open" }));
+    const group = await screen.findByRole("group", { name: "Video player: clip.mp4" });
+    fireEvent.click(within(group).getByRole("button", { name: "Expand video" }));
+    return screen.findByRole("dialog", { name: "Video: clip.mp4" });
+  }
+
+  it("asks its owner instead of anchoring the blob, and paints the returned notice", async () => {
+    const onSave = vi.fn().mockResolvedValue({ tone: "status", text: "Saved to Downloads." });
+    const anchor = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    render(<VideoPlayerProvider><SaveOpenButton onSave={onSave} /></VideoPlayerProvider>);
+    const dialog = await openExpanded();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download clip.mp4" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    // The player only knows a blob URL. Android cannot download one, so when an
+    // owner is present the anchor must not be used at all.
+    expect(anchor).not.toHaveBeenCalled();
+    expect(await within(dialog).findByText("Saved to Downloads.")).toBeTruthy();
+  });
+
+  it("keeps the plain anchor when no owner supplies a save", async () => {
+    const anchor = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    render(<VideoPlayerProvider><OpenButton /></VideoPlayerProvider>);
+    const dialog = await openExpanded();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download clip.mp4" }));
+    expect(anchor).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks its owner once for two rapid presses", async () => {
+    let finish!: (notice: { tone: "status"; text: string }) => void;
+    const onSave = vi.fn(() => new Promise<{ tone: "status"; text: string }>((resolve) => { finish = resolve; }));
+    render(<VideoPlayerProvider><SaveOpenButton onSave={onSave} /></VideoPlayerProvider>);
+    const dialog = await openExpanded();
+
+    const save = within(dialog).getByRole("button", { name: "Download clip.mp4" }) as HTMLButtonElement;
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(save.disabled).toBe(true);
+
+    await act(async () => { finish({ tone: "status", text: "Saved to Downloads." }); });
+    await waitFor(() => expect(save.disabled).toBe(false));
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the owner's refusal instead of inventing a success", async () => {
+    const onSave = vi.fn().mockResolvedValue({
+      tone: "error", text: "There isn't enough free space to save that file.",
+    });
+    render(<VideoPlayerProvider><SaveOpenButton onSave={onSave} /></VideoPlayerProvider>);
+    const dialog = await openExpanded();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download clip.mp4" }));
+    expect(await within(dialog).findByText("There isn't enough free space to save that file.")).toBeTruthy();
+    expect(within(dialog).queryByText("Saved to Downloads.")).toBeNull();
   });
 });
 
