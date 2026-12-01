@@ -176,12 +176,21 @@ test("MainActivity draws edge to edge and hides both system bars transiently", (
 test("immersive mode is re-applied after focus and IME changes, scoped to MainActivity", () => {
   const source = mainActivity();
   const flat = source.replace(/\s+/g, " ");
-  // A dialog or prompt regains window focus; the IME can restore the bar when
-  // it closes. Both edges re-apply instead of hiding once and hoping.
+  // One method applies the stored window mode and the bar-icon appearance. A
+  // dialog or the closing keyboard can restore the bars, so both edges re-apply
+  // it instead of hiding once and hoping.
   assert.match(source, /public void onWindowFocusChanged\(boolean hasFocus\)/);
-  assert.match(flat, /if \(hasFocus\) applyImmersiveMode\(\);/);
+  assert.match(flat, /if \(hasFocus\) applySystemBars\(\);/);
   assert.match(flat, /isVisible\(WindowInsetsCompat\.Type\.ime\(\)\)/);
-  assert.match(flat, /if \(lastImeVisible && !visible\) applyImmersiveMode\(\);/);
+  assert.match(flat, /if \(lastImeVisible && !visible\) applySystemBars\(\);/);
+  // The re-apply reaches the one owner, which reads the stored choice.
+  assert.match(flat, /private void applySystemBars\(\)/);
+  assert.match(flat, /NorfoldSystemBarsPlugin\.readImmersive\(this\)/);
+  // Turning immersive off restores the bars instead of doing nothing.
+  assert.match(flat, /else \{ WindowCompat\.setDecorFitsSystemWindows\(window, true\);/);
+  assert.match(flat, /controller\.show\(WindowInsetsCompat\.Type\.systemBars\(\)\)/);
+  // The retired per-mode method has no remaining definition or caller.
+  assert.doesNotMatch(flat, /applyImmersiveMode/);
   // The listener is removed with the activity, like ImeInsetsPlugin's.
   assert.match(source, /removeOnGlobalLayoutListener\(immersiveReapply\)/);
   // BridgeActivity widens onDestroy to public; a narrower override fails javac.
