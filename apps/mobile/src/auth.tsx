@@ -19,8 +19,7 @@ import {
   sendPendingEmailCode,
   verifyPendingEmailCode,
   readHasAccountPassword,
-  sendAccountPasswordCode,
-  saveAccountPasswordWithCode,
+  setAccountPassword,
 } from "./services/auth";
 import {
   beginAccountSwitch,
@@ -81,10 +80,8 @@ interface AuthContextValue {
   hasPassword: boolean | null;
   needsPasswordSetup: boolean;
   passwordSetupSettled: boolean;
-  /** Send the code that must precede a password save (prompt flow only). */
-  requestRequiredPasswordCode: () => Promise<void>;
-  /** Verify the emailed code, set the password, then reread the authority. */
-  saveRequiredPassword: (password: string, code: string) => Promise<{ confirmed: boolean }>;
+  /** Save the password on the signed-in session, then reread the authority. */
+  saveRequiredPassword: (password: string) => Promise<{ confirmed: boolean }>;
   /** Re-read the authority only; never writes the password again. */
   confirmRequiredPassword: () => Promise<boolean>;
   /** Session-scoped "Not now"; the prompt does not nag again this session. */
@@ -470,26 +467,13 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
     if (epoch === authEpoch.current) setUserState(next);
   }, []);
 
-  const currentAccountEmail = useCallback(async (accountId: string) => {
-    const { data: { session } } = await getSupabase().auth.getSession();
-    const email = session?.user.email?.trim().toLowerCase();
-    if (!session || session.user.id !== accountId || !email) throw new AuthAccountChangedError();
-    return email;
-  }, []);
-
-  const requestRequiredPasswordCode = useCallback(async () => {
+  const saveRequiredPassword = useCallback(async (password: string) => {
     const account = passwordGate.current.account;
     if (!account || !passwordGate.current.required) throw new AuthAccountChangedError();
-    const email = await currentAccountEmail(account);
-    await sendAccountPasswordCode(account, email);
-    if (passwordGate.current.account !== account) throw new AuthAccountChangedError();
-  }, [currentAccountEmail]);
-
-  const saveRequiredPassword = useCallback(async (password: string, code: string) => {
-    const account = passwordGate.current.account;
-    if (!account || !passwordGate.current.required) throw new AuthAccountChangedError();
-    const email = await currentAccountEmail(account);
-    await saveAccountPasswordWithCode({ accountId: account, email, password, code });
+    // Save on the app's own session. The emailed-code recovery client used here
+    // before signed this session out: a password write must never route a
+    // signed-in account through the signed-out recovery path.
+    await setAccountPassword(password);
     if (passwordGate.current.account !== account || sdkAccount.current !== account) throw new AuthAccountChangedError();
     // The write succeeded; only the server's own record may declare success.
     let confirmed = false;
@@ -503,7 +487,7 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
       setPasswordSetupSettled(true);
     }
     return { confirmed };
-  }, [currentAccountEmail]);
+  }, []);
 
   const confirmRequiredPassword = useCallback(async () => {
     const account = passwordGate.current.account ?? sdkAccount.current;
@@ -982,7 +966,6 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
       hasPassword,
       needsPasswordSetup,
       passwordSetupSettled,
-      requestRequiredPasswordCode,
       saveRequiredPassword,
       confirmRequiredPassword,
       dismissPasswordSetup,
@@ -1017,7 +1000,6 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
       hasPassword,
       needsPasswordSetup,
       passwordSetupSettled,
-      requestRequiredPasswordCode,
       saveRequiredPassword,
       confirmRequiredPassword,
       dismissPasswordSetup,

@@ -9,6 +9,7 @@ const { servicesMock, pendingMock, authMock, supabaseMock } = vi.hoisted(() => (
   authMock: {
     setUser: vi.fn(),
     clearNeedsProfile: vi.fn(),
+    refreshPasswordPresence: vi.fn(async () => true),
     needsProfile: null as {
       email: string;
       name: string | null;
@@ -100,6 +101,8 @@ beforeEach(() => {
   pendingMock.getPendingReportRoute.mockReturnValue(null);
   authMock.setUser.mockReset();
   authMock.clearNeedsProfile.mockReset();
+  authMock.refreshPasswordPresence.mockReset().mockResolvedValue(true);
+  servicesMock.setAccountPassword.mockClear();
   authMock.needsProfile = null;
   __resetCompleteSocialProfile();
   vi.restoreAllMocks();
@@ -124,6 +127,19 @@ describe("CompleteProfile seeds (W0.5)", () => {
     fillPassword();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Protected conversation destination")).toBeTruthy();
+  });
+  it("saves the password on the current session and refreshes the gate before completing", async () => {
+    const complete = vi.fn(async () => FAKE_USER);
+    __setCompleteSocialProfile(complete);
+    renderProfile();
+    await waitFor(() => expect(screen.getByText(/username available/i)).toBeTruthy());
+    fillPassword();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
+    expect(servicesMock.setAccountPassword).toHaveBeenCalledWith("password123");
+    expect(authMock.refreshPasswordPresence).toHaveBeenCalledTimes(1);
+    expect(servicesMock.setAccountPassword.mock.invocationCallOrder.at(-1)!)
+      .toBeLessThan(authMock.refreshPasswordPresence.mock.invocationCallOrder.at(-1)!);
   });
   it("prefills name, username suggestion and read-only email, then submits the chosen values", async () => {
     const complete = vi.fn(async () => FAKE_USER);

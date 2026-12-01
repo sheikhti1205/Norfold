@@ -212,7 +212,10 @@ function AppRouteTree() {
     previousLocation.current = { location, closesToFeed };
   }, [location, reportPath, user, closesToFeed]);
   if (passwordSetupSettled === false) return <Splash />;
-  if (needsPasswordSetup) {
+  // Profile completion owns the first password prompt: it collects the
+  // password with the profile itself. Gating ahead of `needsProfile` forced a
+  // brand-new Google account into the "add a password later" screen first.
+  if (needsPasswordSetup && !needsProfile) {
     return location.pathname === "/create-password"
       ? <CreatePassword />
       : <Navigate to="/create-password" replace />;

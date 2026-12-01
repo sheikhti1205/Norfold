@@ -31,8 +31,7 @@ const hoisted = vi.hoisted(() => ({
   authCallback: null as ((event: string, session: unknown) => void) | null,
   storedSession: false,
   readHasAccountPassword: vi.fn(),
-  sendAccountPasswordCode: vi.fn(),
-  saveAccountPasswordWithCode: vi.fn(),
+  setAccountPassword: vi.fn(),
   session: {
     user: { id: "00000000-0000-4000-8000-000000000001", email: "alice@example.com" },
     access_token: "token", refresh_token: "refresh-token", expires_at: 2_000_000_000,
@@ -54,8 +53,7 @@ vi.mock("./services/auth", () => ({
   sendPendingEmailCode: vi.fn(),
   verifyPendingEmailCode: vi.fn(),
   readHasAccountPassword: () => hoisted.readHasAccountPassword(),
-  sendAccountPasswordCode: (...args: unknown[]) => hoisted.sendAccountPasswordCode(...args),
-  saveAccountPasswordWithCode: (...args: unknown[]) => hoisted.saveAccountPasswordWithCode(...args),
+  setAccountPassword: (...args: unknown[]) => hoisted.setAccountPassword(...args),
 }));
 
 vi.mock("./services/supabaseClient", () => ({
@@ -156,8 +154,7 @@ beforeEach(() => {
   hoisted.restoreSession.mockResolvedValue({ ...USER_A });
   hoisted.readHasAccountPassword.mockReset();
   hoisted.readHasAccountPassword.mockResolvedValue(true);
-  hoisted.sendAccountPasswordCode.mockReset();
-  hoisted.saveAccountPasswordWithCode.mockReset();
+  hoisted.setAccountPassword.mockReset();
   sessionStorage.clear();
   hoisted.onAuthStateChange.mockReturnValue({
     data: { subscription: { unsubscribe: vi.fn() } },
@@ -198,17 +195,11 @@ it("gates only after the authoritative read says there is no password", async ()
   await waitFor(() => expect(capture.current?.needsPasswordSetup).toBe(true));
   expect(capture.current?.hasPassword).toBe(false);
 
-  hoisted.sendAccountPasswordCode.mockResolvedValue(undefined);
-  await act(async () => { await capture.current!.requestRequiredPasswordCode(); });
-  expect(hoisted.sendAccountPasswordCode).toHaveBeenCalledWith(USER_A.id, "alice@example.com");
-
-  hoisted.saveAccountPasswordWithCode.mockResolvedValue(undefined);
+  hoisted.setAccountPassword.mockResolvedValue(undefined);
   await act(async () => {
-    await expect(capture.current!.saveRequiredPassword("password123", "123456")).resolves.toEqual({ confirmed: true });
+    await expect(capture.current!.saveRequiredPassword("password123")).resolves.toEqual({ confirmed: true });
   });
-  expect(hoisted.saveAccountPasswordWithCode).toHaveBeenCalledWith({
-    accountId: USER_A.id, email: "alice@example.com", password: "password123", code: "123456",
-  });
+  expect(hoisted.setAccountPassword).toHaveBeenCalledWith("password123");
   await waitFor(() => expect(capture.current?.needsPasswordSetup).toBe(false));
   expect(capture.current?.hasPassword).toBe(true);
 });
@@ -220,9 +211,9 @@ it("keeps the gate honest when the post-save reread has not confirmed yet", asyn
   render(<Harness />);
   act(() => hoisted.authCallback!("INITIAL_SESSION", { user: { id: USER_A.id, email: "alice@example.com" }, access_token: "token" }));
   await waitFor(() => expect(capture.current?.needsPasswordSetup).toBe(true));
-  hoisted.saveAccountPasswordWithCode.mockResolvedValue(undefined);
+  hoisted.setAccountPassword.mockResolvedValue(undefined);
   await act(async () => {
-    await expect(capture.current!.saveRequiredPassword("password123", "123456")).resolves.toEqual({ confirmed: false });
+    await expect(capture.current!.saveRequiredPassword("password123")).resolves.toEqual({ confirmed: false });
   });
   expect(capture.current?.needsPasswordSetup).toBe(true);
 });

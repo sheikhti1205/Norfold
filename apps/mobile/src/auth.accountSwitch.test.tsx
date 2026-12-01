@@ -25,7 +25,7 @@ vi.mock("./services/auth", () => ({
   BootTimeoutError: class BootTimeoutError extends Error {},
   restoreSession: () => seams.restoreSession(), fetchMe: (...args: unknown[]) => seams.fetchMe(...args),
   readHasAccountPassword: vi.fn(async () => true),
-  sendAccountPasswordCode: vi.fn(), saveAccountPasswordWithCode: vi.fn(),
+  setAccountPassword: vi.fn(async () => undefined),
   login: (...args: unknown[]) => seams.login(...args), logout: vi.fn(), register: (...args: unknown[]) => seams.register(...args), sendPendingEmailCode: vi.fn(), verifyPendingEmailCode: vi.fn()
 }));
 vi.mock("./services/auth/googleSignIn", async (importOriginal) => ({

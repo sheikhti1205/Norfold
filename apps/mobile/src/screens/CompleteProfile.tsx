@@ -92,6 +92,7 @@ export function CompleteProfile({
   onCompleted?: (user: PublicUser) => void;
 }) {
   const navigate = useNavigate();
+  const { refreshPasswordPresence } = useAuth();
   const [displayName, setDisplayName] = useState(seed.name ?? "");
   const [username, setUsername] = useState(
     seed.suggestedUsername || buildUsernameSuggestion(seed.name, seed.email),
@@ -188,6 +189,10 @@ export function CompleteProfile({
       // profile is written, so a profile save that fails later still leaves the
       // account able to sign in with email as well.
       await setAccountPassword(password);
+      // The gate reads the server's record; refresh it before the profile is
+      // cleared so a stale "missing" answer cannot send this account to the
+      // fallback password screen right after it just chose one.
+      await refreshPasswordPresence().catch(() => false);
       const user = await complete({
         username: chosen,
         displayName: name,

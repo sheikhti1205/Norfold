@@ -21,7 +21,6 @@ const auth = vi.hoisted(() => ({
   hasPassword: null as boolean | null,
   needsPasswordSetup: false,
   passwordSetupSettled: true,
-  requestRequiredPasswordCode: vi.fn(),
   saveRequiredPassword: vi.fn(),
   confirmRequiredPassword: vi.fn(),
   dismissPasswordSetup: vi.fn(),
@@ -175,7 +174,6 @@ beforeEach(() => {
   auth.hasPassword = null;
   auth.needsPasswordSetup = false;
   auth.passwordSetupSettled = true;
-  auth.requestRequiredPasswordCode.mockReset();
   auth.saveRequiredPassword.mockReset();
   auth.confirmRequiredPassword.mockReset();
   auth.dismissPasswordSetup.mockReset();
@@ -221,22 +219,30 @@ it("gates a session the server says has no password, across deep links and histo
   expect(screen.queryByText("PostDetail screen")).toBeNull();
 });
 
+it("defers the password gate while a Google profile is still incomplete", async () => {
+  signedIn();
+  rememberAccount(auth.user!);
+  auth.user = null;
+  auth.needsProfile = { accountId: "u1", email: "route@test.example", name: null, avatarUrl: null, suggestedUsername: "route_user" };
+  auth.needsPasswordSetup = true;
+  renderAt("/");
+  expect(await screen.findByText("CompleteProfile screen")).toBeTruthy();
+  expect(router?.state.location.pathname).toBe("/complete-profile");
+  expect(screen.queryByRole("heading", { name: "Create a password" })).toBeNull();
+});
+
 it("does not redirect-loop when a saved password cannot be confirmed", async () => {
   signedIn();
   auth.needsPasswordSetup = true;
-  auth.requestRequiredPasswordCode.mockResolvedValue(undefined);
   auth.saveRequiredPassword.mockResolvedValue({ confirmed: false });
   auth.confirmRequiredPassword.mockResolvedValue(false);
   const view = renderAt("/");
   await screen.findByRole("heading", { name: "Create a password" });
   fireEvent.change(screen.getByLabelText("New password"), { target: { value: "password123" } });
   fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "password123" } });
-  fireEvent.click(screen.getByRole("button", { name: "Send code" }));
-  await screen.findByLabelText("Email code");
-  fireEvent.change(screen.getByLabelText("Email code"), { target: { value: "123456" } });
-  fireEvent.click(screen.getByRole("button", { name: "Verify and save" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save password" }));
   await screen.findByText("Your password was saved. We couldn't verify it yet.");
-  expect(auth.saveRequiredPassword).toHaveBeenCalledWith("password123", "123456");
+  expect(auth.saveRequiredPassword).toHaveBeenCalledWith("password123");
   view.rerender(<App router={router!} />);
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(auth.confirmRequiredPassword).toHaveBeenCalledTimes(1));
@@ -248,17 +254,13 @@ it("does not redirect-loop when a saved password cannot be confirmed", async () 
 it("continues into the app once the server confirms the password was saved", async () => {
   signedIn();
   auth.needsPasswordSetup = true;
-  auth.requestRequiredPasswordCode.mockResolvedValue(undefined);
   auth.saveRequiredPassword.mockResolvedValue({ confirmed: true });
   const view = renderAt("/");
   await screen.findByRole("heading", { name: "Create a password" });
   fireEvent.change(screen.getByLabelText("New password"), { target: { value: "password123" } });
   fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "password123" } });
-  fireEvent.click(screen.getByRole("button", { name: "Send code" }));
-  await screen.findByLabelText("Email code");
-  fireEvent.change(screen.getByLabelText("Email code"), { target: { value: "123456" } });
-  fireEvent.click(screen.getByRole("button", { name: "Verify and save" }));
-  await waitFor(() => expect(auth.saveRequiredPassword).toHaveBeenCalledWith("password123", "123456"));
+  fireEvent.click(screen.getByRole("button", { name: "Save password" }));
+  await waitFor(() => expect(auth.saveRequiredPassword).toHaveBeenCalledWith("password123"));
   auth.needsPasswordSetup = false;
   view.rerender(<App router={router!} />);
   await screen.findByText("Home screen");
