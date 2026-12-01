@@ -1176,8 +1176,10 @@ const NON_FUNCTION_DYNAMIC_DDL = new Set([
   //   587ee181… B5: `set constraints all deferred|immediate` and `update` of
   //              storage.objects.bucket_id then storage.buckets.id/name; the
   //              foreign key is never dropped or re-created;
-  //   78945473… B7: the closing assertion — one `select count(*) from cron.job`
-  //              readback behind `to_regclass`, plus a static catalogue CTE.
+  //   4d58a147… B7: the closing assertion — one `select count(*) from cron.job`
+  //              readback behind `to_regclass`, plus a static catalogue CTE; its
+  //              `norfold_reset` arm keeps `pg_get_functiondef` behind a
+  //              `prokind = 'f'` CASE, so no plan can decompile an aggregate.
   // B0 is not listed: it executes no dynamic SQL. Editing any of these blocks
   // changes its hash and the gate refuses until it is re-pinned here.
   "ae38de07a07df0d2bfaa39f0c2280878390dcf95367c630c865f2eee0e11b874",
@@ -1186,7 +1188,7 @@ const NON_FUNCTION_DYNAMIC_DDL = new Set([
   "33659c3dff5464565a9e786009800ff7b03f44c48e6867b0e7ef8773b9d4af25",
   "d8feeb1cb33b23c3f6405f1ecf7050da0790ac74ba19092c4ee18882db618043",
   "587ee1815bb5042d23a832cfb0f8b34b6d2c098dfdcf7027c56e3d12b263e687",
-  "789454743738c5f681d1e11e1a758c8180d570c34a474add453064e47e46a240",
+  "4d58a147ab35f5cfe19721cb7b4663755ebcd48dfd47dc9056afdf1e3fb3f70b",
 ]);
 
 // Immutable applied admission loop: expand all eight concrete declarations and
