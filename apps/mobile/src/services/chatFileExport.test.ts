@@ -666,6 +666,14 @@ describe("saveChatMedia: one platform-chosen save path", () => {
     expect(m.download).not.toHaveBeenCalled();
     expect(m.createObjectURL).not.toHaveBeenCalled();
     expect(m.revokeObjectURL).not.toHaveBeenCalled();
+    // A caller-supplied blob URL is already in this origin, so the save must
+    // read no session at all: no client, no `beginOperation` (it would subscribe
+    // through onAuthStateChange) and no `captureAccount`/`assertSameAccount`
+    // (they call getSession). Without this pin the component suite, which
+    // provides no Supabase session, silently stopped downloading.
+    expect(m.getSupabase).not.toHaveBeenCalled();
+    expect(m.getSession).not.toHaveBeenCalled();
+    expect(m.onAuthStateChange).not.toHaveBeenCalled();
   });
 
   it("falls back to its own authenticated fetch when the row has no blob yet", async () => {

@@ -552,8 +552,8 @@ async function performWebView(meta: ChatFileMeta, identity: { name: string; mime
 }
 
 /**
- * Hand one already-loaded object URL to the browser's file flow. The URL is
- * owned by the caller here (a row's preview), so it is never revoked from this
+ * Hand one already-loaded object URL to the browser's file flow. A row's
+ * preview or playback URL belongs to that row, so it is never revoked from this
  * helper; only `performWebSave`'s own typed copy schedules its revoke.
  */
 function startAnchorDownload(url: string, name: string): void {
@@ -573,7 +573,6 @@ function startAnchorDownload(url: string, name: string): void {
 async function performWebSave(
   meta: ChatFileMeta,
   identity: { name: string; mime: string },
-  existingUrl?: string,
 ): Promise<ChatFileExportSaveResult> {
   if (typeof document === "undefined") throw noHandler("save");
   const operation = beginOperation();
@@ -592,15 +591,6 @@ async function performWebSave(
     account = await captureAccount(operation);
     claimAccount(account);
     claimed = true;
-    if (existingUrl !== undefined) {
-      // A media row already fetched these bytes for its preview/playback. No
-      // second download and no new object URL: the row owns that URL's life.
-      await assertSameAccount(operation, account);
-      if (operation.aborted) throw cancelled();
-      startAnchorDownload(existingUrl, identity.name);
-      finished = true;
-      return { status: "download-started" };
-    }
     const blob = await downloadChatFile(meta.key);
     if (operation.aborted) throw cancelled();
     assertByteSize(blob.size, meta.byteSize);
@@ -706,10 +696,14 @@ export function saveChatFile(meta: ChatFileMeta): Promise<ChatFileExportSaveResu
  * download a `blob:` anchor, so the row must not be the mechanism; `objectUrl`
  * is never resolved and no blob is fetched for the save.
  *
- * Web: the row's already-loaded object URL is handed to the ordinary browser
- * anchor (the URL stays the row's to revoke). A row with no blob yet (a video
- * row that never played) falls back to `performWebSave`, which fetches,
- * type-checks and anchors its own copy exactly as a document save does.
+ * Web: a row that already holds the bytes (a visible preview, a playing clip)
+ * hands its one object URL straight to the ordinary browser anchor. Those bytes
+ * are already in this origin, nothing is signed or fetched, and the URL stays
+ * the row's to revoke — so the save is a local action and never a second
+ * session read that could refuse bytes the reader can already see. A row with
+ * no blob yet (a video row that never played) falls back to `performWebSave`,
+ * which fetches through the authenticated lane, type-checks and anchors its own
+ * copy exactly as a document save does.
  *
  * A missing blob on the web is the file being gone, not a silent success.
  */
@@ -717,7 +711,7 @@ export function saveChatMedia(
   meta: ChatFileMeta,
   options: { objectUrl?: ChatFileSaveSource } = {},
 ): Promise<ChatFileExportSaveResult> {
-  return settle("save", async () => {
+  return settle("save", async (): Promise<ChatFileExportSaveResult> => {
     const identity = checkedMeta(meta);
     if (platformKind() !== "web") {
       return performNative(meta, identity, "save") as unknown as Promise<ChatFileExportSaveResult>;
@@ -732,7 +726,9 @@ export function saveChatMedia(
     // URL (or any other scheme) would expose its token and skip the identity
     // clamp, so it is refused here rather than trusted from the caller.
     if (!url.startsWith("blob:")) throw invalid();
-    return performWebSave(meta, identity, url);
+    if (typeof document === "undefined") throw noHandler("save");
+    startAnchorDownload(url, identity.name);
+    return { status: "download-started" };
   });
 }
 
