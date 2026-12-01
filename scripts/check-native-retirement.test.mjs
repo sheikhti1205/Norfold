@@ -152,3 +152,40 @@ test("the same scanner path does not flag a DEX with no retired owner", () => {
   const result = scanSyntheticApk([["assets/legacy/runtime.dex", "dex\n035\0Lcom/norfold/app/vlm/EmbeddingPlugin;"]]);
   assert.doesNotMatch(result.output, /retired runtime class ownership/);
 });
+
+/* ---------------------------------------------------------------------------
+ * Immersive main window.
+ *
+ * Source contract only: CI can prove the calls are present and scoped. Only a
+ * device can prove the bars disappear, an edge swipe reveals them transiently,
+ * and the keyboard still opens with the editor scrolling.
+ * ------------------------------------------------------------------------- */
+
+const mainActivity = () => read(native + "java/com/norfold/app/MainActivity.java");
+
+test("MainActivity draws edge to edge and hides both system bars transiently", () => {
+  const flat = mainActivity().replace(/\s+/g, " ");
+  assert.match(flat, /WindowCompat\.setDecorFitsSystemWindows\(\s*window,\s*false\s*\)/);
+  assert.match(flat, /\.hide\(\s*WindowInsetsCompat\.Type\.systemBars\(\)\s*\)/);
+  assert.match(
+    flat,
+    /setSystemBarsBehavior\(\s*WindowInsetsControllerCompat\.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE\s*\)/,
+  );
+});
+
+test("immersive mode is re-applied after focus and IME changes, scoped to MainActivity", () => {
+  const source = mainActivity();
+  const flat = source.replace(/\s+/g, " ");
+  // A dialog or prompt regains window focus; the IME can restore the bar when
+  // it closes. Both edges re-apply instead of hiding once and hoping.
+  assert.match(source, /public void onWindowFocusChanged\(boolean hasFocus\)/);
+  assert.match(flat, /if \(hasFocus\) applyImmersiveMode\(\);/);
+  assert.match(flat, /isVisible\(WindowInsetsCompat\.Type\.ime\(\)\)/);
+  assert.match(flat, /if \(lastImeVisible && !visible\) applyImmersiveMode\(\);/);
+  // The listener is removed with the activity, like ImeInsetsPlugin's.
+  assert.match(source, /removeOnGlobalLayoutListener\(immersiveReapply\)/);
+  // A separate activity keeps its own window policy.
+  const map = read(native + "java/com/norfold/app/map/NorfoldMapActivity.kt");
+  assert.doesNotMatch(map, /BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE/);
+  assert.doesNotMatch(map, /\.hide\(\s*WindowInsetsCompat\.Type\.systemBars\(\)\s*\)/);
+});

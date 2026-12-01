@@ -18,8 +18,18 @@ import com.norfold.app.messaging.NorfoldMessagingSqlitePlugin;
 import com.norfold.app.messaging.NorfoldDeviceIdentityPlugin;
 import com.norfold.app.push.ChatPushState;
 import android.content.Intent;
+import android.view.View;
+import android.view.ViewTreeObserver;
+import android.view.Window;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 public class MainActivity extends BridgeActivity {
+    private View immersiveDecor;
+    private ViewTreeObserver.OnGlobalLayoutListener immersiveReapply;
+    private boolean lastImeVisible;
     @Override
     public void onCreate(android.os.Bundle savedInstanceState) {
         // Capture before BridgeActivity forwards launch data to plugins. Cold
@@ -53,6 +63,11 @@ public class MainActivity extends BridgeActivity {
         // insets listener of its own.
         registerPlugin(ImeInsetsPlugin.class);
         super.onCreate(savedInstanceState);
+        // Draw under both bars and hide them. A swipe from an edge reveals
+        // them transiently; they never pin. Re-applied after focus and IME
+        // changes because a dialog or the keyboard can restore them.
+        applyImmersiveMode();
+        observeImeForReapply();
         if (savedInstanceState != null && savedInstanceState.getBundle("norfoldMediaRequest") != null) {
             mediaPlugin().restoreMediaRequestState(savedInstanceState.getBundle("norfoldMediaRequest"));
         }
@@ -106,5 +121,59 @@ public class MainActivity extends BridgeActivity {
     }
     private NorfoldMediaPlugin mediaPlugin() {
         return (NorfoldMediaPlugin) getBridge().getPlugin("NorfoldMedia").getInstance();
+    }
+    /**
+     * Dialogs, permission prompts and the sign-in activity take window focus
+     * and can restore the bars while we are away. Hide again only once the
+     * activity owns the window, so an open prompt is never fought.
+     */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applyImmersiveMode();
+    }
+    @Override
+    protected void onDestroy() {
+        if (immersiveDecor != null && immersiveReapply != null) {
+            ViewTreeObserver observer = immersiveDecor.getViewTreeObserver();
+            if (observer.isAlive()) observer.removeOnGlobalLayoutListener(immersiveReapply);
+        }
+        immersiveDecor = null;
+        immersiveReapply = null;
+        super.onDestroy();
+    }
+    /**
+     * Edge-to-edge with both system bars hidden. The transient behaviour is
+     * what makes an edge swipe a short reveal rather than a pin, and it is why
+     * this helper is safe to call repeatedly: hiding an already-hidden bar is a
+     * no-op.
+     */
+    private void applyImmersiveMode() {
+        Window window = getWindow();
+        WindowCompat.setDecorFitsSystemWindows(window, false);
+        WindowInsetsControllerCompat controller =
+                WindowCompat.getInsetsController(window, window.getDecorView());
+        controller.setSystemBarsBehavior(
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        controller.hide(WindowInsetsCompat.Type.systemBars());
+    }
+    /**
+     * Some devices restore the navigation bar when the keyboard closes. A
+     * layout pass is the only signal that does not require intercepting insets,
+     * so re-hide on the visible -> hidden IME edge only. A transient edge-swipe
+     * reveal never changes IME visibility and is therefore left alone.
+     */
+    private void observeImeForReapply() {
+        immersiveDecor = getWindow().getDecorView();
+        WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(immersiveDecor);
+        lastImeVisible = insets != null && insets.isVisible(WindowInsetsCompat.Type.ime());
+        immersiveReapply = () -> {
+            WindowInsetsCompat current = ViewCompat.getRootWindowInsets(immersiveDecor);
+            if (current == null) return;
+            boolean visible = current.isVisible(WindowInsetsCompat.Type.ime());
+            if (lastImeVisible && !visible) applyImmersiveMode();
+            lastImeVisible = visible;
+        };
+        immersiveDecor.getViewTreeObserver().addOnGlobalLayoutListener(immersiveReapply);
     }
 }
