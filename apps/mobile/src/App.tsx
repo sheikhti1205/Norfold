@@ -47,6 +47,7 @@ import { DeleteAccountRequest } from "./screens/DeleteAccountRequest";
 import { ReportLinkHandler } from "./components/ReportLinkHandler";
 import { RouteHead } from "./components/RouteHead";
 import { ChatPushLinkHandler } from "./components/ChatPushLinkHandler";
+import { ShareToSheet } from "./components/ShareToSheet";
 import { AuthLinkBootstrap } from "./components/AuthLinkBootstrap";
 import { SharedReport } from "./screens/SharedReport";
 // L-FIXTURE additive-only: deterministic visual preflight route (static,
@@ -227,6 +228,10 @@ function AppRouteTree() {
           <AuthLinkBootstrap />
           <ReportLinkHandler />
           <ChatPushLinkHandler />
+          {/* Android share-sheet intake. Mounted once at the app root so a
+              cold-start share is picked up after auth rehydrates, not only
+              while a particular screen happens to be open. */}
+          <ShareToSheet />
           <BackButtonHandler />
           <NativeUpdateLifecycle />
           <DesktopNotifications />

@@ -64,6 +64,23 @@
                 <data android:scheme="https" android:host="${norfoldShareHost}" android:pathPrefix="/auth/callback" />
             </intent-filter>
 
+            <!--
+              Share targets. Deliberately no autoVerify: the App-Links guard in
+              scripts/check-signeddev-config.mjs requires exactly one autoVerify
+              filter. SEND/SEND_MULTIPLE are the only share actions accepted;
+              ACTION_VIEW for a delivered document is a separate change.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+
         </activity>
 
         <!--
