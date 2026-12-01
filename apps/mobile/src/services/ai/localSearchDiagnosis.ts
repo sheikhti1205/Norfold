@@ -128,6 +128,26 @@ export function isLocalSearchAbort(error: unknown): boolean {
 }
 
 /**
+ * The deliberate pause, as the manager stores it.
+ *
+ * `runManagedDownload` settles a user pause as a CANCELLED result whose reason
+ * is consumer prose — `download paused`, `download cancelled; staged bytes kept
+ * for resume` — and `applicationAi` stores that reason as the row's notice.
+ * The code is already an abort for `isLocalSearchAbort`; this is the same
+ * settlement after the token has been replaced by its text, so a notice mapper
+ * must read it as a state and never as a failure.
+ *
+ * Deliberately narrower than the message patterns: only the pause settlement
+ * `download <paused|cancelled>` qualifies. `Download stopped (CODE).` and
+ * `Download failed; …` are failures and keep their recovery.
+ */
+const PAUSE_NOTICE = /^download (?:paused|cancelled)\b/i;
+
+export function isDownloadPauseNotice(problem: string | null | undefined): boolean {
+  return typeof problem === "string" && PAUSE_NOTICE.test(problem.trim());
+}
+
+/**
  * Umbrella codes that a specific message can refine. `RUNTIME_ERROR` covers
  * native load AND our own structured-output validation; `DOWNLOAD_FAILED` is
  * the driver's fallback for an unclassified native throw. A recognised cause

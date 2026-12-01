@@ -37,6 +37,22 @@ describe("local search helper presentation", () => {
     expect(paused.removable).toBe(true);
     expect(paused.progress).toBe(50);
   });
+  it("reports a deliberate pause as a state, never a failure", () => {
+    // The driver settles a user pause as CANCELLED with these reasons
+    // (download/driver.ts); the row already says "Paused at 50%" and offers
+    // Resume, so an unexplained failure sentence would contradict it.
+    expect(view({ download: "paused", downloadedBytes: NEEDLE_DESCRIPTOR.bytes / 2 }, "download paused").notice).toBeNull();
+    expect(localOperationNotice("download paused")).toBeNull();
+    expect(localOperationNotice("download cancelled; staged bytes kept for resume")).toBeNull();
+    expect(localOperationNotice("Download cancelled.")).toBeNull();
+  });
+  it("still names a genuine download failure", () => {
+    // Pause detection must not swallow the failures that keep their recovery.
+    expect(localOperationNotice("Download stopped (CHECKSUM_MISMATCH).")).toBe("The downloaded file couldn't be checked. Download it again.");
+    expect(localOperationNotice("Download failed; retry to resume verified staging.")).toBe("The download was interrupted. Retry to continue.");
+    expect(view({ download: "failed", lastError: "Download stopped (HTTP_503)." }).notice)
+      .toBe("The download couldn't reach the server. Retry to continue.");
+  });
   it("distinguishes verification, interruption, storage and repair", () => {
     expect(view({ download: "verifying" }).state).toBe("Checking downloaded file…");
     expect(view({ download: "failed", lastError: "transfer failed" }).primary?.label).toBe("Retry");

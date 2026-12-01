@@ -27,7 +27,7 @@ function ModelRow({ icon, title, state, size, guidance, progress, action }: {
   state?: ReactNode;
   /** Download size or transfer position; joins the state on the secondary line. */
   size?: string | null;
-  /** A second honest sentence (a recovery step), never a documentation block. */
+  /** A recovery step for a settled failure, never a documentation block. */
   guidance?: string | null;
   /**
    * Always rendered while supplied, so the row keeps the same geometry whether
@@ -156,9 +156,13 @@ export function LocalSearchHelperRow({ service, descriptor, phase, onRemove, onB
   // The action label never carries the size: "Download" is the action, the
   // size is a fact about the row.
   const primaryLabel = view?.primary?.label.replace(/\s·\s.*$/, "") ?? null;
-  // A recovery sentence is shown only when it says something the state line
-  // does not, so a failed transfer never repeats itself under the state.
-  const guidance = available && view?.notice && !view.notice.toLowerCase().includes(state.toLowerCase())
+  // A recovery sentence belongs to a settled state. A transfer in flight, or a
+  // deliberate pause, is a state the row already names (the paused row offers
+  // Resume); neither may grow a second line under the state, or the row would
+  // change shape while it moves through its lifecycle. The sentence is also
+  // dropped when the state line already says the same thing.
+  const settled = !active && status?.download !== "queued" && status?.download !== "verifying";
+  const guidance = available && settled && view?.notice && !view.notice.toLowerCase().includes(state.toLowerCase())
     ? view.notice : null;
   const primary = available && descriptor?.downloadable && view?.primary
     ? <Button variant="text" className="fb-model-row-action-button" disabled={locked} onClick={() => run(view.primary!.action)}>{primaryLabel}</Button>

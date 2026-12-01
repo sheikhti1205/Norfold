@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ApplicationAiService } from "./applicationAi";
-import { downloadProblemStage } from "./localSearchDiagnosis";
+import { downloadProblemStage, isDownloadPauseNotice } from "./localSearchDiagnosis";
 import { type ModelDescriptor } from "./modelDescriptors";
 import { NEEDLE_MODEL_ID } from "./needle/embedder";
 import type { OfflineModelStatus } from "./offlineModelManager";
@@ -77,6 +77,9 @@ function isStorageUnverifiedNotice(notice: string | null): boolean {
 /** Allowlisted copy: unknown native errors must not leak paths or internal IDs. */
 export function localOperationNotice(notice: string | null): string | null {
   if (!notice || notice === "Installed and checksum verified.") return null;
+  // A pause is a state the row already names ("Paused at N%") and can Resume,
+  // not a failure: no recovery sentence is owed for it.
+  if (isDownloadPauseNotice(notice)) return null;
   if (/storage could not be verified/i.test(notice)) {
     return "Couldn't check the downloaded files on this device. Try again.";
   }

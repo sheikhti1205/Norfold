@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   downloadProblemStage,
+  isDownloadPauseNotice,
   isLocalSearchAbort,
   localSearchFailureOf,
   type LocalSearchStage,
@@ -69,6 +70,17 @@ describe("local search stage receipts", () => {
     expect(isLocalSearchAbort({ code: "ABORTED" })).toBe(true);
     expect(isLocalSearchAbort({ denialReason: "RUNTIME_ERROR" })).toBe(false);
     expect(isLocalSearchAbort(new Error("cancelled"))).toBe(false);
+  });
+
+  it("reads the driver's pause settlement as an abort, not a failure", () => {
+    // Same decision as isLocalSearchAbort, after CANCELLED became row text.
+    expect(isDownloadPauseNotice("download paused")).toBe(true);
+    expect(isDownloadPauseNotice("download cancelled; staged bytes kept for resume")).toBe(true);
+    // Only the pause settlement qualifies; a real stop keeps its recovery.
+    expect(isDownloadPauseNotice("Download stopped (HTTP_503).")).toBe(false);
+    expect(isDownloadPauseNotice("Download failed; retry to resume verified staging.")).toBe(false);
+    expect(isDownloadPauseNotice("")).toBe(false);
+    expect(isDownloadPauseNotice(null)).toBe(false);
   });
 
   it("maps download problem text back to the same vocabulary", () => {
