@@ -12,11 +12,16 @@ function outcome(state: AppUpdateState): string {
     case "installing": return "Waiting for Android. Follow its installation prompt, then return to Norfold.";
     case "installed": return "This device is running the updated app. Your existing data stays in place.";
     case "cancelled": return "Update cancelled. You can download it again when you're ready.";
-    case "failed": return state.code === "storage" ? "There isn't enough free space for this update. Free some space and try again."
-      : ["signature","identity","integrity","compatibility","version","origin","metadata"].includes(state.code)
-        ? "This download couldn't be verified for your app. It hasn't been installed. Check for updates again."
-        : state.code === "interrupted" ? "The download was interrupted. Download it again when you're ready."
-          : "The update couldn't finish. You can check again or retry the download.";
+    case "failed": return ["network","interrupted","expired"].includes(state.code)
+      ? "The connection dropped during the download. Try again."
+      : state.code === "storage" ? "There isn't enough free space for this update. Free some space and try again."
+        : ["permission","installer"].includes(state.code)
+          ? "Android needs permission to install updates from Norfold. Allow it, then try again."
+          : ["signature","identity","integrity","compatibility","version"].includes(state.code)
+            ? "This build can't be installed over the current app. Check for updates again."
+            : ["origin","metadata"].includes(state.code)
+              ? "This update couldn't be verified. Check for updates again."
+              : "The update couldn't finish. You can check again or retry the download.";
   }
 }
 

@@ -30,3 +30,27 @@ describe("explicit Android update job controls",()=>{
     if(kind==="installed")expect(screen.getByText(/This device is running the updated app/)).toBeTruthy();
   });
 });
+describe("failed download copy names the cause from the native code",()=>{
+  function copy(code: string): string | null {
+    show({kind:"failed",releaseId:"test",code,retryable:false,revision:1});
+    return screen.getByRole("status").textContent;
+  }
+  it.each(["network","interrupted","expired"])("reports %s as a connection failure",code=>{
+    expect(copy(code)).toBe("The connection dropped during the download. Try again.");
+  });
+  it("reports a shortage of free space",()=>{
+    expect(copy("storage")).toBe("There isn't enough free space for this update. Free some space and try again.");
+  });
+  it.each(["permission","installer"])("asks for Android's install permission on %s",code=>{
+    expect(copy(code)).toBe("Android needs permission to install updates from Norfold. Allow it, then try again.");
+  });
+  it.each(["signature","identity","integrity","compatibility","version"])("reports %s as not installable over this build",code=>{
+    expect(copy(code)).toBe("This build can't be installed over the current app. Check for updates again.");
+  });
+  it.each(["origin","metadata"])("reports %s as unverified",code=>{
+    expect(copy(code)).toBe("This update couldn't be verified. Check for updates again.");
+  });
+  it.each(["unavailable","unexpected"])("falls back to the generic sentence for %s",code=>{
+    expect(copy(code)).toBe("The update couldn't finish. You can check again or retry the download.");
+  });
+});

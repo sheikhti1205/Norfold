@@ -19,14 +19,8 @@ class AppUpdatePlugin : Plugin() {
     }
     @PluginMethod fun getState(call: PluginCall) {engine.refresh({call.resolve(it)},{call.reject("Update unavailable",it)})}
     @PluginMethod fun startDownload(call: PluginCall)=safe(call) {
-        val a=call.getObject("artifact") ?: throw UpdateRejected("metadata")
-        fun text(key: String)=a.getString(key) ?: throw UpdateRejected("metadata")
-        fun number(key: String)=a.getLong(key) ?: throw UpdateRejected("metadata")
-        val abis=a.getJSONArray("abis");val abiSet=(0 until abis.length()).map{abis.getString(it)}.toSet()
-        val spec=UpdateSpec(id(call),text("url"),number("bytes"),text("sha256"),text("packageName"),text("signingChannel"),
-            text("signerSha256"),abiSet,number("minSdk").toInt(),number("targetSdk").toInt(),
-            call.getLong("expectedVersionCode") ?: throw UpdateRejected("metadata"),call.getString("expectedVersionName") ?: throw UpdateRejected("metadata"))
-        call.resolve(engine.start(spec,activity))
+        val artifact=call.getObject("artifact") ?: throw UpdateRejected("metadata")
+        call.resolve(engine.start(AppUpdateRequest.spec(artifact,call.getData()),activity))
     }
     @PluginMethod fun requestInstall(call: PluginCall)=safe(call) {engine.install(id(call),activity,{call.resolve(it)},{call.reject("Update unavailable",it)})}
     @PluginMethod fun openPermissionSettings(call: PluginCall)=safe(call) {call.resolve(engine.permission(id(call),activity))}
