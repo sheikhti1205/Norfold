@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   fetchLinkPreview,
+  isAllowedPreviewIcon,
   isAllowedPreviewImage,
   normalizePreviewUrl,
   type LinkPreview,
@@ -15,6 +16,14 @@ import "./GenericLinkPreview.css";
  * pending or unavailable. The request starts only when the card is near the
  * viewport and the document is visible; a hidden or very long transcript does
  * not eagerly contact the service for every link it contains.
+ *
+ * The card has two shapes and no third. A picture that is small on either side
+ * or roughly square is a 64px thumb beside the copy; only a large, genuinely
+ * wide picture earns a clamped-aspect banner with the copy below it. With no
+ * usable Open Graph image there is no image slot at all: no empty box, no
+ * placeholder, no skeleton reserving space. A 16px site logo may sit in the
+ * footer, immediately before the domain; it is never the picture slot, and when
+ * the site exposes no usable icon the footer is the domain alone.
  *
  * An address this module cannot preview (HTTP, credentials, an internal host)
  * renders nothing here at all: the parent keeps its own safe anchor as the only
@@ -35,12 +44,47 @@ type PreviewState =
 /** Start slightly before the card is on screen so the row rarely reflows. */
 const VISIBILITY_MARGIN = "100px";
 
+/** Below this on either side, a picture is a thumb rather than a banner. */
+const THUMB_MIN_EDGE = 200;
+/** A picture this close to square is a thumb even when it is large. */
+const THUMB_SQUARE_TOLERANCE = 0.05;
+const BANNER_ASPECT_MIN = 1.6;
+const BANNER_ASPECT_MAX = 2.2;
+const BANNER_ASPECT_DEFAULT = 1.9;
+
+type ImageMode = "thumb" | "banner";
+
 function hostnameOf(href: string): string {
   try {
     return new URL(href).hostname.replace(/^www\./i, "");
   } catch {
     return "";
   }
+}
+
+/**
+ * The rule real clients use: a picture under 200px on either side, or one that
+ * is roughly square, is cropped to a thumb; only a large, clearly wide picture
+ * earns a banner. Unknown dimensions fall back to the thumb, so unverified
+ * metadata can never stretch a picture into a shape it does not have.
+ */
+function imageMode(preview: LinkPreview): ImageMode {
+  const width = preview.imageWidth;
+  const height = preview.imageHeight;
+  if (!width || !height) return "thumb";
+  if (width < THUMB_MIN_EDGE || height < THUMB_MIN_EDGE) return "thumb";
+  if (Math.abs(1 - width / height) < THUMB_SQUARE_TOLERANCE) return "thumb";
+  return "banner";
+}
+
+/** The declared ratio, clamped so a banner is always a wide strip. */
+function bannerAspect(preview: LinkPreview): number {
+  const width = preview.imageWidth;
+  const height = preview.imageHeight;
+  if (!width || !height) return BANNER_ASPECT_DEFAULT;
+  const ratio = width / height;
+  if (!Number.isFinite(ratio) || ratio <= 0) return BANNER_ASPECT_DEFAULT;
+  return Math.min(BANNER_ASPECT_MAX, Math.max(BANNER_ASPECT_MIN, ratio));
 }
 
 export function GenericLinkPreview({ href }: { href: string }) {
@@ -50,6 +94,7 @@ export function GenericLinkPreview({ href }: { href: string }) {
   const requestId = useRef(0);
   const [state, setState] = useState<PreviewState | null>(null);
   const [brokenImage, setBrokenImage] = useState<string | null>(null);
+  const [brokenIcon, setBrokenIcon] = useState<string | null>(null);
 
   useEffect(() => {
     const element = anchorRef.current;
@@ -117,11 +162,26 @@ export function GenericLinkPreview({ href }: { href: string }) {
     && isAllowedPreviewImage(preview.imageDataUrl)
     ? preview.imageDataUrl
     : null;
+  // Footer logo only. It never becomes the image slot, and a rejected or broken
+  // one simply removes itself instead of leaving a 16px hole.
+  const iconSrc = preview && preview.iconDataUrl !== brokenIcon
+    && isAllowedPreviewIcon(preview.iconDataUrl)
+    ? preview.iconDataUrl
+    : null;
   const title = preview?.title ?? host;
-  const domain = preview && preview.title.toLowerCase() !== host.toLowerCase() ? host : null;
+  const label = preview?.siteName ?? null;
+  const siteName = label && label !== title && label.toLowerCase() !== host.toLowerCase()
+    ? label
+    : null;
+  const domain = preview && title.toLowerCase() !== host.toLowerCase() ? host : null;
+  const mode = preview && imageSrc ? imageMode(preview) : null;
+  const banner = mode === "banner";
+  const aspectStyle = banner && preview
+    ? ({ "--fb-linkp-aspect": bannerAspect(preview).toFixed(2) } as CSSProperties)
+    : undefined;
 
   return (
-    <div className="fb-linkp">
+    <div className={banner ? "fb-linkp fb-linkp-banner" : "fb-linkp"}>
       <a
         ref={anchorRef}
         className="fb-linkp-link"
@@ -130,22 +190,50 @@ export function GenericLinkPreview({ href }: { href: string }) {
         rel="noopener noreferrer"
         aria-busy={loading}
       >
-        {imageSrc ? (
+        {mode === "thumb" && imageSrc ? (
           <img
             className="fb-linkp-thumb fb-media-shape"
             src={imageSrc}
             alt=""
-            width={76}
-            height={76}
+            width={64}
+            height={64}
             loading="lazy"
             decoding="async"
             onError={() => setBrokenImage(imageSrc)}
           />
-        ) : <span className="fb-linkp-thumb fb-media-shape" aria-hidden="true" />}
+        ) : null}
+        {mode === "banner" && imageSrc ? (
+          <img
+            className="fb-linkp-banner-image fb-media-shape"
+            style={aspectStyle}
+            src={imageSrc}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={() => setBrokenImage(imageSrc)}
+          />
+        ) : null}
         <span className="fb-linkp-text" dir="auto">
+          {siteName ? <span className="fb-linkp-site">{siteName}</span> : null}
           <span className="fb-linkp-title">{title}</span>
           {preview?.description ? <span className="fb-linkp-description">{preview.description}</span> : null}
-          {domain ? <span className="fb-linkp-domain">{domain}</span> : null}
+          {domain || iconSrc ? (
+            <span className="fb-linkp-footer">
+              {iconSrc ? (
+                <img
+                  className="fb-linkp-icon"
+                  src={iconSrc}
+                  alt=""
+                  width={16}
+                  height={16}
+                  loading="lazy"
+                  decoding="async"
+                  onError={() => setBrokenIcon(iconSrc)}
+                />
+              ) : null}
+              {domain ? <span className="fb-linkp-domain">{domain}</span> : null}
+            </span>
+          ) : null}
         </span>
       </a>
     </div>

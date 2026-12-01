@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { extractMetadata, validatePreviewImage } = require('../apps/share-preview/lib/metadata.cjs');
+const { extractMetadata, validatePreviewIcon, validatePreviewImage } = require('../apps/share-preview/lib/metadata.cjs');
 
 const page = (head) => Buffer.from(`<!doctype html><html><head>${head}</head><body><p>body</p></body></html>`);
 
@@ -92,6 +92,7 @@ test('Open Graph wins over Twitter and the document title', () => {
     description: 'OG description',
     siteName: 'Example Site',
     imageUrl: 'https://cdn.example.test/secure.png',
+    iconUrl: 'https://example.test/favicon.ico',
   });
 });
 
@@ -104,6 +105,7 @@ test('Twitter metadata and the title element fill the gaps without inventing fie
     title: 'Twitter only',
     description: 'Twitter description',
     imageUrl: 'https://example.test/a/cover/twitter.png',
+    iconUrl: 'https://example.test/favicon.ico',
   });
   const titleOnly = extractMetadata(page('<title>  Plain &amp; Simple  </title>'));
   assert.deepEqual(titleOnly, { title: 'Plain & Simple' });
@@ -171,6 +173,63 @@ test('unsafe and overlong image URLs are omitted without losing the rest of the 
   assert.equal(unsafe.imageUrl, undefined);
   const overlong = extractMetadata(page('<meta property="og:image" content="https://example.test/' + 'a'.repeat(2100) + '">'));
   assert.equal(overlong.imageUrl, undefined);
+});
+
+test('the declared icon wins and /favicon.ico is the conventional fallback', () => {
+  const declared = extractMetadata(
+    page('<link rel="icon" href="/icon-32.png"><link rel="apple-touch-icon" href="/touch.png">'),
+    { finalUrl: 'https://example.test/a/story' },
+  );
+  assert.equal(declared.iconUrl, 'https://example.test/icon-32.png');
+  const shortcut = extractMetadata(
+    page('<link rel="shortcut icon" href="favicon.png">'),
+    { finalUrl: 'https://example.test/a/' },
+  );
+  assert.equal(shortcut.iconUrl, 'https://example.test/a/favicon.png');
+  // No declaration, no base URL: the origin's conventional path is the target.
+  const fallback = extractMetadata(page(''), { finalUrl: 'https://example.test/a/story?x=1' });
+  assert.equal(fallback.iconUrl, 'https://example.test/favicon.ico');
+  // An unsafe declaration never becomes the target; the fallback still applies.
+  const unsafe = extractMetadata(
+    page('<link rel="icon" href="javascript:alert(1)">'),
+    { finalUrl: 'https://example.test/' },
+  );
+  assert.equal(unsafe.iconUrl, 'https://example.test/favicon.ico');
+  // Without a final URL there is nothing to resolve, so no icon is claimed.
+  assert.equal(extractMetadata(page('')).iconUrl, undefined);
+});
+
+test('declared image dimensions are emitted only as a complete in-budget pair', () => {
+  const paired = extractMetadata(page(
+    '<meta property="og:image" content="https://cdn.example.test/wide.png">'
+    + '<meta property="og:image:width" content="1200">'
+    + '<meta property="og:image:height" content="630">',
+  ));
+  assert.equal(paired.imageWidth, 1200);
+  assert.equal(paired.imageHeight, 630);
+
+  const half = extractMetadata(page(
+    '<meta property="og:image" content="https://cdn.example.test/x.png">'
+    + '<meta property="og:image:width" content="1200">',
+  ));
+  assert.equal(half.imageWidth, undefined);
+  assert.equal(half.imageHeight, undefined);
+
+  for (const [width, height] of [['wide', '630'], ['-1', '630'], ['0', '0'], ['1200', '99999']]) {
+    const junk = extractMetadata(page(
+      `<meta property="og:image" content="https://cdn.example.test/x.png">`
+      + `<meta property="og:image:width" content="${width}">`
+      + `<meta property="og:image:height" content="${height}">`,
+    ));
+    assert.equal(junk.imageWidth, undefined, `${width}x${height}`);
+    assert.equal(junk.imageHeight, undefined, `${width}x${height}`);
+  }
+  // Dimensions never stand alone without a picture to describe.
+  const noImage = extractMetadata(page(
+    '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">',
+  ));
+  assert.equal(noImage.imageWidth, undefined);
+  assert.equal(noImage.imageHeight, undefined);
 });
 
 test('oversize HTML throws the fixed code and the maximum size itself is accepted', () => {
@@ -253,4 +312,50 @@ test('non-image bytes are rejected whatever label the caller supplies', () => {
   assert.equal(validatePreviewImage(null), null);
   assert.equal(validatePreviewImage('not a buffer'), null);
   assert.deepEqual(validatePreviewImage(png(1, 1), 'text/html'), { mime: 'image/png', width: 1, height: 1 });
+});
+
+/** A minimal one-entry ICO directory plus its optional payload bytes. */
+const ico = (width, height, extra = 0) => {
+  const header = Buffer.alloc(22);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(1, 4);
+  header[6] = width === 256 ? 0 : width;
+  header[7] = height === 256 ? 0 : height;
+  header.writeUInt32LE(extra, 14);
+  header.writeUInt32LE(22, 18);
+  return Buffer.concat([header, Buffer.alloc(extra)]);
+};
+
+test('the footer logo accepts PNG, JPEG, WebP and ICO rasters only', () => {
+  assert.deepEqual(validatePreviewIcon(png(16, 16)), { mime: 'image/png', width: 16, height: 16 });
+  assert.deepEqual(validatePreviewIcon(jpeg(32, 32)), { mime: 'image/jpeg', width: 32, height: 32 });
+  assert.deepEqual(validatePreviewIcon(webp([['VP8L', vp8lPayload(48, 48)]])), { mime: 'image/webp', width: 48, height: 48 });
+  assert.deepEqual(validatePreviewIcon(ico(16, 16)), { mime: 'image/x-icon', width: 16, height: 16 });
+  // A zero directory byte is the ICO encoding of 256.
+  assert.deepEqual(validatePreviewIcon(ico(256, 256)), { mime: 'image/x-icon', width: 256, height: 256 });
+  // Format is decided by magic bytes, never by a caller-supplied label.
+  assert.equal(validatePreviewIcon(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')), null);
+  assert.equal(validatePreviewIcon(Buffer.from('GIF89a\u0001\u0000\u0001\u0000', 'latin1')), null);
+  assert.equal(validatePreviewIcon(Buffer.from('<!doctype html><html></html>')), null);
+  assert.equal(validatePreviewIcon(Buffer.alloc(0)), null);
+  assert.equal(validatePreviewIcon(null), null);
+});
+
+test('the footer logo stays inside the 4 KiB data-URL cap and the icon dimension cap', () => {
+  // 3054 raw bytes encode to 4072 characters; the data URL is 4094 characters.
+  assert.deepEqual(validatePreviewIcon(png(1, 1, 3054 - 33)), { mime: 'image/png', width: 1, height: 1 });
+  assert.equal(validatePreviewIcon(png(1, 1, 3055 - 33)), null);
+  assert.equal(validatePreviewIcon(png(257, 16)), null);
+  assert.equal(validatePreviewIcon(jpeg(16, 300)), null);
+  assert.equal(validatePreviewIcon(webp([['VP8X', vp8xPayload(300, 16)]])), null);
+  // A truncated directory is not an icon.
+  assert.equal(validatePreviewIcon(ico(16, 16).subarray(0, 20)), null);
+  assert.equal(validatePreviewIcon(Buffer.from([0x00, 0x00, 0x01, 0x00, 0x00, 0x00])), null);
+  // An 8-bit ICO cannot describe more than 256px, and the count stays bounded.
+  const many = Buffer.alloc(6 + 16 * 65);
+  many.writeUInt16LE(0, 0);
+  many.writeUInt16LE(1, 2);
+  many.writeUInt16LE(65, 4);
+  assert.equal(validatePreviewIcon(many), null);
 });

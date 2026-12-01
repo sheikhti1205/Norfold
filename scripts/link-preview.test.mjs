@@ -29,6 +29,9 @@ const parser = {
   validatePreviewImage() {
     return { mime: 'image/png', width: 64, height: 64 };
   },
+  validatePreviewIcon() {
+    return { mime: 'image/png', width: 16, height: 16 };
+  },
 };
 
 function createServer(resolverImpl = () => [{ address: PUBLIC_V4, family: 4 }], routeMap = () => ({ status: 404, headers: { 'content-type': 'text/plain' }, body: 'missing' })) {
@@ -290,7 +293,6 @@ test('non-dialable request targets are rejected before any network work', async 
     'https://foo.onion/',
     'https://singlelabel/',
     'https://example.com./',
-    'https://findbackapp.social/r/abc',
     'https://api.findbackapp.social/',
     'https://project.supabase.co/rest/v1/',
     'https://anything.supabase.co/',
@@ -305,6 +307,40 @@ test('non-dialable request targets are rejected before any network work', async 
   }
   assert.equal(server.state.resolverCalls.length, 0);
   assert.equal(server.state.requests.length, 0);
+});
+
+test("the project's own origin previews through the same bounded chain", async () => {
+  const server = createServer(
+    () => [{ address: PUBLIC_V4, family: 4 }],
+    byRoute({
+      'findbackapp.social/chats': htmlRoute({ title: 'Norfold chats' }),
+      'findbackapp.social/go': { status: 302, headers: { location: 'https://api.findbackapp.social/x' } },
+    }),
+  );
+  const handler = build(server, { limits: { rateCapacity: 1000 } });
+
+  const own = await handler.handle(post('https://findbackapp.social/chats'), config);
+  assert.equal(own.status, 200);
+  assert.deepEqual(payload(own), { url: 'https://findbackapp.social/chats', title: 'Norfold chats' });
+  assert.equal(server.state.requests.length, 1);
+  assert.equal(server.state.requests[0].options.hostname, 'findbackapp.social');
+  assert.equal(server.state.requests[0].options.path, '/chats');
+  assert.equal(server.state.requests[0].options.port, 443);
+  assert.equal(server.state.requests[0].options.rejectUnauthorized, true);
+
+  // The exemption is one exact hostname: a redirect into a product subdomain
+  // is revalidated per hop and still refused.
+  const redirect = await handler.handle(post('https://findbackapp.social/go'), config);
+  assert.deepEqual(payload(redirect), { url: 'https://findbackapp.social/go', title: null });
+  assert.equal(server.state.requests.length, 2);
+
+  // Any other product hostname stays rejected before DNS.
+  for (const target of ['https://www.findbackapp.social/', 'https://api.findbackapp.social/']) {
+    const blocked = await handler.handle(post(target), config);
+    assert.equal(blocked.status, 400, target);
+    assert.deepEqual(payload(blocked), { error: 'invalid_url' }, target);
+  }
+  assert.equal(server.state.requests.length, 2);
 });
 
 test('private, mixed, mapped, NAT64 and special IPv6 answers are refused as a whole', async () => {
@@ -444,6 +480,50 @@ test('a private or failing image is omitted without losing the title', async () 
   assert.equal(redirectBody.imageDataUrl, undefined);
   // HTML plus the public redirect hop only; the private target is never dialled.
   assert.equal(server.state.requests.length, before + 2);
+});
+
+test('the footer icon is fetched in the same chain, capped at 4 KiB and never fatal', async () => {
+  const server = createServer(
+    () => [{ address: PUBLIC_V4, family: 4 }],
+    byRoute({
+      'logo.example.com/': htmlRoute({ title: 'With logo', iconUrl: 'https://logo.example.com/favicon.png' }),
+      'logo.example.com/favicon.png': { status: 200, headers: { 'content-type': 'image/png' }, body: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+      'logo.example.com/huge': htmlRoute({ title: 'Huge logo', iconUrl: 'https://logo.example.com/big.png' }),
+      'logo.example.com/big.png': { status: 200, headers: { 'content-type': 'image/png' }, body: Buffer.alloc(4000, 1) },
+      'logo.example.com/private': htmlRoute({ title: 'Private logo', iconUrl: 'https://127.0.0.1/logo.png' }),
+      'logo.example.com/missing': htmlRoute({ title: 'Missing logo', iconUrl: 'https://logo.example.com/404.png' }),
+    }),
+  );
+  const handler = build(server, { limits: { rateCapacity: 1000 } });
+
+  const ok = payload(await handler.handle(post('https://logo.example.com/'), config));
+  assert.equal(ok.title, 'With logo');
+  assert.match(ok.iconDataUrl, /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/);
+  assert.ok(ok.iconDataUrl.length <= 4096, String(ok.iconDataUrl.length));
+  // The logo is never the picture slot.
+  assert.equal(ok.imageDataUrl, undefined);
+  assert.equal(server.state.requests[1].options.path, '/favicon.png');
+  assert.match(server.state.requests[1].options.headers.accept, /image\/png/);
+
+  // An oversized icon is dropped and the preview keeps its title.
+  const before = server.state.requests.length;
+  const huge = payload(await handler.handle(post('https://logo.example.com/huge'), config));
+  assert.equal(huge.title, 'Huge logo');
+  assert.equal(huge.iconDataUrl, undefined);
+  assert.equal(server.state.requests.length, before + 2);
+
+  // A private icon target is never dialled.
+  const beforePrivate = server.state.requests.length;
+  const priv = payload(await handler.handle(post('https://logo.example.com/private'), config));
+  assert.equal(priv.title, 'Private logo');
+  assert.equal(priv.iconDataUrl, undefined);
+  assert.equal(server.state.requests.length, beforePrivate + 1);
+
+  // A missing icon leaves the text-only preview untouched.
+  const missing = payload(await handler.handle(post('https://logo.example.com/missing'), config));
+  assert.equal(missing.title, 'Missing logo');
+  assert.equal(missing.iconDataUrl, undefined);
+  assert.doesNotMatch(JSON.stringify(missing), /data:image|logo\.png/);
 });
 
 test('oversize, misleading, compressed and attachment responses degrade to unavailable', async () => {

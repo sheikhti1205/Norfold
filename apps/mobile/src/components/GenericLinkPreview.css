@@ -1,36 +1,47 @@
 /* Automatic generic-site link preview inside a chat bubble.
    The message bubble is the only surface here: this block adds no background,
-   border, radius, shadow or outer padding of its own. It follows the same
-   compact preview geometry as the shared report card: one capped row made of an
-   optional 76px picture and a wrapping copy column, so a bubble that contains a
-   link keeps exactly the shape it has without one.
+   border, radius, shadow or outer padding of its own.
+   The card is content-sized and has exactly two shapes. A small or square
+   picture is a 64px thumb beside the copy; a large, clearly wide picture is a
+   full-bleed banner with the copy below it. With no usable picture there is no
+   slot at all: the card shrinks to its text, never to an empty box.
    The anchor is the whole row and always navigates to the normalized
    destination. A failed lookup leaves that same row with the destination host as
-   its title: no status line or retry control. A neutral media slot reserves
-   the same space until metadata resolves. */
+   its title: no status line or retry control. The 16px logo lives in the footer
+   only, immediately before the domain. */
 .fb-linkp {
   display: flex;
   flex-direction: column;
-  width: min(320px, 100%);
-  max-width: 100%;
-  min-width: 0;
+  width: max-content;
+  max-width: min(420px, 100%);
+  min-width: 12rem;
   margin: 0;
   padding: 0;
   color: inherit;
 }
 
+/* A banner spans the card, so that shape claims the full available width. */
+.fb-linkp-banner {
+  width: min(420px, 100%);
+}
+
+/* One row, never a wrapping one: the copy column must stay beside the thumb
+   instead of dropping beneath it and leaving a tall, near-empty card. */
 .fb-linkp-link {
   display: flex;
+  flex-direction: row;
   align-items: center;
-  flex-wrap: wrap;
-  gap: .5rem .55rem;
-  width: 100%;
-  max-width: 100%;
   min-width: 0;
-  min-height: 6rem;
+  max-width: 100%;
   color: inherit;
   text-decoration: none;
   cursor: pointer;
+}
+
+/* A banner puts its picture on top and the copy underneath. */
+.fb-linkp-banner .fb-linkp-link {
+  flex-direction: column;
+  align-items: stretch;
 }
 
 .fb-linkp-link:hover .fb-linkp-title,
@@ -50,44 +61,103 @@
 }
 
 /* Decorative: the title carries the meaning, so the picture never adds a second
-   accessible name. A fixed box never upscales a small cover and stays compact at
-   a doubled text size; the copy column wraps beneath it instead of squeezing. */
+   accessible name. The shared media token owns the silhouette; a 64px inline
+   thumb reads the same token at its own 12px step. */
 .fb-linkp-thumb {
+  --fb-media-radius: .75rem;
   flex: none;
   display: block;
-  width: 76px;
-  height: 76px;
+  width: 64px;
+  height: 64px;
+  margin-inline-end: 10px;
   object-fit: cover;
   object-position: center;
 }
 
-/* The 9rem basis is in rem, so it grows with the reader's text size: a 200%
-   reader gets a stacked preview instead of a squeezed one. */
+/* The banner's height comes from the declared ratio, clamped so the strip is
+   always wide, and from a hard 180px ceiling so one picture cannot own the
+   screen. */
+.fb-linkp-banner-image {
+  --fb-media-radius: .75rem;
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--fb-linkp-aspect, 1.9);
+  max-height: 180px;
+  object-fit: cover;
+  object-position: center;
+}
+
+/* `flex: 1 1 0` with a zero minimum lets the copy column take exactly the space
+   beside the thumb; it never wraps under it. The whole column is at most
+   2-line title + 2-line description + site name + 16px footer + gaps, which
+   stays inside the 96px text budget. */
 .fb-linkp-text {
   display: flex;
-  flex: 1 1 9rem;
+  flex: 1 1 0;
   flex-direction: column;
-  gap: .1rem;
+  gap: .125rem;
   min-width: 0;
-  min-height: 6rem;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
 
-.fb-linkp-title {
+.fb-linkp-banner .fb-linkp-text {
+  flex: none;
+  width: 100%;
+  margin-top: .375rem;
+}
+
+/* Site name, title, description, footer: one ordered column, no invented row. */
+.fb-linkp-site {
   display: block;
-  font-size: .9rem;
-  line-height: 1.35;
+  font-size: .75rem;
+  line-height: 1.1;
+  color: color-mix(in srgb, currentColor 66%, transparent);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fb-linkp-title {
+  display: -webkit-box;
+  font-size: .875rem;
+  line-height: 1.2;
   font-weight: 600;
+  overflow: hidden;
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .fb-linkp-description {
-  display: block;
-  font-size: .82rem;
-  line-height: 1.35;
+  display: -webkit-box;
+  font-size: .6875rem;
+  line-height: 1.2;
+  overflow: hidden;
   overflow-wrap: anywhere;
   color: color-mix(in srgb, currentColor 76%, transparent);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* The footer is the only place the logo appears, and it appears immediately
+   before the destination. With no logo it is the domain alone: no gap, no box. */
+.fb-linkp-footer {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fb-linkp-icon {
+  flex: none;
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: .1875rem;
+  object-fit: contain;
+  object-position: center;
 }
 
 /* The destination is the only URL-looking text, and it is the host only: the
@@ -95,8 +165,10 @@
 .fb-linkp-domain {
   min-width: 0;
   max-width: 100%;
-  font-size: .75rem;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
+  font-size: .6875rem;
+  line-height: 1.1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: color-mix(in srgb, currentColor 76%, transparent);
 }

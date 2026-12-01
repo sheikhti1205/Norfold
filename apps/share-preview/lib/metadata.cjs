@@ -11,6 +11,13 @@ const MAX_SITE_NAME_CHARS = 80;
 const MAX_IMAGE_URL_CHARS = 2048;
 const MAX_IMAGE_BYTES = 262144;
 const MAX_IMAGE_DIMENSION = 4096;
+// A footer logo is decoration, not a picture: 3054 raw bytes encode to 4072
+// base64 characters, which with the `data:image/png;base64,` prefix stays
+// inside the 4096-character data URL the client accepts. An icon directory
+// entry never exceeds 256px on a side.
+const MAX_ICON_BYTES = 3054;
+const MAX_ICON_DIMENSION = 256;
+const MAX_ICON_ENTRIES = 64;
 const MAX_IMAGE_PIXELS = 16777216;
 const MAX_JPEG_SCAN_BYTES = 65536;
 const MAX_JPEG_SEGMENTS = 512;
@@ -72,6 +79,8 @@ const META_KEYS = Object.freeze({
   'og:image:secure_url': 'ogImageSecure',
   'og:image': 'ogImage',
   'twitter:image': 'twitterImage',
+  'og:image:width': 'ogImageWidth',
+  'og:image:height': 'ogImageHeight',
   'og:site_name': 'ogSiteName',
 });
 
@@ -256,6 +265,7 @@ function parseHtml(html) {
     ogTitle: '', twitterTitle: '', docTitle: '',
     ogDescription: '', metaDescription: '', twitterDescription: '',
     ogImageSecure: '', ogImage: '', twitterImage: '', ogSiteName: '',
+    ogImageWidth: '', ogImageHeight: '', iconHref: '',
   };
   let index = 0;
   let tags = 0;
@@ -318,6 +328,14 @@ function parseHtml(html) {
       const key = lowerAscii(String(tag.attributes.property || tag.attributes.name || '').trim());
       const content = tag.attributes.content;
       if (key && typeof content === 'string') applyMeta(found, key, content);
+      continue;
+    }
+    // The site's declared icon. `rel="shortcut icon"` tokenizes to `icon`; an
+    // apple-touch-icon is a launcher asset, not a 16px logo, so it is skipped.
+    if (name === 'link' && !found.iconHref) {
+      const rel = lowerAscii(String(tag.attributes.rel || '')).trim().split(/\s+/);
+      const href = tag.attributes.href;
+      if (rel.includes('icon') && typeof href === 'string') found.iconHref = href;
     }
   }
   return found;
@@ -453,6 +471,15 @@ function firstText(candidates, maxChars) {
   return null;
 }
 
+/** A declared pixel dimension, integer and inside the image budget. */
+function positiveDimension(value) {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (!/^\d{1,5}$/.test(text)) return null;
+  const size = Number(text);
+  return size > 0 && size <= MAX_IMAGE_DIMENSION ? size : null;
+}
+
 function extractMetadata(buffer, options) {
   const bytes = asBytes(buffer);
   if (!bytes) return { title: null };
@@ -469,7 +496,22 @@ function extractMetadata(buffer, options) {
   const imageUrl = sanitizeUrl(found.ogImageSecure, settings.finalUrl)
     || sanitizeUrl(found.ogImage, settings.finalUrl)
     || sanitizeUrl(found.twitterImage, settings.finalUrl);
-  if (imageUrl) result.imageUrl = imageUrl;
+  if (imageUrl) {
+    result.imageUrl = imageUrl;
+    // Only the Open Graph image declares its size; the view uses it to choose a
+    // thumb or a banner. A pair is emitted only when both halves are valid.
+    const width = positiveDimension(found.ogImageWidth);
+    const height = positiveDimension(found.ogImageHeight);
+    if (width && height) {
+      result.imageWidth = width;
+      result.imageHeight = height;
+    }
+  }
+  // The declared icon, or the conventional root path of the same origin. This
+  // is a URL only: the handler performs the one bounded server-side fetch.
+  const iconUrl = sanitizeUrl(found.iconHref, settings.finalUrl)
+    || sanitizeUrl('/favicon.ico', settings.finalUrl);
+  if (iconUrl) result.iconUrl = iconUrl;
   return result;
 }
 
@@ -615,4 +657,57 @@ function validatePreviewImage(buffer) {
   }
 }
 
-module.exports = { extractMetadata, validatePreviewImage };
+/**
+ * The ICO directory is 6 header bytes plus 16 per entry; entry byte 0 means
+ * 256px. Only the first entry is needed, but the directory itself must be
+ * complete so a truncated file is refused.
+ */
+function icoInfo(bytes) {
+  if (bytes.length < 6 + 16) return null;
+  if (bytes.readUInt16LE(0) !== 0) return null;
+  if (bytes.readUInt16LE(2) !== 1) return null;
+  const count = bytes.readUInt16LE(4);
+  if (count < 1 || count > MAX_ICON_ENTRIES) return null;
+  if (bytes.length < 6 + 16 * count) return null;
+  const width = bytes[6] === 0 ? 256 : bytes[6];
+  const height = bytes[7] === 0 ? 256 : bytes[7];
+  if (width <= 0 || height <= 0) return null;
+  if (width > MAX_ICON_DIMENSION || height > MAX_ICON_DIMENSION) return null;
+  return { mime: 'image/x-icon', width, height };
+}
+
+/**
+ * A footer logo only. Raster formats only (PNG, JPEG, WebP, ICO), far below the
+ * picture budget: the browser draws it in a 16x16 box, and the encoded data URL
+ * has to stay inside the client's 4 KiB cap. SVG, GIF and HTML never qualify.
+ */
+function validatePreviewIcon(buffer) {
+  try {
+    const bytes = asBytes(buffer);
+    if (!bytes || bytes.length === 0) return null;
+    if (bytes.length > MAX_ICON_BYTES) return null;
+    if (isPng(bytes)) {
+      const dimensions = pngInfo(bytes);
+      return dimensions && dimensions.width <= MAX_ICON_DIMENSION && dimensions.height <= MAX_ICON_DIMENSION
+        ? { mime: 'image/png', width: dimensions.width, height: dimensions.height }
+        : null;
+    }
+    if (bytes[0] === 0xFF && bytes[1] === 0xD8) {
+      const dimensions = jpegInfo(bytes);
+      return dimensions && dimensions.width <= MAX_ICON_DIMENSION && dimensions.height <= MAX_ICON_DIMENSION
+        ? { mime: 'image/jpeg', width: dimensions.width, height: dimensions.height }
+        : null;
+    }
+    if (isWebp(bytes)) {
+      const dimensions = webpInfo(bytes);
+      return dimensions && dimensions.width <= MAX_ICON_DIMENSION && dimensions.height <= MAX_ICON_DIMENSION
+        ? { mime: 'image/webp', width: dimensions.width, height: dimensions.height }
+        : null;
+    }
+    return icoInfo(bytes);
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { extractMetadata, validatePreviewIcon, validatePreviewImage };

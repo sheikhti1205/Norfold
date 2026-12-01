@@ -35,6 +35,7 @@ const ALLOWED_ORIGINS = new Set([
   'capacitor://localhost',
 ]);
 const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const ALLOWED_ICON_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/x-icon']);
 
 const MAX_BODY_BYTES = 4096;
 const AUTH_MAX_BYTES = 16 * 1024;
@@ -44,6 +45,10 @@ const SITE_NAME_MAX_LENGTH = 80;
 const IMAGE_DATA_URL_MAX_LENGTH = 350000;
 const IMAGE_MAX_DIMENSION = 4096;
 const IMAGE_MAX_PIXELS = 16 * 1024 * 1024;
+// The footer logo: one tiny raster, never the picture slot. 4096 base64
+// characters is the client's cap, and an icon directory entry is at most 256px.
+const ICON_DATA_URL_MAX_LENGTH = 4096;
+const ICON_MAX_DIMENSION = 256;
 
 const POSITIVE_TTL_MS = 24 * 60 * 60 * 1000;
 const NEGATIVE_TTL_MS = 10 * 60 * 1000;
@@ -54,6 +59,7 @@ const DEFAULT_LIMITS = {
   dnsMs: DNS_TIMEOUT_MS,
   htmlMs: HTML_TIMEOUT_MS,
   imageMs: IMAGE_TIMEOUT_MS,
+  iconMs: 1500,
   maxConcurrent: 6,
   rateCapacity: 5,
   rateRefillPerMs: 10 / 60000,
@@ -114,6 +120,11 @@ function cleanText(value, maxLength) {
 
 function cacheKey(accountId, url) {
   return createHash('sha256').update(accountId).update('\n').update(url).digest('hex');
+}
+
+/** A declared pixel dimension the picture budget can carry. */
+function cleanDimension(value) {
+  return Number.isInteger(value) && value > 0 && value <= IMAGE_MAX_DIMENSION ? value : null;
 }
 
 async function readBoundedFetchText(response, maxBytes) {
@@ -301,7 +312,7 @@ function createLinkPreviewHandler(deps = {}) {
     active = Math.max(0, active - 1);
   }
 
-  async function readTarget(target, kind, phaseMs, deadline, blockedHosts) {
+  async function readTarget(target, kind, phaseMs, deadline, blockedHosts, allowedHosts) {
     const phaseDeadline = Math.min(deadline, now() + phaseMs);
     let current = target;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -328,7 +339,7 @@ function createLinkPreviewHandler(deps = {}) {
         } catch {
           return null;
         }
-        const next = normalizeTarget(nextRaw, blockedHosts);
+        const next = normalizeTarget(nextRaw, blockedHosts, allowedHosts);
         if (!next) return null;
         current = next;
         continue;
@@ -344,8 +355,8 @@ function createLinkPreviewHandler(deps = {}) {
     return null;
   }
 
-  async function buildPreview(target, deadline, blockedHosts, parser) {
-    const html = await readTarget(target, 'html', limits.htmlMs, deadline, blockedHosts);
+  async function buildPreview(target, deadline, blockedHosts, allowedHosts, parser) {
+    const html = await readTarget(target, 'html', limits.htmlMs, deadline, blockedHosts, allowedHosts);
     if (!html) return null;
     let metadata;
     try {
@@ -364,18 +375,24 @@ function createLinkPreviewHandler(deps = {}) {
     if (description) payload.description = description;
     const siteName = cleanText(metadata.siteName, SITE_NAME_MAX_LENGTH);
     if (siteName) payload.siteName = siteName;
+    const imageWidth = cleanDimension(metadata.imageWidth);
+    const imageHeight = cleanDimension(metadata.imageHeight);
+    if (imageWidth && imageHeight) {
+      payload.imageWidth = imageWidth;
+      payload.imageHeight = imageHeight;
+    }
 
     if (typeof metadata.imageUrl === 'string' && metadata.imageUrl !== '') {
       const imageRemaining = deadline - now();
       if (imageRemaining > 0) {
         let imageTarget = null;
         try {
-          imageTarget = normalizeTarget(new URL(metadata.imageUrl, html.finalUrl).href, blockedHosts);
+          imageTarget = normalizeTarget(new URL(metadata.imageUrl, html.finalUrl).href, blockedHosts, allowedHosts);
         } catch {
           imageTarget = null;
         }
         if (imageTarget) {
-          const image = await readTarget(imageTarget, 'image', limits.imageMs, deadline, blockedHosts);
+          const image = await readTarget(imageTarget, 'image', limits.imageMs, deadline, blockedHosts, allowedHosts);
           if (image) {
             let info = null;
             try {
@@ -392,6 +409,43 @@ function createLinkPreviewHandler(deps = {}) {
             ) {
               const dataUrl = `data:${info.mime};base64,${image.body.toString('base64')}`;
               if (dataUrl.length <= IMAGE_DATA_URL_MAX_LENGTH) payload.imageDataUrl = dataUrl;
+            }
+          }
+        }
+      }
+    }
+
+    // The footer logo: one more bounded GET against the same SSRF-safe path.
+    // It is decoration, so every failure here (missing, private host, non-image,
+    // oversized) leaves the preview exactly as it was.
+    if (typeof metadata.iconUrl === 'string' && metadata.iconUrl !== '') {
+      const iconRemaining = deadline - now();
+      if (iconRemaining > 0) {
+        let iconTarget = null;
+        try {
+          iconTarget = normalizeTarget(new URL(metadata.iconUrl, html.finalUrl).href, blockedHosts, allowedHosts);
+        } catch {
+          iconTarget = null;
+        }
+        if (iconTarget) {
+          const icon = await readTarget(iconTarget, 'image', limits.iconMs, deadline, blockedHosts, allowedHosts);
+          if (icon) {
+            let info = null;
+            try {
+              info = typeof parser.validatePreviewIcon === 'function'
+                ? parser.validatePreviewIcon(icon.body)
+                : null;
+            } catch {
+              info = null;
+            }
+            if (
+              info
+              && ALLOWED_ICON_MIME.has(info.mime)
+              && Number.isInteger(info.width) && info.width > 0 && info.width <= ICON_MAX_DIMENSION
+              && Number.isInteger(info.height) && info.height > 0 && info.height <= ICON_MAX_DIMENSION
+            ) {
+              const dataUrl = `data:${info.mime};base64,${icon.body.toString('base64')}`;
+              if (dataUrl.length <= ICON_DATA_URL_MAX_LENGTH) payload.iconDataUrl = dataUrl;
             }
           }
         }
@@ -511,7 +565,20 @@ function createLinkPreviewHandler(deps = {}) {
     } catch {
       blockedHosts = new Set();
     }
-    const target = normalizeTarget(parsed.url, blockedHosts);
+    // The project's own public origin is the one product host allowed through:
+    // a link to findbackapp.social previews its own page (a shared report, the
+    // chats screen) through the same bounded fetch. Only the exact configured
+    // hostname is exempted; its subdomains stay blocked in link-fetch.cjs.
+    let allowedHosts = null;
+    try {
+      const ownOrigin = new URL(config.origin);
+      allowedHosts = ownOrigin.protocol === 'https:'
+        ? new Set([ownOrigin.hostname.toLowerCase()])
+        : null;
+    } catch {
+      allowedHosts = null;
+    }
+    const target = normalizeTarget(parsed.url, blockedHosts, allowedHosts);
     if (!target) return jsonResponse(400, { error: 'invalid_url' }, origin);
 
     const key = cacheKey(accountId, target.href);
@@ -537,7 +604,7 @@ function createLinkPreviewHandler(deps = {}) {
 
     const flight = (async () => {
       try {
-        const preview = await buildPreview(target, deadline, blockedHosts, parser);
+        const preview = await buildPreview(target, deadline, blockedHosts, allowedHosts, parser);
         cacheSet(key, accountId, preview);
         return preview;
       } finally {

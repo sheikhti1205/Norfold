@@ -80,12 +80,21 @@ function isBlockedAddress(address, family) {
   return true;
 }
 
-function isBlockedHostname(hostname, blockedHosts) {
+function isBlockedHostname(hostname, blockedHosts, allowedHosts) {
   const name = String(hostname).toLowerCase();
   if (BLOCKED_EXACT.has(name)) return true;
   if (BLOCKED_SUFFIXES.some((suffix) => name.endsWith(suffix))) return true;
-  if (name === 'findbackapp.social') return true;
-  if (BLOCKED_PRODUCT_SUFFIXES.some((suffix) => name.endsWith(suffix))) return true;
+  // The product's own public origin previews its own pages. `allowedHosts` is
+  // the exact hostname from the service's configured origin and nothing else:
+  // `www.` / `api.` / any other subdomain stays inside the product blocklist.
+  // Every other guard (HTTPS, default port, no credentials, no IP literal,
+  // pinned DNS, private-address refusal, per-hop redirect validation) still
+  // runs, so this is a policy exception, not an SSRF bypass.
+  const ownOrigin = allowedHosts instanceof Set && allowedHosts.has(name);
+  if (!ownOrigin) {
+    if (name === 'findbackapp.social') return true;
+    if (BLOCKED_PRODUCT_SUFFIXES.some((suffix) => name.endsWith(suffix))) return true;
+  }
   if (blockedHosts) {
     for (const blocked of blockedHosts) {
       if (name === blocked || name.endsWith(`.${blocked}`)) return true;
@@ -100,7 +109,7 @@ function isBlockedHostname(hostname, blockedHosts) {
  * public one), a trailing dot, a single-label name, an internal suffix or one
  * of our own hosts. WHATWG parsing is the only normalizer used.
  */
-function normalizeTarget(raw, blockedHosts) {
+function normalizeTarget(raw, blockedHosts, allowedHosts) {
   if (typeof raw !== 'string') return null;
   const value = raw.trim();
   if (value.length === 0 || value.length > MAX_URL_LENGTH) return null;
@@ -123,7 +132,7 @@ function normalizeTarget(raw, blockedHosts) {
   const bare = hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
   if (net.isIP(bare) !== 0) return null;
   if (!hostname.includes('.')) return null;
-  if (isBlockedHostname(hostname, blockedHosts)) return null;
+  if (isBlockedHostname(hostname, blockedHosts, allowedHosts)) return null;
   url.hash = '';
   return { href: url.href, hostname: hostname.toLowerCase(), path: `${url.pathname}${url.search}` };
 }

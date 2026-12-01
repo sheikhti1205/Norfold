@@ -16,7 +16,13 @@ import { getSupabase } from "./supabaseClient";
  *   x-norfold-authorization: Bearer <current Supabase access token>
  *   {"url":"<normalized https url>"}
  *   -> 200 {"url":"<the same url>","title":string|null,
- *           "description"?:string,"siteName"?:string,"imageDataUrl"?:string}
+ *           "description"?:string,"siteName"?:string,"imageDataUrl"?:string,
+ *           "imageWidth"?:number,"imageHeight"?:number,"iconDataUrl"?:string}
+ *
+ * `imageDataUrl` is the picture slot (thumb or banner); `iconDataUrl` is the
+ * 16x16 footer logo. Both are data URLs the service produced from its own
+ * bounded server-side fetch; this client never contacts the destination for
+ * either, and a missing logo is simply absent.
  *
  * The token travels in `x-norfold-authorization`, not `Authorization`: Azure
  * Static Web Apps overwrites the caller's Authorization header when it proxies
@@ -35,6 +41,9 @@ const DESCRIPTION_MAX_LENGTH = 600;
 const SITE_NAME_MAX_LENGTH = 80;
 /** Bounded data image; roughly 256 KiB of decoded bytes plus the header. */
 const IMAGE_DATA_URL_MAX_LENGTH = 350_000;
+/** The footer logo: at most 4096 base64 characters, matching the service cap. */
+const ICON_DATA_URL_MAX_LENGTH = 4096;
+const IMAGE_DIMENSION_MAX = 4096;
 const POSITIVE_TTL_MS = 24 * 60 * 60 * 1000;
 const NEGATIVE_TTL_MS = 10 * 60 * 1000;
 /** Chat threads can mention many links; this keeps one account's cache small. */
@@ -47,6 +56,11 @@ export interface LinkPreview {
   description?: string;
   siteName?: string;
   imageDataUrl?: string;
+  /** Declared Open Graph pixel size, present only as a complete pair. */
+  imageWidth?: number;
+  imageHeight?: number;
+  /** 16x16 footer logo; never used as the picture slot. */
+  iconDataUrl?: string;
 }
 
 export interface FetchLinkPreviewOptions {
@@ -269,6 +283,30 @@ function cleanImage(value: unknown): string | undefined {
 }
 
 /**
+ * The footer logo travels as a data URL too, and it is raster-only as well.
+ * `image/x-icon` is an ICO container of raster entries; it is accepted for the
+ * 16x16 logo and never for the picture slot. The 4 KiB cap is the whole point:
+ * an oversized logo is dropped, not shrunk on the client.
+ */
+const DATA_ICON_PATTERN = /^data:image\/(?:jpeg|png|webp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+export function isAllowedPreviewIcon(value: unknown): value is string {
+  return typeof value === "string"
+    && value.length <= ICON_DATA_URL_MAX_LENGTH
+    && DATA_ICON_PATTERN.test(value);
+}
+
+function cleanIcon(value: unknown): string | undefined {
+  return isAllowedPreviewIcon(value) ? value : undefined;
+}
+
+function cleanDimension(value: unknown): number | undefined {
+  return Number.isInteger(value) && (value as number) > 0 && (value as number) <= IMAGE_DIMENSION_MAX
+    ? (value as number)
+    : undefined;
+}
+
+/**
  * Validate the service answer as data. React escapes every string; nothing here
  * is ever treated as markup, and the service-returned URL is never used for
  * navigation. `title:null` is the contract's honest "unavailable".
@@ -279,12 +317,17 @@ function parsePreviewPayload(payload: unknown, target: string): LinkPreview | nu
   if (record.url !== target) return null;
   const title = cleanText(record.title, TITLE_MAX_LENGTH);
   if (title === null) return null;
+  const imageWidth = cleanDimension(record.imageWidth);
+  const imageHeight = cleanDimension(record.imageHeight);
   return {
     url: target,
     title,
     description: optionalText(record.description, DESCRIPTION_MAX_LENGTH),
     siteName: optionalText(record.siteName, SITE_NAME_MAX_LENGTH),
     imageDataUrl: cleanImage(record.imageDataUrl),
+    // Only a complete, in-budget pair is usable as an aspect ratio.
+    ...(imageWidth && imageHeight ? { imageWidth, imageHeight } : {}),
+    iconDataUrl: cleanIcon(record.iconDataUrl),
   };
 }
 

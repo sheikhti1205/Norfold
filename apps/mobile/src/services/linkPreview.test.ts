@@ -28,6 +28,7 @@ import {
   LINK_PREVIEW_MAX_URL_LENGTH,
   LINK_PREVIEW_TIMEOUT_MS,
   fetchLinkPreview,
+  isAllowedPreviewIcon,
   isAllowedPreviewImage,
   isPreviewableLink,
   normalizePreviewUrl,
@@ -295,6 +296,65 @@ describe("fetchLinkPreview", () => {
 
     const preview = await fetchLinkPreview(target);
     expect(preview?.imageDataUrl).toBeUndefined();
+  });
+
+  it("keeps the declared pixel pair and drops a half-written one", async () => {
+    const mock = vi.fn();
+    vi.stubGlobal("fetch", mock);
+
+    const paired = "https://size.example.com/pair";
+    mock.mockResolvedValueOnce(jsonResponse({ url: paired, title: "Pair", imageWidth: 1200, imageHeight: 630 }));
+    await expect(fetchLinkPreview(paired)).resolves.toMatchObject({ imageWidth: 1200, imageHeight: 630 });
+
+    const half = "https://size.example.com/half";
+    mock.mockResolvedValueOnce(jsonResponse({ url: half, title: "Half", imageWidth: 1200 }));
+    const halfPreview = await fetchLinkPreview(half);
+    expect(halfPreview?.imageWidth).toBeUndefined();
+    expect(halfPreview?.imageHeight).toBeUndefined();
+
+    const bogus = "https://size.example.com/bogus";
+    mock.mockResolvedValueOnce(jsonResponse({ url: bogus, title: "Bogus", imageWidth: -1, imageHeight: 0 }));
+    const bogusPreview = await fetchLinkPreview(bogus);
+    expect(bogusPreview?.imageWidth).toBeUndefined();
+    expect(bogusPreview?.imageHeight).toBeUndefined();
+  });
+
+  it("accepts only a small raster logo in the footer icon channel", async () => {
+    const mock = vi.fn();
+    vi.stubGlobal("fetch", mock);
+
+    const small = `data:image/png;base64,${"A".repeat(4000)}`;
+    const ico = `data:image/x-icon;base64,${"A".repeat(1000)}`;
+    expect(isAllowedPreviewIcon(small)).toBe(true);
+    expect(isAllowedPreviewIcon(ico)).toBe(true);
+
+    const target = "https://logo.example.com/a";
+    mock.mockResolvedValue(jsonResponse({ url: target, title: "Logo", iconDataUrl: small }));
+    await expect(fetchLinkPreview(target)).resolves.toMatchObject({ iconDataUrl: small });
+
+    const oversized = `data:image/png;base64,${"A".repeat(4100)}`;
+    expect(isAllowedPreviewIcon(oversized)).toBe(false);
+    const over = "https://logo.example.com/over";
+    mock.mockResolvedValueOnce(jsonResponse({ url: over, title: "Over", iconDataUrl: oversized }));
+    const overPreview = await fetchLinkPreview(over);
+    expect(overPreview?.iconDataUrl).toBeUndefined();
+    expect(overPreview?.title).toBe("Over");
+
+    for (const rejected of [
+      "data:image/svg+xml;base64,AAAA",
+      "data:image/gif;base64,AAAA",
+      "https://evil.test/favicon.png",
+      "",
+    ]) {
+      expect(isAllowedPreviewIcon(rejected)).toBe(false);
+    }
+  });
+
+  it("previews the project's own origin instead of refusing it", () => {
+    // The service owns the SSRF policy; the client already treats its own page
+    // as an ordinary previewable HTTPS destination.
+    expect(normalizePreviewUrl("https://findbackapp.social/chats")).toBe("https://findbackapp.social/chats");
+    expect(isPreviewableLink("https://findbackapp.social/chats")).toBe(true);
   });
 
   it("serves a repeated read from the account cache", async () => {
