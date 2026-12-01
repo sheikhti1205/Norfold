@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { FileText, FileWarning } from "lucide-react";
 import { useAuth } from "../auth";
 import { fetchAccountIdentities, readCachedAccountIdentities } from "../services/accountLabels";
+import { isTopModalLayer, popModalLayer, pushModalLayer } from "../hooks/modalLayers";
 import { useMessaging } from "../services/messaging/useMessaging";
 import type { ConversationSummary } from "../services/messaging/conversationIndex";
 import {
@@ -150,6 +151,30 @@ export function ShareToSheet() {
     setChosen(null);
     if (token) void discardShare(token);
   }, []);
+
+  // Escape must release the staged copy, not only hide the sheet. The sheet
+  // primitive's focus trap registers its Escape listener in a passive effect
+  // after a further commit, so a share that opens after mount can miss the
+  // press; this layer is registered in the same commit that shows the sheet.
+  // It yields to whatever is open above it, and `cancel` clears the token
+  // before discarding, so a second handler seeing the same Escape releases
+  // nothing.
+  const layerId = useId();
+  useLayoutEffect(() => {
+    if (!open) return;
+    pushModalLayer(layerId);
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      if (!isTopModalLayer(layerId)) return;
+      event.preventDefault();
+      cancel();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      popModalLayer(layerId);
+    };
+  }, [open, cancel, layerId]);
 
   const confirm = (): void => {
     if (!preview || !chosen || preview.items.length === 0) return;
