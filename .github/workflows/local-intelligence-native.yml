@@ -85,6 +85,6 @@ jobs:
           test -d apps/mobile/android/app/src/main/assets/public || { echo "cap sync did not stage web assets"; exit 1; }
           git status --porcelain -- apps/mobile/android || true
       - name: Kotlin compile + JVM unit tests
-        run: cd apps/mobile/android && ./gradlew :app:compileDebugSources :app:testDebugUnitTest --max-workers=2
+        run: cd apps/mobile/android && ./gradlew :app:compileDirectDebugSources :app:testDirectDebugUnitTest --max-workers=2
       - name: Verify bundled USE pin (Gradle may acquire it; never re-download here)
         run: node scripts/fetch-use-model.mjs --check

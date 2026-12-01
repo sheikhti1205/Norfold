@@ -258,9 +258,9 @@ test("checkSigneddevConfig reports every failing check, not just the first", () 
   }
 });
 
-// --- FBX-025 (M-a): assembleSigneddev MUST fail — never debug-sign — when the
+// --- FBX-025 (M-a): assembleDirectSigneddev MUST fail — never debug-sign — when the
 // canonical release signing env is incomplete. No Android SDK or keystore
-// exists in this environment, so assembleSigneddev itself cannot execute here
+// exists in this environment, so assembleDirectSigneddev itself cannot execute here
 // (not runnable in this environment); these tests PROVE the fail-closed semantics in
 // the packaging contract instead: the readiness predicate, the null-signer
 // else branch, and the task-graph guard that refuses packaging outright.
@@ -304,13 +304,16 @@ test("M-b: direct Gradle packaging of signeddev runs both verify tasks", () => {
   assert.match(text, /tasks\.register\("verifySigneddevConfig", Exec\)/);
   assert.match(text, /check-mobile-build-config\.mjs/);
   assert.match(text, /check-signeddev-config\.mjs/);
-  // packageSigneddev must be covered by BOTH verify hooks; the bundle hook
-  // covers the AAB path too.
-  const bundled = text.match(/verifyBundledClientConfig"[\s\S]{0,400}?packageSigneddev/);
-  assert.ok(bundled, "packageSigneddev bypasses verifyBundledClientConfig");
-  const signeddev = text.match(/verifySigneddevConfig"[\s\S]{0,400}?packageSigneddev/);
-  assert.ok(signeddev, "packageSigneddev bypasses verifySigneddevConfig");
-  assert.ok(text.includes("packageSigneddevBundle"), "bundle path bypasses signeddev verification");
+  // packageDirectSigneddev / packagePlaySigneddev must be covered by BOTH
+  // verify hooks; the bundle hook covers the AAB path too.
+  const bundled = text.match(/verifyBundledClientConfig"[\s\S]{0,400}?packageDirectSigneddev/);
+  assert.ok(bundled, "packageDirectSigneddev bypasses verifyBundledClientConfig");
+  assert.ok(text.includes("packagePlaySigneddev"), "play signeddev packaging bypasses verifyBundledClientConfig");
+  const signeddev = text.match(/verifySigneddevConfig"[\s\S]{0,400}?packageDirectSigneddev/);
+  assert.ok(signeddev, "packageDirectSigneddev bypasses verifySigneddevConfig");
+  assert.ok(text.includes("packagePlaySigneddev"), "play signeddev packaging bypasses verifySigneddevConfig");
+  assert.ok(text.includes("packageDirectSigneddevBundle"), "bundle path bypasses signeddev verification");
+  assert.ok(text.includes("packagePlaySigneddevBundle"), "play bundle path bypasses signeddev verification");
 });
 
 test("M-b: the Gradle-invoked signeddev gate fails an empty staged surface", () => {
@@ -326,14 +329,16 @@ test("M-b: the Gradle-invoked signeddev gate fails an empty staged surface", () 
 });
 
 // --- FBX-028: the RELEASE path must carry the same public-config + App-Links
-// provenance gate as signeddev, so a direct `./gradlew assembleRelease` cannot
+// provenance gate as signeddev, so a direct `./gradlew assembleDirectRelease` cannot
 // ship a signed APK with GOOGLE_WEB_CLIENT_ID (or other config) missing.
 test("FBX-028: direct Gradle packaging of release runs verifyReleaseConfig", () => {
   const text = buildGradleText();
   assert.match(text, /tasks\.register\("verifyReleaseConfig", Exec\)/);
-  const release = text.match(/verifyReleaseConfig"[\s\S]{0,600}?packageRelease/);
-  assert.ok(release, "packageRelease bypasses verifyReleaseConfig");
-  assert.ok(text.includes("packageReleaseBundle"), "release bundle path bypasses verifyReleaseConfig");
+  const release = text.match(/verifyReleaseConfig"[\s\S]{0,600}?packageDirectRelease/);
+  assert.ok(release, "packageDirectRelease bypasses verifyReleaseConfig");
+  assert.ok(text.includes("packagePlayRelease"), "play release packaging bypasses verifyReleaseConfig");
+  assert.ok(text.includes("packageDirectReleaseBundle"), "release bundle path bypasses verifyReleaseConfig");
+  assert.ok(text.includes("packagePlayReleaseBundle"), "play release bundle path bypasses verifyReleaseConfig");
   // The new release gate must reuse the signeddev config checker (Google id,
   // map config, App-Links, association) — not a weaker check.
   const gate = text.match(/verifyReleaseConfig", Exec\)[\s\S]{0,300}?check-signeddev-config\.mjs/);
@@ -341,7 +346,7 @@ test("FBX-028: direct Gradle packaging of release runs verifyReleaseConfig", () 
 });
 
 // --- FBX-027 wiring: the signeddev gate includes the map build truth, so a
-// direct `./gradlew assembleSigneddev` fails on malformed custom map config.
+// direct `./gradlew assembleDirectSigneddev` fails on malformed custom map config.
 test("signeddev gate fails closed on malformed custom map config", () => {
   const dir = mkdtempSync(join(tmpdir(), "norfold-signeddev-map-"));
   const previous = process.env.NORFOLD_MAP_STYLE_URL;

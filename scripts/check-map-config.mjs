@@ -25,7 +25,7 @@
  *     this owner — divergence fails the build instead of shipping silently.
  *     The signeddev Gradle path (`verifySigneddevConfig`) runs
  *     check-signeddev-config.mjs, which includes this owner, so a direct
- *     `./gradlew assembleSigneddev` cannot bypass it either.
+ *     `./gradlew assembleDirectSigneddev` cannot bypass it either.
  *
  * Fail-closed semantics (mirrors the native MapValidation rules, which stay
  * the runtime backstop): an ABSENT custom value resolves to the

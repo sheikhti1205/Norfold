@@ -456,7 +456,7 @@ function main() {
   // signeddev must carry the canonical norfoldRelease signer (FBX-025). The
   // four ANDROID_KEYSTORE_* names are the existing release contract: presence
   // and non-blankness only, values are never printed. Gradle refuses to package
-  // signeddev without them too, so a direct `assembleSigneddev` cannot bypass
+  // signeddev without them too, so a direct `assembleDirectSigneddev` cannot bypass
   // this either — see the task-graph guard in apps/mobile/android/app/build.gradle.
   if (variant === "signeddev") {
     const missing = ["ANDROID_KEYSTORE_PATH", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD"]

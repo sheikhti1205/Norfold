@@ -4,6 +4,7 @@ import { AdaptiveTaskSurface } from "./AdaptiveTaskSurface";
 import { Button } from "./Button";
 import { useAppIdle } from "../hooks/appIdle";
 import { claimUpdatePrompt, checkForUpdates, refreshInstalledUpdates, dismissUpdate, setUpdateIdle, useUpdateSnapshot } from "../services/updates/runtime";
+import { useDistribution } from "../services/updates/distribution";
 import { releaseNoteFor } from "../services/updates/releaseNotes";
 import type { AndroidRelease } from "../services/updates/types";
 
@@ -23,6 +24,7 @@ import type { AndroidRelease } from "../services/updates/types";
  */
 export function UpdatePrompt() {
   const snapshot = useUpdateSnapshot();
+  const distribution = useDistribution();
   const { pathname } = useLocation();
   const idle = useAppIdle(pathname);
   const navigate = useNavigate();
@@ -31,6 +33,7 @@ export function UpdatePrompt() {
   useEffect(() => {
     // Check once when the app launches and propose the
     // build. Force skips the background interval so minutes-old builds appear.
+    // A Play build never offers an update: Play installs it (policy 9888379).
     void refreshInstalledUpdates().then(() => checkForUpdates(true));
   }, []);
 
@@ -45,7 +48,7 @@ export function UpdatePrompt() {
     if (snapshot.pending !== null) setShown(claimUpdatePrompt());
   }, [idle, shown, snapshot.pending]);
 
-  if (shown === null) return null;
+  if (shown === null || distribution?.distribution === "play") return null;
 
   const dismiss = () => {
     dismissUpdate(shown.id);

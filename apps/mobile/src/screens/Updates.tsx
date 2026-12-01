@@ -5,6 +5,7 @@ import { ChevronDown, CloudOff, Download, Globe, RefreshCw, Smartphone } from "l
 import { UpdateChanges } from "../components/UpdateChanges";
 import { UpdateJob } from "../components/UpdateJob";
 import { nativeUpdates, useNativeUpdateState } from "../services/updates/nativeRuntime";
+import { openPlayListing, useDistribution } from "../services/updates/distribution";
 import { announce } from "../components/LiveRegion";
 import {
   PreferenceSwitchRow,
@@ -150,11 +151,16 @@ export function Updates() {
   const { user } = useAuth();
   const [role, setRole] = useState<{ userId: string; capabilities: readonly string[] } | null>(null);
   const snapshot = useUpdateSnapshot();
+  const distribution = useDistribution();
   const native = Capacitor.isNativePlatform();
   const job = useNativeUpdateState();
   const check = snapshot.lastCheck;
   const status = checkStatusCopy(snapshot, native);
   const [buildGitSha, setBuildGitSha] = useState("");
+  const [buildVersionCode, setBuildVersionCode] = useState<number | null>(null);
+  // Google Play distributes this build, so Play alone installs its updates
+  // (policy 9888379). Until the build facts arrive nothing is polled.
+  const play = distribution?.distribution === "play";
 
   useEffect(() => {
     let live = true;
@@ -167,13 +173,18 @@ export function Updates() {
 
   useEffect(() => {
     let live = true;
-    void readBuildInfo().then((info) => { if (live) setBuildGitSha(info.buildGitSha ?? ""); });
+    void readBuildInfo().then((info) => {
+      if (!live) return;
+      setBuildGitSha(info.buildGitSha ?? "");
+      setBuildVersionCode(info.versionCode ?? null);
+    });
     return () => { live = false; };
   }, []);
 
   useEffect(() => {
     // Read the installed identity, then one bounded check. Both are cheap and
-    // cached; a failure is reported, never hidden.
+    // cached; a failure is reported, never hidden. In a Play build the check
+    // itself is a no-op (see checkForUpdates).
     void refreshInstalledUpdates().then(() => checkForUpdates());
   }, []);
 
@@ -226,6 +237,43 @@ export function Updates() {
     .filter((feature) => feature.releaseId === featuredRelease?.id);
 
   const history = snapshot.history;
+
+  // Play-distributed build: Google Play owns the update path (policy 9888379),
+  // so this screen shows the running build and one action — the Play listing.
+  // No catalogue poll, no download row, no installer.
+  if (play) {
+    const playInstalled = buildVersionCode !== null
+      ? `Android build ${buildVersionCode} · ${APP_VERSION}`
+      : `Android build · ${APP_VERSION}`;
+    return (
+      <div data-testid="updates-screen">
+        <SettingsPage
+          title="Updates & version history"
+          description="Google Play installs updates for this build."
+          backTo="/settings"
+        >
+          <SettingsGroup title="This build">
+            <SettingsRow
+              title={`Norfold ${APP_VERSION}`}
+              description={<span data-testid="updates-installed">{playInstalled}</span>}
+              icon={Smartphone}
+              value={<StatusPill tone="neutral">Installed</StatusPill>}
+            />
+            <SettingsRow
+              title="Google Play"
+              description={<span data-testid="updates-play-store">Google Play keeps this app up to date. Open the listing to see whether a newer version is available.</span>}
+              icon={Globe}
+              value="Open"
+              onClick={() => {
+                announce("Opening the Google Play listing.");
+                void openPlayListing();
+              }}
+            />
+          </SettingsGroup>
+        </SettingsPage>
+      </div>
+    );
+  }
 
   return (
     <div data-testid="updates-screen">

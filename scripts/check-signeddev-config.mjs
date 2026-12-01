@@ -3,7 +3,7 @@
  * Signeddev provenance gate (FBX-026).
  *
  * `npm run apk:signeddev` runs the wrapper checks, but a direct
- * `./gradlew assembleSigneddev` used to package the web bundle with no
+ * `./gradlew assembleDirectSigneddev` used to package the web bundle with no
  * verification at all. This is the Gradle-side equivalent: the same public
  * config provenance the wrapper establishes (Supabase client config, share
  * origin, Sentry DSN, Google web client id) plus the two web/App-Links
@@ -111,7 +111,7 @@ export function checkSigneddevConfig({
 
   // FBX-027: the map build truth (scripts/check-map-config.mjs, the single
   // owner) must hold for a signeddev package too, so a direct
-  // `./gradlew assembleSigneddev` fails on malformed custom map config instead
+  // `./gradlew assembleDirectSigneddev` fails on malformed custom map config instead
   // of shipping a bundle whose web map truth diverges from BuildConfig.
   note(() => {
     const maps = checkMapConfig();

@@ -112,7 +112,7 @@ jobs:
         # inputs fails CI. Also the commit-message checker (range checks). Local
         # tools are covered by behavioral mobile tests plus the retained
         # native/package gate below.
-        run: node --test scripts/verify-release-apks.test.mjs scripts/generate-release-manifest.test.mjs scripts/derive-publish-type.test.mjs scripts/check-commit-messages.test.mjs scripts/beta-claims.test.mjs scripts/audit-gate.test.mjs scripts/check-security-baseline.test.mjs scripts/check-map-provider.test.mjs scripts/check-map-config.test.mjs scripts/legacy-api-retirement.test.mjs scripts/ci-test-runtime.test.mjs scripts/public-screenshots.test.mjs scripts/decide-android-build.test.mjs scripts/android-chat-candidate.test.mjs scripts/release/semver.test.mjs scripts/release/state.test.mjs scripts/release/classify.test.mjs scripts/release/next-version.test.mjs scripts/release/resolve-release.test.mjs scripts/release/sync-version.test.mjs scripts/release/verify-consistency.test.mjs scripts/release/verify-release-note.test.mjs apps/share-preview/android-updates/index.test.cjs supabase/tests/delete_account_bucket_coverage.test.mjs
+        run: node --test scripts/verify-release-apks.test.mjs scripts/generate-release-manifest.test.mjs scripts/derive-publish-type.test.mjs scripts/check-commit-messages.test.mjs scripts/beta-claims.test.mjs scripts/audit-gate.test.mjs scripts/check-security-baseline.test.mjs scripts/check-map-provider.test.mjs scripts/check-map-config.test.mjs scripts/check-distribution-flavours.test.mjs scripts/legacy-api-retirement.test.mjs scripts/ci-test-runtime.test.mjs scripts/public-screenshots.test.mjs scripts/decide-android-build.test.mjs scripts/android-chat-candidate.test.mjs scripts/release/semver.test.mjs scripts/release/state.test.mjs scripts/release/classify.test.mjs scripts/release/next-version.test.mjs scripts/release/resolve-release.test.mjs scripts/release/sync-version.test.mjs scripts/release/verify-consistency.test.mjs scripts/release/verify-release-note.test.mjs apps/share-preview/android-updates/index.test.cjs supabase/tests/delete_account_bucket_coverage.test.mjs
       - name: Sharing and server credential config tests
         run: node --test scripts/check-share-config.test.mjs scripts/share-preview.test.mjs scripts/link-preview.test.mjs scripts/link-preview-metadata.test.mjs scripts/prepare-share-preview.test.mjs scripts/check-mobile-build-config.test.mjs scripts/sync-fcm-secrets.test.mjs scripts/check-google-config.test.mjs scripts/check-signeddev-config.test.mjs scripts/check-web-association.test.mjs scripts/check-push-config.test.mjs scripts/deploy-required-edge-functions.test.mjs scripts/check-edge-parity.test.mjs scripts/check-sentry-release-parity.test.mjs scripts/check-edge-cors.test.mjs
       - name: Deployed identity and auth email template tests
@@ -474,8 +474,8 @@ jobs:
           diff -qr "$BACKUP" "$ASSETS"
           (cd apps/mobile/android && ./gradlew :app:verifyBundledClientConfig)
           echo "packaging gate refuses stale assets and accepts restored ones"
-      - name: Android JVM tests + debug APK
-        run: cd apps/mobile/android && ./gradlew :app:testDebugUnitTest :app:assembleDebug
+      - name: Android JVM tests + debug APKs (direct + play)
+        run: cd apps/mobile/android && ./gradlew :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:assembleDirectDebug :app:assemblePlayDebug
       - name: Log versionName/versionCode
         run: cd apps/mobile/android && ./gradlew :app:printVersionInfo
       # Failure-only evidence for the Android job: three fixed public POM GETs
@@ -510,7 +510,7 @@ jobs:
       - name: Strict APK scan (DEX/assets secrets, forbidden weights, JNI, 16 KiB)
         run: npm run scan:apk -- --strict
       - name: Verify Supabase and Sentry in packaged debug APK
-        run: node scripts/check-mobile-build-config.mjs --apk apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+        run: node scripts/check-mobile-build-config.mjs --apk apps/mobile/android/app/build/outputs/apk/direct/debug/app-direct-debug.apk
       # L5: without this the verification artifact cannot be installed at all.
       # The monitoring self-test button is compiled into this APK (see
       # VITE_MONITORING_SELFTEST above), so the one synthetic event the Sentry proof
@@ -519,7 +519,8 @@ jobs:
         run: |
           # Printed BEFORE upload so the checksum exists even if upload-artifact fails.
           # Hashes only — no key material, no DSN.
-          sha256sum apps/mobile/android/app/build/outputs/apk/debug/*.apk
+          sha256sum apps/mobile/android/app/build/outputs/apk/direct/debug/*.apk \
+                    apps/mobile/android/app/build/outputs/apk/play/debug/*.apk
       - name: Upload debug APK (device monitoring proof)
         # Manual device-validation runs only. Ordinary push/PR CI still builds,
         # JVM-tests, scans and checksums the APK, but MUST NOT create an
@@ -530,7 +531,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: norfold-debug-apk-${{ github.sha }}
-          path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
+          path: apps/mobile/android/app/build/outputs/apk/direct/debug/*.apk
           if-no-files-found: error
           # Short: this is a manual device-verification artifact, not a release.
           retention-days: 3

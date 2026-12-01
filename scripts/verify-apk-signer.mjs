@@ -104,7 +104,7 @@ export function verifyApkSigner(apkPath, options = {}) {
 /** Newest APK produced for one Gradle variant, or null. */
 export function findVariantApk(variant, { root, exists = existsSync, list = readdirSync, stat = statSync } = {}) {
   const repository = root ?? resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
-  const dir = resolve(repository, "apps/mobile/android/app/build/outputs/apk", String(variant));
+  const dir = resolve(repository, "apps/mobile/android/app/build/outputs/apk/direct", String(variant));
   if (!exists(dir)) return null;
   const apks = list(dir)
     .filter((name) => name.endsWith(".apk"))

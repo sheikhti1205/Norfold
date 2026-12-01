@@ -47,7 +47,7 @@ test("retired lab workflow is not an executable CI queue; useful model/native ch
   for (const invariant of ["fetch-use-model.mjs --check", "fetch-needle-model.mjs --check", "scan:apk -- --strict", "check-native-retirement.mjs", "src/services/ai/applicationAi.test.ts", "src/services/ai/retiredModelCleanup.test.ts", "check-mobile-build-config.mjs --assets"]) assert.ok(smoke.includes(invariant), invariant);
   assert.doesNotMatch(smoke, /ai-release-gate|check-ai-promotion|check-ai-manifest/);
   const native = read(".github/workflows/local-intelligence-native.yml");
-  assert.match(native, /:app:compileDebugSources :app:testDebugUnitTest/);
+  assert.match(native, /:app:compileDirectDebugSources :app:testDirectDebugUnitTest/);
   assert.match(native, /check-mobile-build-config\.mjs --assets/);
   assert.ok(nativeModelCommandsAreCheckOnly(native), "native explicit model commands are USE checks only, not downloads");
   assert.match(native, /Gradle preBuild may fetch the pinned bundled USE asset/);

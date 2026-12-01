@@ -26,7 +26,7 @@
  *     `effectiveGoogleConfig()` is not ok;
  *   - app/build.gradle `verifyReleaseConfig` / `verifySigneddevConfig`
  *     (FBX-028 precedent) run scripts/check-signeddev-config.mjs, which calls
- *     `effectiveGoogleConfig()` — so a direct `./gradlew assembleRelease`
+ *     `effectiveGoogleConfig()` — so a direct `./gradlew assembleDirectRelease`
  *     cannot bypass the wrapper either;
  *   - scripts/check-release-config.mjs (release.yml) adds the hard release
  *     gate plus the packaged-dex proof; `--apk` below gives the same

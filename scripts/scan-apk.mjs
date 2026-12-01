@@ -7,7 +7,7 @@ import { validateNativePackage, retiredDexOwners, classifyPackageEntry } from ".
 
 const strict = process.argv.includes("--strict");
 const apkArg = process.argv.slice(2).find((a) => !a.startsWith("--"));
-const apk = apkArg ?? "apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk";
+const apk = apkArg ?? "apps/mobile/android/app/build/outputs/apk/direct/debug/app-direct-debug.apk";
 if (!fs.existsSync(apk)) { console.error(`scan-apk: APK not found at ${apk}`); process.exit(1); }
 
 const unzip = (args, opts = {}) => execFileSync("unzip", args, { maxBuffer: 256 * 1024 * 1024, ...opts });

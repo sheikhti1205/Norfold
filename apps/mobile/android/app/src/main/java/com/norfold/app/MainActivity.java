@@ -28,7 +28,11 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ShortLinkResolverPlugin.class);
         registerPlugin(NorfoldDiagPlugin.class);
         registerPlugin(ModelDownloadPlugin.class);
-        registerPlugin(com.norfold.app.update.AppUpdatePlugin.class);
+        // Distribution facts (BuildConfig.SELF_UPDATE_ENABLED) for the web layer.
+        registerPlugin(DistributionPlugin.class);
+        // Direct builds register the self-updater; Play builds have a no-op
+        // registrar and no update engine in the compiled source set.
+        UpdateRegistrar.register(this);
         registerPlugin(NorfoldNeedle.class);
         registerPlugin(OpenRouterKeyPlugin.class);
         registerPlugin(EmbeddingPlugin.class);

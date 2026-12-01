@@ -262,6 +262,30 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Distribution dimension. The same app identity is shipped two ways:
+    //   direct - the APK set the phone installs; it may download and install
+    //            its own updates (the behaviour every earlier build had).
+    //   play   - the AAB uploaded to Google Play; it must not install its own
+    //            updates (Play policy 9888379 "may not ... update itself", and
+    //            16558241 forbids using REQUEST_INSTALL_PACKAGES for self
+    //            updates). The installer engine is not even compiled into it.
+    // applicationId stays in defaultConfig and is never overridden: both
+    // flavours are com.norfold.app, the Play listing identity.
+    flavorDimensions "distribution"
+    productFlavors {
+        direct {
+            dimension "distribution"
+            // One buildConfigField drives the whole JS/native decision; no
+            // runtime guess from plugin availability.
+            buildConfigField "boolean", "SELF_UPDATE_ENABLED", "true"
+            buildConfigField "String", "DISTRIBUTION", '"direct"'
+        }
+        play {
+            dimension "distribution"
+            buildConfigField "boolean", "SELF_UPDATE_ENABLED", "false"
+            buildConfigField "String", "DISTRIBUTION", '"play"'
+        }
+    }
     signingConfigs {
         // Release signing for the beta pipeline. The workflow decodes
         // ANDROID_KEYSTORE_BASE64 to ANDROID_KEYSTORE_PATH before invoking
@@ -276,11 +300,11 @@ android {
     splits {
         abi {
             // Release-only ABI splits: one APK per supported ABI plus a
-            // universal APK; the AAB (bundleRelease) is unaffected and always
-            // built. Debug stays a single unsplit APK: splits enable only when
-            // the Gradle invocation targets a release task. No density or
-            // language splits (no matrices) — keep the artifact set small and
-            // auditable.
+            // universal APK; the AAB (bundlePlayRelease) is unaffected and
+            // always built. Each flavour's debug build stays a single unsplit
+            // APK: splits enable only when the Gradle invocation targets a
+            // release task. No density or language splits (no matrices) — keep
+            // the artifact set small and auditable.
             // NOTE: minifyEnabled/shrinkResources stay OFF (see release
             // buildType below). Enabling R8 is a separate future change with
             // its own size-measurement comparison, not a silent flip here.
@@ -390,22 +414,28 @@ tasks.register("verifyBundledClientConfig", Exec) {
     commandLine "node", new File(repoRoot, "scripts/check-mobile-build-config.mjs").absolutePath,
         "--assets", new File(projectDir, "src/main/assets/public/assets").absolutePath
 }
-tasks.matching { it.name in ["packageDebug", "packageRelease", "packageSigneddev", "packageDebugBundle", "packageReleaseBundle", "packageSigneddevBundle"] }
+tasks.matching { it.name in [
+        "packageDirectDebug", "packagePlayDebug",
+        "packageDirectRelease", "packagePlayRelease",
+        "packageDirectSigneddev", "packagePlaySigneddev",
+        "packageDirectDebugBundle", "packagePlayDebugBundle",
+        "packageDirectReleaseBundle", "packagePlayReleaseBundle",
+        "packageDirectSigneddevBundle", "packagePlaySigneddevBundle"] }
     .configureEach { dependsOn("verifyBundledClientConfig") }
 
 // FBX-026: the signeddev path proves config + App-Links/web provenance, so a
-// direct `./gradlew assembleSigneddev` can never bypass the wrapper checks.
+// direct `./gradlew assembleDirectSigneddev` can never bypass the wrapper checks.
 // Same presence/shape rules as scripts/build-apk.mjs's signeddev branch; no
 // network, no values in the log.
 tasks.register("verifySigneddevConfig", Exec) {
     commandLine "node", new File(repoRoot, "scripts/check-signeddev-config.mjs").absolutePath,
         "--assets", new File(projectDir, "src/main/assets/public").absolutePath
 }
-tasks.matching { it.name in ["packageSigneddev", "packageSigneddevBundle"] }
+tasks.matching { it.name in ["packageDirectSigneddev", "packagePlaySigneddev", "packageDirectSigneddevBundle", "packagePlaySigneddevBundle"] }
     .configureEach { dependsOn("verifySigneddevConfig") }
 
 // FBX-028: the RELEASE path gets the SAME public-config + App-Links provenance
-// gate as signeddev. A direct `./gradlew assembleRelease` previously packaged
+// gate as signeddev. A direct `./gradlew assembleDirectRelease` previously packaged
 // a release APK with only the Supabase/share/Sentry bundle check
 // (verifyBundledClientConfig) — it never asserted GOOGLE_WEB_CLIENT_ID, so a
 // signed release APK could ship with Google sign-in silently disabled. This
@@ -416,14 +446,15 @@ tasks.register("verifyReleaseConfig", Exec) {
     commandLine "node", new File(repoRoot, "scripts/check-signeddev-config.mjs").absolutePath,
         "--assets", new File(projectDir, "src/main/assets/public").absolutePath
 }
-tasks.matching { it.name in ["packageRelease", "packageReleaseBundle"] }
+tasks.matching { it.name in ["packageDirectRelease", "packagePlayRelease", "packageDirectReleaseBundle", "packagePlayReleaseBundle"] }
     .configureEach { dependsOn("verifyReleaseConfig") }
 
 // FBX-025: fail-closed packaging gate. signeddev silently fell back to the
 // debug signer when ANDROID_KEYSTORE_* was incomplete; it now refuses to run
 // at all before any APK is written. Guard fires for any packaging/install
-// task whose name carries "signeddev" (assembleSigneddev, installSigneddev,
-// packageSigneddev, ...). Configuration-only and diagnostic tasks (help,
+// task whose name carries "signeddev" (assembleDirectSigneddev,
+// installPlaySigneddev, packageDirectSigneddev, ...). Configuration-only and
+// diagnostic tasks (help,
 // signingReport) stay usable so the project still resolves and can be
 // inspected without signing credentials.
 def signeddevTaskNames = { String name ->

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Direct-distribution declarations only.
+
+  The app installs its own updates in this flavour, so the installer permission
+  and the installer callback receiver live here and nowhere else. The Play
+  flavour has no counterpart: its merged manifest never contains
+  REQUEST_INSTALL_PACKAGES and never names AppUpdateReceiver, because neither
+  is declared in src/main (Play policy 9888379 and 16558241).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <!-- Receives the PackageInstaller session result and hands it to the
+             engine. Private: only the app's own PendingIntent addresses it. -->
+        <receiver android:name=".update.AppUpdateReceiver" android:exported="false" />
+    </application>
+
+</manifest>

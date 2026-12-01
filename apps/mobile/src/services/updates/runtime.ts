@@ -14,6 +14,7 @@
 import { useSyncExternalStore } from "react";
 import { Capacitor } from "@capacitor/core";
 import { nativeUpdateBridge } from "./nativeRuntime";
+import { readDistribution } from "./distribution";
 import { createUpdateController } from "./controller";
 import type { UpdateController, UpdateSnapshot } from "./controller";
 import { createCatalogueSource, localStorageCatalogueCache, parseAndroidCatalogue, DEFAULT_TRUSTED_HOSTS } from "./catalogue";
@@ -121,8 +122,13 @@ function getUpdateSnapshot(): UpdateSnapshot {
  * Run a check and keep the observable state in sync. The launch check passes
  * `true` so a build published since the last background check is offered
  * immediately instead of after the interval.
+ *
+ * A Play-distributed build never reads the GitHub catalogue: Play owns its
+ * updates (policy 9888379), and the build has no installer to act on a result.
  */
 export async function checkForUpdates(force = false): Promise<UpdateSnapshot> {
+  const distribution = await readDistribution();
+  if (distribution.distribution === "play") return updateController().getSnapshot();
   return updateController().check(force);
 }
 

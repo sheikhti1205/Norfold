@@ -407,7 +407,7 @@ jobs:
       - name: Release-infra script tests (signing, ABI, manifest, publish type)
         # Same suites CI gates; enforced here too so a release cannot sign with a
         # verifier that has drifted from the ABI/signing contract.
-        run: node --test scripts/verify-release-apks.test.mjs scripts/generate-release-manifest.test.mjs scripts/derive-publish-type.test.mjs scripts/check-map-provider.test.mjs scripts/legacy-api-retirement.test.mjs scripts/release/verify-release-note.test.mjs
+        run: node --test scripts/verify-release-apks.test.mjs scripts/generate-release-manifest.test.mjs scripts/derive-publish-type.test.mjs scripts/check-map-provider.test.mjs scripts/check-distribution-flavours.test.mjs scripts/legacy-api-retirement.test.mjs scripts/release/verify-release-note.test.mjs
       - name: Fetch pinned USE asset
         run: node scripts/fetch-use-model.mjs
       - name: Restore Firebase Android client configuration
@@ -430,10 +430,10 @@ jobs:
         # licenses, so Gradle's auto-install fails closed without this. Keep
         # byte-identical to ci.yml / local-intelligence-native.yml.
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.13113456" "cmake;3.31.6"
-      - name: Android JVM tests + debug APK
-        run: cd apps/mobile/android && ./gradlew :app:testDebugUnitTest :app:assembleDebug
+      - name: Android JVM tests + debug APKs (direct + play)
+        run: cd apps/mobile/android && ./gradlew :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:assembleDirectDebug :app:assemblePlayDebug
       - name: Assert client config in gate APK
-        run: node scripts/check-mobile-build-config.mjs --apk apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk && node scripts/check-klipy-config.mjs --apk apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+        run: node scripts/check-mobile-build-config.mjs --apk apps/mobile/android/app/build/outputs/apk/direct/debug/app-direct-debug.apk && node scripts/check-klipy-config.mjs --apk apps/mobile/android/app/build/outputs/apk/direct/debug/app-direct-debug.apk
 
   prepare:
     name: Prepare the release commit
@@ -843,10 +843,12 @@ jobs:
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/norfold-release.jks
-      - name: Signed assembleRelease + bundleRelease (per-ABI + universal APKs, AAB)
+      - name: Signed direct APKs + Play AAB (per-ABI + universal APKs, AAB)
         # VERSION_CODE_OVERRIDE arrives from the job environment (resolver output),
         # which is where build.gradle reads it: System.getenv, never a -P property.
-        run: cd apps/mobile/android && ./gradlew :app:assembleRelease :app:bundleRelease
+        # The installable APK set is the `direct` flavour (self-updating); the AAB
+        # is the `play` flavour (Play installs its updates).
+        run: cd apps/mobile/android && ./gradlew :app:assembleDirectRelease :app:bundlePlayRelease
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/norfold-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -863,8 +865,8 @@ jobs:
         run: |
           export EXPECTED_VERSION_NAME="$(node -p "require('./apps/mobile/package.json').version")"
           bash scripts/verify-release-apks.sh \
-            --apk-dir apps/mobile/android/app/build/outputs/apk/release \
-            --aab apps/mobile/android/app/build/outputs/bundle/release/app-release.aab \
+            --apk-dir apps/mobile/android/app/build/outputs/apk/direct/release \
+            --aab apps/mobile/android/app/build/outputs/bundle/playRelease/app-play-release.aab \
             --expected-version-code "$CODE" \
             --facts-out "$RUNNER_TEMP/apk-facts.json"
         env:
@@ -875,16 +877,17 @@ jobs:
         # (enabling R8 is a separate future change with its own before/after
         # comparison). Sizes land in release-manifest.json `bytes` fields.
         run: |
-          ls -l apps/mobile/android/app/build/outputs/apk/release/*.apk \
-                apps/mobile/android/app/build/outputs/bundle/release/*.aab
-          du -b apps/mobile/android/app/build/outputs/apk/release/*.apk \
-                apps/mobile/android/app/build/outputs/bundle/release/*.aab
+          ls -l apps/mobile/android/app/build/outputs/apk/direct/release/*.apk \
+                apps/mobile/android/app/build/outputs/bundle/playRelease/*.aab
+          du -b apps/mobile/android/app/build/outputs/apk/direct/release/*.apk \
+                apps/mobile/android/app/build/outputs/bundle/playRelease/*.aab
       - name: Stage release files (friendly names, flat dir)
-        # Gradle split names (app-<abi>-release.apk, app-universal-release.apk)
-        # become Norfold-<TAG>-<abi|universal>.apk so the Release page and the
-        # manifest agree. Tagged with the release version in publish mode and
-        # with the pinned commit otherwise, because a dry run must never look
-        # like the published asset set. Unexpected APK names fail closed here.
+        # Gradle split names (app-direct-<abi>-release.apk,
+        # app-direct-universal-release.apk) become Norfold-<TAG>-<abi|universal>.apk
+        # so the Release page and the manifest agree. Tagged with the release
+        # version in publish mode and with the pinned commit otherwise, because a
+        # dry run must never look like the published asset set. Unexpected APK
+        # names fail closed here.
         run: |
           set -euo pipefail
           OUT=apps/mobile/android/app/build/outputs
@@ -892,18 +895,18 @@ jobs:
           echo "ART_TAG=$TAG" >> "$GITHUB_ENV"
           echo "RELEASE_TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           rm -rf release-stage && mkdir -p release-stage
-          for APK in "$OUT"/apk/release/*.apk; do
+          for APK in "$OUT"/apk/direct/release/*.apk; do
             BASE="$(basename "$APK")"
             case "$BASE" in
-              app-arm64-v8a-release.apk)     DEST="Norfold-${TAG}-arm64-v8a.apk" ;;
-              app-armeabi-v7a-release.apk)   DEST="Norfold-${TAG}-armeabi-v7a.apk" ;;
-              app-x86_64-release.apk)        DEST="Norfold-${TAG}-x86_64.apk" ;;
-              app-universal-release.apk)     DEST="Norfold-${TAG}-universal.apk" ;;
+              app-direct-arm64-v8a-release.apk)     DEST="Norfold-${TAG}-arm64-v8a.apk" ;;
+              app-direct-armeabi-v7a-release.apk)   DEST="Norfold-${TAG}-armeabi-v7a.apk" ;;
+              app-direct-x86_64-release.apk)        DEST="Norfold-${TAG}-x86_64.apk" ;;
+              app-direct-universal-release.apk)     DEST="Norfold-${TAG}-universal.apk" ;;
               *) echo "unexpected release APK name: $BASE" >&2; exit 1 ;;
             esac
             cp "$APK" "release-stage/$DEST"
           done
-          cp "$OUT/bundle/release/app-release.aab" "release-stage/Norfold-${TAG}.aab"
+          cp "$OUT/bundle/playRelease/app-play-release.aab" "release-stage/Norfold-${TAG}.aab"
           ls -l release-stage/
       # SYNC-8 companion: prove the hard-preflighted GOOGLE_WEB_CLIENT_ID reached
       # the packaged APK (BuildConfig.GOOGLE_WEB_CLIENT_ID non-empty). Fails
