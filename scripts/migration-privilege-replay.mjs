@@ -59,6 +59,26 @@ function script(statements, names) {
 -- it is not a superuser and cannot bypass row security.
 create role ${ROLE} login nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
 grant usage, create on schema public to ${ROLE};
+-- Hosted postgres reads and writes storage: on production (rolsuper = false) it
+-- may CREATE/DROP POLICY, DROP TRIGGER, CREATE TRIGGER and UPDATE on both
+-- storage tables. The migrations this gate replays read storage.buckets and
+-- storage.objects directly — the bucket-move guard, its early exit and the
+-- closing assertion — so a mirror that cannot even USAGE the schema reports a
+-- harness gap as a migration defect. Read-only is the minimum that models that:
+-- USAGE plus SELECT, nothing else. Write and ownership rights stay withheld on
+-- purpose, so a replay that would actually move a bucket, drop or create a
+-- policy, or replace a function it does not own is still refused, exactly as
+-- hosted postgres would refuse a role in that position. ALL TABLES expands at
+-- execution time and covers only tables that already exist: the harness creates
+-- storage.buckets and storage.objects before the chain runs, and no migration
+-- creates a storage table.
+do $replay$ begin
+ if pg_catalog.to_regclass('storage.buckets') is not null
+    and pg_catalog.to_regclass('storage.objects') is not null then
+  execute 'grant usage on schema storage to ${ROLE}';
+  execute 'grant select on all tables in schema storage to ${ROLE}';
+ end if;
+end $replay$;
 -- Ownership, not privilege, is what CREATE OR REPLACE, ALTER TABLE ... ENABLE
 -- ROW LEVEL SECURITY, REVOKE and COMMENT require, so the role takes the objects
 -- this migration replaces (rolled back below).
