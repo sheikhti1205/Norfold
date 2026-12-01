@@ -32,7 +32,7 @@ const m = vi.hoisted(() => {
   return { view, destinationView, conversations, watch: vi.fn(), chat: { accountId: "account", status: "ready", revision: 1,
     threadSync: { conversationId: "chat", mode: "ready", missing: 0 } as MessagingThreadSync | null,
     conversations: [...conversations],
-    currentProjections: { chat: view },
+    currentProjections: { chat: view } },
     messages: [] as unknown[], media: [] as unknown[], outbox: [] as unknown[],
     threadRead: vi.fn(), fetchPost: vi.fn(),
     voice: vi.fn(), location: vi.fn(), mute: vi.fn(), pin: vi.fn(), prepare: vi.fn(), relationship: vi.fn(),
