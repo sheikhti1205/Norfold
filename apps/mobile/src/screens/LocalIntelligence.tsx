@@ -1,4 +1,4 @@
-import { Download, Search, Sparkles } from "lucide-react";
+import { Download, Search } from "lucide-react";
 import { SettingsGroup, SettingsPage, SettingsRow } from "../components/settings";
 import { getApplicationAi } from "../services/ai/applicationAi";
 import { useLocalIntelligenceService, type LocalIntelligenceService } from "../services/ai/localIntelligenceView";
