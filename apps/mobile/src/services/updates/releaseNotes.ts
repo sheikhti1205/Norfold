@@ -32,7 +32,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     versionName: "0.18.0",
     about:
-      "This release is about moving files in and out of Norfold: share from another app, save a photo or document to the device, and clear several messages at once.",
+      "This release is about moving files and messages in and out of Norfold: share from another app, save a photo or document to the device, and clear or forward several messages at once.",
     changes: [
       "The strip above content no longer starts blank at the top edge: pages begin clear of the camera cutout and scroll under it.",
       "The emoji, sticker and GIF pane keeps the height you chose for each account and screen shape, so it reopens where you left it, and you can drag it to a new height.",
@@ -48,6 +48,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       { summary: "Save a delivered file or photo to your device, or download it on the web." },
       { summary: "Select several messages in a conversation and delete them for yourself in one step." },
       { summary: "Choose whether the app hides the status and navigation bars in Appearance.", destinationId: "appearance" },
+      { summary: "Select several messages in a conversation and forward them to another conversation, one after another." },
     ],
   },
   {
