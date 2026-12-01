@@ -65,6 +65,9 @@ const REGISTER_INPUT = {
   password: "password123",
 };
 
+/** Confirmation links must return to the app's callback, never the bare origin. */
+const CONFIRM_REDIRECT = "https://findbackapp.social/auth/callback";
+
 const PROFILE_ROW = {
   id: "u1",
   username: "tester",
@@ -196,6 +199,13 @@ describe("register", () => {
     expect(res.email).toBe("tester@example.com");
     expect(res.user.id).toBe("u1");
     expect(getToken()).toBeNull();
+    // The confirm button's `{{ .ConfirmationURL }}` must land on the callback
+    // route the app exchanges, not the Site URL.
+    expect(clientMock.auth.signUp).toHaveBeenCalledWith({
+      email: REGISTER_INPUT.email,
+      password: REGISTER_INPUT.password,
+      options: { data: { username: REGISTER_INPUT.username }, emailRedirectTo: CONFIRM_REDIRECT },
+    });
   });
 
   it("returns an authenticated user when signUp yields a session", async () => {
@@ -299,6 +309,12 @@ describe("pending email verification", () => {
       error: { message: "User not found", code: "user_not_found", status: 400 },
     });
     await expect(sendPendingEmailCode("missing@example.com")).resolves.toBeUndefined();
+    // A resent confirmation carries the same callback target as the first send.
+    expect(clientMock.auth.resend).toHaveBeenCalledWith({
+      type: "signup",
+      email: "missing@example.com",
+      options: { emailRedirectTo: CONFIRM_REDIRECT },
+    });
   });
 });
 

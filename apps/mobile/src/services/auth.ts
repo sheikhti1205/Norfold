@@ -5,6 +5,7 @@ import { ApiError, cacheSessionToken, getTokenRevision } from "./session";
 import { BootTimeoutError, withTimeout } from "./timeout";
 import { recordBootEvent } from "./bootDiagnostics";
 import type { PublicUser } from "@norfold/shared";
+import { PROD_AUTH_ORIGIN, authCallbackUrl, isAllowedAuthOrigin } from "../utils/authRedirect";
 import { publicShareOrigin } from "../utils/reportLinks";
 import { createOpenRouterClient, OpenRouterError } from "./openRouter";
 import { getConnectedOpenRouterKey } from "./aiCredentials";
@@ -199,7 +200,7 @@ export async function register(input: {
   const { data, error } = await getSupabase().auth.signUp({
     email: input.email,
     password: input.password,
-    options: { data: { username: input.username } },
+    options: { data: { username: input.username }, emailRedirectTo: emailConfirmationRedirect() },
   });
 
   if (error) throw mapAuthError(error);
@@ -319,7 +320,11 @@ export async function logout(accountId?: string): Promise<void> {
 }
 
 export async function sendPendingEmailCode(email: string): Promise<void> {
-  const { error } = await getSupabase().auth.resend({ type: "signup", email });
+  const { error } = await getSupabase().auth.resend({
+    type: "signup",
+    email,
+    options: { emailRedirectTo: emailConfirmationRedirect() },
+  });
   if (!error) return;
   if (isEnumerationError(error.code ?? "")) return;
   throw mapAuthError(error);
@@ -343,6 +348,28 @@ const MIN_PASSWORD_LENGTH = 8;
 
 /** Recovery-link landing path. Must be allowlisted as a Supabase redirect URL (hosted Auth config). */
 export const PASSWORD_RECOVERY_ROUTE = "/recovery";
+
+/**
+ * Absolute confirmation-link target for sign-up and its resend.
+ *
+ * `{{ .ConfirmationURL }}` returns the reader to this address, so it must be the
+ * `/auth/callback` route the app already exchanges (the same one Google OAuth
+ * uses): a `?code=` on the bare origin is ignored by design. On the web the
+ * current browser origin is the answer, local dev included. Supabase only
+ * honours an allowlisted redirect URL, so an origin outside the auth allowlist
+ * falls back to the canonical public origin rather than degrading to the Site
+ * URL. A native shell cannot serve the browser page at all; its canonical
+ * origin is allowlisted as the App Link that opens the installed app.
+ */
+export function emailConfirmationRedirect(): string {
+  const browserOrigin =
+    !Capacitor.isNativePlatform() &&
+    typeof window !== "undefined" &&
+    isAllowedAuthOrigin(window.location.origin)
+      ? window.location.origin
+      : PROD_AUTH_ORIGIN;
+  return authCallbackUrl(browserOrigin);
+}
 
 /**
  * Absolute recovery URL sent as the reset-email redirect (App Links compatible).
