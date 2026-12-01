@@ -55,6 +55,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          build-root-directory: apps/mobile/android
       - name: Install pinned NDK + CMake (Needle native helper)
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.13113456" "cmake;3.31.6"
