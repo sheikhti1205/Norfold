@@ -231,11 +231,22 @@ describe("updates screen", () => {
     const featured = screen.getByTestId("updates-featured");
     expect(featured.textContent).toContain(APP_VERSION);
     expect(featured.textContent).toContain("What changed");
-    expect(featured.textContent).toContain("New features");
     // The featured story is the written note for the build that is running,
     // not a note from another version and not the catalogue summary.
+    expect(featured.textContent).toContain(note!.about);
     expect(featured.textContent).toContain(note!.changes[0]!);
-    expect(featured.textContent).toContain(note!.features[0]!.summary);
+    const other = RELEASE_NOTES.find((entry) => entry.versionName !== APP_VERSION)!;
+    expect(featured.textContent).not.toContain(other.about);
+    // A maintenance release adds nothing a reader can use, so its note has no
+    // feature section; a feature release must list every written feature.
+    if (note!.features.length > 0) {
+      expect(featured.textContent).toContain("New features");
+      for (const feature of note!.features) {
+        expect(featured.textContent).toContain(feature.summary);
+      }
+    } else {
+      expect(featured.textContent).not.toContain("New features");
+    }
     // The catalogue summary is a CI commit subject, not reader copy.
     expect(screen.queryByText("Faster search and clearer failure messages.")).toBeNull();
   });
@@ -254,9 +265,11 @@ describe("updates screen", () => {
     fireEvent.click(historyItem.querySelector("summary")!);
     const feature = note.features.find((entry) => entry.destinationId)!;
     const destination = destinationFor(feature.destinationId!)!;
-    expect(feature.summary).toContain("Personalization");
-    // The featured section also renders the running build's note, which names the
-    // same destination, so the link must be read from the row the reader opened.
+    // The sentence is reader copy; the destination becomes a link titled with
+    // its own name.
+    expect(historyItem.textContent).toContain(feature.summary);
+    // The featured section may name the same destination, so the link must be
+    // read from the row the reader opened.
     const link = within(historyItem).getByRole("link", { name: destination.title });
     expect(link.getAttribute("href")).toBe(destination.route);
   });
