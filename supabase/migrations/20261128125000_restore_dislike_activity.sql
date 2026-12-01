@@ -8,8 +8,8 @@
 -- History is preserved; only new reactions notify. Reactions recorded before
 -- this migration are not backfilled into notifications, and nothing already in
 -- the inbox is rewritten or deleted.
-drop trigger if exists trg_findback_notify_reaction on public.reactions;
-create trigger trg_findback_notify_reaction
+drop trigger if exists trg_norfold_notify_reaction on public.reactions;
+create trigger trg_norfold_notify_reaction
   after insert on public.reactions
   for each row
-  execute function public.findback_notify_reaction();
+  execute function public.norfold_notify_reaction();

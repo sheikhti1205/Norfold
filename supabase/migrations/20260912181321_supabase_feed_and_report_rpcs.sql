@@ -1,7 +1,7 @@
--- FindBack — backend-only RPCs for the two operations that PostgREST table
+-- Norfold — backend-only RPCs for the two operations that PostgREST table
 -- queries cannot express cleanly:
---   * findback_query_posts — feed/listing with per-post aggregates + total_count
---   * findback_report      — activity reporting bundle
+--   * norfold_query_posts — feed/listing with per-post aggregates + total_count
+--   * norfold_report      — activity reporting bundle
 --
 -- Security: these are backend-only. They run as SECURITY INVOKER (the caller's
 -- privileges apply) and EXECUTE is granted ONLY to service_role. The Node API
@@ -18,7 +18,7 @@
 --   * author fields, LIKE/DISLIKE/rating/comment aggregates and attachments
 --   * `total_count` is a window count over the fully filtered set, so the same
 --     RPC serves both queryPosts (rows) and countPosts (total only).
-create or replace function public.findback_query_posts(
+create or replace function public.norfold_query_posts(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -140,7 +140,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Returns one JSONB document with everything the reporting Store methods need:
 -- summary, byDay, byType, byStatus, byCategory, topContributors.
-create or replace function public.findback_report(
+create or replace function public.norfold_report(
   p_days integer default 14,
   p_top_limit integer default 8
 )
@@ -226,26 +226,26 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Grants: backend-only (service_role). Never reachable with anon/authenticated.
 -- ---------------------------------------------------------------------------
-revoke all on function public.findback_query_posts(
+revoke all on function public.norfold_query_posts(
   text, text, text, text, text, text, text, text, text, text, integer
 ) from public;
-revoke all on function public.findback_query_posts(
+revoke all on function public.norfold_query_posts(
   text, text, text, text, text, text, text, text, text, text, integer
 ) from anon;
-revoke all on function public.findback_query_posts(
+revoke all on function public.norfold_query_posts(
   text, text, text, text, text, text, text, text, text, text, integer
 ) from authenticated;
-grant execute on function public.findback_query_posts(
+grant execute on function public.norfold_query_posts(
   text, text, text, text, text, text, text, text, text, text, integer
 ) to service_role;
 
-revoke all on function public.findback_report(integer, integer) from public;
-revoke all on function public.findback_report(integer, integer) from anon;
-revoke all on function public.findback_report(integer, integer) from authenticated;
-grant execute on function public.findback_report(integer, integer) to service_role;
+revoke all on function public.norfold_report(integer, integer) from public;
+revoke all on function public.norfold_report(integer, integer) from anon;
+revoke all on function public.norfold_report(integer, integer) from authenticated;
+grant execute on function public.norfold_report(integer, integer) to service_role;
 
-comment on function public.findback_query_posts(
+comment on function public.norfold_query_posts(
   text, text, text, text, text, text, text, text, text, text, integer
-) is 'FindBack feed/listing: post + author + aggregates + attachments with keyset pagination and total_count window. Backend-only (service_role).';
-comment on function public.findback_report(integer, integer)
-  is 'FindBack reporting bundle (summary, byDay, grouped counts, top contributors) as JSONB. Backend-only (service_role).';
+) is 'Norfold feed/listing: post + author + aggregates + attachments with keyset pagination and total_count window. Backend-only (service_role).';
+comment on function public.norfold_report(integer, integer)
+  is 'Norfold reporting bundle (summary, byDay, grouped counts, top contributors) as JSONB. Backend-only (service_role).';

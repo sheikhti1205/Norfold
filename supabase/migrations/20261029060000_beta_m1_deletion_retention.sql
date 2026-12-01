@@ -69,7 +69,7 @@ alter table public.successful_returns
   add constraint successful_returns_found_post_id_fkey foreign key(found_post_id)
     references public.item_posts(id) on delete set null deferrable initially deferred;
 
-create function public.findback_retain_match_references()
+create function public.norfold_retain_match_references()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 begin
   if tg_table_name='report_matches' then
@@ -83,17 +83,17 @@ begin
   end if;
   return new;
 end $$;
-revoke all on function public.findback_retain_match_references() from public,anon,authenticated,service_role;
+revoke all on function public.norfold_retain_match_references() from public,anon,authenticated,service_role;
 create trigger trg_report_matches_retain_refs before insert on public.report_matches
-  for each row execute function public.findback_retain_match_references();
+  for each row execute function public.norfold_retain_match_references();
 create trigger trg_successful_returns_retain_refs before insert on public.successful_returns
-  for each row execute function public.findback_retain_match_references();
+  for each row execute function public.norfold_retain_match_references();
 
 -- Rare deletion is deliberately coarse: ordered prelocking BEFORE target rows,
 -- not peer locks discovered in a row trigger. The lifecycle key precedes report
 -- locks in proposal/confirm/handover/status/cancellation. The090000 statement
 -- guards extend it to bulk UPDATE, declared-helper recovery and fence writes.
-create function public.findback_prepare_report_deletion()
+create function public.norfold_prepare_report_deletion()
 returns trigger language plpgsql volatile security definer set search_path=public,pg_temp as $$
 begin
   if tg_table_name='users' then
@@ -105,19 +105,19 @@ begin
   perform 1 from public.report_matches order by id for update;
   return null;
 end $$;
-revoke all on function public.findback_prepare_report_deletion() from public,anon,authenticated,service_role;
+revoke all on function public.norfold_prepare_report_deletion() from public,anon,authenticated,service_role;
 create trigger trg_item_posts_prepare_match_deletion before delete on public.item_posts
-  for each statement execute function public.findback_prepare_report_deletion();
+  for each statement execute function public.norfold_prepare_report_deletion();
 create trigger trg_users_prepare_match_deletion before delete on public.users
-  for each statement execute function public.findback_prepare_report_deletion();
+  for each statement execute function public.norfold_prepare_report_deletion();
 create trigger trg_auth_users_prepare_match_deletion before delete on auth.users
-  for each statement execute function public.findback_prepare_report_deletion();
+  for each statement execute function public.norfold_prepare_report_deletion();
 
 -- A direct zero-row client DELETE would still invoke the statement prelocker.
 -- Narrow deletion to the owner-checked seam so foreign/missing requests cannot
 -- use that trigger to lock every report. Real service/auth cascades stay covered.
 revoke delete on public.item_posts from public,anon,authenticated;
-create or replace function public.findback_delete_post_client(p_post_id text)
+create or replace function public.norfold_delete_post_client(p_post_id text)
 returns boolean language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_count integer;
 begin
@@ -132,39 +132,39 @@ begin
   if v_count=0 then raise exception 'Post not found or you do not own it' using errcode='42501'; end if;
   return true;
 end $$;
-revoke all on function public.findback_delete_post_client(text) from public,anon;
-grant execute on function public.findback_delete_post_client(text) to authenticated;
+revoke all on function public.norfold_delete_post_client(text) from public,anon;
+grant execute on function public.norfold_delete_post_client(text) to authenticated;
 
 -- Keep the applied admission implementation intact as a private delegate. The
 -- single public seam adds ordering, not another matching algorithm/authority.
-alter function public.findback_propose_match(text,text) rename to findback_propose_match_admission;
-revoke all on function public.findback_propose_match_admission(text,text) from public,anon,authenticated,service_role;
-create function public.findback_propose_match(p_lost_id text,p_found_id text)
+alter function public.norfold_propose_match(text,text) rename to norfold_propose_match_admission;
+revoke all on function public.norfold_propose_match_admission(text,text) from public,anon,authenticated,service_role;
+create function public.norfold_propose_match(p_lost_id text,p_found_id text)
 returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
 begin
   if auth.uid() is null then raise exception 'Not authenticated' using errcode='28000'; end if;
   perform pg_catalog.pg_advisory_xact_lock(20261029060000);
-  return public.findback_propose_match_admission(p_lost_id,p_found_id);
+  return public.norfold_propose_match_admission(p_lost_id,p_found_id);
 end $$;
-revoke all on function public.findback_propose_match(text,text) from public,anon;
-grant execute on function public.findback_propose_match(text,text) to authenticated;
+revoke all on function public.norfold_propose_match(text,text) from public,anon;
+grant execute on function public.norfold_propose_match(text,text) to authenticated;
 
 -- A service INSERT is also ordered against deletion. It cannot acquire this key
 -- after holding a report row through the public proposal seam: that seam already
 -- acquired it before invoking the unchanged admission implementation.
-create function public.findback_order_match_insert()
+create function public.norfold_order_match_insert()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 begin perform pg_catalog.pg_advisory_xact_lock(20261029060000); return null; end $$;
-revoke all on function public.findback_order_match_insert() from public,anon,authenticated,service_role;
+revoke all on function public.norfold_order_match_insert() from public,anon,authenticated,service_role;
 create trigger trg_report_matches_order_insert before insert on public.report_matches
-  for each statement execute function public.findback_order_match_insert();
+  for each statement execute function public.norfold_order_match_insert();
 
 alter table public.report_matches drop constraint report_matches_cancel_reason_check;
 alter table public.report_matches add constraint report_matches_cancel_reason_check
   check(cancel_reason is null or cancel_reason in
     ('USER_CANCELLED','SUPERSEDED_BY_CONFIRMED','REPORT_CHANGED','REPORT_DELETED'));
 
-create function public.findback_repair_deleted_report_match()
+create function public.norfold_repair_deleted_report_match()
 returns trigger language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare m record; peer text;
 begin
@@ -189,18 +189,18 @@ begin
         updated_at=to_char(now() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
         where id=peer and status='MATCHED';
     end if;
-    perform public.findback_write_audit('MATCH_CANCELLED','REPORT_MATCH',m.id,'Report deleted',
+    perform public.norfold_write_audit('MATCH_CANCELLED','REPORT_MATCH',m.id,'Report deleted',
       jsonb_build_object('status',m.status),jsonb_build_object('status','CANCELLED'));
   end loop;
   return old;
 end $$;
-revoke all on function public.findback_repair_deleted_report_match() from public,anon,authenticated,service_role;
+revoke all on function public.norfold_repair_deleted_report_match() from public,anon,authenticated,service_role;
 create trigger trg_item_posts_repair_match_deletion after delete on public.item_posts
-  for each row execute function public.findback_repair_deleted_report_match();
+  for each row execute function public.norfold_repair_deleted_report_match();
 
-comment on function public.findback_prepare_report_deletion() is
+comment on function public.norfold_prepare_report_deletion() is
   'Rare-deletion ordered prelocker for report, profile and auth cascade roads. D1 before account row locks; lifecycle key, lexical report set then relationships. No consumer bypass flag.';
-comment on function public.findback_delete_post_client(text) is
+comment on function public.norfold_delete_post_client(text) is
   'Owner-only deletion seam. Authenticates ownership before ordered statement prelocking; missing/foreign requests refuse without entering deletion. Direct authenticated DELETE is revoked.';
 comment on column public.report_matches.lost_report_id_original is 'Private retained history identifier; never a consumer projection.';
 comment on column public.report_matches.found_report_id_original is 'Private retained history identifier; never a consumer projection.';

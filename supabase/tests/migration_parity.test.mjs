@@ -1109,8 +1109,8 @@ function alterFunctionRegex() {
 // splitSql preserves every dollar-body/literal byte. Applied DO bodies are
 // immutable: even legal spelling changes require independently reverified pins.
 const R4_DYNAMIC_ACL = {
-  "349e9c35d6e2244b23cf8b3688a8eb90dda4414f28b463f25f8a3c71a6334cee": "revoke",
-  "e64317f6fc0379320e4e076a1d053f16db5cd1a970a62f1e6ac06458ae4effbd": "grant",
+  "4fa61b318a25c92e3516b872c1b62b2640a7b88f03db99ab9b81f11dbcda18b2": "revoke",
+  "e0f3b118e972ccf59e3a93d17aac2e32c1dbdeb5eacc1c5c24206969c2c1995e": "grant",
 };
 // Existing dynamic policy/constraint/table-RLS DDL, not function ACLs. Pin these
 // too rather than guessing which future EXECUTE strings may affect privileges.
@@ -1121,7 +1121,7 @@ const NON_FUNCTION_DYNAMIC_DDL = new Set([
   "234acdc2ed4d5b38956d0261ceb24d13a3c3acde993964b20f162b1e545b129d",
   "656851b61eac89e09c47d8dfa52b2440c795df1394204d5748cf62b0b2a27afd",
   "08b965af6ce8f5108c6b1f1bf93cea753538440beb7f413e33ba9dfbc5c90eba",
-  "e7f0145b9d2a9a072798e42362595315d5dc4a1b52a4f409705d4b4be2a0ed5a",
+  "26f853275f50b92ca52aa0f4e1fecf9c51613f47fa4c1e0e6fd79f00fef8c25a",
   // Product-fit preview: INSERT of ordinary item_posts columns only.
   "51af0c4545d38216f29e5cc6790358f60c45ecfff9e38a1428bd0d47311db303",
   // Hosted ACL repair: preserve ordinary column grants, sharing stays RPC-only.
@@ -1132,12 +1132,12 @@ const NON_FUNCTION_DYNAMIC_DDL = new Set([
   // Report-view retention: optional pg_cron extension plus the daily prune job.
   // Touches no function and no application grant; the job itself is verified by
   // the live readback, and a missing extension only warns.
-  "e7b27ce133d9b7c4cf4406ccc25506999da499314420d1a132c6eb2c573a5d9b",
+  "01066062a5ef379ec54d6d3eecdadb0b6b89915d5ce30a7e73c6dab76ad434a5",
 ]);
 
 // Immutable applied admission loop: expand all eight concrete declarations and
 // ACLs instead of ignoring dynamic DDL or making the legacy bodies disappear.
-const DEVICE_ADMISSION_LOOP_HASH = "49c7de1db55b5efff3de22b08bc77d1a241470b13def530980fd2d3026c1f789";
+const DEVICE_ADMISSION_LOOP_HASH = "c8b8910c828985135d4c108fd95623b277c2d3dde9c9f559e7851d159dfa0910";
 function* deviceAdmissionEvents(statement) {
   const rows = [...statement.matchAll(/\('([^']+)','([^']+)','([^']+)','([^']+)','([^']+)','([^']+)'\)/g)];
   assert.equal(rows.length, 8, "the reviewed admission loop has eight wrappers");

@@ -2,7 +2,7 @@
 -- or admin application. Real RED: verify_beta_m3_staff.sql invokes missing RPCs.
 begin;
 
-create function public.findback_check_staff_cursor(p_time text,p_id text)
+create function public.norfold_check_staff_cursor(p_time text,p_id text)
 returns void language plpgsql stable security definer set search_path=public,pg_temp as $$
 begin
  if (p_time is null)<>(p_id is null) or (p_id is not null and (btrim(p_id)='' or btrim(p_id)<>p_id)) then
@@ -18,18 +18,18 @@ begin
   end;
  end if;
 end $$;
-revoke all on function public.findback_check_staff_cursor(text,text) from public,anon,authenticated,service_role;
+revoke all on function public.norfold_check_staff_cursor(text,text) from public,anon,authenticated,service_role;
 
-create function public.findback_staff_appeals(
+create function public.norfold_staff_appeals(
  p_status text default null,p_limit integer default 25,p_before_submitted_at text default null,p_before_id text default null
 ) returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare v_limit integer:=least(greatest(coalesce(p_limit,25),1),100); v_result jsonb;
 begin
- if not public.findback_can('appeals_review') then raise exception 'You may not review appeals' using errcode='42501'; end if;
+ if not public.norfold_can('appeals_review') then raise exception 'You may not review appeals' using errcode='42501'; end if;
  if p_status is not null and p_status not in ('SUBMITTED','UNDER_REVIEW','RESOLVED') then
   raise exception 'Invalid appeal filter' using errcode='22023';
  end if;
- perform public.findback_check_staff_cursor(p_before_submitted_at,p_before_id);
+ perform public.norfold_check_staff_cursor(p_before_submitted_at,p_before_id);
  with candidates as materialized (
   select a.id,a.subject_kind,a.subject_id,a.status,a.decision,a.submitted_at,a.resolved_at
   from public.appeals a where ((p_status is null and a.status in ('SUBMITTED','UNDER_REVIEW')) or a.status=p_status)
@@ -48,15 +48,15 @@ begin
  ) into v_result;
  return v_result;
 end $$;
-revoke all on function public.findback_staff_appeals(text,integer,text,text) from public,anon;
-grant execute on function public.findback_staff_appeals(text,integer,text,text) to authenticated;
+revoke all on function public.norfold_staff_appeals(text,integer,text,text) from public,anon;
+grant execute on function public.norfold_staff_appeals(text,integer,text,text) to authenticated;
 
-create function public.findback_staff_appeal(p_appeal_id text)
+create function public.norfold_staff_appeal(p_appeal_id text)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare a public.appeals%rowtype; l public.admin_audit_log%rowtype;
  v_case_type text; v_case_id text; v_action jsonb; v_evidence jsonb;
 begin
- if not public.findback_can('appeals_review') then raise exception 'You may not review appeals' using errcode='42501'; end if;
+ if not public.norfold_can('appeals_review') then raise exception 'You may not review appeals' using errcode='42501'; end if;
  if p_appeal_id is null or btrim(p_appeal_id)='' or btrim(p_appeal_id)<>p_appeal_id then
   raise exception 'Choose an appeal' using errcode='22023';
  end if;
@@ -91,17 +91,17 @@ begin
   'appellant_user_id',a.appellant_user_id,'message',a.message,'reviewer_note',a.reviewer_note,
   'original_action',v_action,'evidence',v_evidence);
 end $$;
-revoke all on function public.findback_staff_appeal(text) from public,anon;
-grant execute on function public.findback_staff_appeal(text) to authenticated;
+revoke all on function public.norfold_staff_appeal(text) from public,anon;
+grant execute on function public.norfold_staff_appeal(text) to authenticated;
 
-create function public.findback_staff_feedback(
+create function public.norfold_staff_feedback(
  p_status text default null,p_limit integer default 25,p_before_created_at text default null,p_before_id text default null
 ) returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare v_limit integer:=least(greatest(coalesce(p_limit,25),1),100); v_result jsonb;
 begin
- if not public.findback_can('feedback_read') then raise exception 'You may not review feedback' using errcode='42501'; end if;
+ if not public.norfold_can('feedback_read') then raise exception 'You may not review feedback' using errcode='42501'; end if;
  if p_status is not null and p_status not in ('NEW','REVIEWING','RESOLVED') then raise exception 'Invalid feedback filter' using errcode='22023'; end if;
- perform public.findback_check_staff_cursor(p_before_created_at,p_before_id);
+ perform public.norfold_check_staff_cursor(p_before_created_at,p_before_id);
  with candidates as materialized (
   select f.id,f.category,f.status,f.created_at,f.updated_at from public.feedback f
   where ((p_status is null and f.status in ('NEW','REVIEWING')) or f.status=p_status)
@@ -116,14 +116,14 @@ begin
  ) into v_result;
  return v_result;
 end $$;
-revoke all on function public.findback_staff_feedback(text,integer,text,text) from public,anon;
-grant execute on function public.findback_staff_feedback(text,integer,text,text) to authenticated;
+revoke all on function public.norfold_staff_feedback(text,integer,text,text) from public,anon;
+grant execute on function public.norfold_staff_feedback(text,integer,text,text) to authenticated;
 
-create function public.findback_staff_feedback_detail(p_feedback_id text)
+create function public.norfold_staff_feedback_detail(p_feedback_id text)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare result jsonb;
 begin
- if not public.findback_can('feedback_read') then raise exception 'You may not review feedback' using errcode='42501'; end if;
+ if not public.norfold_can('feedback_read') then raise exception 'You may not review feedback' using errcode='42501'; end if;
  if p_feedback_id is null or btrim(p_feedback_id)='' or btrim(p_feedback_id)<>p_feedback_id then
   raise exception 'Choose feedback to review' using errcode='22023';
  end if;
@@ -133,20 +133,20 @@ begin
  if result is null then raise exception 'Feedback unavailable' using errcode='P0002'; end if;
  return result;
 end $$;
-revoke all on function public.findback_staff_feedback_detail(text) from public,anon;
-grant execute on function public.findback_staff_feedback_detail(text) to authenticated;
+revoke all on function public.norfold_staff_feedback_detail(text) from public,anon;
+grant execute on function public.norfold_staff_feedback_detail(text) to authenticated;
 
-create function public.findback_review_feedback(p_feedback_id text,p_status text,p_expected_status text,p_admin_note text default null)
+create function public.norfold_review_feedback(p_feedback_id text,p_status text,p_expected_status text,p_admin_note text default null)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare f public.feedback%rowtype; v_note text:=nullif(btrim(p_admin_note),''); v_now text;
 begin
- if not public.findback_can('feedback_read') then raise exception 'You may not review feedback' using errcode='42501'; end if;
+ if not public.norfold_can('feedback_read') then raise exception 'You may not review feedback' using errcode='42501'; end if;
  if p_feedback_id is null or btrim(p_feedback_id)='' or btrim(p_feedback_id)<>p_feedback_id
   or p_status is null or p_status not in ('NEW','REVIEWING','RESOLVED')
   or p_expected_status is null or p_expected_status not in ('NEW','REVIEWING','RESOLVED')
   or char_length(coalesce(v_note,''))>2000 then raise exception 'Invalid feedback review' using errcode='22023'; end if;
  perform pg_advisory_xact_lock(20261022143000);
- if not public.findback_can('feedback_read') then raise exception 'You may not review feedback' using errcode='42501'; end if;
+ if not public.norfold_can('feedback_read') then raise exception 'You may not review feedback' using errcode='42501'; end if;
  select * into f from public.feedback where id=p_feedback_id for update;
  if not found then raise exception 'Feedback unavailable' using errcode='P0002'; end if;
  if f.status<>p_expected_status then raise exception 'FEEDBACK_CHANGED' using errcode='P0001'; end if;
@@ -156,16 +156,16 @@ begin
  update public.feedback set status=p_status,admin_note=v_note,updated_at=v_now where id=f.id;
  -- Durable audit deliberately excludes message, technical context and note:
  -- all support text is deleted with the account, never copied into safety logs.
- perform public.findback_write_audit('FEEDBACK_REVIEWED','FEEDBACK',f.id,'STAFF_REVIEW',
+ perform public.norfold_write_audit('FEEDBACK_REVIEWED','FEEDBACK',f.id,'STAFF_REVIEW',
   jsonb_build_object('status',f.status),jsonb_build_object('status',p_status));
 end $$;
-revoke all on function public.findback_review_feedback(text,text,text,text) from public,anon;
-grant execute on function public.findback_review_feedback(text,text,text,text) to authenticated;
+revoke all on function public.norfold_review_feedback(text,text,text,text) from public,anon;
+grant execute on function public.norfold_review_feedback(text,text,text,text) to authenticated;
 
 -- Length bounds alone cannot keep token-like input out of the optional scalars.
 -- Keep the existing named-scalar writer/rate limit and opt-in; reconstruct only
 -- known values at the table boundary, including privileged direct INSERTs.
-create function public.findback_sanitize_feedback_context()
+create function public.norfold_sanitize_feedback_context()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 declare c jsonb:=new.technical_context; v_version text:=c->>'app_version'; v_platform text:=c->>'platform';
  v_screen text:=c->>'screen'; v_device text:=c->>'device_class';
@@ -179,16 +179,16 @@ begin
   'app_version',v_version,'platform',v_platform,'screen',v_screen,'device_class',v_device));
  return new;
 end $$;
-revoke all on function public.findback_sanitize_feedback_context() from public,anon,authenticated,service_role;
+revoke all on function public.norfold_sanitize_feedback_context() from public,anon,authenticated,service_role;
 create trigger feedback_sanitize_context before insert or update of technical_context,include_technical_info
- on public.feedback for each row execute function public.findback_sanitize_feedback_context();
+ on public.feedback for each row execute function public.norfold_sanitize_feedback_context();
 -- Sanitize any historical context without retaining an extra copy. No messages
 -- or notes are altered, and the public writer's column/argument grants stay put.
 update public.feedback set technical_context=technical_context where technical_context is not null;
 
 create index ix_appeals_staff_pending on public.appeals(submitted_at desc,id desc) where status in ('SUBMITTED','UNDER_REVIEW');
 create index ix_feedback_staff_pending on public.feedback(created_at desc,id desc) where status in ('NEW','REVIEWING');
-comment on function public.findback_staff_appeals(text,integer,text,text) is 'appeals_review-only bounded raw keyset queue. Default pending; explicit lifecycle history. No live-target dependency, consumer bypass or private text in list.';
-comment on function public.findback_staff_appeal(text) is 'appeals_review-only appeal detail, original action and up to ten bounded case evidence snapshots. Expired evidence never disclosed, reporter identity excluded.';
-comment on function public.findback_review_feedback(text,text,text,text) is 'feedback_read-authorized same-app reviewer; D1 reauthorization, row lock/expected-status conflict fence, one audit per actual transition. No personal feedback content copied into audit.';
+comment on function public.norfold_staff_appeals(text,integer,text,text) is 'appeals_review-only bounded raw keyset queue. Default pending; explicit lifecycle history. No live-target dependency, consumer bypass or private text in list.';
+comment on function public.norfold_staff_appeal(text) is 'appeals_review-only appeal detail, original action and up to ten bounded case evidence snapshots. Expired evidence never disclosed, reporter identity excluded.';
+comment on function public.norfold_review_feedback(text,text,text,text) is 'feedback_read-authorized same-app reviewer; D1 reauthorization, row lock/expected-status conflict fence, one audit per actual transition. No personal feedback content copied into audit.';
 commit;

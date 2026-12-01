@@ -1,7 +1,7 @@
 -- A conversation carries any ordinary file, not only
 -- the short office/video list the first transport migration installed.
 --
--- WHAT CHANGES. `findback-chat-files` keeps its 20 MB ceiling and its private,
+-- WHAT CHANGES. `norfold-chat-files` keeps its 20 MB ceiling and its private,
 -- participant-only object policies; only `allowed_mime_types` widens. Images
 -- now travel through the file lane as well as through the photo control, and
 -- a format the browser cannot name travels as `application/octet-stream`, the
@@ -88,6 +88,6 @@ update storage.buckets
      'application/octet-stream'
    ],
    updated_at = now()
- where id = 'findback-chat-files';
+ where id = 'norfold-chat-files';
 
 commit;

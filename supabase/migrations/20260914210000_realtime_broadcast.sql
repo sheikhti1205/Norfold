@@ -1,4 +1,4 @@
--- FindBack — Supabase Realtime cutover (Block 10G).
+-- Norfold — Supabase Realtime cutover (Block 10G).
 --
 -- Mobile subscribes to Supabase Realtime Broadcast instead of the Node Socket.IO
 -- gateway. Postgres Changes was considered first, but it streams the whole WAL
@@ -17,14 +17,14 @@
 -- ---------------------------------------------------------------------------
 grant select on realtime.messages to authenticated;
 
-drop policy if exists findback_realtime_receive_authenticated on realtime.messages;
-create policy findback_realtime_receive_authenticated
+drop policy if exists norfold_realtime_receive_authenticated on realtime.messages;
+create policy norfold_realtime_receive_authenticated
   on realtime.messages for select to authenticated using (true);
 
 -- ---------------------------------------------------------------------------
 -- item_posts -> feed refetch + post-detail refetch
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_broadcast_post_change()
+create or replace function public.norfold_broadcast_post_change()
 returns trigger
 language plpgsql
 security definer
@@ -51,7 +51,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- comments -> sanitized public comment payload
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_broadcast_comment_change()
+create or replace function public.norfold_broadcast_comment_change()
 returns trigger
 language plpgsql
 security definer
@@ -105,7 +105,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- reactions -> aggregate counts only
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_broadcast_reaction_change()
+create or replace function public.norfold_broadcast_reaction_change()
 returns trigger
 language plpgsql
 security definer
@@ -140,7 +140,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- ratings -> aggregate average/count only
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_broadcast_rating_change()
+create or replace function public.norfold_broadcast_rating_change()
 returns trigger
 language plpgsql
 security definer
@@ -170,27 +170,27 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_broadcast_post_change() from public, anon, authenticated;
-revoke all on function public.findback_broadcast_comment_change() from public, anon, authenticated;
-revoke all on function public.findback_broadcast_reaction_change() from public, anon, authenticated;
-revoke all on function public.findback_broadcast_rating_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_post_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_comment_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_reaction_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_rating_change() from public, anon, authenticated;
 
-drop trigger if exists trg_findback_broadcast_post on public.item_posts;
-create trigger trg_findback_broadcast_post
+drop trigger if exists trg_norfold_broadcast_post on public.item_posts;
+create trigger trg_norfold_broadcast_post
   after insert or update or delete on public.item_posts
-  for each row execute function public.findback_broadcast_post_change();
+  for each row execute function public.norfold_broadcast_post_change();
 
-drop trigger if exists trg_findback_broadcast_comment on public.comments;
-create trigger trg_findback_broadcast_comment
+drop trigger if exists trg_norfold_broadcast_comment on public.comments;
+create trigger trg_norfold_broadcast_comment
   after insert or delete on public.comments
-  for each row execute function public.findback_broadcast_comment_change();
+  for each row execute function public.norfold_broadcast_comment_change();
 
-drop trigger if exists trg_findback_broadcast_reaction on public.reactions;
-create trigger trg_findback_broadcast_reaction
+drop trigger if exists trg_norfold_broadcast_reaction on public.reactions;
+create trigger trg_norfold_broadcast_reaction
   after insert or update or delete on public.reactions
-  for each row execute function public.findback_broadcast_reaction_change();
+  for each row execute function public.norfold_broadcast_reaction_change();
 
-drop trigger if exists trg_findback_broadcast_rating on public.ratings;
-create trigger trg_findback_broadcast_rating
+drop trigger if exists trg_norfold_broadcast_rating on public.ratings;
+create trigger trg_norfold_broadcast_rating
   after insert or update or delete on public.ratings
-  for each row execute function public.findback_broadcast_rating_change();
+  for each row execute function public.norfold_broadcast_rating_change();

@@ -3,7 +3,7 @@
 -- 20261029030000. This is not the complete M1 deletion/client acceptance.
 begin;
 
-create or replace function public.findback_change_post_status_client(p_post_id text, p_status text)
+create or replace function public.norfold_change_post_status_client(p_post_id text, p_status text)
 returns boolean language plpgsql volatile security definer
 set search_path = public, pg_temp as $$
 declare
@@ -30,14 +30,14 @@ begin
   if p_status='MATCHED' then
     raise exception 'Use a confirmed match to mark this report as matched' using errcode='P0001';
   end if;
-  if public.findback_post_is_match_linked(p_post_id) then
+  if public.norfold_post_is_match_linked(p_post_id) then
     raise exception 'This report is part of a match, so its status cannot be changed here' using errcode='P0001';
   end if;
   update public.item_posts set status=p_status,updated_at=v_now where id=p_post_id and user_id=v_uid;
   return true;
 end $$;
 
-create or replace function public.findback_cancel_match(p_match_id text)
+create or replace function public.norfold_cancel_match(p_match_id text)
 returns void language plpgsql volatile security definer
 set search_path = public, pg_temp as $$
 declare
@@ -87,12 +87,12 @@ begin
     cancelled_by=v_uid,cancel_reason='USER_CANCELLED' where id=p_match_id;
   -- Canonical internal audit, not a publicly readable participant-identity log.
   -- The durable confirmation/handover rows remain; retries append nothing.
-  perform public.findback_write_audit('MATCH_CANCELLED','REPORT_MATCH',p_match_id,
+  perform public.norfold_write_audit('MATCH_CANCELLED','REPORT_MATCH',p_match_id,
     case when v_match.status='CONFIRMED' then 'Wrong match before recovery' else 'Proposal cancelled' end,
     jsonb_build_object('status',v_match.status),jsonb_build_object('status','CANCELLED'));
 end $$;
 
-create or replace function public.findback_handover_match(p_match_id text)
+create or replace function public.norfold_handover_match(p_match_id text)
 returns text language plpgsql volatile security definer
 set search_path = public, pg_temp as $$
 declare
@@ -132,8 +132,8 @@ begin
      or exists(select 1 from public.user_blocks b
                where (b.blocker_user_id=v_match.lost_owner and b.blocked_user_id=v_match.found_owner)
                   or (b.blocker_user_id=v_match.found_owner and b.blocked_user_id=v_match.lost_owner))
-     or coalesce(public.findback_active_sanction_kind(v_match.lost_owner),'') in ('SUSPENDED','BANNED')
-     or coalesce(public.findback_active_sanction_kind(v_match.found_owner),'') in ('SUSPENDED','BANNED')
+     or coalesce(public.norfold_active_sanction_kind(v_match.lost_owner),'') in ('SUSPENDED','BANNED')
+     or coalesce(public.norfold_active_sanction_kind(v_match.found_owner),'') in ('SUSPENDED','BANNED')
      or exists(select 1 from public.account_deletion_fences f where f.user_id in (v_match.lost_owner,v_match.found_owner)) then
     raise exception 'Match unavailable' using errcode='P0002';
   end if;
@@ -165,14 +165,14 @@ begin
   return 'RECOVERED';
 end $$;
 
-revoke all on function public.findback_cancel_match(text),public.findback_handover_match(text),
-  public.findback_change_post_status_client(text,text) from public,anon;
-grant execute on function public.findback_cancel_match(text),public.findback_handover_match(text),
-  public.findback_change_post_status_client(text,text) to authenticated;
-comment on function public.findback_cancel_match(text) is
+revoke all on function public.norfold_cancel_match(text),public.norfold_handover_match(text),
+  public.norfold_change_post_status_client(text,text) from public,anon;
+grant execute on function public.norfold_cancel_match(text),public.norfold_handover_match(text),
+  public.norfold_change_post_status_client(text,text) to authenticated;
+comment on function public.norfold_cancel_match(text) is
   'Participant cancellation. Pending cancels; confirmed wrong-match correction reopens only a valid MATCHED pair before recovery, atomically audits and retains history. Cancelled retry is a no-op. Foreign/missing refusal parity.';
-comment on function public.findback_handover_match(text) is
+comment on function public.norfold_handover_match(text) is
   'Current eligible participant handover with privacy-safe refusal and exactly two current-owner acknowledgements. Records one durable recovery; committed retry is idempotent.';
-comment on function public.findback_change_post_status_client(text,text) is
+comment on function public.norfold_change_post_status_client(text,text) is
   'Locked owner close/reopen only. MATCHED and RECOVERED belong to relationship writers; confirmed and recovered report lifecycle is protected.';
 commit;

@@ -2,10 +2,10 @@
 -- R4-B1: a block boundary changes the relationship epoch for BOTH members, so
 -- BOTH member revisions must move with it.
 --
--- `findback_chat_views` publishes `epoch = findback_chat_relationship_epoch(c)`
+-- `norfold_chat_views` publishes `epoch = norfold_chat_relationship_epoch(c)`
 -- in every member projection. The block trigger regenerates
 -- `receipt_block_epoch`, so the peer's projection contents change. Only
--- `findback_chat_own_block_view` bumped a revision, and only for the actor, so
+-- `norfold_chat_own_block_view` bumped a revision, and only for the actor, so
 -- the peer could receive a new epoch under an unchanged revision. The client
 -- cache treats "same revision, different contents" as a conflict
 -- (`Conversation revision conflict`) and would then refuse that projection on
@@ -16,7 +16,7 @@
 -- same statement that rotates the boundary, inside the same transaction, so a
 -- reader can never observe a new epoch against a stale revision.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_receipt_block_transition() returns trigger
+create or replace function public.norfold_receipt_block_transition() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
 declare a text; b text;
 begin
@@ -31,4 +31,4 @@ begin
   where s.conversation_id in (select id from rotated) and s.user_id in (a,b);
  return null;
 end $$;
-revoke all on function public.findback_receipt_block_transition() from public,anon,authenticated;
+revoke all on function public.norfold_receipt_block_transition() from public,anon,authenticated;

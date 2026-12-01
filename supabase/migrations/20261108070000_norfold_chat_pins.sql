@@ -24,7 +24,7 @@ end $$;
 -- conversation; the shared limit is checked against the caller's row, which is
 -- the same list both participants read. Re-pinning an already pinned message
 -- is idempotent, so a retried tap cannot consume a second slot.
-create or replace function public.findback_chat_set_pin(
+create or replace function public.norfold_chat_set_pin(
  p_account_id text,p_device_id text,p_conversation_id text,p_message_id text,p_pinned boolean
 ) returns text[] language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; c public.chat_conversations%rowtype; v_pins text[];
@@ -64,14 +64,14 @@ begin
   where conversation_id=c.id and user_id in(c.user_a,c.user_b);
  return v_pins;
 end $$;
-revoke all on function public.findback_chat_set_pin(text,text,text,text,boolean)
+revoke all on function public.norfold_chat_set_pin(text,text,text,text,boolean)
  from public,anon,authenticated,service_role;
-grant execute on function public.findback_chat_set_pin(text,text,text,text,boolean) to authenticated;
+grant execute on function public.norfold_chat_set_pin(text,text,text,text,boolean) to authenticated;
 
 -- An unsend removes the reference everywhere. The message row remains (for
 -- reports and the counterpart's tombstone), but a pin can only point at a live
 -- message. Revision bump wakes both participants' other devices.
-create or replace function public.findback_chat_unpin_unsent_internal() returns trigger
+create or replace function public.norfold_chat_unpin_unsent_internal() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
 begin
  if new.unsent_at is not null and old.unsent_at is distinct from new.unsent_at then
@@ -81,16 +81,16 @@ begin
  end if;
  return new;
 end $$;
-revoke all on function public.findback_chat_unpin_unsent_internal()
+revoke all on function public.norfold_chat_unpin_unsent_internal()
  from public,anon,authenticated,service_role;
 
 drop trigger if exists chat_messages_unpin_unsent on public.chat_messages;
 create trigger chat_messages_unpin_unsent after update of unsent_at on public.chat_messages
- for each row execute function public.findback_chat_unpin_unsent_internal();
+ for each row execute function public.norfold_chat_unpin_unsent_internal();
 
 -- The projection is the only cross-device source for the strip. Both member
 -- rows carry the same list, so either participant's view is complete.
-create or replace function public.findback_chat_views(p_after text default null)
+create or replace function public.norfold_chat_views(p_after text default null)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; result jsonb;
 begin
@@ -101,7 +101,7 @@ begin
    'mode',v.mode,'request',v.request_direction,'requestEpoch',v.request_epoch,
    'ownHidden',v.hidden,'ownDeclined',v.declined,'ownMuted',v.muted,'revision',v.revision,
    'pinnedMessageIds',v.pinned_message_ids,
-   'epoch',public.findback_chat_relationship_epoch(c),
+   'epoch',public.norfold_chat_relationship_epoch(c),
    'ownBlocked',exists(select 1 from public.user_blocks b where b.blocker_user_id=v_uid
      and b.blocked_user_id=case when c.user_a=v_uid then c.user_b else c.user_a end)) as value
   from public.chat_member_state v join public.chat_conversations c on c.id=v.conversation_id

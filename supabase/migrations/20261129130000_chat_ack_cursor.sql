@@ -6,7 +6,7 @@
 -- the send and the echo read that already settle it, and every extra device in
 -- the account repeated that cost.
 --
--- WHAT REPLACES IT. `findback_chat_ack_conversation` names no rows. It raises a
+-- WHAT REPLACES IT. `norfold_chat_ack_conversation` names no rows. It raises a
 -- monotone cursor for one installation and one conversation and, in the same
 -- statement set, acknowledges that device's own mailbox rows whose publication
 -- position is at or below the cursor:
@@ -14,7 +14,7 @@
 --   * The ordering value is `chat_conversation_log.position`. It is scoped to
 --     (user, conversation) there -- primary key (user_id, conversation_id,
 --     position) in 20261103020000_norfold_conversation_heads.sql:17-28 -- and
---     `findback_chat_append_position_internal` allocates it as an unbroken
+--     `norfold_chat_append_position_internal` allocates it as an unbroken
 --     increment per (user, conversation) (:44-50). `CONVERSATION_SYNC` pages by
 --     exactly that value (:183-187) and rejects a range with a hole (:188), so
 --     "applied through position P" is the same statement the client already
@@ -30,8 +30,8 @@
 --
 -- AUTHORITY. Naming no rows does not remove the device boundary: the cursor
 -- still names an installation, so the call runs through
--- `findback_device_admission(p_device_id)` exactly as the send and media
--- wrappers do. The legacy single-row `findback_ack_chat_message` gains the same
+-- `norfold_device_admission(p_device_id)` exactly as the send and media
+-- wrappers do. The legacy single-row `norfold_ack_chat_message` gains the same
 -- gate, so an old client cannot use it to acknowledge another session's
 -- installation. That function stays callable only through the canonical
 -- exchange; it remains for clients that predate this cursor and are not used by
@@ -65,7 +65,7 @@ create table if not exists public.chat_conversation_acks (
 alter table public.chat_conversation_acks enable row level security;
 revoke all on public.chat_conversation_acks from public,anon,authenticated,service_role;
 
-create or replace function public.findback_chat_ack_conversation(
+create or replace function public.norfold_chat_ack_conversation(
  p_device_id text,p_conversation_id text,p_applied_through bigint
 ) returns bigint language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_device text; v_through bigint;
@@ -75,7 +75,7 @@ begin
   raise exception 'Invalid position' using errcode='22023'; end if;
  -- The caller's session must own this installation. The cursor names no rows, but
  -- it still names a device, and a session may advance only its own.
- perform public.findback_device_admission(p_device_id);
+ perform public.norfold_device_admission(p_device_id);
  select d.id into v_device from public.chat_devices d
   where d.user_id=v_uid and d.device_id=p_device_id;
  if v_device is null then raise exception 'Device unavailable' using errcode='42501'; end if;
@@ -107,14 +107,14 @@ begin
   and l.message_id=b.message_id and l.position<=v_through;
  return v_through;
 end $$;
-revoke all on function public.findback_chat_ack_conversation(text,text,bigint) from public,anon;
-grant execute on function public.findback_chat_ack_conversation(text,text,bigint) to authenticated;
+revoke all on function public.norfold_chat_ack_conversation(text,text,bigint) from public,anon;
+grant execute on function public.norfold_chat_ack_conversation(text,text,bigint) to authenticated;
 
 -- The mailbox envelope now carries the publication position the cursor needs.
 -- A row without a log row (a pending peer photo has none until it is visible)
 -- reports null and simply cannot settle through the cursor, which keeps it
 -- eligible for the delivery that becomes possible later.
-create or replace function public.findback_chat_mailbox_internal(p_device text,p_ids text[]) returns setof jsonb
+create or replace function public.norfold_chat_mailbox_internal(p_device text,p_ids text[]) returns setof jsonb
 language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare u text:=auth.uid()::text;
 begin
@@ -137,9 +137,9 @@ begin
   and l.kind='MESSAGE' and l.message_id=m.id
  where d.user_id=u and d.device_id=p_device and b.acked_at is null and b.expires_at>clock_timestamp()
   and (p_ids is null or m.id=any(p_ids)) and m.unsent_at is null and (m.body<>'' or m.message_type in('MEDIA','LOCATION','VOICE'))
-  and (m.sender_id=u or not public.findback_is_blocked_pair(c.user_a,c.user_b))
+  and (m.sender_id=u or not public.norfold_is_blocked_pair(c.user_a,c.user_b))
   and (m.sender_id=u or m.message_type not in('MEDIA','VOICE') or exists(select 1 from public.chat_media_attachments a
-   where a.message_id=m.id and public.findback_chat_media_visible_internal(u,a.id)))
+   where a.message_id=m.id and public.norfold_chat_media_visible_internal(u,a.id)))
  order by m.event_sequence limit 100;
 end $$;
 
@@ -147,12 +147,12 @@ end $$;
 -- same installation admission as everything else that names a device. An already
 -- installed client on its own enrolled session is unaffected; a session trying to
 -- acknowledge another installation's row is refused before the update.
-create or replace function public.findback_ack_chat_message(p_mailbox_id text,p_device_id text)
+create or replace function public.norfold_ack_chat_message(p_mailbox_id text,p_device_id text)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text;
 begin
  if v_uid is null then raise exception 'Not authenticated' using errcode='28000'; end if;
- perform public.findback_device_admission(p_device_id);
+ perform public.norfold_device_admission(p_device_id);
  update public.chat_mailbox b set acked_at=coalesce(acked_at,clock_timestamp())
  where b.id=p_mailbox_id and exists(select 1 from public.chat_devices d where d.id=b.device_id and d.user_id=v_uid and d.device_id=p_device_id);
 end $$;
@@ -173,25 +173,25 @@ end $$;
 --
 -- The client keeps its own `chat-wake` kick for single sends until this path has
 -- proven itself end to end; the two are independent nudges at the same queue.
-create or replace function public.findback_chat_external_wake_dispatch()
+create or replace function public.norfold_chat_external_wake_dispatch()
 returns trigger language plpgsql volatile security definer set search_path=public,pg_temp as $$
 begin
  if not exists(select 1 from inserted_wakes) then return null; end if;
  if current_setting('norfold.chat_wake_dispatch',true)='on' then return null; end if;
  perform set_config('norfold.chat_wake_dispatch','on',true);
  begin
-  perform public.findback_push_dispatch_now();
+  perform public.norfold_push_dispatch_now();
  exception when others then
   null;
  end;
  return null;
 end $$;
-revoke all on function public.findback_chat_external_wake_dispatch() from public,anon,authenticated;
-drop trigger if exists trg_findback_chat_external_wake_dispatch on public.chat_external_wakes;
-create trigger trg_findback_chat_external_wake_dispatch
+revoke all on function public.norfold_chat_external_wake_dispatch() from public,anon,authenticated;
+drop trigger if exists trg_norfold_chat_external_wake_dispatch on public.chat_external_wakes;
+create trigger trg_norfold_chat_external_wake_dispatch
  after insert on public.chat_external_wakes
  referencing new table as inserted_wakes
- for each statement execute function public.findback_chat_external_wake_dispatch();
+ for each statement execute function public.norfold_chat_external_wake_dispatch();
 
 notify pgrst, 'reload schema';
 commit;

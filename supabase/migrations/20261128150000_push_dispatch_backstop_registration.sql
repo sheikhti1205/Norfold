@@ -21,9 +21,9 @@
 -- repair.
 --
 -- WHAT IS NOT CHANGED. The write-time trigger
--- `trg_findback_push_dispatch_notification`, the dispatcher
--- `public.findback_push_dispatch_now()` and its trigger wrapper
--- `public.findback_push_dispatch_on_notification()` all exist and work and are
+-- `trg_norfold_push_dispatch_notification`, the dispatcher
+-- `public.norfold_push_dispatch_now()` and its trigger wrapper
+-- `public.norfold_push_dispatch_on_notification()` all exist and work and are
 -- not recreated here. Only the registration helper's body is replaced, and the
 -- grants that keep the surface internal-only are repeated so that contract is
 -- stated once more in the file that changes the helper. A cluster without
@@ -43,7 +43,7 @@ begin;
 -- Registration. Idempotent and inert on a cluster without the extensions, exactly
 -- like the media-worker scheduler, so the disposable chain harness applies this
 -- file unchanged and the live project registers itself.
-create or replace function public.findback_schedule_push_dispatch()
+create or replace function public.norfold_schedule_push_dispatch()
 returns text language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare v_net boolean := false;
 begin
@@ -80,12 +80,12 @@ begin
  -- that reason.
  begin
   begin
-   perform cron.unschedule('findback_push_dispatch');
+   perform cron.unschedule('norfold_push_dispatch');
   exception when others then
    null;
   end;
-  perform cron.schedule('findback_push_dispatch','* * * * *',
-   'select public.findback_push_dispatch_now()');
+  perform cron.schedule('norfold_push_dispatch','* * * * *',
+   'select public.norfold_push_dispatch_now()');
   return 'scheduled';
  exception when others then
   raise warning 'the push retry backstop was not registered (%)', sqlerrm;
@@ -97,13 +97,13 @@ end $$;
 -- dispatcher, and registration is the migration's and an operator's. Repeated
 -- here so the internal-only contract does not depend on the applied file's ACLs
 -- being intact; both directions are idempotent.
-revoke all on function public.findback_push_dispatch_now() from public, anon, authenticated;
-grant execute on function public.findback_push_dispatch_now() to service_role;
-revoke all on function public.findback_push_dispatch_on_notification() from public, anon, authenticated;
-revoke all on function public.findback_schedule_push_dispatch() from public, anon, authenticated, service_role;
+revoke all on function public.norfold_push_dispatch_now() from public, anon, authenticated;
+grant execute on function public.norfold_push_dispatch_now() to service_role;
+revoke all on function public.norfold_push_dispatch_on_notification() from public, anon, authenticated;
+revoke all on function public.norfold_schedule_push_dispatch() from public, anon, authenticated, service_role;
 
 do $$ begin
- raise notice 'push dispatch backstop registration: %', public.findback_schedule_push_dispatch();
+ raise notice 'push dispatch backstop registration: %', public.norfold_schedule_push_dispatch();
 end $$;
 
 commit;

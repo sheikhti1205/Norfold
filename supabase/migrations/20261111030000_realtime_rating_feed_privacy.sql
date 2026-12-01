@@ -1,6 +1,6 @@
 -- Shared feed signals must not identify a post or expose its metadata.
 -- Live inspection found this fifth broadcaster after the earlier source review.
-create or replace function public.findback_broadcast_rating_change()
+create or replace function public.norfold_broadcast_rating_change()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_post text;
@@ -25,4 +25,4 @@ begin
   return null;
 end;
 $$;
-revoke all on function public.findback_broadcast_rating_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_rating_change() from public, anon, authenticated;

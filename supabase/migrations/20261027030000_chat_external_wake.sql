@@ -31,14 +31,14 @@ revoke all on public.chat_external_wakes,public.chat_external_wake_devices from 
 -- Audience insertion occurs after the canonical sender decides block/delivery.
 -- Initial OPEN contact is already CONNECTED here and gets a silent data wake;
 -- request follow-ups never create an external event.
-create function public.findback_enqueue_chat_external_wake() returns trigger
+create function public.norfold_enqueue_chat_external_wake() returns trigger
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare m public.chat_messages%rowtype; c public.chat_conversations%rowtype; v_id text; v_kind text; n integer;
 begin
  select * into m from public.chat_messages where id=new.message_id;
  if not found or new.user_id=m.sender_id then return null; end if;
  select * into c from public.chat_conversations where id=m.conversation_id;
- if not found or new.user_id not in(c.user_a,c.user_b) or public.findback_is_blocked_pair(c.user_a,c.user_b) then return null; end if;
+ if not found or new.user_id not in(c.user_a,c.user_b) or public.norfold_is_blocked_pair(c.user_a,c.user_b) then return null; end if;
  if c.state='REQUEST' and m.first_approach then v_kind:='CHAT_REQUEST';
  elsif c.state='CONNECTED' then v_kind:='CHAT_CONNECTED';
  else return null; end if;
@@ -52,13 +52,13 @@ begin
  if n=0 then update public.chat_external_wakes set disposition='NO_DEVICES' where id=v_id; end if;
  return null;
 end $$;
-revoke all on function public.findback_enqueue_chat_external_wake() from public,anon,authenticated;
+revoke all on function public.norfold_enqueue_chat_external_wake() from public,anon,authenticated;
 create trigger chat_external_wake_audience after insert on public.chat_message_audience
- for each row execute function public.findback_enqueue_chat_external_wake();
+ for each row execute function public.norfold_enqueue_chat_external_wake();
 
 -- Each device has an independent lease. Expired leases can be retried; FCM
 -- cannot guarantee exactly-once after a network timeout or worker death.
-create function public.findback_claim_chat_external_wakes(p_limit integer default 100)
+create function public.norfold_claim_chat_external_wakes(p_limit integer default 100)
 returns table(wake_id text,device_id text,claim_token text)
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 begin
@@ -81,7 +81,7 @@ end $$;
 
 -- Return only current eligible routing/token data to the service caller. A
 -- false result is terminal suppression; SQL errors are NOT permission.
-create function public.findback_chat_external_wake_delivery(p_wake_id text,p_device_id text,p_claim_token text)
+create function public.norfold_chat_external_wake_delivery(p_wake_id text,p_device_id text,p_claim_token text)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare w public.chat_external_wakes%rowtype; d public.chat_external_wake_devices%rowtype;
  c public.chat_conversations%rowtype; m public.chat_messages%rowtype; v_token text;
@@ -95,7 +95,7 @@ begin
  if c.id is null or m.id is null or m.unsent_at is not null or w.recipient_id not in(c.user_a,c.user_b)
   or m.sender_id not in(c.user_a,c.user_b) or m.sender_id=w.recipient_id
   or not exists(select 1 from public.chat_message_audience a where a.message_id=m.id and a.user_id=w.recipient_id)
-  or public.findback_is_blocked_pair(c.user_a,c.user_b)
+  or public.norfold_is_blocked_pair(c.user_a,c.user_b)
   or exists(select 1 from public.notification_preferences p where p.user_id=w.recipient_id and p.push_enabled=0)
   or (w.kind='CHAT_REQUEST' and (c.state<>'REQUEST' or c.request_epoch is distinct from w.request_epoch
     or not m.first_approach or not exists(select 1 from public.chat_participant_views v
@@ -106,7 +106,7 @@ begin
  return jsonb_build_object('wakeId',w.id,'recipientId',w.recipient_id,'conversationId',w.conversation_id,'kind',w.kind,'token',v_token);
 end $$;
 
-create function public.findback_finish_chat_external_wake(p_wake_id text,p_device_id text,p_claim_token text,p_result text)
+create function public.norfold_finish_chat_external_wake(p_wake_id text,p_device_id text,p_claim_token text,p_result text)
 returns boolean language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare n integer;
 begin
@@ -119,6 +119,6 @@ begin
   and d.claim_token=p_claim_token and d.lease_until>clock_timestamp();
  get diagnostics n=row_count; return n=1;
 end $$;
-revoke all on function public.findback_claim_chat_external_wakes(integer),public.findback_chat_external_wake_delivery(text,text,text),public.findback_finish_chat_external_wake(text,text,text,text) from public,anon,authenticated;
-grant execute on function public.findback_claim_chat_external_wakes(integer),public.findback_chat_external_wake_delivery(text,text,text),public.findback_finish_chat_external_wake(text,text,text,text) to service_role;
+revoke all on function public.norfold_claim_chat_external_wakes(integer),public.norfold_chat_external_wake_delivery(text,text,text),public.norfold_finish_chat_external_wake(text,text,text,text) from public,anon,authenticated;
+grant execute on function public.norfold_claim_chat_external_wakes(integer),public.norfold_chat_external_wake_delivery(text,text,text),public.norfold_finish_chat_external_wake(text,text,text,text) to service_role;
 commit;

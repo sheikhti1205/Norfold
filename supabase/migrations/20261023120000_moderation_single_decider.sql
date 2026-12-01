@@ -69,7 +69,7 @@ alter table public.moderation_case_decisions enable row level security;
 revoke all on table public.moderation_case_decisions from public, anon, authenticated;
 
 comment on table public.moderation_case_decisions is
-  'FindBack final-decision ownership (policy 2026-10-23): one decider per logical case is final and is attributed to that moderator; only the same decider may revise it, or any capability holder after a consumer re-evaluation request (action or sanction appeal) or a new report reopens the case. EVERY decision about a COMMENT — a dismissal just as much as a hide — is stored on its POST case, because the comment report and the post visibility are one atom; stored ids, not timestamps, decide what counts as a new report. The decider id has no foreign key and is never nullable, so a deleted account cannot hand the case to someone else. Internal: no client grant, no policy; readers are definer functions.';
+  'Norfold final-decision ownership (policy 2026-10-23): one decider per logical case is final and is attributed to that moderator; only the same decider may revise it, or any capability holder after a consumer re-evaluation request (action or sanction appeal) or a new report reopens the case. EVERY decision about a COMMENT — a dismissal just as much as a hide — is stored on its POST case, because the comment report and the post visibility are one atom; stored ids, not timestamps, decide what counts as a new report. The decider id has no foreign key and is never nullable, so a deleted account cannot hand the case to someone else. Internal: no client grant, no policy; readers are definer functions.';
 
 -- ---------------------------------------------------------------------------
 -- 1b. Durable canonical association.
@@ -83,7 +83,7 @@ comment on table public.moderation_case_decisions is
 alter table public.content_reports add column if not exists case_type text;
 alter table public.content_reports add column if not exists case_id text;
 
-create or replace function public.findback_set_report_case()
+create or replace function public.norfold_set_report_case()
 returns trigger
 language plpgsql
 security definer
@@ -116,12 +116,12 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_set_report_case() from public, anon, authenticated;
+revoke all on function public.norfold_set_report_case() from public, anon, authenticated;
 
 drop trigger if exists content_reports_set_case on public.content_reports;
 create trigger content_reports_set_case
 before insert on public.content_reports
-for each row execute function public.findback_set_report_case();
+for each row execute function public.norfold_set_report_case();
 
 -- Backfill existing receipts from the live comment, then its snapshot, then
 -- the receipt's own subject. No content is copied.
@@ -172,12 +172,12 @@ alter table public.moderation_case_audits enable row level security;
 revoke all on table public.moderation_case_audits from public, anon, authenticated;
 
 comment on table public.moderation_case_audits is
-  'FindBack durable audit-to-case links (policy 2026-10-23): every moderation action records the canonical case it decided, so a proactive comment action survives comment deletion and a parent revision. Internal: no client grant, no policy; readers are definer functions.';
+  'Norfold durable audit-to-case links (policy 2026-10-23): every moderation action records the canonical case it decided, so a proactive comment action survives comment deletion and a parent revision. Internal: no client grant, no policy; readers are definer functions.';
 
 -- Link existing audits. A live comment's authoritative parent wins; a deleted
 -- comment falls back to any retained receipt; only a genuinely unrecoverable
 -- legacy action keeps its COMMENT key.
-create or replace function public.findback_backfill_moderation_case_audits()
+create or replace function public.norfold_backfill_moderation_case_audits()
 returns integer
 language plpgsql
 security definer
@@ -218,15 +218,15 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_backfill_moderation_case_audits() from public, anon, authenticated;
+revoke all on function public.norfold_backfill_moderation_case_audits() from public, anon, authenticated;
 
-select public.findback_backfill_moderation_case_audits();
+select public.norfold_backfill_moderation_case_audits();
 
 -- ---------------------------------------------------------------------------
 -- 2. The writer: single-decider finality, serialised per target.
 -- ---------------------------------------------------------------------------
 
-create or replace function public.findback_apply_moderation(
+create or replace function public.norfold_apply_moderation(
   p_target_type text,
   p_target_id text,
   p_action text,
@@ -277,7 +277,7 @@ begin
   end if;
 
   -- A2.2: each action in the closed D39 vocabulary is authorized by exactly
-  -- ONE capability. An ADMIN passes every branch inside findback_can().
+  -- ONE capability. An ADMIN passes every branch inside norfold_can().
   if p_action is null or p_action not in (
        'NO_ACTION', 'PUBLISH', 'HIDE', 'REMOVE',
        'WARN', 'PROBATION', 'RESTRICT_POSTING', 'SUSPEND', 'BAN'
@@ -297,7 +297,7 @@ begin
     when 'BAN' then 'members_suspend'
   end;
 
-  if not public.findback_can(v_capability) then
+  if not public.norfold_can(v_capability) then
     raise exception 'You may not perform this moderation action' using errcode = '42501';
   end if;
 
@@ -307,7 +307,7 @@ begin
   if p_target_id is null or btrim(p_target_id) = '' then
     raise exception 'A moderation target id is required' using errcode = '22023';
   end if;
-  if p_reason_code is null or p_reason_code <> all (public.findback_report_reasons()) then
+  if p_reason_code is null or p_reason_code <> all (public.norfold_report_reasons()) then
     raise exception 'Unknown moderation reason code' using errcode = '22023';
   end if;
   if p_note is not null and char_length(p_note) > 2000 then
@@ -385,7 +385,7 @@ begin
 
   -- One writer at a time per case. Two moderators pressing the same stale
   -- sheet must not both read "no decision yet" and both write one.
-  perform pg_advisory_xact_lock(hashtextextended('findback_moderation:' || v_case_type || ':' || v_case_id, 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_moderation:' || v_case_type || ':' || v_case_id, 0));
 
   -- Read the current decision after taking the lock.
   select d.decision_action, d.decider_user_id, d.generation, d.audit_id,
@@ -526,7 +526,7 @@ begin
   into v_closed_report_ids, v_known_report_ids;
 
   -- EXACTLY ONE audit row per action (D37). Written here rather than through
-  -- findback_write_audit() because that helper returns void and the caller
+  -- norfold_write_audit() because that helper returns void and the caller
   -- needs the audit id; the append-only invariant is unchanged (INSERT only).
   insert into public.admin_audit_log (
     id, actor_user_id, action, target_type, target_id, reason,
@@ -577,13 +577,13 @@ begin
   -- NULL actor. A dismissal notifies nobody: it would disclose that a report
   -- existed.
   if p_action <> 'NO_ACTION' then
-    perform public.findback_insert_notification(
+    perform public.norfold_insert_notification(
       v_notify_user,
       null,
       'MODERATION',
       v_notify_post,
       null,
-      public.findback_moderation_outcome_copy(p_action, p_reason_code)
+      public.norfold_moderation_outcome_copy(p_action, p_reason_code)
     );
   end if;
 
@@ -591,17 +591,17 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_apply_moderation(text, text, text, text, text, text, text) from public, anon;
-grant execute on function public.findback_apply_moderation(text, text, text, text, text, text, text) to authenticated;
+revoke all on function public.norfold_apply_moderation(text, text, text, text, text, text, text) from public, anon;
+grant execute on function public.norfold_apply_moderation(text, text, text, text, text, text, text) to authenticated;
 
-comment on function public.findback_apply_moderation(text, text, text, text, text, text, text) is
-  'FindBack moderation writer (definer, MC D39, policy 2026-10-23): the ONE privileged writer. Each action maps to exactly one D1 capability (NO_ACTION→reports_review, PUBLISH/HIDE→content_hide, REMOVE→content_remove, WARN/PROBATION→members_warn, RESTRICT_POSTING→members_restrict, SUSPEND/BAN→members_suspend). Every decision about a COMMENT shares the POST case key (one visibility atom), while a dismissal closes only the reports of the submitted subject and a content action closes every report the atom owns. A final decision belongs to its decider: another moderator is refused with P0001 MODERATION_DECISION_FINAL until a consumer re-evaluation request (action or sanction appeal) or a report the decision did not already know reopens the case; the same decider may revise, which increments the decision generation. It writes one state change, appends exactly one audit row against the submitted target, updates the case owner, the sanction link and the known-report set, and emits one NULL-actor outcome notification.';
+comment on function public.norfold_apply_moderation(text, text, text, text, text, text, text) is
+  'Norfold moderation writer (definer, MC D39, policy 2026-10-23): the ONE privileged writer. Each action maps to exactly one D1 capability (NO_ACTION→reports_review, PUBLISH/HIDE→content_hide, REMOVE→content_remove, WARN/PROBATION→members_warn, RESTRICT_POSTING→members_restrict, SUSPEND/BAN→members_suspend). Every decision about a COMMENT shares the POST case key (one visibility atom), while a dismissal closes only the reports of the submitted subject and a content action closes every report the atom owns. A final decision belongs to its decider: another moderator is refused with P0001 MODERATION_DECISION_FINAL until a consumer re-evaluation request (action or sanction appeal) or a report the decision did not already know reopens the case; the same decider may revise, which increments the decision generation. It writes one state change, appends exactly one audit row against the submitted target, updates the case owner, the sanction link and the known-report set, and emits one NULL-actor outcome notification.';
 
 -- ---------------------------------------------------------------------------
 -- 3. The queue: a reopened case is actionable again.
 -- ---------------------------------------------------------------------------
 
-create or replace function public.findback_moderation_queue(p_limit integer default 50)
+create or replace function public.norfold_moderation_queue(p_limit integer default 50)
 returns table (
   target_type text,
   target_id text,
@@ -619,7 +619,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if not public.findback_can('reports_review') then
+  if not public.norfold_can('reports_review') then
     raise exception 'You may not read the moderation queue' using errcode = '42501';
   end if;
 
@@ -715,18 +715,18 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_moderation_queue(integer) from public, anon;
-grant execute on function public.findback_moderation_queue(integer) to authenticated;
+revoke all on function public.norfold_moderation_queue(integer) from public, anon;
+grant execute on function public.norfold_moderation_queue(integer) to authenticated;
 
-comment on function public.findback_moderation_queue(integer) is
-  'FindBack moderation queue (definer, reports_review): actionable report groups derived by the canonical case key — a comment report is listed under its post atom — plus a case a consumer asked to re-evaluate, which re-enters with status OPEN and its true report count, reasons and timestamps. No reporter identity, no decision owner and no snapshot: the queue is an index, the target reader is the detail.';
+comment on function public.norfold_moderation_queue(integer) is
+  'Norfold moderation queue (definer, reports_review): actionable report groups derived by the canonical case key — a comment report is listed under its post atom — plus a case a consumer asked to re-evaluate, which re-enters with status OPEN and its true report count, reasons and timestamps. No reporter identity, no decision owner and no snapshot: the queue is an index, the target reader is the detail.';
 
 -- ---------------------------------------------------------------------------
 -- 4. The target reader: says when a consumer asked for re-evaluation, and
 --    what the current decision generation is, without projecting identities.
 -- ---------------------------------------------------------------------------
 
-create or replace function public.findback_moderation_target(
+create or replace function public.norfold_moderation_target(
   p_target_type text,
   p_target_id text
 )
@@ -744,7 +744,7 @@ declare
   v_case_type text;
   v_case_id text;
 begin
-  if not public.findback_can('reports_review') then
+  if not public.norfold_can('reports_review') then
     raise exception 'You may not read a moderation target' using errcode = '42501';
   end if;
 
@@ -920,17 +920,17 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_moderation_target(text, text) from public, anon;
-grant execute on function public.findback_moderation_target(text, text) to authenticated;
+revoke all on function public.norfold_moderation_target(text, text) from public, anon;
+grant execute on function public.norfold_moderation_target(text, text) to authenticated;
 
-comment on function public.findback_moderation_target(text, text) is
-  'FindBack moderation target detail (definer, reports_review): the live target row (or an honest null after deletion), the canonical case it belongs to (a comment shares its post atom), every report and audit row of that case, its current decision generation and any open consumer re-evaluation request. Decision, reopen, reports and outcomes are selected from one durable case identity stored on the receipt and the audit links, so they survive comment deletion, parent revision and evidence erasure. Reporter identity and moderator identity are never projected; an expired or erased snapshot is returned as null.';
+comment on function public.norfold_moderation_target(text, text) is
+  'Norfold moderation target detail (definer, reports_review): the live target row (or an honest null after deletion), the canonical case it belongs to (a comment shares its post atom), every report and audit row of that case, its current decision generation and any open consumer re-evaluation request. Decision, reopen, reports and outcomes are selected from one durable case identity stored on the receipt and the audit links, so they survive comment deletion, parent revision and evidence erasure. Reporter identity and moderator identity are never projected; an expired or erased snapshot is returned as null.';
 
 -- ---------------------------------------------------------------------------
 -- 5. The consumer request: an appeal against the current decision reopens it.
 -- ---------------------------------------------------------------------------
 
-create or replace function public.findback_submit_appeal(
+create or replace function public.norfold_submit_appeal(
   p_target_kind text,
   p_target_id text,
   p_message text
@@ -1012,7 +1012,7 @@ begin
 
   if v_case_type is not null then
     perform pg_advisory_xact_lock(hashtextextended(
-      'findback_moderation:' || v_case_type || ':' || v_case_id, 0));
+      'norfold_moderation:' || v_case_type || ':' || v_case_id, 0));
   end if;
 
   begin
@@ -1055,8 +1055,8 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_submit_appeal(text, text, text) from public, anon;
-grant execute on function public.findback_submit_appeal(text, text, text) to authenticated;
+revoke all on function public.norfold_submit_appeal(text, text, text) from public, anon;
+grant execute on function public.norfold_submit_appeal(text, text, text) to authenticated;
 
-comment on function public.findback_submit_appeal(text, text, text) is
-  'FindBack appeal writer (definer, authenticated, MC D15, policy 2026-10-23): the caller must own the referenced action or sanction; one open appeal per (subject_kind, subject_id); the refusal is one neutral P0002 and a duplicate is the stable APPEAL_ALREADY_OPEN. An appeal against the current moderation decision OR the current sanction REOPENS that case for re-evaluation (serialised with the writer); an older decision or sanction is not reopened. Emits no notification and no moderator signal.';
+comment on function public.norfold_submit_appeal(text, text, text) is
+  'Norfold appeal writer (definer, authenticated, MC D15, policy 2026-10-23): the caller must own the referenced action or sanction; one open appeal per (subject_kind, subject_id); the refusal is one neutral P0002 and a duplicate is the stable APPEAL_ALREADY_OPEN. An appeal against the current moderation decision OR the current sanction REOPENS that case for re-evaluation (serialised with the writer); an older decision or sanction is not reopened. Emits no notification and no moderator signal.';

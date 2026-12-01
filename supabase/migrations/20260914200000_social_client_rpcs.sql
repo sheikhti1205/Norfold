@@ -1,4 +1,4 @@
--- FindBack — direct comments / reactions / ratings (Block 10F).
+-- Norfold — direct comments / reactions / ratings (Block 10F).
 --
 -- Mobile no longer calls Node for social features. Everything here is a narrow
 -- SECURITY INVOKER RPC executable only by `authenticated`; the actor is always
@@ -45,7 +45,7 @@ create policy comments_delete_own
     )
   );
 
-create or replace function public.findback_list_comments_client(p_post_id text)
+create or replace function public.norfold_list_comments_client(p_post_id text)
 returns table (
   id text,
   post_id text,
@@ -79,10 +79,10 @@ as $$
   limit 500;
 $$;
 
-revoke all on function public.findback_list_comments_client(text) from public, anon;
-grant execute on function public.findback_list_comments_client(text) to authenticated;
+revoke all on function public.norfold_list_comments_client(text) from public, anon;
+grant execute on function public.norfold_list_comments_client(text) to authenticated;
 
-create or replace function public.findback_add_comment_client(p_post_id text, p_body text)
+create or replace function public.norfold_add_comment_client(p_post_id text, p_body text)
 returns table (
   id text,
   post_id text,
@@ -130,10 +130,10 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_add_comment_client(text, text) from public, anon;
-grant execute on function public.findback_add_comment_client(text, text) to authenticated;
+revoke all on function public.norfold_add_comment_client(text, text) from public, anon;
+grant execute on function public.norfold_add_comment_client(text, text) to authenticated;
 
-create or replace function public.findback_delete_comment_client(p_comment_id text)
+create or replace function public.norfold_delete_comment_client(p_comment_id text)
 returns boolean
 language plpgsql
 security invoker
@@ -165,8 +165,8 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_delete_comment_client(text) from public, anon;
-grant execute on function public.findback_delete_comment_client(text) to authenticated;
+revoke all on function public.norfold_delete_comment_client(text) from public, anon;
+grant execute on function public.norfold_delete_comment_client(text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Reactions: caller-only writes, aggregate-only reads
@@ -187,7 +187,7 @@ create policy reactions_delete_own
   on public.reactions for delete to authenticated
   using (user_id = (select auth.uid())::text);
 
-create or replace function public.findback_react_client(p_post_id text, p_type text)
+create or replace function public.norfold_react_client(p_post_id text, p_type text)
 returns table (
   post_id text,
   like_count bigint,
@@ -231,8 +231,8 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_react_client(text, text) from public, anon;
-grant execute on function public.findback_react_client(text, text) to authenticated;
+revoke all on function public.norfold_react_client(text, text) from public, anon;
+grant execute on function public.norfold_react_client(text, text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Ratings: caller-only writes, aggregate-only reads
@@ -253,7 +253,7 @@ create policy ratings_delete_own
   on public.ratings for delete to authenticated
   using (user_id = (select auth.uid())::text);
 
-create or replace function public.findback_rate_client(p_post_id text, p_score integer)
+create or replace function public.norfold_rate_client(p_post_id text, p_score integer)
 returns table (
   post_id text,
   score integer,
@@ -295,8 +295,8 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_rate_client(text, integer) from public, anon;
-grant execute on function public.findback_rate_client(text, integer) to authenticated;
+revoke all on function public.norfold_rate_client(text, integer) from public, anon;
+grant execute on function public.norfold_rate_client(text, integer) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Caller's own social state (reload hydration)
@@ -304,7 +304,7 @@ grant execute on function public.findback_rate_client(text, integer) to authenti
 -- Located by the deterministic id the write RPCs use, so this never reads or
 -- filters on `user_id` and cannot surface another user's reaction/rating.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_post_social_state_client(p_post_id text)
+create or replace function public.norfold_post_social_state_client(p_post_id text)
 returns table (my_reaction text, my_rating integer)
 language sql
 stable
@@ -318,12 +318,12 @@ as $$
       where ra.id = md5('rating|' || p_post_id || '|' || auth.uid()::text));
 $$;
 
-revoke all on function public.findback_post_social_state_client(text) from public, anon;
-grant execute on function public.findback_post_social_state_client(text) to authenticated;
+revoke all on function public.norfold_post_social_state_client(text) from public, anon;
+grant execute on function public.norfold_post_social_state_client(text) to authenticated;
 
-comment on function public.findback_react_client(text, text)
-  is 'FindBack react (authenticated): one LIKE/DISLIKE per user, null removes, returns counts + caller reaction.';
-comment on function public.findback_rate_client(text, integer)
-  is 'FindBack rate (authenticated): 1-5 one per user, returns live average/count.';
-comment on function public.findback_post_social_state_client(text)
-  is 'FindBack caller reaction/rating for a post (reload hydration), located by deterministic id.';
+comment on function public.norfold_react_client(text, text)
+  is 'Norfold react (authenticated): one LIKE/DISLIKE per user, null removes, returns counts + caller reaction.';
+comment on function public.norfold_rate_client(text, integer)
+  is 'Norfold rate (authenticated): 1-5 one per user, returns live average/count.';
+comment on function public.norfold_post_social_state_client(text)
+  is 'Norfold caller reaction/rating for a post (reload hydration), located by deterministic id.';

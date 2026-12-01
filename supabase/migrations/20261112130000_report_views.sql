@@ -22,24 +22,24 @@ create index report_views_viewed_on_idx on public.report_views (viewed_on);
 alter table public.report_views enable row level security;
 create policy report_views_insert_own on public.report_views for insert to authenticated
   with check (viewer_id = (select auth.uid())::text and viewed_on = current_date
-    and exists (select 1 from public.findback_visible_posts p where p.id = report_id));
+    and exists (select 1 from public.norfold_visible_posts p where p.id = report_id));
 revoke all on public.report_views from public, anon, authenticated;
 grant insert (report_id, viewer_id) on public.report_views to authenticated;
 
 -- The trigger covers both the RPC and permitted direct inserts, and fires only
 -- for rows actually inserted, never for ON CONFLICT DO NOTHING or retention.
-create function public.findback_increment_report_view() returns trigger
+create function public.norfold_increment_report_view() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   update public.item_posts set view_count = view_count + 1 where id = new.report_id;
   return new;
 end;
 $$;
-revoke all on function public.findback_increment_report_view() from public, anon, authenticated;
+revoke all on function public.norfold_increment_report_view() from public, anon, authenticated;
 create trigger report_views_increment after insert on public.report_views
-  for each row execute function public.findback_increment_report_view();
+  for each row execute function public.norfold_increment_report_view();
 
-create function public.findback_record_report_view(p_report_id uuid) returns void
+create function public.norfold_record_report_view(p_report_id uuid) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_viewer text := auth.uid()::text;
 begin
@@ -54,12 +54,12 @@ begin
     values (p_report_id::text, v_viewer) on conflict do nothing;
 end;
 $$;
-revoke all on function public.findback_record_report_view(uuid) from public, anon, authenticated;
-grant execute on function public.findback_record_report_view(uuid) to authenticated;
+revoke all on function public.norfold_record_report_view(uuid) from public, anon, authenticated;
+grant execute on function public.norfold_record_report_view(uuid) to authenticated;
 
 -- Retain deduplication rows for 90 days by default; the lifetime counter is
 -- intentionally not decremented. Scheduling is a deployment decision.
-create function public.findback_prune_report_views(p_older_than_days int default 90) returns void
+create function public.norfold_prune_report_views(p_older_than_days int default 90) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if p_older_than_days is null or p_older_than_days < 1 then
@@ -68,12 +68,12 @@ begin
   delete from public.report_views where viewed_on < current_date - p_older_than_days;
 end;
 $$;
-revoke all on function public.findback_prune_report_views(int) from public, anon, authenticated;
-grant execute on function public.findback_prune_report_views(int) to service_role;
+revoke all on function public.norfold_prune_report_views(int) from public, anon, authenticated;
+grant execute on function public.norfold_prune_report_views(int) to service_role;
 
-drop function if exists public.findback_query_posts_client(text, text, text, text, text, text, text, text, text, text, integer, text);
+drop function if exists public.norfold_query_posts_client(text, text, text, text, text, text, text, text, text, text, integer, text);
 
-create function public.findback_query_posts_client(
+create function public.norfold_query_posts_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -172,7 +172,7 @@ as $$
       (select r.type from reactions r
         where r.post_id = p.id and r.user_id = auth.uid()::text
         limit 1) as my_reaction
-    from public.findback_visible_posts p
+    from public.norfold_visible_posts p
     join public.item_posts view_post on view_post.id = p.id
     join users u on u.id = p.user_id
     where
@@ -246,19 +246,19 @@ as $$
   limit least(greatest(p_limit, 0), 20);
 $$;
 
-revoke all on function public.findback_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text) from public;
+revoke all on function public.norfold_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text) from public;
 
-revoke all on function public.findback_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text) from anon;
+revoke all on function public.norfold_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text) from anon;
 
-grant execute on function public.findback_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text) to authenticated;
+grant execute on function public.norfold_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text) to authenticated;
 
-comment on function public.findback_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text)
-  is $cmt$FindBack client feed/listing (authenticated): post + public author + aggregates + display_order-ranked attachments with keyset pagination, exact post lookup and total_count window. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Never returns author email/phone. Page size clamped to 20. blocked_author is the caller-scoped, direction-free O5 signal (true when a block relationship exists between the caller and this row's author); it is projected LAST and never filters a row.$cmt$;
+comment on function public.norfold_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text)
+  is $cmt$Norfold client feed/listing (authenticated): post + public author + aggregates + display_order-ranked attachments with keyset pagination, exact post lookup and total_count window. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Never returns author email/phone. Page size clamped to 20. blocked_author is the caller-scoped, direction-free O5 signal (true when a block relationship exists between the caller and this row's author); it is projected LAST and never filters a row.$cmt$;
 
 
-drop function if exists public.findback_query_posts_nearby_client(text, text, text, text, text, text, text, text, text, text, integer, double precision, double precision, double precision);
+drop function if exists public.norfold_query_posts_nearby_client(text, text, text, text, text, text, text, text, text, text, integer, double precision, double precision, double precision);
 
-create function public.findback_query_posts_nearby_client(
+create function public.norfold_query_posts_nearby_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -359,7 +359,7 @@ as $$
       (select r.type from reactions r
         where r.post_id = p.id and r.user_id = auth.uid()::text
         limit 1) as my_reaction
-    from public.findback_visible_posts p
+    from public.norfold_visible_posts p
     join public.item_posts view_post on view_post.id = p.id
     join users u on u.id = p.user_id
     where
@@ -448,18 +448,18 @@ as $$
   limit least(greatest(p_limit, 0), 20);
 $$;
 
-revoke all on function public.findback_query_posts_nearby_client(  text, text, text, text, text, text, text, text, text, text, integer,
+revoke all on function public.norfold_query_posts_nearby_client(  text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision) from public;
 
-revoke all on function public.findback_query_posts_nearby_client(  text, text, text, text, text, text, text, text, text, text, integer,
+revoke all on function public.norfold_query_posts_nearby_client(  text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision) from anon;
 
-grant execute on function public.findback_query_posts_nearby_client(  text, text, text, text, text, text, text, text, text, text, integer,
+grant execute on function public.norfold_query_posts_nearby_client(  text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision) to authenticated;
 
-comment on function public.findback_query_posts_nearby_client(  text, text, text, text, text, text, text, text, text, text, integer,
+comment on function public.norfold_query_posts_nearby_client(  text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision)
-  is $cmt$FindBack nearby feed (authenticated): client feed filters plus Haversine radius scope (p_near_lat, p_near_lng, p_radius_m). Only map-pin rows qualify; total_count is the full proximity-filtered total before the keyset cursor. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Attachments are display_order-ranked. Never returns author email/phone or distance. Page size clamped to 20. blocked_author is the caller-scoped, direction-free O5 signal (true when a block relationship exists between the caller and this row's author); it is projected LAST and never filters a row.$cmt$;
+  is $cmt$Norfold nearby feed (authenticated): client feed filters plus Haversine radius scope (p_near_lat, p_near_lng, p_radius_m). Only map-pin rows qualify; total_count is the full proximity-filtered total before the keyset cursor. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Attachments are display_order-ranked. Never returns author email/phone or distance. Page size clamped to 20. blocked_author is the caller-scoped, direction-free O5 signal (true when a block relationship exists between the caller and this row's author); it is projected LAST and never filters a row.$cmt$;
 
 
 commit;

@@ -36,7 +36,7 @@ create policy account_contact_rules_owner_write on public.account_contact_rules
 
 grant select, insert, update on public.account_contact_rules to authenticated;
 
-create or replace function public.findback_get_contact_rules()
+create or replace function public.norfold_get_contact_rules()
 returns table (message_from text, connect_from text, show_contact text)
 language plpgsql stable security definer set search_path = public, pg_temp
 as $$
@@ -55,7 +55,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_set_contact_rules(
+create or replace function public.norfold_set_contact_rules(
   p_message_from text, p_connect_from text, p_show_contact text)
 returns table (message_from text, connect_from text, show_contact text)
 language plpgsql volatile security definer set search_path = public, pg_temp
@@ -84,16 +84,16 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_get_contact_rules() from public, anon;
-revoke all on function public.findback_set_contact_rules(text, text, text) from public, anon;
-grant execute on function public.findback_get_contact_rules() to authenticated;
-grant execute on function public.findback_set_contact_rules(text, text, text) to authenticated;
+revoke all on function public.norfold_get_contact_rules() from public, anon;
+revoke all on function public.norfold_set_contact_rules(text, text, text) from public, anon;
+grant execute on function public.norfold_get_contact_rules() to authenticated;
+grant execute on function public.norfold_set_contact_rules(text, text, text) to authenticated;
 
 comment on table public.account_contact_rules is
   'Owner-set contact rules: who may message, who may send a connection request, and who may see contact details. Read by the settings panel and by messaging admission.';
-comment on function public.findback_get_contact_rules() is
+comment on function public.norfold_get_contact_rules() is
   'Returns the caller''s contact rules, defaulting to permissive values when the account has never set any.';
-comment on function public.findback_set_contact_rules(text, text, text) is
+comment on function public.norfold_set_contact_rules(text, text, text) is
   'Writes the caller''s contact rules from a closed set and returns the stored row.';
 
 commit;

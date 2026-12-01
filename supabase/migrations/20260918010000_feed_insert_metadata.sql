@@ -1,4 +1,4 @@
--- FindBack — feed INSERT metadata for honest new-post pills.
+-- Norfold — feed INSERT metadata for honest new-post pills.
 --
 -- The `feed` topic told clients *that* a post was inserted but not whether it
 -- belongs to the filter the reader is looking at (type/search). The client
@@ -10,7 +10,7 @@
 -- cannot prove membership (e.g. an active search query), it shows a generic
 -- "Updates" affordance instead of a count.
 
-create or replace function public.findback_broadcast_post_change()
+create or replace function public.norfold_broadcast_post_change()
 returns trigger
 language plpgsql
 security definer
@@ -55,4 +55,4 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_broadcast_post_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_post_change() from public, anon, authenticated;

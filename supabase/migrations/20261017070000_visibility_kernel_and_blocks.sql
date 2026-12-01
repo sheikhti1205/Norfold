@@ -1,14 +1,14 @@
--- FindBack — B1: the visibility kernel, blocking, and the D21 readers.
+-- Norfold — B1: the visibility kernel, blocking, and the D21 readers.
 --
--- WHY THIS FILE EXISTS. FindBack had no way to express "this report is not
+-- WHY THIS FILE EXISTS. Norfold had no way to express "this report is not
 -- visible to you" other than "this row does not exist", and no way to express
 -- "this person is blocked" at all. Every consumer read therefore had the same
 -- meaning it always had: *every* row of public.item_posts, to *every* signed-in
 -- caller. This file adds the one object that decides ordinary-viewer post
 -- visibility (a security_invoker view), the one table that records a block
 -- (public.user_blocks), the block predicate in its two-party INTERNAL form
--- (findback_is_blocked_pair, not client-callable) and its self-subject client
--- surface (findback_is_blocked_with_me), the additive column the predicate
+-- (norfold_is_blocked_pair, not client-callable) and its self-subject client
+-- surface (norfold_is_blocked_with_me), the additive column the predicate
 -- reads (public.item_posts.moderation_visibility), the owner-scoped block
 -- reader, and
 -- the re-creations of the five readers that must read the view / surface the
@@ -58,10 +58,10 @@
 --
 -- ADDITIVE ONLY. No column drop, no row rewrite, no DELETE, no UPDATE, no
 -- unguarded ADD CONSTRAINT. The complete guarded-drop inventory is:
---   * drop view if exists public.findback_visible_posts          (section 4, this file's own object)
+--   * drop view if exists public.norfold_visible_posts          (section 4, this file's own object)
 --   * drop constraint if exists item_posts_moderation_visibility_check (section 3, re-added immediately)
---   * drop function if exists public.findback_list_comments_client(text)      (section 8, re-created immediately; one OUT column added for O5)
---   * drop function if exists public.findback_list_notifications_client(boolean) (section 10, re-created immediately; one OUT column added for O5)
+--   * drop function if exists public.norfold_list_comments_client(text)      (section 8, re-created immediately; one OUT column added for O5)
+--   * drop function if exists public.norfold_list_notifications_client(boolean) (section 10, re-created immediately; one OUT column added for O5)
 -- Each re-created function is dropped ONLY because PostgreSQL cannot change a
 -- function's OUT columns with `create or replace`; all four are re-created in
 -- the same transaction, and every one is guarded with `if exists`.
@@ -75,7 +75,7 @@
 -- recipient). The trigger therefore reads the same MODERATION atom for the
 -- recipient, and — because O5 keeps D21's interaction refusal — it ALSO reads
 -- the block question between recipient and actor in its two-party INTERNAL form
--- (findback_is_blocked_pair), which the view deliberately no longer carries.
+-- (norfold_is_blocked_pair), which the view deliberately no longer carries.
 -- The parity block in supabase/tests/migration_parity.test.mjs does not take
 -- that on trust: it proves the trigger's moderation atom normalised EQUAL to
 -- the view's WHERE moderation atom with the viewer substituted, and pins the
@@ -113,7 +113,7 @@
 -- function, so any signed-in caller could ask the truth value of a pair they
 -- are not part of — an undisclosed block-graph oracle. It is now split: the
 -- pair oracle is INTERNAL (granted to nobody) and the only client surface is
--- the self-subject findback_is_blocked_with_me(p_other). This gives up D12's
+-- the self-subject norfold_is_blocked_with_me(p_other). This gives up D12's
 -- originally-named two-argument client surface; the contract amendment that
 -- documents the substitution is owed and recorded in the layer-1 evidence
 -- record.
@@ -150,17 +150,17 @@ alter table public.user_blocks enable row level security;
 revoke all on public.user_blocks from public, anon, authenticated;
 
 comment on table public.user_blocks is
-  'FindBack block rows (directional act, symmetric effect). No client reads this table: findback_is_blocked_with_me() answers the predicate for the caller and findback_my_blocks() exposes the caller''s own outgoing rows. No grant, no policy, by design (D18).';
+  'Norfold block rows (directional act, symmetric effect). No client reads this table: norfold_is_blocked_with_me() answers the predicate for the caller and norfold_my_blocks() exposes the caller''s own outgoing rows. No grant, no policy, by design (D18).';
 
 -- ===========================================================================
--- 2. public.findback_is_blocked_pair(text, text) -> boolean (D12, INTERNAL)
---    public.findback_is_blocked_with_me(text)    -> boolean (D18, the surface)
+-- 2. public.norfold_is_blocked_pair(text, text) -> boolean (D12, INTERNAL)
+--    public.norfold_is_blocked_with_me(text)    -> boolean (D18, the surface)
 -- ===========================================================================
 -- TWO functions, deliberately. The predicate itself is symmetric and takes both
 -- parties, because the D21 trigger answers it for a THIRD PARTY: a notification
 -- recipient is not the caller, and a security_invoker view cannot speak for
 -- them. But handing that two-argument form to `authenticated` is an inverse
--- reader: (me, X) = true while X is not in findback_my_blocks() tells the
+-- reader: (me, X) = true while X is not in norfold_my_blocks() tells the
 -- blocked party that X blocked them, and — because BOTH arguments are
 -- caller-supplied text — any pair of OTHER users (author ids are public) is
 -- answerable the same way. That is the block-graph oracle D18 exists to forbid
@@ -173,7 +173,7 @@ comment on table public.user_blocks is
 -- either way: a row-returning helper would let a caller enumerate who blocked
 -- whom (fixture M5 pins prorettype).
 --
--- The CLIENT-CALLABLE surface is findback_is_blocked_with_me(p_other): the first
+-- The CLIENT-CALLABLE surface is norfold_is_blocked_with_me(p_other): the first
 -- party is auth.uid(), NEVER a parameter, so a caller can only ask "am I blocked
 -- with X?" — the question its own feeds already answer. This is the
 -- least-privilege form: it gives up the ability to ask about a pair the caller
@@ -189,7 +189,7 @@ comment on table public.user_blocks is
 -- A NULL argument is never a match, so a row with no actor (a STATUS
 -- notification) is never suppressed, and a caller with no auth.uid() is never
 -- told it is blocked with anyone.
-create or replace function public.findback_is_blocked_pair(p_a text, p_b text)
+create or replace function public.norfold_is_blocked_pair(p_a text, p_b text)
 returns boolean
 language sql
 stable
@@ -202,10 +202,10 @@ $$;
 -- Nobody may call it directly: not public, not anon, not authenticated. The only
 -- reachable paths are the two definer functions in this section and the D21
 -- trigger, all of which run with the owner's privileges.
-revoke all on function public.findback_is_blocked_pair(text, text) from public, anon, authenticated;
+revoke all on function public.norfold_is_blocked_pair(text, text) from public, anon, authenticated;
 
-comment on function public.findback_is_blocked_pair(text, text) is
-  'FindBack block predicate, INTERNAL (not client-callable): true when a block row exists in either direction between the two users. Callable only from the definer functions of this chain; findback_is_blocked_with_me() is the client surface (D18).';
+comment on function public.norfold_is_blocked_pair(text, text) is
+  'Norfold block predicate, INTERNAL (not client-callable): true when a block row exists in either direction between the two users. Callable only from the definer functions of this chain; norfold_is_blocked_with_me() is the client surface (D18).';
 
 -- The self-subject surface. auth.uid() supplies the first party, so the only
 -- thing a caller controls is the second argument, and the answer is never about
@@ -213,21 +213,21 @@ comment on function public.findback_is_blocked_pair(text, text) is
 -- (a NULL argument is never a match), which is the same no-identity posture the
 -- view takes; there is no silent "you are blocked" for a caller with no subject,
 -- and anon holds no EXECUTE anyway.
-create or replace function public.findback_is_blocked_with_me(p_other text)
+create or replace function public.norfold_is_blocked_with_me(p_other text)
 returns boolean
 language sql
 stable
 security definer
 set search_path = public, pg_temp
 as $$
-  select public.findback_is_blocked_pair(auth.uid()::text, p_other);
+  select public.norfold_is_blocked_pair(auth.uid()::text, p_other);
 $$;
 
-revoke all on function public.findback_is_blocked_with_me(text) from public, anon;
-grant execute on function public.findback_is_blocked_with_me(text) to authenticated;
+revoke all on function public.norfold_is_blocked_with_me(text) from public, anon;
+grant execute on function public.norfold_is_blocked_with_me(text) to authenticated;
 
-comment on function public.findback_is_blocked_with_me(text) is
-  'FindBack block predicate, client surface (authenticated): true when auth.uid() and p_other are blocked in either direction. Self-subject only, so it can never answer for a pair the caller is not part of (D18). Not granted to anon. Returns a boolean, never rows.';
+comment on function public.norfold_is_blocked_with_me(text) is
+  'Norfold block predicate, client surface (authenticated): true when auth.uid() and p_other are blocked in either direction. Self-subject only, so it can never answer for a pair the caller is not part of (D18). Not granted to anon. Returns a boolean, never rows.';
 
 -- ===========================================================================
 -- 3. public.item_posts.moderation_visibility (additive, no writer) (D8)
@@ -252,7 +252,7 @@ alter table public.item_posts
 -- against the CALLER. The body names moderation_visibility (in the predicate)
 -- and expands p.*, and PostgreSQL refuses a security_invoker view whose body
 -- names a column the caller cannot read: without the line below every
--- authenticated read of findback_visible_posts — and therefore both feed
+-- authenticated read of norfold_visible_posts — and therefore both feed
 -- readers, which read the view — fails with 42501 `permission denied for
 -- view`, i.e. B1 would ship a dead feed. The grant is column-scoped, the
 -- precedent (20261015174749_client_read_grants_invoker_paths.sql) is a
@@ -270,7 +270,7 @@ alter table public.item_posts
 grant select (moderation_visibility) on public.item_posts to authenticated;
 
 -- ===========================================================================
--- 4. public.findback_visible_posts — the single predicate (D9)
+-- 4. public.norfold_visible_posts — the single predicate (D9)
 -- ===========================================================================
 -- THIS IS THE ONLY OBJECT THAT DECIDES ORDINARY-VIEWER POST VISIBILITY. Every
 -- consumer path that used to read item_posts for a report the viewer did not
@@ -290,7 +290,7 @@ grant select (moderation_visibility) on public.item_posts to authenticated;
 -- O5 SURFACED, NOT FILTERED (§13.5 / §13.8 item 3). There is NO block term in
 -- the WHERE. A block relationship between the caller and an author is surfaced
 -- as the projected boolean `blocked_author`, computed with the caller-scoped,
--- direction-free findback_is_blocked_with_me(), so every PUBLISHED report stays
+-- direction-free norfold_is_blocked_with_me(), so every PUBLISHED report stays
 -- visible to every viewer and the client can blur the row and offer
 -- tap-to-reveal. Deleting the row is what this revision removed: with a WHERE
 -- filter the client could not render the content at all, which is the opposite
@@ -300,30 +300,30 @@ grant select (moderation_visibility) on public.item_posts to authenticated;
 -- `blocked_author` is true only for rows the caller is a party to, so a third
 -- party's read is bit-for-bit what it was before this file (measured in
 -- the layer-1 evidence record).
-drop view if exists public.findback_visible_posts;
+drop view if exists public.norfold_visible_posts;
 
-create view public.findback_visible_posts with (security_invoker = true) as
+create view public.norfold_visible_posts with (security_invoker = true) as
 select p.*,
-       public.findback_is_blocked_with_me(p.user_id) as blocked_author
+       public.norfold_is_blocked_with_me(p.user_id) as blocked_author
 from public.item_posts p
 where p.user_id = (select auth.uid())::text
    or p.moderation_visibility = 'PUBLISHED';
 
-revoke all on public.findback_visible_posts from public, anon, authenticated;
-grant select on public.findback_visible_posts to authenticated;
+revoke all on public.norfold_visible_posts from public, anon, authenticated;
+grant select on public.norfold_visible_posts to authenticated;
 
-comment on view public.findback_visible_posts is
-  'FindBack ordinary-viewer post visibility (D9 + O5): the viewer''s own rows in any state, plus every PUBLISHED row of every author. Blocking does not remove a row: the projected boolean blocked_author marks a row whose author is blocked with the caller (caller-scoped, direction-free). Contract §13.9 requires a feed reader that projects this bit to carry it through; the feed RPCs do not project it yet. Moderation still collapses: a non-PUBLISHED report is absent to everyone but its author. security_invoker, so it adds no privilege beyond public.item_posts RLS.';
+comment on view public.norfold_visible_posts is
+  'Norfold ordinary-viewer post visibility (D9 + O5): the viewer''s own rows in any state, plus every PUBLISHED row of every author. Blocking does not remove a row: the projected boolean blocked_author marks a row whose author is blocked with the caller (caller-scoped, direction-free). Contract §13.9 requires a feed reader that projects this bit to carry it through; the feed RPCs do not project it yet. Moderation still collapses: a non-PUBLISHED report is absent to everyone but its author. security_invoker, so it adds no privilege beyond public.item_posts RLS.';
 
 -- ===========================================================================
--- 5. public.findback_my_blocks() — the caller's own outgoing rows (D18)
+-- 5. public.norfold_my_blocks() — the caller's own outgoing rows (D18)
 -- ===========================================================================
 -- Exactly two columns and no inverse reader: the direction and the actor are
 -- unknowable from the client (a blocked user's experience under O5 is "blurred
 -- content, flagged", never "blocked, by them"). Definer because user_blocks is
 -- granted to nobody; the
 -- auth.uid() guard is the whole authorization model.
-create or replace function public.findback_my_blocks()
+create or replace function public.norfold_my_blocks()
 returns table (
   blocked_user_id text,
   created_at text
@@ -347,19 +347,19 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_my_blocks() from public, anon;
-grant execute on function public.findback_my_blocks() to authenticated;
+revoke all on function public.norfold_my_blocks() from public, anon;
+grant execute on function public.norfold_my_blocks() to authenticated;
 
-comment on function public.findback_my_blocks() is
-  'FindBack blocked-users list (authenticated): the caller''s OWN outgoing block rows only (blocked_user_id, created_at). No inverse reader exists (D18).';
+comment on function public.norfold_my_blocks() is
+  'Norfold blocked-users list (authenticated): the caller''s OWN outgoing block rows only (blocked_user_id, created_at). No inverse reader exists (D18).';
 
 
 -- ===========================================================================
--- 6. public.findback_query_posts_client — reads the view (D9)
+-- 6. public.norfold_query_posts_client — reads the view (D9)
 -- ===========================================================================
 -- Re-created from 20261015154642_attachment_dimensions.sql:316-498 with exactly
 -- ONE delta: the report source, `from item_posts p` -> `from public.
--- findback_visible_posts p`. Signature, return shape, filters, aggregates,
+-- norfold_visible_posts p`. Signature, return shape, filters, aggregates,
 -- keyset cursor, page clamp and comment are byte-identical to the applied text
 -- (assemble.mjs asserts the round-trip; the parity block re-derives it).
 -- Because the view exposes p.* plus the O5 flag column, the reader carries NO
@@ -368,7 +368,7 @@ comment on function public.findback_my_blocks() is
 -- caller that wants it (the feed readers below do not project it, so their
 -- return shape is byte-identical to the applied text).
 
-create or replace function public.findback_query_posts_client(
+create or replace function public.norfold_query_posts_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -464,7 +464,7 @@ as $$
       (select r.type from reactions r
         where r.post_id = p.id and r.user_id = auth.uid()::text
         limit 1) as my_reaction
-    from public.findback_visible_posts p
+    from public.norfold_visible_posts p
     join users u on u.id = p.user_id
     where
       (p_post_id is null or p.id = p_post_id)
@@ -536,28 +536,28 @@ as $$
 $$;
 
 
-revoke all on function public.findback_query_posts_client(
+revoke all on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) from public;
 
-revoke all on function public.findback_query_posts_client(
+revoke all on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) from anon;
 
-grant execute on function public.findback_query_posts_client(
+grant execute on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) to authenticated;
 
-comment on function public.findback_query_posts_client(
+comment on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
-) is 'FindBack client feed/listing (authenticated): post + public author + aggregates + display_order-ranked attachments with keyset pagination, exact post lookup and total_count window. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Never returns author email/phone. Page size clamped to 20.';
+) is 'Norfold client feed/listing (authenticated): post + public author + aggregates + display_order-ranked attachments with keyset pagination, exact post lookup and total_count window. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Never returns author email/phone. Page size clamped to 20.';
 
 -- ===========================================================================
--- 7. public.findback_query_posts_nearby_client — reads the view (D9)
+-- 7. public.norfold_query_posts_nearby_client — reads the view (D9)
 -- ===========================================================================
 -- Same single delta as section 6, from the same applied file (:501-705).
 
-create or replace function public.findback_query_posts_nearby_client(
+create or replace function public.norfold_query_posts_nearby_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -655,7 +655,7 @@ as $$
       (select r.type from reactions r
         where r.post_id = p.id and r.user_id = auth.uid()::text
         limit 1) as my_reaction
-    from public.findback_visible_posts p
+    from public.norfold_visible_posts p
     join users u on u.id = p.user_id
     where
       (p_user_id is null or p.user_id = p_user_id)
@@ -742,28 +742,28 @@ as $$
 $$;
 
 
-revoke all on function public.findback_query_posts_nearby_client(
+revoke all on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 ) from public;
 
-revoke all on function public.findback_query_posts_nearby_client(
+revoke all on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 ) from anon;
 
-grant execute on function public.findback_query_posts_nearby_client(
+grant execute on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 ) to authenticated;
 
-comment on function public.findback_query_posts_nearby_client(
+comment on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
-) is 'FindBack nearby feed (authenticated): client feed filters plus Haversine radius scope (p_near_lat, p_near_lng, p_radius_m). Only map-pin rows qualify; total_count is the full proximity-filtered total before the keyset cursor. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Attachments are display_order-ranked. Never returns author email/phone or distance. Page size clamped to 20.';
+) is 'Norfold nearby feed (authenticated): client feed filters plus Haversine radius scope (p_near_lat, p_near_lng, p_radius_m). Only map-pin rows qualify; total_count is the full proximity-filtered total before the keyset cursor. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Attachments are display_order-ranked. Never returns author email/phone or distance. Page size clamped to 20.';
 
 -- ===========================================================================
--- 8. public.findback_list_comments_client — O5 block flag (D19 superseded)
+-- 8. public.norfold_list_comments_client — O5 block flag (D19 superseded)
 -- ===========================================================================
 -- Re-created from the frozen M2 revision 2 text
 -- (20261017052000_comment_report_reference.sql, the file B1 depends
@@ -786,9 +786,9 @@ comment on function public.findback_query_posts_nearby_client(
 -- the row is unaffected. The function is dropped first because PostgreSQL
 -- cannot add an OUT column with `create or replace`; the drop is guarded and
 -- the re-create is in the same transaction.
-drop function if exists public.findback_list_comments_client(text);
+drop function if exists public.norfold_list_comments_client(text);
 
-create or replace function public.findback_list_comments_client(p_post_id text)
+create or replace function public.norfold_list_comments_client(p_post_id text)
 returns table (
   id text,
   post_id text,
@@ -857,7 +857,7 @@ as $$
     ), '[]'::jsonb) as attachments,
     -- O5: the caller-scoped, direction-free block bit. Never a row filter, and
     -- never about a pair the caller is not part of.
-    public.findback_is_blocked_with_me(c.user_id) as blocked_author
+    public.norfold_is_blocked_with_me(c.user_id) as blocked_author
   from public.comments c
   join public.users u on u.id = c.user_id
   where c.post_id = p_post_id
@@ -865,18 +865,18 @@ as $$
   limit 500;
 $$;
 
-revoke all on function public.findback_list_comments_client(text) from public, anon;
-grant execute on function public.findback_list_comments_client(text) to authenticated;
+revoke all on function public.norfold_list_comments_client(text) from public, anon;
+grant execute on function public.norfold_list_comments_client(text) to authenticated;
 
-comment on function public.findback_list_comments_client(text)
-  is 'FindBack comment list (authenticated): public comment tree + author projection + per-comment per-kind reaction_counts and caller my_reaction + display_order-ranked attachments (public-safe fields only; never user_id or storage_path; report_post_id is the content-free pointer of a report reference and is NULL for every other kind). Never returns reaction user ids. blocked_author is the O5 signal: true when the caller is blocked with the author (caller-scoped, direction-free); the row is returned either way, never dropped.';
+comment on function public.norfold_list_comments_client(text)
+  is 'Norfold comment list (authenticated): public comment tree + author projection + per-comment per-kind reaction_counts and caller my_reaction + display_order-ranked attachments (public-safe fields only; never user_id or storage_path; report_post_id is the content-free pointer of a report reference and is NULL for every other kind). Never returns reaction user ids. blocked_author is the O5 signal: true when the caller is blocked with the author (caller-scoped, direction-free); the row is returned either way, never dropped.';
 
 -- ===========================================================================
--- 9. public.findback_notify_comment — D21 suppression guards
+-- 9. public.norfold_notify_comment — D21 suppression guards
 -- ===========================================================================
 -- Re-created from 20260203 (20261002030000_nested_comments.sql:150-223) with
 -- the SAME structure, the same three notification targets and the same copy;
--- only the two D21 guards are added before each findback_insert_notification.
+-- only the two D21 guards are added before each norfold_insert_notification.
 -- Suppressing in the trigger and not only in the reader is deliberate (D21):
 -- the push path is not a reader, and a row a recipient may no longer see must
 -- never be delivered.
@@ -886,7 +886,7 @@ comment on function public.findback_list_comments_client(text)
 -- in the header for why the atoms are repeated here, and the parity block for
 -- the equality proof.
 
-create or replace function public.findback_notify_comment()
+create or replace function public.norfold_notify_comment()
 returns trigger
 language plpgsql
 security definer
@@ -916,8 +916,8 @@ begin
   where p.id = new.post_id;
 
   if v_owner is not null and v_owner <> new.user_id
-     and not public.findback_is_blocked_pair(v_owner, new.user_id) then
-    perform public.findback_insert_notification(
+     and not public.norfold_is_blocked_pair(v_owner, new.user_id) then
+    perform public.norfold_insert_notification(
       v_owner, new.user_id, 'COMMENT', new.post_id, new.id, new.body
     );
   end if;
@@ -929,11 +929,11 @@ begin
     if v_parent_author is not null
        and v_parent_author <> new.user_id
        and v_parent_author is distinct from v_owner
-       and not public.findback_is_blocked_pair(v_parent_author, new.user_id)
+       and not public.norfold_is_blocked_pair(v_parent_author, new.user_id)
        and ( v_owner = v_parent_author
              or ( v_post_visible
-                  and not public.findback_is_blocked_pair(v_parent_author, v_owner) ) ) then
-      perform public.findback_insert_notification(
+                  and not public.norfold_is_blocked_pair(v_parent_author, v_owner) ) ) then
+      perform public.norfold_insert_notification(
         v_parent_author, new.user_id, 'COMMENT', new.post_id, new.id, new.body
       );
     end if;
@@ -958,12 +958,12 @@ begin
        or v_mentioned_id is not distinct from v_parent_author then
       continue;
     end if;
-    if public.findback_is_blocked_pair(v_mentioned_id, new.user_id) then
+    if public.norfold_is_blocked_pair(v_mentioned_id, new.user_id) then
       continue;
     end if;
     if not ( v_owner = v_mentioned_id
              or ( v_post_visible
-                  and not public.findback_is_blocked_pair(v_mentioned_id, v_owner) ) ) then
+                  and not public.norfold_is_blocked_pair(v_mentioned_id, v_owner) ) ) then
       continue;
     end if;
     if exists (
@@ -974,7 +974,7 @@ begin
     ) then
       continue;
     end if;
-    perform public.findback_insert_notification(
+    perform public.norfold_insert_notification(
       v_mentioned_id, new.user_id, 'MENTION', new.post_id, new.id, new.body
     );
   end loop;
@@ -983,10 +983,10 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_notify_comment() from public, anon, authenticated;
+revoke all on function public.norfold_notify_comment() from public, anon, authenticated;
 
 -- ===========================================================================
--- 10. public.findback_list_notifications_client — D21 reader filter + O5 flag
+-- 10. public.norfold_list_notifications_client — D21 reader filter + O5 flag
 -- ===========================================================================
 -- Re-created from 20261011000000_reaction_notification_feed.sql:180-231 with
 -- its signature and p_deleted contract unchanged; ONE OUT column is appended.
@@ -1000,12 +1000,12 @@ revoke all on function public.findback_notify_comment() from public, anon, authe
 -- (blurred), so hiding it would be the "empty result" collapse O5 retires for
 -- the block direction. The caller-scoped, direction-free bit is surfaced as
 -- `blocked_actor` instead. What PREVENTS the interaction is unchanged and
--- unaffected by this line: the D21 guards in findback_notify_comment() mean a
+-- unaffected by this line: the D21 guards in norfold_notify_comment() mean a
 -- notification is never DELIVERED across a block in the first place.
 
-drop function if exists public.findback_list_notifications_client(boolean);
+drop function if exists public.norfold_list_notifications_client(boolean);
 
-create or replace function public.findback_list_notifications_client(
+create or replace function public.norfold_list_notifications_client(
   p_deleted boolean default false
 )
 returns table (
@@ -1038,7 +1038,7 @@ begin
       n.actor_id, u.username as actor_username,
       n.post_id, p.title as post_title,
       n.comment_id, n.reaction_kind,
-      public.findback_is_blocked_with_me(n.actor_id) as blocked_actor
+      public.norfold_is_blocked_with_me(n.actor_id) as blocked_actor
     from public.notifications n
     left join public.users u on u.id = n.actor_id
     left join public.item_posts p on p.id = n.post_id
@@ -1054,7 +1054,7 @@ begin
       and (
         n.post_id is null
         or exists (
-          select 1 from public.findback_visible_posts v where v.id = n.post_id
+          select 1 from public.norfold_visible_posts v where v.id = n.post_id
         )
       )
       and (
@@ -1068,11 +1068,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_list_notifications_client(boolean) from public, anon;
-grant execute on function public.findback_list_notifications_client(boolean) to authenticated;
+revoke all on function public.norfold_list_notifications_client(boolean) from public, anon;
+grant execute on function public.norfold_list_notifications_client(boolean) to authenticated;
 
-comment on function public.findback_list_notifications_client(boolean)
-  is 'FindBack notification inbox (authenticated): caller-owned rows newest first; p_deleted selects the soft-deleted view. REACTION rows carry the canonical kind in reaction_kind (null on legacy rows). Max 100. blocked_actor is the O5 signal: true when the caller is blocked with the row''s actor (caller-scoped, direction-free); the row is returned either way. Moderation still collapses: a row whose target post is no longer in the caller''s view is not rendered.';
+comment on function public.norfold_list_notifications_client(boolean)
+  is 'Norfold notification inbox (authenticated): caller-owned rows newest first; p_deleted selects the soft-deleted view. REACTION rows carry the canonical kind in reaction_kind (null on legacy rows). Max 100. blocked_actor is the O5 signal: true when the caller is blocked with the row''s actor (caller-scoped, direction-free); the row is returned either way. Moderation still collapses: a row whose target post is no longer in the caller''s view is not rendered.';
 
 -- ===========================================================================
 -- Execution status (see the layer-1 evidence record for the measurements)
@@ -1085,7 +1085,7 @@ comment on function public.findback_list_notifications_client(boolean)
 -- full 60-file chain (61/61 applied, 0 failed): the D10 audience matrix row by
 -- row; O5 — a blocked author's PUBLISHED report is RETURNED (not filtered) and
 -- flagged; a third party's read is unchanged and unflagged; the moderation
--- collapse (HIDDEN indistinguishable from absent); B''s findback_my_blocks() is
+-- collapse (HIDDEN indistinguishable from absent); B''s norfold_my_blocks() is
 -- empty and a direct SELECT on user_blocks raises 42501; an owner UPDATE of
 -- moderation_visibility on their own row FAILS; a reply notification across a
 -- block is not inserted. Every section-1 probe has a negative control that

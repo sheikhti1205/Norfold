@@ -2,7 +2,7 @@
 -- The pinned reader needs privileged aggregates after raw social reads closed.
 -- The security_invoker view has no WHERE; explicitly govern BOTH arms here.
 begin;
-create or replace function public.findback_match_candidates_client(
+create or replace function public.norfold_match_candidates_client(
   p_target_id text,
   p_limit integer default 20
 )
@@ -20,8 +20,8 @@ set search_path = public, pg_temp
 as $$
   with target as (
     select t.id, t.type
-    from public.findback_visible_posts t
-    where t.id = p_target_id and public.findback_can_read_post(t.id)
+    from public.norfold_visible_posts t
+    where t.id = p_target_id and public.norfold_can_read_post(t.id)
   ), filtered as (
     select c.*, u.username as author_username,
       u.email_verified as author_email_verified, u.phone_verified as author_phone_verified,
@@ -45,11 +45,11 @@ as $$
       (select count(r.id) from public.reactions r where r.post_id=c.id) as reaction_total,
       (select r.type from public.reactions r where r.post_id=c.id
         and r.user_id=auth.uid()::text limit 1) as my_reaction
-    from public.findback_visible_posts c
+    from public.norfold_visible_posts c
     join public.users u on u.id=c.user_id cross join target t
     where c.type<>t.type and c.status='OPEN' and c.id<>t.id
       and c.user_id<>(select auth.uid())::text and not c.blocked_author
-      and public.findback_can_read_post(c.id)
+      and public.norfold_can_read_post(c.id)
   )
   select id,user_id,type,title,description,category,status,event_date,latitude,longitude,
     location_label,youtube_url,created_at,updated_at,author_username,author_email_verified,
@@ -59,9 +59,9 @@ as $$
   from filtered order by created_at desc,id desc
   limit least(greatest(coalesce(p_limit,20),1),20);
 $$;
-revoke all on function public.findback_match_candidates_client(text,integer) from public,anon;
-grant execute on function public.findback_match_candidates_client(text,integer) to authenticated;
-comment on function public.findback_match_candidates_client(text,integer) is
+revoke all on function public.norfold_match_candidates_client(text,integer) from public,anon;
+grant execute on function public.norfold_match_candidates_client(text,integer) to authenticated;
+comment on function public.norfold_match_candidates_client(text,integer) is
   'Legacy compatibility reader; governed definer aggregates, explicit target/candidate visibility. Shipping matching uses v2. Legacy ratings are not recovery reputation.';
 
 -- No shipping client reads attachments directly (all use governed projections).

@@ -1,4 +1,4 @@
--- FindBack — dedicated comment media bucket (FBX-013).
+-- Norfold — dedicated comment media bucket (FBX-013).
 --
 -- WHY: comment attachments are capped client-side at 25 MB
 -- (COMMENT_ATTACH_MAX_BYTES) and accept the full on-device photo MIME set
@@ -24,8 +24,8 @@
 -- apart again.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
-  'findback-comment-media',
-  'findback-comment-media',
+  'norfold-comment-media',
+  'norfold-comment-media',
   true,
   25000000, -- == COMMENT_ATTACH_MAX_BYTES (client pre-upload cap)
   array[
@@ -48,26 +48,26 @@ on conflict (id) do update set
 -- objects are write-once, and the report bucket's narrower surface is left
 -- exactly as it was.
 -- ---------------------------------------------------------------------------
-drop policy if exists findback_comment_media_select_own on storage.objects;
-create policy findback_comment_media_select_own
+drop policy if exists norfold_comment_media_select_own on storage.objects;
+create policy norfold_comment_media_select_own
   on storage.objects for select to authenticated
   using (
-    bucket_id = 'findback-comment-media'
+    bucket_id = 'norfold-comment-media'
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
-drop policy if exists findback_comment_media_insert_own on storage.objects;
-create policy findback_comment_media_insert_own
+drop policy if exists norfold_comment_media_insert_own on storage.objects;
+create policy norfold_comment_media_insert_own
   on storage.objects for insert to authenticated
   with check (
-    bucket_id = 'findback-comment-media'
+    bucket_id = 'norfold-comment-media'
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
-drop policy if exists findback_comment_media_delete_own on storage.objects;
-create policy findback_comment_media_delete_own
+drop policy if exists norfold_comment_media_delete_own on storage.objects;
+create policy norfold_comment_media_delete_own
   on storage.objects for delete to authenticated
   using (
-    bucket_id = 'findback-comment-media'
+    bucket_id = 'norfold-comment-media'
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );

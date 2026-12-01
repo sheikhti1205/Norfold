@@ -66,7 +66,7 @@ create policy chat_messages_participant_select on public.chat_messages
   );
 
 -- 4. create_conversation RPC (REQUEST state)
-create or replace function public.findback_create_conversation(p_other_user text)
+create or replace function public.norfold_create_conversation(p_other_user text)
 returns text
 language plpgsql
 volatile
@@ -104,11 +104,11 @@ begin
   return v_conv_id;
 end;
 $$;
-revoke all on function public.findback_create_conversation(text) from public, anon;
-grant execute on function public.findback_create_conversation(text) to authenticated;
+revoke all on function public.norfold_create_conversation(text) from public, anon;
+grant execute on function public.norfold_create_conversation(text) to authenticated;
 
 -- 5. accept_conversation RPC (REQUEST -> CONNECTED)
-create or replace function public.findback_accept_conversation(p_conv_id text)
+create or replace function public.norfold_accept_conversation(p_conv_id text)
 returns void
 language plpgsql
 volatile
@@ -134,11 +134,11 @@ begin
     where id = p_conv_id;
 end;
 $$;
-revoke all on function public.findback_accept_conversation(text) from public, anon;
-grant execute on function public.findback_accept_conversation(text) to authenticated;
+revoke all on function public.norfold_accept_conversation(text) from public, anon;
+grant execute on function public.norfold_accept_conversation(text) to authenticated;
 
 -- 6. end_conversation RPC (CONNECTED -> REQUEST, history retained)
-create or replace function public.findback_end_conversation(p_conv_id text)
+create or replace function public.norfold_end_conversation(p_conv_id text)
 returns void
 language plpgsql
 volatile
@@ -167,11 +167,11 @@ begin
     where id = p_conv_id;
 end;
 $$;
-revoke all on function public.findback_end_conversation(text) from public, anon;
-grant execute on function public.findback_end_conversation(text) to authenticated;
+revoke all on function public.norfold_end_conversation(text) from public, anon;
+grant execute on function public.norfold_end_conversation(text) to authenticated;
 
 -- 7. block_conversation RPC
-create or replace function public.findback_block_conversation(p_conv_id text)
+create or replace function public.norfold_block_conversation(p_conv_id text)
 returns void
 language plpgsql
 volatile
@@ -198,7 +198,7 @@ begin
     where id = p_conv_id;
 end;
 $$;
-revoke all on function public.findback_block_conversation(text) from public, anon;
-grant execute on function public.findback_block_conversation(text) to authenticated;
+revoke all on function public.norfold_block_conversation(text) from public, anon;
+grant execute on function public.norfold_block_conversation(text) to authenticated;
 
 commit;

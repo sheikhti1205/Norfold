@@ -29,7 +29,7 @@ begin;
 -- account that has been reached before is not a stranger: it is proven by a
 -- message in this conversation that was written while the pair was CONNECTED
 -- (that epoch is cleared on every boundary, so the row is the lasting proof).
-create or replace function public.findback_contact_permits_internal(
+create or replace function public.norfold_contact_permits_internal(
   p_recipient text, p_conversation text)
 returns boolean language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare r public.account_contact_rules%rowtype;
@@ -42,14 +42,14 @@ begin
     where m.conversation_id = p_conversation and m.receipt_connection_epoch is not null);
 end $$;
 
-revoke all on function public.findback_contact_permits_internal(text,text) from public, anon, authenticated;
-comment on function public.findback_contact_permits_internal(text,text) is
+revoke all on function public.norfold_contact_permits_internal(text,text) from public, anon, authenticated;
+comment on function public.norfold_contact_permits_internal(text,text) is
   'Admission predicate: may p_recipient be approached by a stranger in this conversation? Read by the message send path.';
 
 -- The send owner, unchanged except for the contact-rule gate below. Everything
 -- before it (payload identity, replay, epoch binding, type/state rules) and
 -- everything after it (insert, echo enqueue) is identical to 20261109020000.
-create or replace function public.findback_chat_send_internal(
+create or replace function public.norfold_chat_send_internal(
   p_conversation_id text, p_body text, p_client_message_id text, p_message_type text,
   p_expected_epoch text, p_context jsonb default '{}'::jsonb
 ) returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
@@ -111,7 +111,7 @@ begin
  -- Length-prefixed body + exact coordinate bytes: injective over the payload, so
  -- digest equality IS payload equality. No delimiter inside a body can be read
  -- as structure and no two distinct fixes round to the same identity.
- v_identity:=public.findback_chat_payload_identity(p_body,p_message_type,v_report,v_lat,v_lng,v_accuracy);
+ v_identity:=public.norfold_chat_payload_identity(p_body,p_message_type,v_report,v_lat,v_lng,v_accuracy);
  select * into m from public.chat_messages where id=p_client_message_id;
  if found then
   -- Replay is state-independent and content-independent: a lost response must
@@ -128,12 +128,12 @@ begin
  end if;
  -- New work must attach a report the author can still read. Live visibility,
  -- not a copied snapshot: every later reader resolves availability again.
- if v_report is not null and not public.findback_can_read_post(v_report) then
+ if v_report is not null and not public.norfold_can_read_post(v_report) then
   raise exception 'Report unavailable' using errcode='42501'; end if;
  -- New work must bind to the boundary the client actually observed. A retry of
  -- an already-accepted message returned above and stays idempotent.
  if p_expected_epoch is null
-  or p_expected_epoch is distinct from public.findback_chat_relationship_epoch(c) then
+  or p_expected_epoch is distinct from public.norfold_chat_relationship_epoch(c) then
   raise exception 'Conversation unavailable' using errcode='42501'; end if;
  if c.state not in ('REQUEST','CONNECTED') then raise exception 'Conversation unavailable' using errcode='42501'; end if;
  -- MEDIA and LOCATION are connection-only capabilities; neither is request-stage.
@@ -142,12 +142,12 @@ begin
  if c.state='REQUEST' and c.initiated_by is not null and c.initiated_by<>v_uid then
   raise exception 'Conversation unavailable' using errcode='42501'; end if;
  v_peer:=case when c.user_a=v_uid then c.user_b else c.user_a end;
- v_blocked:=public.findback_is_blocked_pair(c.user_a,c.user_b);
+ v_blocked:=public.norfold_is_blocked_pair(c.user_a,c.user_b);
  -- R3: a first approach is admitted only when the recipient's contact rules
  -- allow a stranger. Refusal joins the block path instead of raising, so the
  -- outcome is indistinguishable from a blocked pair and cannot be probed.
  if c.state='REQUEST' and not v_blocked then
-  v_blocked:=not public.findback_contact_permits_internal(v_peer,c.id);
+  v_blocked:=not public.norfold_contact_permits_internal(v_peer,c.id);
  end if;
  v_first:=false;
  if c.state='REQUEST' then
@@ -159,18 +159,18 @@ begin
    update public.chat_conversations set request_epoch=v_epoch where id=c.id;
   end if;
   v_first:=not v_blocked and not c.request_nudged;
-  perform public.findback_chat_publish_member(c.id,v_uid,'REQUEST','OUTGOING',v_epoch);
+  perform public.norfold_chat_publish_member(c.id,v_uid,'REQUEST','OUTGOING',v_epoch);
   if not v_blocked then
    if exists(select 1 from public.chat_preferences where user_id=v_peer and open_messages) then
     -- Opt-in authorizes this actual contact only; it never bulk-accepts pairs.
     update public.chat_conversations set state='CONNECTED',initiated_by=v_uid,request_epoch=v_epoch,
      request_nudged=true,updated_at=clock_timestamp() where id=c.id;
-    perform public.findback_chat_publish_member(c.id,v_uid,'CONNECTED','NONE',null);
-    perform public.findback_chat_publish_member(c.id,v_peer,'CONNECTED','NONE',null);
+    perform public.norfold_chat_publish_member(c.id,v_uid,'CONNECTED','NONE',null);
+    perform public.norfold_chat_publish_member(c.id,v_peer,'CONNECTED','NONE',null);
    else
     update public.chat_conversations set initiated_by=v_uid,request_epoch=v_epoch,request_nudged=true
      where id=c.id;
-    perform public.findback_chat_publish_member(c.id,v_peer,'REQUEST','INCOMING',v_epoch);
+    perform public.norfold_chat_publish_member(c.id,v_peer,'REQUEST','INCOMING',v_epoch);
    end if;
   end if;
  end if;
@@ -184,16 +184,16 @@ begin
  -- A withheld (blocked or refused) send still echoes to the author and never
  -- occupies the counterpart's request slot; media reservation refuses it
  -- separately.
- perform public.findback_enqueue_chat_mailbox(p_client_message_id);
+ perform public.norfold_enqueue_chat_mailbox(p_client_message_id);
  return p_client_message_id;
 end $$;
 
 -- Recreated functions start PUBLIC-executable; close them exactly as the
 -- existing sweeps do.
-revoke all on function public.findback_chat_send_internal(text,text,text,text,text,jsonb)
+revoke all on function public.norfold_chat_send_internal(text,text,text,text,text,jsonb)
  from public,anon,authenticated;
 
-comment on function public.findback_chat_send_internal(text,text,text,text,text,jsonb) is
+comment on function public.norfold_chat_send_internal(text,text,text,text,text,jsonb) is
  'Single message admission for every message type. A first approach in REQUEST state is withheld unless the recipient''s contact rules permit a stranger.';
 
 commit;

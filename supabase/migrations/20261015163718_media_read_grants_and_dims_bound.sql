@@ -1,4 +1,4 @@
--- FindBack - uploaded-media read grants + a dims bound that cannot block a publish
+-- Norfold - uploaded-media read grants + a dims bound that cannot block a publish
 -- (CF-060 M1 repair, from the independent REVIEW-M1 of 20261015154642).
 --
 -- Two defects in 20261015154642, both found by review and both closed here.
@@ -12,8 +12,8 @@
 --      * `select * into v_upload` in BOTH publish RPCs expands to 9 columns
 --        against 7 granted and raises 42501 - every photo report fails to
 --        publish, for new and already-installed clients alike;
---      * both consumer readers (`findback_query_posts_client`,
---        `findback_query_posts_nearby_client`) fail on 'width'/'height', so the
+--      * both consumer readers (`norfold_query_posts_client`,
+--        `norfold_query_posts_nearby_client`) fail on 'width'/'height', so the
 --        dimensions this change exists to carry could never reach the feed.
 --    `display_order` (added by 20260926000000) was never granted either - the
 --    same class, one migration older.

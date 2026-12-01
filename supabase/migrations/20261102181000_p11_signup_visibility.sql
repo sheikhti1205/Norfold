@@ -13,12 +13,12 @@ language sql stable security definer set search_path=public,pg_temp as $$
   limit 1
 $$;
 
-create or replace function public.findback_search_profiles_client(p_prefix text)
+create or replace function public.norfold_search_profiles_client(p_prefix text)
 returns table(id text,username text,display_name text,avatar_url text)
 language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare v_prefix text:=nullif(btrim(coalesce(p_prefix,'')),'');
 begin
-  if public.findback_uid() is null then raise exception 'not authenticated' using errcode='28000'; end if;
+  if public.norfold_uid() is null then raise exception 'not authenticated' using errcode='28000'; end if;
   return query select u.id,u.username,u.display_name,u.avatar_url
     from public.users u join auth.users a on a.id::text=u.id
     where v_prefix is not null and u.username is not null
@@ -29,7 +29,7 @@ end $$;
 
 -- Preserve the bounded people-search contract; add the same authoritative
 -- confirmation boundary to its candidates, not client-side filtering.
-create or replace function public.findback_search_people(
+create or replace function public.norfold_search_people(
   p_query text,p_cursor jsonb default null,p_limit integer default 20
 ) returns jsonb language plpgsql stable security definer
 set search_path=public,pg_temp as $$
@@ -67,7 +67,7 @@ begin
     from public.users u join auth.users a on a.id::text=u.id
     where u.id<>v_me and a.email_confirmed_at is not null
       and not exists(select 1 from public.account_deletion_fences f where f.user_id::text=u.id)
-      and not public.findback_is_blocked_pair(v_me,u.id)
+      and not public.norfold_is_blocked_pair(v_me,u.id)
       and (lower(u.username)=v_query or (length(v_query)>=2 and (
         left(lower(u.username),length(v_query))=v_query
         or position(v_query in lower(coalesce(u.display_name,'')))>0)))
@@ -97,7 +97,7 @@ using (email_verified=1);
 -- Only never-activated email signups, after a 30-day grace period. Locking the
 -- Auth row serializes confirmation against cleanup: whichever wins is final.
 -- Never deletes a session-bearing account, content, Storage bytes or role offer.
-create function public.findback_purge_stale_unconfirmed_signups(p_limit integer default 100)
+create function public.norfold_purge_stale_unconfirmed_signups(p_limit integer default 100)
 returns integer language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_id uuid; v_count integer:=0;
 begin
@@ -118,8 +118,8 @@ begin
   end loop;
   return v_count;
 end $$;
-revoke all on function public.findback_purge_stale_unconfirmed_signups(integer) from public,anon,authenticated;
-grant execute on function public.findback_purge_stale_unconfirmed_signups(integer) to service_role;
-comment on function public.findback_purge_stale_unconfirmed_signups(integer) is
+revoke all on function public.norfold_purge_stale_unconfirmed_signups(integer) from public,anon,authenticated;
+grant execute on function public.norfold_purge_stale_unconfirmed_signups(integer) to service_role;
+comment on function public.norfold_purge_stale_unconfirmed_signups(integer) is
   'Service-only bounded cleanup of never-activated, content/storage/role-free signups older than 30 days; confirmation serialized by Auth row lock.';
 commit;

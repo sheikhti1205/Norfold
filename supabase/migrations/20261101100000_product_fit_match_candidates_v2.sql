@@ -3,7 +3,7 @@
 -- No category/date/radius hard filter: long losses and absent location survive.
 begin;
 
-create function public.findback_match_candidates_v2(
+create function public.norfold_match_candidates_v2(
   p_target_id text,
   p_limit integer default 80
 )
@@ -27,7 +27,7 @@ as $$
         left(coalesce(t.location_label,''),512))) as words,
       case when t.event_date ~ '^\d{4}-\d{2}-\d{2}$'
         and pg_input_is_valid(t.event_date,'date') then t.event_date::date end as event_day
-    from public.findback_visible_posts t
+    from public.norfold_visible_posts t
     where t.id=p_target_id and t.status='OPEN' and not t.blocked_author
       and (select auth.uid()) is not null
   ), eligible as (
@@ -43,7 +43,7 @@ as $$
         and pg_input_is_valid(c.event_date,'date') then c.event_date::date end as event_day,
       case when left(c.created_at,10) ~ '^\d{4}-\d{2}-\d{2}$'
         and pg_input_is_valid(left(c.created_at,10),'date') then left(c.created_at,10)::date end as created_day
-    from public.findback_visible_posts c
+    from public.norfold_visible_posts c
     join public.users u on u.id=c.user_id
     cross join target t
     where c.type<>t.type and c.status='OPEN' and c.id<>t.id
@@ -98,9 +98,9 @@ as $$
   order by c.relevance desc,c.created_at desc,c.id desc;
 $$;
 
-revoke all on function public.findback_match_candidates_v2(text,integer) from public,anon;
-grant execute on function public.findback_match_candidates_v2(text,integer) to authenticated;
-comment on function public.findback_match_candidates_v2(text,integer) is
+revoke all on function public.norfold_match_candidates_v2(text,integer) from public,anon;
+grant execute on function public.norfold_match_candidates_v2(text,integer) to authenticated;
+comment on function public.norfold_match_candidates_v2(text,integer) is
   'Authenticated invoker relevance pool: existing visible-view/RLS and block exclusion before category/text-locality/date/geo/recency ordering, then 1..80 cap. Open opposite-type candidates exclude viewer and target author. Missing location and long-running losses are not hard-filtered. Unchanged candidate projection, no block bit or confidence score. Local semantic/text ranking remains stage two.';
 
 commit;

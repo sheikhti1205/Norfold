@@ -39,7 +39,7 @@ begin;
 -- also names the sender and previews the message. Both additions are pure
 -- functions of rows the call already locks and reads: the same wake returns the
 -- same two strings, which is what the caller's double-read comparison needs.
-create or replace function public.findback_chat_external_wake_delivery_authority_legacy_internal(
+create or replace function public.norfold_chat_external_wake_delivery_authority_legacy_internal(
  p_wake_id text,p_device_id text,p_claim_token text
 ) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare w public.chat_external_wakes%rowtype; d public.chat_external_wake_devices%rowtype;
@@ -56,7 +56,7 @@ begin
  if c.id is null or m.id is null or m.unsent_at is not null or w.recipient_id not in(c.user_a,c.user_b)
   or m.sender_id not in(c.user_a,c.user_b) or m.sender_id=w.recipient_id
   or not exists(select 1 from public.chat_message_audience a where a.message_id=m.id and a.user_id=w.recipient_id)
-  or public.findback_is_blocked_pair(c.user_a,c.user_b)
+  or public.norfold_is_blocked_pair(c.user_a,c.user_b)
   or exists(select 1 from public.notification_preferences p where p.user_id=w.recipient_id and p.push_enabled=0)
   or (w.kind='CHAT_REQUEST' and (c.state<>'REQUEST' or c.request_epoch is distinct from w.request_epoch
     or not m.first_approach or not exists(select 1 from public.chat_member_state v
@@ -124,7 +124,7 @@ comment on column public.chat_reply_tokens.token_hash
 -- it minted and can prove it, and a second invocation with a different hash gets
 -- false instead of a competing token. Refusals are answers, not errors, so a
 -- lease race can never fail the wake that already passed delivery.
-create or replace function public.findback_chat_issue_reply_token(
+create or replace function public.norfold_chat_issue_reply_token(
  p_wake_id text, p_device_id text, p_claim_token text, p_token_hash text
 ) returns boolean language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare v_delivery jsonb; v_recipient text; v_conversation text;
@@ -133,7 +133,7 @@ begin
  -- The same predicate the FCM send just passed: claimed by this device with
  -- this claim token, lease live, wake unexpired, kind accepted, pair unblocked,
  -- recipient in the audience, message current for its conversation state.
- v_delivery:=public.findback_chat_external_wake_delivery_authority_legacy_internal(
+ v_delivery:=public.norfold_chat_external_wake_delivery_authority_legacy_internal(
   p_wake_id,p_device_id,p_claim_token);
  if v_delivery is null or (v_delivery->>'kind') is distinct from 'CHAT_CONNECTED' then return false; end if;
  v_recipient:=v_delivery->>'recipientId';
@@ -159,7 +159,7 @@ end $$;
 -- external wakes exactly as a client SEND. The notification knew nothing about
 -- heads, so the epoch is computed here instead of being demanded from the
 -- device.
-create or replace function public.findback_consume_chat_reply_token(
+create or replace function public.norfold_consume_chat_reply_token(
  p_token_hash text, p_text text, p_client_message_id text
 ) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare t public.chat_reply_tokens%rowtype; c public.chat_conversations%rowtype;
@@ -188,9 +188,9 @@ begin
  -- check has to happen here.
  if t.user_id not in (c.user_a,c.user_b) then
   return jsonb_build_object('ok',false,'reason','conversation_unavailable'); end if;
- v_epoch:=public.findback_chat_relationship_epoch(c);
+ v_epoch:=public.norfold_chat_relationship_epoch(c);
  begin
-  v_status:=public.findback_chat_send_item_internal(c.id,v_body,p_client_message_id,'TEXT',
+  v_status:=public.norfold_chat_send_item_internal(c.id,v_body,p_client_message_id,'TEXT',
    v_epoch,'{}'::jsonb,c,null,t.user_id);
  exception
   -- The send owner's own refusal vocabulary. The savepoint rolls its partial
@@ -209,10 +209,10 @@ begin
  return jsonb_build_object('ok',true);
 end $$;
 
-revoke all on function public.findback_chat_issue_reply_token(text,text,text,text) from public, anon, authenticated;
-grant execute on function public.findback_chat_issue_reply_token(text,text,text,text) to service_role;
-revoke all on function public.findback_consume_chat_reply_token(text,text,text) from public, anon, authenticated;
-grant execute on function public.findback_consume_chat_reply_token(text,text,text) to service_role;
+revoke all on function public.norfold_chat_issue_reply_token(text,text,text,text) from public, anon, authenticated;
+grant execute on function public.norfold_chat_issue_reply_token(text,text,text,text) to service_role;
+revoke all on function public.norfold_consume_chat_reply_token(text,text,text) from public, anon, authenticated;
+grant execute on function public.norfold_consume_chat_reply_token(text,text,text) to service_role;
 
 notify pgrst, 'reload schema';
 

@@ -1,4 +1,4 @@
--- FindBack — phone-change cooldown + avatar object-key discipline (W5-IDENTITY).
+-- Norfold — phone-change cooldown + avatar object-key discipline (W5-IDENTITY).
 --
 -- ADDITIVE ONLY. The Supabase GitHub integration auto-applies migrations on
 -- push, so this file must be safe to run once against the live schema: new
@@ -15,7 +15,7 @@
 --    server-side gate around it: private per-account timestamps, a self-only
 --    eligibility read, and a self-only `request_phone_change` gate the client
 --    must call before starting an Auth phone challenge. The gate resolves the
---    caller from the session via public.findback_uid(), compares against the
+--    caller from the session via public.norfold_uid(), compares against the
 --    server clock (a tampered device clock cannot move the outcome), and
 --    rejects a *different* verified replacement before its eligible date with
 --    a stable PHONE_CHANGE_COOLDOWN marker plus the eligible date. First
@@ -55,8 +55,8 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_old_norm text := public.findback_normalize_bd_phone(coalesce(old.phone, ''));
-  v_new_norm text := public.findback_normalize_bd_phone(coalesce(new.phone, ''));
+  v_old_norm text := public.norfold_normalize_bd_phone(coalesce(old.phone, ''));
+  v_new_norm text := public.norfold_normalize_bd_phone(coalesce(new.phone, ''));
   v_now      text := to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   v_eligible text := to_char((now() + interval '6 months') at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
 begin
@@ -105,7 +105,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid text := public.findback_uid();
+  v_uid text := public.norfold_uid();
   v_eligible_at text;
   v_verified boolean;
 begin
@@ -158,8 +158,8 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid     text := public.findback_uid();
-  v_desired text := public.findback_normalize_bd_phone(coalesce(p_new_phone, ''));
+  v_uid     text := public.norfold_uid();
+  v_desired text := public.norfold_normalize_bd_phone(coalesce(p_new_phone, ''));
   v_phone   text;
   v_verified integer;
   v_eligible_at text;
@@ -188,7 +188,7 @@ begin
 
   -- Same normalized number reverification: allowed under OTP policy, no
   -- cooldown restart.
-  if public.findback_normalize_bd_phone(coalesce(v_phone, '')) = v_desired then
+  if public.norfold_normalize_bd_phone(coalesce(v_phone, '')) = v_desired then
     return query select true, null::text;
     return;
   end if;
@@ -213,17 +213,17 @@ grant execute on function public.request_phone_change(text) to authenticated;
 -- 2a. Missing owner-scoped UPDATE policy for avatars/{uid}/… (SELECT/INSERT/
 --     UPDATE/DELETE now all owner-only; report-image policies untouched).
 -- ---------------------------------------------------------------------------
-drop policy if exists findback_images_avatar_update_own on storage.objects;
-create policy findback_images_avatar_update_own
+drop policy if exists norfold_images_avatar_update_own on storage.objects;
+create policy norfold_images_avatar_update_own
   on storage.objects for update to authenticated
   using (
-    bucket_id = 'findback-images'
+    bucket_id = 'norfold-images'
     and (storage.foldername(name))[1] = 'avatars'
     and (storage.foldername(name))[2] = (select auth.uid())::text
     and position('..' in name) = 0
   )
   with check (
-    bucket_id = 'findback-images'
+    bucket_id = 'norfold-images'
     and (storage.foldername(name))[1] = 'avatars'
     and (storage.foldername(name))[2] = (select auth.uid())::text
     and position('..' in name) = 0
@@ -246,7 +246,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid  text := public.findback_uid();
+  v_uid  text := public.norfold_uid();
   v_key  text := nullif(btrim(coalesce(p_object_key, '')), '');
   v_url  text := nullif(btrim(coalesce(p_avatar_url, '')), '');
   v_parts text[];
@@ -290,13 +290,13 @@ begin
   if v_url not like 'https://%' then
     raise exception 'invalid avatar key' using errcode = '22023';
   end if;
-  if position('/findback-images/' || v_key in v_url) = 0 then
+  if position('/norfold-images/' || v_key in v_url) = 0 then
     raise exception 'invalid avatar key' using errcode = '22023';
   end if;
 
   select exists(
     select 1 from storage.objects o
-     where o.bucket_id = 'findback-images'
+     where o.bucket_id = 'norfold-images'
        and o.name = v_key
   ) into v_exists;
   if not coalesce(v_exists, false) then

@@ -8,12 +8,12 @@
 -- still public and the delivery was still client-owned.
 --
 -- The server now emits it. A trigger on `app_experience_ratings` computes the
--- same aggregate `findback_app_rating_context` returns and sends it on the
+-- same aggregate `norfold_app_rating_context` returns and sends it on the
 -- private `app-rating` topic; the receive policy admits authenticated readers
 -- only. The client stops publishing and subscribes with `private: true`.
 begin;
 
-create or replace function public.findback_emit_app_rating()
+create or replace function public.norfold_emit_app_rating()
 returns trigger
 language plpgsql
 security definer
@@ -44,23 +44,23 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_emit_app_rating() from public, anon, authenticated;
+revoke all on function public.norfold_emit_app_rating() from public, anon, authenticated;
 
-drop trigger if exists findback_app_rating_emit on public.app_experience_ratings;
-create trigger findback_app_rating_emit
+drop trigger if exists norfold_app_rating_emit on public.app_experience_ratings;
+create trigger norfold_app_rating_emit
   after insert or update or delete on public.app_experience_ratings
-  for each row execute function public.findback_emit_app_rating();
+  for each row execute function public.norfold_emit_app_rating();
 
 -- The private receive gate: the same authenticated reader who can open the
 -- feedback screen may receive this aggregate. Nothing else changes.
-drop policy if exists findback_realtime_receive_authenticated on realtime.messages;
-create policy findback_realtime_receive_authenticated
+drop policy if exists norfold_realtime_receive_authenticated on realtime.messages;
+create policy norfold_realtime_receive_authenticated
   on realtime.messages for select to authenticated
   using (
     topic = 'feed'
     or topic = 'app-rating'
     or (topic like 'post:%' and exists (
-      select 1 from public.findback_visible_posts p
+      select 1 from public.norfold_visible_posts p
       where p.id = substring(realtime.messages.topic from 6)
     ))
     or topic = 'notification:' || (select auth.uid())::text

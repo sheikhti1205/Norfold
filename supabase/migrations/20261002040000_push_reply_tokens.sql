@@ -1,4 +1,4 @@
--- FindBack — device-scoped direct-reply tokens.
+-- Norfold — device-scoped direct-reply tokens.
 --
 -- When push-dispatch sends a COMMENT notification it mints one short-lived,
 -- single-use token per notification, stores only its SHA-256 hash here, and
@@ -26,4 +26,4 @@ create index if not exists idx_push_reply_tokens_hash
 alter table public.push_reply_tokens enable row level security;
 
 comment on table public.push_reply_tokens
-  is 'FindBack single-use, expiring reply tokens minted by push-dispatch; service role only.';
+  is 'Norfold single-use, expiring reply tokens minted by push-dispatch; service role only.';

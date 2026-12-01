@@ -1,4 +1,4 @@
--- FindBack — make auth.users profile provisioning tolerant of the legacy
+-- Norfold — make auth.users profile provisioning tolerant of the legacy
 -- Node registration path.
 --
 -- The Node API is retained as a non-runtime fallback during the mobile

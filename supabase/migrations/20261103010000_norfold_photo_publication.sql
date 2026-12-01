@@ -2,7 +2,7 @@
 -- Keep pending mailbox rows for retention/retry; the sender's echo is unchanged.
 begin;
 
-create or replace function public.findback_fetch_chat_mailbox(p_device_id text)
+create or replace function public.norfold_fetch_chat_mailbox(p_device_id text)
 returns setof jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text;
 begin
@@ -21,16 +21,16 @@ begin
  join public.chat_messages m on m.id=b.message_id join public.chat_conversations c on c.id=b.conversation_id
  where d.user_id=v_uid and d.device_id=p_device_id and b.acked_at is null and b.expires_at>clock_timestamp()
   and m.unsent_at is null and (m.body<>'' or m.message_type in ('MEDIA','LOCATION'))
-  and (m.sender_id=v_uid or not public.findback_is_blocked_pair(c.user_a,c.user_b))
+  and (m.sender_id=v_uid or not public.norfold_is_blocked_pair(c.user_a,c.user_b))
   and (m.sender_id=v_uid or m.message_type<>'MEDIA' or exists(
    select 1 from public.chat_media_attachments a where a.message_id=m.id
-    and public.findback_chat_media_visible_internal(v_uid,a.id)))
+    and public.norfold_chat_media_visible_internal(v_uid,a.id)))
  order by m.event_sequence limit 100;
 end $$;
 
 -- One owner for external-wake admission, shared by initial audience and actual
 -- attachment commit. A content-free early hint must not consume the only wake.
-create function public.findback_chat_enqueue_external_wake_internal(p_message_id text,p_recipient text)
+create function public.norfold_chat_enqueue_external_wake_internal(p_message_id text,p_recipient text)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare m public.chat_messages%rowtype; c public.chat_conversations%rowtype; v_id text; v_kind text; n integer;
 begin
@@ -39,9 +39,9 @@ begin
  select * into c from public.chat_conversations where id=m.conversation_id;
  if not found or p_recipient not in(c.user_a,c.user_b)
   or not exists(select 1 from public.chat_message_audience where message_id=m.id and user_id=p_recipient)
-  or public.findback_is_blocked_pair(c.user_a,c.user_b) then return; end if;
+  or public.norfold_is_blocked_pair(c.user_a,c.user_b) then return; end if;
  if m.message_type='MEDIA' and not exists(select 1 from public.chat_media_attachments a
-  where a.message_id=m.id and public.findback_chat_media_visible_internal(p_recipient,a.id)) then return; end if;
+  where a.message_id=m.id and public.norfold_chat_media_visible_internal(p_recipient,a.id)) then return; end if;
  if c.state='REQUEST' and m.first_approach then v_kind:='CHAT_REQUEST';
  elsif c.state='CONNECTED' then v_kind:='CHAT_CONNECTED';
  else return; end if;
@@ -54,35 +54,35 @@ begin
  get diagnostics n=row_count;
  if n=0 then update public.chat_external_wakes set disposition='NO_DEVICES' where id=v_id; end if;
 end $$;
-revoke all on function public.findback_chat_enqueue_external_wake_internal(text,text) from public,anon,authenticated,service_role;
+revoke all on function public.norfold_chat_enqueue_external_wake_internal(text,text) from public,anon,authenticated,service_role;
 
-create or replace function public.findback_enqueue_chat_external_wake() returns trigger
+create or replace function public.norfold_enqueue_chat_external_wake() returns trigger
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 begin
- perform public.findback_chat_enqueue_external_wake_internal(new.message_id,new.user_id);
+ perform public.norfold_chat_enqueue_external_wake_internal(new.message_id,new.user_id);
  return null;
 end $$;
 
-create or replace function public.findback_chat_media_wake_attached() returns trigger
+create or replace function public.norfold_chat_media_wake_attached() returns trigger
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_user text;
 begin
  if old.state='PENDING' and new.state='ATTACHED' then
   -- Includes installations enrolled while the upload was in progress. Existing
   -- mailbox identities/ACKs are not replaced and duplicate commits do not fire.
-  perform public.findback_enqueue_chat_mailbox(new.message_id);
+  perform public.norfold_enqueue_chat_mailbox(new.message_id);
   for v_user in select u.user_id from public.chat_message_audience u
-   where u.message_id=new.message_id and public.findback_chat_media_visible_internal(u.user_id,new.id)
+   where u.message_id=new.message_id and public.norfold_chat_media_visible_internal(u.user_id,new.id)
   loop
-   perform public.findback_chat_enqueue_external_wake_internal(new.message_id,v_user);
-   perform public.findback_chat_wake_internal(v_user);
+   perform public.norfold_chat_enqueue_external_wake_internal(new.message_id,v_user);
+   perform public.norfold_chat_wake_internal(v_user);
   end loop;
  end if;
  return null;
 end $$;
 
 -- These existing functions remain internal, not new client RPCs.
-revoke all on function public.findback_fetch_chat_mailbox(text),
- public.findback_enqueue_chat_external_wake(),public.findback_chat_media_wake_attached()
+revoke all on function public.norfold_fetch_chat_mailbox(text),
+ public.norfold_enqueue_chat_external_wake(),public.norfold_chat_media_wake_attached()
  from public,anon,authenticated,service_role;
 commit;

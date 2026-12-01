@@ -1,10 +1,10 @@
--- FindBack — profile avatar uploads (post-v1 W1): self-service avatar_url
+-- Norfold — profile avatar uploads (post-v1 W1): self-service avatar_url
 -- writer plus the ownership-scoped Storage prefix avatars/{uid}/…
 --
 -- ADDITIVE ONLY. The Supabase GitHub integration auto-applies migrations on
 -- push, so this file must be safe to run once against the live schema: no
 -- column drops, no row rewrites, no user/auth data deletion. No new bucket:
--- avatars live in the existing public `findback-images` bucket (same delivery
+-- avatars live in the existing public `norfold-images` bucket (same delivery
 -- host as report images), under a distinct `avatars/` prefix so the existing
 -- `{uid}/…` report-image policies are untouched.
 --
@@ -23,29 +23,29 @@
 --    20260914220000_direct_storage_uploads.sql. SELECT is scoped to the
 --    caller's own folder (Storage's remove() reads before deleting).
 -- ---------------------------------------------------------------------------
-drop policy if exists findback_images_avatar_select_own on storage.objects;
-create policy findback_images_avatar_select_own
+drop policy if exists norfold_images_avatar_select_own on storage.objects;
+create policy norfold_images_avatar_select_own
   on storage.objects for select to authenticated
   using (
-    bucket_id = 'findback-images'
+    bucket_id = 'norfold-images'
     and (storage.foldername(name))[1] = 'avatars'
     and (storage.foldername(name))[2] = (select auth.uid())::text
   );
 
-drop policy if exists findback_images_avatar_insert_own on storage.objects;
-create policy findback_images_avatar_insert_own
+drop policy if exists norfold_images_avatar_insert_own on storage.objects;
+create policy norfold_images_avatar_insert_own
   on storage.objects for insert to authenticated
   with check (
-    bucket_id = 'findback-images'
+    bucket_id = 'norfold-images'
     and (storage.foldername(name))[1] = 'avatars'
     and (storage.foldername(name))[2] = (select auth.uid())::text
   );
 
-drop policy if exists findback_images_avatar_delete_own on storage.objects;
-create policy findback_images_avatar_delete_own
+drop policy if exists norfold_images_avatar_delete_own on storage.objects;
+create policy norfold_images_avatar_delete_own
   on storage.objects for delete to authenticated
   using (
-    bucket_id = 'findback-images'
+    bucket_id = 'norfold-images'
     and (storage.foldername(name))[1] = 'avatars'
     and (storage.foldername(name))[2] = (select auth.uid())::text
   );
@@ -54,10 +54,10 @@ create policy findback_images_avatar_delete_own
 -- 2. Self-service avatar update RPC.
 --    SECURITY DEFINER because clients hold NO table UPDATE privilege (profile
 --    rows stay trigger/RPC-owned). Locked search_path; the caller is resolved
---    from the session via public.findback_uid(), never a parameter, so one
+--    from the session via public.norfold_uid(), never a parameter, so one
 --    account can never write another's avatar. Blank input clears to NULL.
 --    A non-null URL is accepted ONLY when it is an https URL into this
---    project's own `findback-images/avatars/{caller-uid}/` prefix — anything
+--    project's own `norfold-images/avatars/{caller-uid}/` prefix — anything
 --    else raises 22023 and nothing is persisted (never an arbitrary remote
 --    URL, never another user's object).
 -- ---------------------------------------------------------------------------
@@ -70,7 +70,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid    text := public.findback_uid();
+  v_uid    text := public.norfold_uid();
   v_avatar text := nullif(btrim(coalesce(p_avatar_url, '')), '');
   v_marker text;
 begin
@@ -85,7 +85,7 @@ begin
     if v_avatar not like 'https://%' then
       raise exception 'invalid avatar url' using errcode = '22023';
     end if;
-    v_marker := '/findback-images/avatars/' || v_uid || '/';
+    v_marker := '/norfold-images/avatars/' || v_uid || '/';
     if position(v_marker in v_avatar) = 0 then
       raise exception 'invalid avatar url' using errcode = '22023';
     end if;

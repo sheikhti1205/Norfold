@@ -1,4 +1,4 @@
--- FindBack — the match-candidate reader (CF-060 D40/D41, the CF-050 gate).
+-- Norfold — the match-candidate reader (CF-060 D40/D41, the CF-050 gate).
 --
 -- WHY THIS FILE EXISTS.
 -- The moderation contract left ONE question open (MC §13.9,
@@ -32,7 +32,7 @@
 -- THE PROJECTION IS COPIED, NOT INVENTED.
 -- The candidate row is the feed reader's row, column for column, so the
 -- client's existing mapper reads it unchanged. The copy is from the CURRENT
--- feed reader — `findback_query_posts_client` as re-created by
+-- feed reader — `norfold_query_posts_client` as re-created by
 -- 20261020090000_cf060_r10_feed_block_flag.sql — with exactly one
 -- difference: the trailing `blocked_author` bit is NOT projected here, for
 -- the reason above.
@@ -43,17 +43,17 @@
 --     view's own projection.
 --   * It adds no second moderation predicate and no new block atom.
 --   * It does not change the view, its WHERE, or its comment.
---   * It does not change `findback_query_posts_client` or its neighbours.
+--   * It does not change `norfold_query_posts_client` or its neighbours.
 --   * It does not change any table, column or policy.
 --
 -- FAIL-CLOSED BY CONSTRUCTION:
---   * The target is read from `public.findback_visible_posts`, so a caller
+--   * The target is read from `public.norfold_visible_posts`, so a caller
 --     cannot target a report absent from that view; an invisible target yields
 --     an empty list. Owners can still see/target their own HIDDEN reports,
 --     exactly as the canonical view allows; no new visibility rule is added.
 --   * `auth.uid()` is NULL for an anonymous caller, so the "not my own row"
 --     term matches nothing and the reader returns nothing. `anon` is revoked.
---   * `blocked_author` comes from `findback_is_blocked_with_me`, which
+--   * `blocked_author` comes from `norfold_is_blocked_with_me`, which
 --     returns `exists(...)` and is therefore never NULL: `not
 --     blocked_author` is a clean boolean exclusion.
 --
@@ -71,13 +71,13 @@ begin;
 do $$ begin
   if exists (
     select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname = 'findback_match_candidates_client'
+    where n.nspname = 'public' and p.proname = 'norfold_match_candidates_client'
   ) then
     raise exception 'Match-candidate reader already exists; use a new migration' using errcode = '42723';
   end if;
 end $$;
 
-create function public.findback_match_candidates_client(
+create function public.norfold_match_candidates_client(
   p_target_id text,
   p_limit integer default 20
 )
@@ -122,7 +122,7 @@ as $$
     -- reader at a report they are not allowed to see. An invisible target
     -- leaves the cross join empty and the reader returns nothing.
     select t.id, t.type
-    from public.findback_visible_posts t
+    from public.norfold_visible_posts t
     where t.id = p_target_id
   ),
   filtered as (
@@ -171,7 +171,7 @@ as $$
       (select r.type from reactions r
         where r.post_id = c.id and r.user_id = auth.uid()::text
         limit 1) as my_reaction
-    from public.findback_visible_posts c
+    from public.norfold_visible_posts c
     join users u on u.id = c.user_id
     cross join target t
     where
@@ -216,10 +216,10 @@ as $$
   limit least(greatest(coalesce(p_limit, 20), 1), 20);
 $$;
 
-revoke all on function public.findback_match_candidates_client(text, integer) from public, anon;
-grant execute on function public.findback_match_candidates_client(text, integer) to authenticated;
+revoke all on function public.norfold_match_candidates_client(text, integer) from public, anon;
+grant execute on function public.norfold_match_candidates_client(text, integer) to authenticated;
 
-comment on function public.findback_match_candidates_client(text, integer) is
-  'FindBack match-candidate reader (authenticated): the open reports of the OPPOSITE type to the target report, for the reader of that target. The target is read from the visible view: another party''s invisible report is not targetable; owners can still target their own HIDDEN reports, exactly as the canonical view allows. A candidate from a blocked pair is EXCLUDED in the WHERE clause, so no block bit is projected to the client and the consumer surface shows no block copy. The output shape is the feed reader''s shape without the blocked_author column. The reader''s own rows are never candidates. Page size clamped to 1..20.';
+comment on function public.norfold_match_candidates_client(text, integer) is
+  'Norfold match-candidate reader (authenticated): the open reports of the OPPOSITE type to the target report, for the reader of that target. The target is read from the visible view: another party''s invisible report is not targetable; owners can still target their own HIDDEN reports, exactly as the canonical view allows. A candidate from a blocked pair is EXCLUDED in the WHERE clause, so no block bit is projected to the client and the consumer surface shows no block copy. The output shape is the feed reader''s shape without the blocked_author column. The reader''s own rows are never candidates. Page size clamped to 1..20.';
 
 commit;

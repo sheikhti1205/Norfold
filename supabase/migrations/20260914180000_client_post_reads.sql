@@ -1,4 +1,4 @@
--- FindBack — authenticated post reads straight from Supabase (Block 10D).
+-- Norfold — authenticated post reads straight from Supabase (Block 10D).
 --
 -- Goal: the mobile app reads the feed, a single post and "My Posts" directly
 -- from the hosted Data API with the publishable key, while the Node API stays
@@ -11,7 +11,7 @@
 --     revoked. The signed-in user's own email comes from the Auth session and
 --     their phone from signup metadata (display only).
 --   * Posts/comments never expose the author's email or phone. The existing
---     `findback_query_posts` RPC still returns them but stays service_role-only
+--     `norfold_query_posts` RPC still returns them but stays service_role-only
 --     (Node); a new client-safe RPC returns public author fields only.
 --
 -- SECURITY INVOKER throughout: the caller's own RLS/column privileges drive the
@@ -91,14 +91,14 @@ create policy ratings_select_authenticated
 -- ---------------------------------------------------------------------------
 -- Client-safe feed/listing RPC.
 --
--- Same filters/pagination/aggregates as findback_query_posts but:
+-- Same filters/pagination/aggregates as norfold_query_posts but:
 --   * author email/phone are not in the result at all
 --   * `p_post_id` allows an exact single-post read
 --   * page size is clamped to 20 in SQL, independent of the caller
 --   * counts use explicit columns so the caller needs only the column grants
 --     above (never table-level SELECT)
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_query_posts_client(
+create or replace function public.norfold_query_posts_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -213,16 +213,16 @@ as $$
   limit least(greatest(p_limit, 0), 20);
 $$;
 
-revoke all on function public.findback_query_posts_client(
+revoke all on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) from public;
-revoke all on function public.findback_query_posts_client(
+revoke all on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) from anon;
-grant execute on function public.findback_query_posts_client(
+grant execute on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) to authenticated;
 
-comment on function public.findback_query_posts_client(
+comment on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
-) is 'FindBack client feed/listing (authenticated): post + public author + aggregates + attachments with keyset pagination, exact post lookup and total_count window. Never returns author email/phone. Page size clamped to 20.';
+) is 'Norfold client feed/listing (authenticated): post + public author + aggregates + attachments with keyset pagination, exact post lookup and total_count window. Never returns author email/phone. Page size clamped to 20.';

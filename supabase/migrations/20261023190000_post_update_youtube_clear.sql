@@ -7,7 +7,7 @@
 -- Local behavior: supabase/tests/verify_20261023190000_post_update_youtube_clear.sql
 begin;
 
-create or replace function public.findback_update_post_client(
+create or replace function public.norfold_update_post_client(
   p_post_id text,
   p_type text default null,
   p_title text default null,
@@ -100,7 +100,7 @@ begin
     else coalesce(nullif(btrim(coalesce(p_youtube_url, '')), ''), v_existing.youtube_url)
   end;
 
-  perform public.findback_validate_post_fields(
+  perform public.norfold_validate_post_fields(
     v_merged_type, v_merged_title, v_merged_description, v_merged_category,
     v_merged_event_date, v_merged_latitude, v_merged_longitude,
     v_merged_location_label, v_merged_youtube_url
@@ -127,13 +127,13 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_update_post_client(
+revoke all on function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text, text[]
 ) from public, anon;
-grant execute on function public.findback_update_post_client(
+grant execute on function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text, text[]
 ) to authenticated;
-comment on function public.findback_update_post_client(
+comment on function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text, text[]
 ) is 'Authenticated owner update, SECURITY INVOKER, validates merged row. Null arguments keep stored values. p_clear_fields explicitly clears optional location_label, latitude/longitude (together), or youtube_url. Nonempty text replacement wins over clear. Required/unknown clear names and contradictory coordinate writes are refused.';
 

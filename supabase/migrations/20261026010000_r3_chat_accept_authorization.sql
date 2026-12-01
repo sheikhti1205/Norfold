@@ -2,7 +2,7 @@
 -- Other R3 delivery/privacy integration is intentionally a separate migration.
 begin;
 
-create or replace function public.findback_accept_conversation(p_conv_id text)
+create or replace function public.norfold_accept_conversation(p_conv_id text)
 returns void
 language plpgsql
 volatile
@@ -28,7 +28,7 @@ begin
   if not found
      or v_conversation.initiated_by is null
      or v_conversation.initiated_by not in (v_conversation.user_a, v_conversation.user_b)
-     or public.findback_is_blocked_pair(v_conversation.user_a, v_conversation.user_b)
+     or public.norfold_is_blocked_pair(v_conversation.user_a, v_conversation.user_b)
      or v_conversation.initiated_by = v_uid then
     raise exception 'Conversation unavailable' using errcode = '42501';
   end if;
@@ -41,7 +41,7 @@ begin
    where id = v_conversation.id;
 end;
 $$;
-revoke all on function public.findback_accept_conversation(text) from public, anon;
-grant execute on function public.findback_accept_conversation(text) to authenticated;
+revoke all on function public.norfold_accept_conversation(text) from public, anon;
+grant execute on function public.norfold_accept_conversation(text) to authenticated;
 
 commit;

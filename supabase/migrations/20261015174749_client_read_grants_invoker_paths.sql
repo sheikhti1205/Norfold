@@ -1,4 +1,4 @@
--- FindBack - close the last two client-read column gaps in the migration chain
+-- Norfold - close the last two client-read column gaps in the migration chain
 -- (REVIEW-M1-REPAIR R1, from the independent re-review of 20261015163718, plus
 -- the repo-wide enumeration in the trust-backend CLIENT-ACL-ANALYSIS).
 --
@@ -9,13 +9,13 @@
 --    so an environment rebuilt from this repo fails the same way for both:
 --
 --      * public.comments.parent_id and public.comments.depth - added to the
---        table by 20261002030000:10-13, read by findback_list_comments_client
---        (20261012020000:170) and findback_add_comment_client
+--        table by 20261002030000:10-13, read by norfold_list_comments_client
+--        (20261012020000:170) and norfold_add_comment_client
 --        (20261002030000:113,134). Opening a post's comments or posting a reply
 --        raises `permission denied for table comments` (SQLSTATE 42501) and the
 --        shipped comments screen (apps/mobile/src/services/posts.ts) is dead.
---      * public.reactions.user_id - read by findback_query_posts_client
---        (20261015154642:409-411) and findback_query_posts_nearby_client
+--      * public.reactions.user_id - read by norfold_query_posts_client
+--        (20261015154642:409-411) and norfold_query_posts_nearby_client
 --        (20261015154642:596-598) for the caller's own-reaction flag. The same
 --        42501 takes out the feed itself, not a corner of it.
 --

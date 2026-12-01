@@ -1,4 +1,4 @@
--- FindBack — typed report reference on comments (CF-060 M2).
+-- Norfold — typed report reference on comments (CF-060 M2).
 --
 -- WHY: the social composer can attach a photo or a GIF to a comment, but not
 -- the report the comment is about. This
@@ -175,7 +175,7 @@ create policy comment_attachments_update_own
 --    added to the attachment projection. SECURITY INVOKER preserved — row
 --    visibility is decided by the policy above, not by this function.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_list_comments_client(p_post_id text)
+create or replace function public.norfold_list_comments_client(p_post_id text)
 returns table (
   id text,
   post_id text,
@@ -248,11 +248,11 @@ as $$
   limit 500;
 $$;
 
-revoke all on function public.findback_list_comments_client(text) from public, anon;
-grant execute on function public.findback_list_comments_client(text) to authenticated;
+revoke all on function public.norfold_list_comments_client(text) from public, anon;
+grant execute on function public.norfold_list_comments_client(text) to authenticated;
 
-comment on function public.findback_list_comments_client(text)
-  is 'FindBack comment list (authenticated): public comment tree + author projection + per-comment per-kind reaction_counts and caller my_reaction + display_order-ranked attachments (public-safe fields only; never user_id or storage_path; report_post_id is the content-free pointer of a report reference and is NULL for every other kind). Never returns reaction user ids.';
+comment on function public.norfold_list_comments_client(text)
+  is 'Norfold comment list (authenticated): public comment tree + author projection + per-comment per-kind reaction_counts and caller my_reaction + display_order-ranked attachments (public-safe fields only; never user_id or storage_path; report_post_id is the content-free pointer of a report reference and is NULL for every other kind). Never returns reaction user ids.';
 
 -- ---------------------------------------------------------------------------
 -- 8. Atomic create: one more descriptor kind, plus the content rule that goes
@@ -270,7 +270,7 @@ comment on function public.findback_list_comments_client(text)
 --    validated below inside this same transaction, so a blank body with an
 --    invalid descriptor still persists nothing.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_add_comment_with_attachments(
+create or replace function public.norfold_add_comment_with_attachments(
   p_post_id text,
   p_body text,
   p_parent_id text default null,
@@ -296,7 +296,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid text := public.findback_uid();
+  v_uid text := public.norfold_uid();
   v_id text := gen_random_uuid()::text;
   v_now text := to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   v_parent text := nullif(btrim(coalesce(p_parent_id, '')), '');
@@ -478,12 +478,12 @@ end;
 $$;
 
 revoke all on function
-  public.findback_add_comment_with_attachments(text, text, text, jsonb)
+  public.norfold_add_comment_with_attachments(text, text, text, jsonb)
   from public, anon;
 grant execute on function
-  public.findback_add_comment_with_attachments(text, text, text, jsonb)
+  public.norfold_add_comment_with_attachments(text, text, text, jsonb)
   to authenticated;
 
 comment on function
-  public.findback_add_comment_with_attachments(text, text, text, jsonb)
-  is 'FindBack atomic comment create (authenticated): comment + up to 4 ordered descriptors in one transaction. STORAGE keys must be caller-owned; KLIPY picks are slug-identified; urls https-only; a report descriptor is a validated pointer to an existing item_posts row and carries no media field. A blank body is accepted only with at least one descriptor. Raises 22023 (P0002 for an unknown report or post) and persists nothing on any invalid descriptor.';
+  public.norfold_add_comment_with_attachments(text, text, text, jsonb)
+  is 'Norfold atomic comment create (authenticated): comment + up to 4 ordered descriptors in one transaction. STORAGE keys must be caller-owned; KLIPY picks are slug-identified; urls https-only; a report descriptor is a validated pointer to an existing item_posts row and carries no media field. A blank body is accepted only with at least one descriptor. Raises 22023 (P0002 for an unknown report or post) and persists nothing on any invalid descriptor.';

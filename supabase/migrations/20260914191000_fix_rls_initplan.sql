@@ -1,4 +1,4 @@
--- FindBack — RLS initplan fix for the 10E write policies.
+-- Norfold — RLS initplan fix for the 10E write policies.
 --
 -- The Supabase performance advisor flags `auth.uid()` called directly inside an
 -- RLS policy (`auth_rls_initplan`): it is re-evaluated per row. Wrapping it in a

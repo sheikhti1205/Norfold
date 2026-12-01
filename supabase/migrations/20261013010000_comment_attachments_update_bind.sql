@@ -1,4 +1,4 @@
--- FindBack — comment attachment UPDATE bind (FB-AUD-03 follow-up to 20261011020000).
+-- Norfold — comment attachment UPDATE bind (FB-AUD-03 follow-up to 20261011020000).
 --
 -- SUPERSEDES the comment_attachments_update_own policy created in
 -- 20261011020000_comment_attachments_relation.sql, and why (FB-AUD-03):

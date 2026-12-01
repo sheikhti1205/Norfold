@@ -1,4 +1,4 @@
--- FindBack — public-only probation: 30 days by default, exactly 30 s spacing.
+-- Norfold — public-only probation: 30 days by default, exactly 30 s spacing.
 --
 -- AMENDMENT 2026-10-24 (supersedes the 1/day + 120 s probation branch in
 -- 20261023020000_trust_blocks_feedback_recovery.sql):
@@ -55,23 +55,23 @@ alter table public.public_action_admissions enable row level security;
 revoke all on table public.public_action_admissions from public, anon, authenticated;
 
 comment on table public.public_action_admissions is
-  'FindBack public-interaction admission ledger (amendment 2026-10-24): one row per admitted public write by a PROBATION account. Server-owned rate-limit state, never a reputation or content record; bounded to 31 days per account by the spender.';
+  'Norfold public-interaction admission ledger (amendment 2026-10-24): one row per admitted public write by a PROBATION account. Server-owned rate-limit state, never a reputation or content record; bounded to 31 days per account by the spender.';
 
 -- ---------------------------------------------------------------------------
 -- 2. One derivation for every limit reader.
 --
--- The client surface keeps `findback_post_limit()` (caller-scoped). The internal
--- `findback_post_limit_for(p_user)` exists so the BEFORE INSERT guard can read
+-- The client surface keeps `norfold_post_limit()` (caller-scoped). The internal
+-- `norfold_post_limit_for(p_user)` exists so the BEFORE INSERT guard can read
 -- the AUTHOR's limit after taking that author's lock, including the trusted
 -- notification-reply path where there is no client subject.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_post_limit_for(p_user text)
+create or replace function public.norfold_post_limit_for(p_user text)
 returns table (limit_per_day integer, burst_cooldown_seconds integer)
 language plpgsql stable security definer set search_path = public, pg_temp
 as $$
 declare
   v_uid text := btrim(coalesce(p_user, ''));
-  v_base integer := public.findback_base_interaction_limit();
+  v_base integer := public.norfold_base_interaction_limit();
   v_kind text;
   v_tier text;
 begin
@@ -79,14 +79,14 @@ begin
     raise exception 'A user is required' using errcode = '22023';
   end if;
 
-  v_kind := public.findback_active_sanction_kind(v_uid);
+  v_kind := public.norfold_active_sanction_kind(v_uid);
 
   if v_kind in ('RESTRICTED', 'SUSPENDED', 'BANNED') then
     return query select 0, 0;
     return;
   end if;
 
-  v_tier := public.findback_reputation_tier(v_uid);
+  v_tier := public.norfold_reputation_tier(v_uid);
 
   -- PROBATION keeps the tier ceiling and reports the effective interval (30 s)
   -- for the neutral UI copy. The guard does NOT apply a second, content-time
@@ -111,9 +111,9 @@ begin
   return query select 3, 120;
 end;
 $$;
-revoke all on function public.findback_post_limit_for(text) from public, anon, authenticated;
+revoke all on function public.norfold_post_limit_for(text) from public, anon, authenticated;
 
-create or replace function public.findback_post_limit()
+create or replace function public.norfold_post_limit()
 returns table (limit_per_day integer, burst_cooldown_seconds integer)
 language plpgsql stable security definer set search_path = public, pg_temp
 as $$
@@ -123,14 +123,14 @@ begin
   if v_uid is null then
     raise exception 'Not authenticated' using errcode = '28000';
   end if;
-  return query select * from public.findback_post_limit_for(v_uid);
+  return query select * from public.norfold_post_limit_for(v_uid);
 end;
 $$;
-revoke all on function public.findback_post_limit() from public, anon;
-grant execute on function public.findback_post_limit() to authenticated;
+revoke all on function public.norfold_post_limit() from public, anon;
+grant execute on function public.norfold_post_limit() to authenticated;
 
-comment on function public.findback_post_limit() is
-  'FindBack interaction limit (definer, stable, DERIVED): (limit_per_day, burst_cooldown_seconds) from the caller''s standing and tier. 0 means every write is refused. PROBATION keeps the tier ceiling with a 30 s public-interaction interval.';
+comment on function public.norfold_post_limit() is
+  'Norfold interaction limit (definer, stable, DERIVED): (limit_per_day, burst_cooldown_seconds) from the caller''s standing and tier. 0 means every write is refused. PROBATION keeps the tier ceiling with a 30 s public-interaction interval.';
 
 -- ---------------------------------------------------------------------------
 -- 3. The public interaction clock.
@@ -138,7 +138,7 @@ comment on function public.findback_post_limit() is
 -- All three functions take the same per-actor transaction lock. Advisory locks
 -- re-enter, so a writer that already holds it (the BEFORE guard) pays nothing.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_public_admission_check(p_user text, p_kind text)
+create or replace function public.norfold_public_admission_check(p_user text, p_kind text)
 returns void
 language plpgsql volatile security definer set search_path = public, pg_temp
 as $$
@@ -153,11 +153,11 @@ begin
     raise exception 'Unknown public action' using errcode = '22023';
   end if;
 
-  perform pg_advisory_xact_lock(hashtextextended('findback_public_admission:' || v_user, 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_public_admission:' || v_user, 0));
 
   -- Standing is read AFTER serialization, so a sanction that committed while we
   -- waited is honoured and a sanction that expired cannot be bypassed.
-  if public.findback_active_sanction_kind(v_user) is distinct from 'PROBATION' then
+  if public.norfold_active_sanction_kind(v_user) is distinct from 'PROBATION' then
     return;
   end if;
 
@@ -175,9 +175,9 @@ begin
   end if;
 end;
 $$;
-revoke all on function public.findback_public_admission_check(text, text) from public, anon, authenticated;
+revoke all on function public.norfold_public_admission_check(text, text) from public, anon, authenticated;
 
-create or replace function public.findback_public_admission_spend(p_user text, p_kind text)
+create or replace function public.norfold_public_admission_spend(p_user text, p_kind text)
 returns void
 language plpgsql volatile security definer set search_path = public, pg_temp
 as $$
@@ -186,9 +186,9 @@ declare
 begin
   if v_user = '' then return; end if;
 
-  perform public.findback_public_admission_check(v_user, p_kind);
+  perform public.norfold_public_admission_check(v_user, p_kind);
 
-  if public.findback_active_sanction_kind(v_user) is distinct from 'PROBATION' then
+  if public.norfold_active_sanction_kind(v_user) is distinct from 'PROBATION' then
     return;
   end if;
 
@@ -201,13 +201,13 @@ begin
   values (v_user, p_kind, clock_timestamp());
 end;
 $$;
-revoke all on function public.findback_public_admission_spend(text, text) from public, anon, authenticated;
+revoke all on function public.norfold_public_admission_spend(text, text) from public, anon, authenticated;
 
 -- The client-facing admission seam. The reaction/rating writers below are
 -- SECURITY DEFINER and charge through the internal spender directly; this one
 -- exists so a client can spend its own reaction slot, derives its actor from
 -- the session and takes no user parameter, so it can only ever charge itself.
-create or replace function public.findback_admit_public_action(p_kind text)
+create or replace function public.norfold_admit_public_action(p_kind text)
 returns void
 language plpgsql volatile security definer set search_path = public, pg_temp
 as $$
@@ -220,14 +220,14 @@ begin
   if p_kind is null or p_kind not in ('POST_REACTION', 'COMMENT_REACTION') then
     raise exception 'Unknown client public action' using errcode = '22023';
   end if;
-  perform public.findback_public_admission_spend(v_uid, p_kind);
+  perform public.norfold_public_admission_spend(v_uid, p_kind);
 end;
 $$;
-revoke all on function public.findback_admit_public_action(text) from public, anon;
-grant execute on function public.findback_admit_public_action(text) to authenticated;
+revoke all on function public.norfold_admit_public_action(text) from public, anon;
+grant execute on function public.norfold_admit_public_action(text) to authenticated;
 
-comment on function public.findback_admit_public_action(text) is
-  'FindBack client admission seam (definer): derives its actor from the session and takes no user parameter, so a client can only ever charge itself. Restricted to reaction kinds so a client can never inflate or burn its POST/COMMENT daily ceiling through it; the only power it confers is spending one''s own 30 s slot early. The reaction and rating writers themselves are definers and spend through the internal function directly.';
+comment on function public.norfold_admit_public_action(text) is
+  'Norfold client admission seam (definer): derives its actor from the session and takes no user parameter, so a client can only ever charge itself. Restricted to reaction kinds so a client can never inflate or burn its POST/COMMENT daily ceiling through it; the only power it confers is spending one''s own 30 s slot early. The reaction and rating writers themselves are definers and spend through the internal function directly.';
 
 -- ---------------------------------------------------------------------------
 -- 3b. The reaction and rating tables stop being a second, ungated write path.
@@ -237,8 +237,8 @@ comment on function public.findback_admit_public_action(text) is
 -- never touch the admission clock - and every such row still fires the reaction
 -- notification trigger, so the bypass also produced notification churn. The
 -- product's writers for these tables are the two reaction writers
--- (`findback_react_client`, `findback_react_comment_client`) and the two rating
--- writers (`findback_rate_return`, and `findback_rate_client` - the service-role
+-- (`norfold_react_client`, `norfold_react_comment_client`) and the two rating
+-- writers (`norfold_rate_return`, and `norfold_rate_client` - the service-role
 -- post-rating writer, which is NOT granted to `authenticated`: R3 F-2 found this
 -- comment naming one rating writer while the code has two); the tables are
 -- read-only to clients and those
@@ -246,7 +246,7 @@ comment on function public.findback_admit_public_action(text) is
 -- RLS-scoped delete they relied on is replaced by a predicate that cannot widen
 -- (see `and r.user_id = v_uid`). Being definers, they must also restate the read
 -- visibility the old RLS supplied on the write policy (review R2-F1) - see
--- `findback_can_read_post_for` / `findback_can_read_comment_for` in each body.
+-- `norfold_can_read_post_for` / `norfold_can_read_comment_for` in each body.
 -- ---------------------------------------------------------------------------
 revoke insert, update, delete on public.reactions from public, anon, authenticated;
 revoke insert, update, delete on public.comment_reactions from public, anon, authenticated;
@@ -263,7 +263,7 @@ revoke insert, update, delete on public.ratings from public, anon, authenticated
 --     the insert carries no client subject but the row still belongs to its
 --     author - is spaced by the ledger instead of by content `created_at`.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_enforce_interaction_limit()
+create or replace function public.norfold_enforce_interaction_limit()
 returns trigger
 language plpgsql volatile security definer set search_path = public, pg_temp
 as $$
@@ -288,15 +288,15 @@ begin
 
   -- Serialize the AUTHOR before reading standing or limits, including the
   -- trusted notification-reply path where the insert has no client subject.
-  perform pg_advisory_xact_lock(hashtextextended('findback_public_admission:' || v_actor, 0));
-  v_probation := public.findback_active_sanction_kind(v_actor) = 'PROBATION';
+  perform pg_advisory_xact_lock(hashtextextended('norfold_public_admission:' || v_actor, 0));
+  v_probation := public.norfold_active_sanction_kind(v_actor) = 'PROBATION';
 
   -- A PROBATION author's public activity is gated on every entrypoint: the row
   -- belongs to its author even when a trusted definer writes it (notification
   -- reply). Every other account keeps the accepted exemption for a row that is
   -- not the caller's own (migrations, seeds, service-role repair, moderation).
   if v_probation then
-    select l.limit_per_day into v_limit from public.findback_post_limit_for(v_actor) l;
+    select l.limit_per_day into v_limit from public.norfold_post_limit_for(v_actor) l;
     if v_limit <= 0 then
       -- A zero limit is a STANDING fact, not a spent quota. It used to share the
       -- POST_LIMIT_REACHED word with the daily ceiling, which made the consumer
@@ -328,7 +328,7 @@ begin
     if v_count >= v_limit then
       raise exception 'POST_LIMIT_REACHED: you have reached today''s limit of %', v_limit using errcode = 'P0001';
     end if;
-    perform public.findback_public_admission_check(v_actor,
+    perform public.norfold_public_admission_check(v_actor,
       case tg_table_name when 'item_posts' then 'POST' else 'COMMENT' end);
     return new;
   end if;
@@ -339,7 +339,7 @@ begin
 
   select l.limit_per_day, l.burst_cooldown_seconds
     into v_limit, v_cooldown
-    from public.findback_post_limit_for(v_actor) l;
+    from public.norfold_post_limit_for(v_actor) l;
 
   if v_limit <= 0 then
     -- Same distinction as the probation branch above: zero limit = standing,
@@ -373,10 +373,10 @@ begin
   return new;
 end;
 $$;
-revoke all on function public.findback_enforce_interaction_limit() from public, anon, authenticated;
+revoke all on function public.norfold_enforce_interaction_limit() from public, anon, authenticated;
 
-comment on function public.findback_enforce_interaction_limit() is
-  'FindBack interaction limit guard (definer, internal trigger): refuses an author''s own INSERT into item_posts/comments when the self-derived limit is spent (P0001 POST_LIMIT_REACHED, quota exhausted), when the standing makes the limit zero (P0001 POST_NOT_AVAILABLE, a standing fact and not a spent day - R3 F-1), or when the clock is live (P0001 POST_COOLDOWN). PROBATION accounts are spaced by public_action_admissions; every other account keeps the content-time cooldown.';
+comment on function public.norfold_enforce_interaction_limit() is
+  'Norfold interaction limit guard (definer, internal trigger): refuses an author''s own INSERT into item_posts/comments when the self-derived limit is spent (P0001 POST_LIMIT_REACHED, quota exhausted), when the standing makes the limit zero (P0001 POST_NOT_AVAILABLE, a standing fact and not a spent day - R3 F-1), or when the clock is live (P0001 POST_COOLDOWN). PROBATION accounts are spaced by public_action_admissions; every other account keeps the content-time cooldown.';
 
 -- ---------------------------------------------------------------------------
 -- 5. Spend the admission in the mutation's own transaction.
@@ -385,29 +385,29 @@ comment on function public.findback_enforce_interaction_limit() is
 -- composite "comment + attachments" write spends exactly one COMMENT slot
 -- because attachments are a different table.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_record_public_admission()
+create or replace function public.norfold_record_public_admission()
 returns trigger
 language plpgsql volatile security definer set search_path = public, pg_temp
 as $$
 begin
   -- The row's author is the actor. The spender re-reads standing and no-ops for
   -- every non-probation author, so ordinary writes never create ledger rows.
-  perform public.findback_public_admission_spend(new.user_id,
+  perform public.norfold_public_admission_spend(new.user_id,
     case tg_table_name when 'item_posts' then 'POST' else 'COMMENT' end);
   return null;
 end;
 $$;
-revoke all on function public.findback_record_public_admission() from public, anon, authenticated;
+revoke all on function public.norfold_record_public_admission() from public, anon, authenticated;
 
-drop trigger if exists trg_findback_item_posts_public_admission on public.item_posts;
-create trigger trg_findback_item_posts_public_admission
+drop trigger if exists trg_norfold_item_posts_public_admission on public.item_posts;
+create trigger trg_norfold_item_posts_public_admission
   after insert on public.item_posts
-  for each row execute function public.findback_record_public_admission();
+  for each row execute function public.norfold_record_public_admission();
 
-drop trigger if exists trg_findback_comments_public_admission on public.comments;
-create trigger trg_findback_comments_public_admission
+drop trigger if exists trg_norfold_comments_public_admission on public.comments;
+create trigger trg_norfold_comments_public_admission
   after insert on public.comments
-  for each row execute function public.findback_record_public_admission();
+  for each row execute function public.norfold_record_public_admission();
 
 -- ---------------------------------------------------------------------------
 -- 6. The writers that are not covered by the row guard.
@@ -416,7 +416,7 @@ create trigger trg_findback_comments_public_admission
 -- admission. A removal spends nothing. Only an added or changed value is a
 -- public interaction.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_react_client(p_post_id text, p_type text)
+create or replace function public.norfold_react_client(p_post_id text, p_type text)
 returns table (
   post_id text,
   like_count bigint,
@@ -446,11 +446,11 @@ begin
   -- `security invoker` body the second half was supplied by `item_posts` RLS;
   -- as a definer it must be asked explicitly, or a stranger could react to a
   -- HIDDEN or REMOVED post and fire its reaction notification and broadcast
-  -- triggers. `findback_can_read_post_for` is the live reader predicate
+  -- triggers. `norfold_can_read_post_for` is the live reader predicate
   -- (`user_id = caller or moderation_visibility = 'PUBLISHED'`), so an
   -- unreadable post is refused exactly like an id that never existed and its
   -- counts are never returned — contract §13.1.
-  v_available := public.findback_can_read_post_for(p_post_id, v_uid);
+  v_available := public.norfold_can_read_post_for(p_post_id, v_uid);
   if not v_available and p_type is not null then
     raise exception 'Post not found' using errcode = 'P0002';
   end if;
@@ -458,14 +458,14 @@ begin
   -- Serialize one actor's reaction on one target: an add and a removal racing
   -- each other must not both read "no row" and then lose one of the writes.
   perform pg_advisory_xact_lock(
-    hashtextextended('findback_reaction:' || v_uid || ':' || p_post_id, 0));
+    hashtextextended('norfold_reaction:' || v_uid || ':' || p_post_id, 0));
 
   select r.type into v_previous from public.reactions r
    where r.id = md5('reaction|' || p_post_id || '|' || v_uid);
 
   if v_available and v_previous is distinct from p_type then
     if p_type is not null then
-      perform public.findback_admit_public_action('POST_REACTION');
+      perform public.norfold_admit_public_action('POST_REACTION');
     end if;
     -- Definer now, so the caller scope is a predicate, not an RLS side effect.
     delete from public.reactions r where r.post_id = p_post_id and r.user_id = v_uid;
@@ -503,10 +503,10 @@ begin
   end if;
 end;
 $$;
-revoke all on function public.findback_react_client(text, text) from public, anon;
-grant execute on function public.findback_react_client(text, text) to authenticated;
+revoke all on function public.norfold_react_client(text, text) from public, anon;
+grant execute on function public.norfold_react_client(text, text) to authenticated;
 
-create or replace function public.findback_react_comment_client(p_comment_id text, p_type text)
+create or replace function public.norfold_react_comment_client(p_comment_id text, p_type text)
 returns table (comment_id text, my_reaction text, reaction_counts jsonb)
 language plpgsql security definer set search_path = public, pg_temp
 as $$
@@ -520,20 +520,20 @@ begin
   if p_type is not null and p_type not in ('LIKE', 'DISLIKE', 'LOVE', 'HELPFUL', 'SUPPORT', 'WOW') then
     raise exception 'Invalid reaction type' using errcode = '22023';
   end if;
-  v_available := public.findback_can_read_comment_for(p_comment_id, v_uid);
+  v_available := public.norfold_can_read_comment_for(p_comment_id, v_uid);
   if not v_available and p_type is not null then
     raise exception 'Comment not found' using errcode = 'P0002';
   end if;
 
   perform pg_advisory_xact_lock(
-    hashtextextended('findback_comment_reaction:' || v_uid || ':' || p_comment_id, 0));
+    hashtextextended('norfold_comment_reaction:' || v_uid || ':' || p_comment_id, 0));
 
   select cr.type into v_previous from public.comment_reactions cr
    where cr.comment_id = p_comment_id and cr.user_id = v_uid;
 
   if v_available and v_previous is distinct from p_type then
     if p_type is not null then
-      perform public.findback_public_admission_spend(v_uid, 'COMMENT_REACTION');
+      perform public.norfold_public_admission_spend(v_uid, 'COMMENT_REACTION');
     end if;
     delete from public.comment_reactions cr where cr.comment_id = p_comment_id and cr.user_id = v_uid;
     if p_type is not null then
@@ -556,7 +556,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_rate_return(p_return_id text, p_score integer)
+create or replace function public.norfold_rate_return(p_return_id text, p_score integer)
 returns text
 language plpgsql volatile security definer set search_path = public, pg_temp
 as $$
@@ -593,7 +593,7 @@ begin
   if v_return.helper_user_id is null
      or v_return.lost_owner_user_id is null
      or v_return.helper_user_id = v_return.lost_owner_user_id then
-    raise exception 'This recovery has no FindBack counterpart to rate' using errcode = '22023';
+    raise exception 'This recovery has no Norfold counterpart to rate' using errcode = '22023';
   end if;
 
   v_rated := case
@@ -614,7 +614,7 @@ begin
   end if;
 
   -- A new public rating is a public interaction.
-  perform public.findback_public_admission_spend(v_uid, 'RETURN_RATING');
+  perform public.norfold_public_admission_spend(v_uid, 'RETURN_RATING');
 
   insert into public.return_ratings (
     id, successful_return_id, rater_user_id, rated_user_id, score, created_at, updated_at
@@ -629,13 +629,13 @@ exception
     raise exception 'You have already rated this recovery' using errcode = '23505';
 end;
 $$;
-revoke all on function public.findback_rate_return(text, integer) from public, anon;
-grant execute on function public.findback_rate_return(text, integer) to authenticated;
+revoke all on function public.norfold_rate_return(text, integer) from public, anon;
+grant execute on function public.norfold_rate_return(text, integer) to authenticated;
 
 -- Post ratings are service-role-only since 20261021162730 (no client write
 -- path). The admission is kept so a future client grant cannot reopen an
 -- ungated public write, and its actor is still the caller.
-create or replace function public.findback_rate_client(p_post_id text, p_score integer)
+create or replace function public.norfold_rate_client(p_post_id text, p_score integer)
 returns table (
   post_id text,
   score integer,
@@ -662,19 +662,19 @@ begin
   -- reaction writer): an unreadable post is refused like an id that never
   -- existed, and its average/count are never disclosed. This RPC always writes
   -- a score, so there is no read-only path to answer with an empty shape.
-  v_available := public.findback_can_read_post_for(p_post_id, v_uid);
+  v_available := public.norfold_can_read_post_for(p_post_id, v_uid);
   if not v_available then
     raise exception 'Post not found' using errcode = 'P0002';
   end if;
 
   perform pg_advisory_xact_lock(
-    hashtextextended('findback_rating:' || v_uid || ':' || p_post_id, 0));
+    hashtextextended('norfold_rating:' || v_uid || ':' || p_post_id, 0));
 
   select ra.score into v_previous from public.ratings ra
    where ra.id = md5('rating|' || p_post_id || '|' || v_uid);
 
   if v_previous is distinct from p_score then
-    perform public.findback_public_admission_spend(v_uid, 'POST_RATING');
+    perform public.norfold_public_admission_spend(v_uid, 'POST_RATING');
     delete from public.ratings r where r.post_id = p_post_id and r.user_id = v_uid;
     v_id := md5('rating|' || p_post_id || '|' || v_uid);
     insert into public.ratings (id, post_id, user_id, score, created_at, updated_at)
@@ -689,8 +689,8 @@ begin
       (select count(*) from public.ratings ra where ra.post_id = p_post_id);
 end;
 $$;
-revoke all on function public.findback_rate_client(text, integer) from anon, authenticated, public;
-grant execute on function public.findback_rate_client(text, integer) to service_role;
+revoke all on function public.norfold_rate_client(text, integer) from anon, authenticated, public;
+grant execute on function public.norfold_rate_client(text, integer) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 7. Server-owned 30-day probation default, audited exactly.
@@ -700,7 +700,7 @@ grant execute on function public.findback_rate_client(text, integer) to service_
 -- `new_state.ends_at` are the same string. Everything else in this wrapper is
 -- the accepted COMMENT atom, unchanged.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_apply_moderation(
+create or replace function public.norfold_apply_moderation(
   p_target_type text,p_target_id text,p_action text,p_reason_code text,p_note text,
   p_sanction_kind text default null,p_sanction_ends_at text default null
 )
@@ -732,10 +732,10 @@ begin
       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   end if;
   if p_target_type<>'COMMENT' then
-    perform pg_advisory_xact_lock(hashtextextended('findback_moderation:'||p_target_type||':'||p_target_id,0));
+    perform pg_advisory_xact_lock(hashtextextended('norfold_moderation:'||p_target_type||':'||p_target_id,0));
     if p_target_type='POST' then perform 1 from public.item_posts p where p.id=p_target_id for update;
     else perform 1 from public.users u where u.id=p_target_id for update; end if;
-    return public.findback_apply_post_user_moderation_internal(
+    return public.norfold_apply_post_user_moderation_internal(
       p_target_type,p_target_id,p_action,p_reason_code,p_note,p_sanction_kind,p_sanction_ends_at);
   end if;
   if p_action is null or p_action not in ('NO_ACTION','PUBLISH','HIDE','REMOVE') then
@@ -744,17 +744,17 @@ begin
   if p_sanction_kind is not null or p_sanction_ends_at is not null then
     raise exception 'Account sanctions require a user target' using errcode='22023';
   end if;
-  if p_reason_code is null or p_reason_code<>all(public.findback_report_reasons()) then
+  if p_reason_code is null or p_reason_code<>all(public.norfold_report_reasons()) then
     raise exception 'Unknown moderation reason' using errcode='22023';
   end if;
   if char_length(coalesce(p_note,''))>2000 then
     raise exception 'Moderator note is too long' using errcode='22023';
   end if;
-  if not public.findback_can(case p_action when 'NO_ACTION' then 'reports_review'
+  if not public.norfold_can(case p_action when 'NO_ACTION' then 'reports_review'
        when 'REMOVE' then 'content_remove' else 'content_hide' end) then
     raise exception 'You may not perform this moderation action' using errcode='42501';
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('findback_moderation:COMMENT:'||p_target_id,0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_moderation:COMMENT:'||p_target_id,0));
   select c.user_id,c.moderation_visibility,c.post_id into v_author,v_previous,v_post
     from public.comments c where c.id=p_target_id for update;
   if not found and p_action<>'NO_ACTION' then
@@ -798,8 +798,8 @@ begin
     closed_report_ids=excluded.closed_report_ids,known_report_ids=excluded.known_report_ids,
     decided_at=excluded.decided_at,reopened_at=null,reopened_by_appeal_id=null;
   if p_action<>'NO_ACTION' and v_author is not null then
-    perform public.findback_insert_notification(v_author,null,'MODERATION',null,null,
-      public.findback_moderation_outcome_copy(p_action,p_reason_code));
+    perform public.norfold_insert_notification(v_author,null,'MODERATION',null,null,
+      public.norfold_moderation_outcome_copy(p_action,p_reason_code));
   end if;
   if v_post is not null then
     perform realtime.send(jsonb_build_object('postId',v_post,'entity','comment','invalidate',true,'op','MODERATION'),
@@ -807,10 +807,10 @@ begin
   end if;
   return v_audit;
 end $$;
-revoke all on function public.findback_apply_moderation(text,text,text,text,text,text,text) from public,anon;
-grant execute on function public.findback_apply_moderation(text,text,text,text,text,text,text) to authenticated;
+revoke all on function public.norfold_apply_moderation(text,text,text,text,text,text,text) from public,anon;
+grant execute on function public.norfold_apply_moderation(text,text,text,text,text,text,text) to authenticated;
 
-comment on function public.findback_apply_moderation(text,text,text,text,text,text,text) is
-  'FindBack single moderation writer (definer): COMMENT is its own atom; POST/USER delegate to the retained implementation. A PROBATION sanction with no explicit end receives the server 30-day default before delegation, so the persisted ends_at and the audit new_state are identical.';
+comment on function public.norfold_apply_moderation(text,text,text,text,text,text,text) is
+  'Norfold single moderation writer (definer): COMMENT is its own atom; POST/USER delegate to the retained implementation. A PROBATION sanction with no explicit end receives the server 30-day default before delegation, so the persisted ends_at and the audit new_state are identical.';
 
 commit;

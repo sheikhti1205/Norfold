@@ -24,7 +24,7 @@ revoke all on public.chat_file_sweep_state from public, anon, authenticated;
 comment on table public.chat_file_sweep_state
   is $cmt$One-row resume cursor for the cleanup-chat-files worker: remaining folder queue, current folder and page offset. Service-role only; cleared when a full bucket cycle completes.$cmt$;
 
-create or replace function public.findback_chat_file_sweep_state(
+create or replace function public.norfold_chat_file_sweep_state(
   p_action text,
   p_queue jsonb default '[]'::jsonb,
   p_folder text default null,
@@ -86,9 +86,9 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_chat_file_sweep_state(text, jsonb, text, integer)
+revoke all on function public.norfold_chat_file_sweep_state(text, jsonb, text, integer)
   from public, anon, authenticated;
-grant execute on function public.findback_chat_file_sweep_state(text, jsonb, text, integer)
+grant execute on function public.norfold_chat_file_sweep_state(text, jsonb, text, integer)
   to service_role;
 
 -- A rerun of an unapplied migration must not keep a cursor that points into a

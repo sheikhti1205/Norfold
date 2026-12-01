@@ -41,7 +41,7 @@ update public.chat_conversations set state='REQUEST',initiated_by=null,request_n
 
 -- Internal writes always run after the conversation row lock. On conflict, only
 -- an actual authorized projection change increments this viewer's revision.
-create function public.findback_chat_publish_view(p_id text,p_user text,p_mode text,p_direction text,p_epoch text)
+create function public.norfold_chat_publish_view(p_id text,p_user text,p_mode text,p_direction text,p_epoch text)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 begin
  if not exists(select 1 from public.chat_conversations where id=p_id and p_user in(user_a,user_b)) then
@@ -57,9 +57,9 @@ begin
  where (chat_participant_views.mode,chat_participant_views.request_direction,chat_participant_views.request_epoch)
   is distinct from (excluded.mode,excluded.request_direction,excluded.request_epoch);
 end $$;
-revoke all on function public.findback_chat_publish_view(text,text,text,text,text) from public,anon,authenticated;
+revoke all on function public.norfold_chat_publish_view(text,text,text,text,text) from public,anon,authenticated;
 
-create function public.findback_chat_views(p_after text default null)
+create function public.norfold_chat_views(p_after text default null)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; result jsonb;
 begin
@@ -77,9 +77,9 @@ begin
  ) page;
  return result;
 end $$;
-revoke all on function public.findback_chat_views(text) from public,anon,authenticated;
+revoke all on function public.norfold_chat_views(text) from public,anon,authenticated;
 
-create function public.findback_chat_private_state(p_id text,p_action text)
+create function public.norfold_chat_private_state(p_id text,p_action text)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; c public.chat_conversations%rowtype;
 begin
@@ -98,9 +98,9 @@ begin
   (p_action='HIDE' and not hidden) or (p_action='UNHIDE' and hidden)
   or (p_action='DECLINE' and not declined and mode='REQUEST' and request_direction='INCOMING'));
 end $$;
-revoke all on function public.findback_chat_private_state(text,text) from public,anon,authenticated;
+revoke all on function public.norfold_chat_private_state(text,text) from public,anon,authenticated;
 
-create or replace function public.findback_create_conversation(p_other_user text)
+create or replace function public.norfold_create_conversation(p_other_user text)
 returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; c public.chat_conversations%rowtype;
 begin
@@ -119,7 +119,7 @@ begin
  return c.id;
 end $$;
 
-create or replace function public.findback_send_chat_message(p_conversation_id text,p_body text,p_client_message_id text)
+create or replace function public.norfold_send_chat_message(p_conversation_id text,p_body text,p_client_message_id text)
 returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; c public.chat_conversations%rowtype; m public.chat_messages%rowtype;
  v public.chat_participant_views%rowtype; v_digest text; v_epoch text; v_first boolean;
@@ -142,23 +142,23 @@ begin
   raise exception 'Conversation unavailable' using errcode='42501';
  end if;
  v_peer:=case when c.user_a=v_uid then c.user_b else c.user_a end;
- v_blocked:=public.findback_is_blocked_pair(c.user_a,c.user_b);
+ v_blocked:=public.norfold_is_blocked_pair(c.user_a,c.user_b);
  v_first:=false;
  if c.state='REQUEST' then
   select * into v from public.chat_participant_views where conversation_id=c.id and user_id=v_uid;
   v_epoch:=coalesce(case when v.request_direction='OUTGOING' then v.request_epoch end,c.request_epoch,gen_random_uuid()::text);
   v_first:=not v_blocked and not c.request_nudged;
-  perform public.findback_chat_publish_view(c.id,v_uid,'REQUEST','OUTGOING',v_epoch);
+  perform public.norfold_chat_publish_view(c.id,v_uid,'REQUEST','OUTGOING',v_epoch);
   if not v_blocked then
    if exists(select 1 from public.chat_receipt_preferences where user_id=v_peer and open_messages) then
     -- Opt-in authorizes this actual contact only, never a bulk ACCEPT on toggle.
     update public.chat_conversations set state='CONNECTED',initiated_by=v_uid,request_epoch=v_epoch,
      request_nudged=true,updated_at=clock_timestamp() where id=c.id;
-    perform public.findback_chat_publish_view(c.id,v_uid,'CONNECTED','NONE',null);
-    perform public.findback_chat_publish_view(c.id,v_peer,'CONNECTED','NONE',null);
+    perform public.norfold_chat_publish_view(c.id,v_uid,'CONNECTED','NONE',null);
+    perform public.norfold_chat_publish_view(c.id,v_peer,'CONNECTED','NONE',null);
    else
     update public.chat_conversations set initiated_by=v_uid,request_epoch=v_epoch,request_nudged=true where id=c.id;
-    perform public.findback_chat_publish_view(c.id,v_peer,'REQUEST','INCOMING',v_epoch);
+    perform public.norfold_chat_publish_view(c.id,v_peer,'REQUEST','INCOMING',v_epoch);
    end if;
   end if;
  end if;
@@ -166,11 +166,11 @@ begin
  values(p_client_message_id,c.id,v_uid,p_body,v_digest,v_first);
  -- No shared activity is exposed by VIEWS. A withheld send changes only the
  -- author's private view/echo and never occupies the counterpart's request slot.
- perform public.findback_enqueue_chat_mailbox(p_client_message_id);
+ perform public.norfold_enqueue_chat_mailbox(p_client_message_id);
  return p_client_message_id;
 end $$;
 
-create or replace function public.findback_accept_conversation(p_conv_id text)
+create or replace function public.norfold_accept_conversation(p_conv_id text)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; c public.chat_conversations%rowtype;
 begin
@@ -183,15 +183,15 @@ begin
   raise exception 'Conversation unavailable' using errcode='42501';
  end if;
  -- Withhold contact without turning a hidden block into an ACCEPT error oracle.
- if public.findback_is_blocked_pair(c.user_a,c.user_b) then return; end if;
+ if public.norfold_is_blocked_pair(c.user_a,c.user_b) then return; end if;
  update public.chat_conversations set state='CONNECTED',updated_at=clock_timestamp() where id=c.id;
- perform public.findback_chat_publish_view(c.id,c.user_a,'CONNECTED','NONE',null);
- perform public.findback_chat_publish_view(c.id,c.user_b,'CONNECTED','NONE',null);
+ perform public.norfold_chat_publish_view(c.id,c.user_a,'CONNECTED','NONE',null);
+ perform public.norfold_chat_publish_view(c.id,c.user_b,'CONNECTED','NONE',null);
  update public.chat_participant_views set hidden=false,declined=false,revision=revision+1
  where conversation_id=c.id and user_id=v_uid and (hidden or declined);
 end $$;
 
-create or replace function public.findback_end_conversation(p_conv_id text)
+create or replace function public.norfold_end_conversation(p_conv_id text)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; c public.chat_conversations%rowtype;
 begin
@@ -201,13 +201,13 @@ begin
  if c.state<>'CONNECTED' then raise exception 'Conversation is not CONNECTED' using errcode='P0001'; end if;
  update public.chat_conversations set state='REQUEST',initiated_by=null,request_epoch=null,request_nudged=false,
   ended_at=clock_timestamp(),ended_by=v_uid,updated_at=clock_timestamp() where id=c.id;
- perform public.findback_chat_publish_view(c.id,c.user_a,'REQUEST','NONE',null);
- perform public.findback_chat_publish_view(c.id,c.user_b,'REQUEST','NONE',null);
+ perform public.norfold_chat_publish_view(c.id,c.user_a,'REQUEST','NONE',null);
+ perform public.norfold_chat_publish_view(c.id,c.user_b,'REQUEST','NONE',null);
 end $$;
 
 -- The before-trigger from request_delivery serializes block/unblock against the
 -- same pair lock. Only the blocker's own visible revision changes afterward.
-create function public.findback_chat_own_block_view() returns trigger
+create function public.norfold_chat_own_block_view() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_actor text; v_peer text; c public.chat_conversations%rowtype;
 begin
@@ -219,25 +219,25 @@ begin
  end loop;
  return null;
 end $$;
-revoke all on function public.findback_chat_own_block_view() from public,anon,authenticated;
+revoke all on function public.norfold_chat_own_block_view() from public,anon,authenticated;
 create trigger chat_own_block_view after insert or delete on public.user_blocks
- for each row execute function public.findback_chat_own_block_view();
+ for each row execute function public.norfold_chat_own_block_view();
 
-create or replace function public.findback_chat_exchange(p_account_id text,p_device_id text,p_action text,p_args jsonb)
+create or replace function public.norfold_chat_exchange(p_account_id text,p_device_id text,p_action text,p_args jsonb)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_result jsonb; v_other text;
 begin
  if v_uid is null then raise exception 'Not authenticated' using errcode='28000'; end if;
  if p_account_id is null or p_account_id<>v_uid then raise exception 'Session changed' using errcode='42501'; end if;
  case p_action
- when 'REGISTER' then return to_jsonb(public.findback_register_chat_device(p_device_id,p_args->>'platform'));
- when 'VIEWS' then return public.findback_chat_views(p_args->>'afterId');
- when 'PRIVATE' then perform public.findback_chat_private_state(p_args->>'conversationId',p_args->>'operation');
- when 'CREATE' then return to_jsonb(public.findback_create_conversation(p_args->>'otherId'));
- when 'ACCEPT' then perform public.findback_accept_conversation(p_args->>'conversationId');
- when 'END' then perform public.findback_end_conversation(p_args->>'conversationId');
- when 'BLOCK' then perform public.findback_block_conversation(p_args->>'conversationId');
- when 'RECEIPTS' then perform public.findback_set_chat_receipts((p_args->>'enabled')::boolean);
+ when 'REGISTER' then return to_jsonb(public.norfold_register_chat_device(p_device_id,p_args->>'platform'));
+ when 'VIEWS' then return public.norfold_chat_views(p_args->>'afterId');
+ when 'PRIVATE' then perform public.norfold_chat_private_state(p_args->>'conversationId',p_args->>'operation');
+ when 'CREATE' then return to_jsonb(public.norfold_create_conversation(p_args->>'otherId'));
+ when 'ACCEPT' then perform public.norfold_accept_conversation(p_args->>'conversationId');
+ when 'END' then perform public.norfold_end_conversation(p_args->>'conversationId');
+ when 'BLOCK' then perform public.norfold_block_conversation(p_args->>'conversationId');
+ when 'RECEIPTS' then perform public.norfold_set_chat_receipts((p_args->>'enabled')::boolean);
  when 'PREFERENCES' then
   select jsonb_build_object(
    'readReceipts',coalesce((select enabled from public.chat_receipt_preferences where user_id=v_uid),false),
@@ -249,7 +249,7 @@ begin
   end if;
   insert into public.chat_receipt_preferences(user_id,open_messages) values(v_uid,(p_args->>'enabled')::boolean)
    on conflict(user_id) do update set open_messages=excluded.open_messages;
- when 'READ' then perform public.findback_mark_chat_read(p_args->>'messageId');
+ when 'READ' then perform public.norfold_mark_chat_read(p_args->>'messageId');
  when 'SEND' then
   if not exists(select 1 from public.chat_devices where user_id=v_uid and device_id=p_device_id) then
    raise exception 'Device unavailable' using errcode='42501';
@@ -259,17 +259,17 @@ begin
   if not found or (p_args->>'recipientId') is distinct from v_other then
    raise exception 'Conversation unavailable' using errcode='42501';
   end if;
-  return to_jsonb(public.findback_send_chat_message(p_args->>'conversationId',p_args->>'body',p_args->>'messageId'));
+  return to_jsonb(public.norfold_send_chat_message(p_args->>'conversationId',p_args->>'body',p_args->>'messageId'));
  when 'SYNC' then
-  select coalesce(jsonb_agg(e),'[]'::jsonb) into v_result from public.findback_fetch_chat_mailbox(p_device_id) e;
+  select coalesce(jsonb_agg(e),'[]'::jsonb) into v_result from public.norfold_fetch_chat_mailbox(p_device_id) e;
   return v_result;
- when 'ACK' then perform public.findback_ack_chat_message(p_args->>'mailboxId',p_device_id);
+ when 'ACK' then perform public.norfold_ack_chat_message(p_args->>'mailboxId',p_device_id);
  else raise exception 'Invalid chat operation' using errcode='22023';
  end case;
  return 'null'::jsonb;
 end $$;
 -- CREATE OR REPLACE retains the prior restrictive grants. Reassert the public
 -- surface explicitly; internal publisher/queries/private mutation stay revoked.
-revoke all on function public.findback_chat_exchange(text,text,text,jsonb) from public,anon;
-grant execute on function public.findback_chat_exchange(text,text,text,jsonb) to authenticated;
+revoke all on function public.norfold_chat_exchange(text,text,text,jsonb) from public,anon;
+grant execute on function public.norfold_chat_exchange(text,text,text,jsonb) to authenticated;
 commit;

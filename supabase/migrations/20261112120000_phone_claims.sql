@@ -37,12 +37,12 @@ revoke all on public.phone_claim_events from public, anon, authenticated;
 grant select on public.phone_claims to authenticated;
 drop policy if exists phone_claims_select_own on public.phone_claims;
 create policy phone_claims_select_own on public.phone_claims
-  for select to authenticated using (user_id = (select public.findback_uid()));
+  for select to authenticated using (user_id = (select public.norfold_uid()));
 
-create or replace function public.findback_telegram_create_link_token() returns jsonb
+create or replace function public.norfold_telegram_create_link_token() returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
-  v_user text := public.findback_uid();
+  v_user text := public.norfold_uid();
   v_token text;
   v_expires timestamptz := now() + interval '10 minutes';
 begin
@@ -52,7 +52,7 @@ begin
   if coalesce((select email_verified from public.users where id = v_user), 0) <> 1 then
     raise exception 'verify your email first' using errcode = '28000';
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('findback-telegram-links', 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold-telegram-links', 0));
   delete from public.telegram_login_tokens where user_id = v_user;
   v_token := encode(extensions.gen_random_bytes(16), 'hex');
   insert into public.telegram_login_tokens(token, user_id, expires_at)
@@ -60,12 +60,12 @@ begin
   return jsonb_build_object('token', v_token, 'deep_link', 'https://t.me/Norfold_auth_bot?start=' || v_token, 'expires_at', v_expires);
 end $$;
 
-create or replace function public.findback_telegram_consume(p_token text, p_telegram_id bigint, p_telegram_username text default null) returns jsonb
+create or replace function public.norfold_telegram_consume(p_token text, p_telegram_id bigint, p_telegram_username text default null) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_user text;
 begin
   if p_telegram_id is null then raise exception 'telegram id required' using errcode = '22023'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('findback-telegram-links', 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold-telegram-links', 0));
   select user_id into v_user from public.telegram_login_tokens
     where token = p_token and consumed_at is null and expires_at > now() for update;
   if not found then raise exception 'invalid or expired token' using errcode = '22023'; end if;
@@ -82,7 +82,7 @@ begin
   return jsonb_build_object('linked', true, 'user_id', v_user);
 end $$;
 
-create or replace function public.findback_telegram_set_phone(p_telegram_id bigint, p_phone text) returns jsonb
+create or replace function public.norfold_telegram_set_phone(p_telegram_id bigint, p_phone text) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_user text;
@@ -93,7 +93,7 @@ begin
   if p_phone is null or p_phone !~ '^\+[0-9]{7,15}$' or p_phone !~ '^\+[1-9][0-9]{6,14}$' then
     raise exception 'invalid phone' using errcode = '22023';
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('findback-telegram-links', 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold-telegram-links', 0));
   select user_id into v_user from public.telegram_links where telegram_id = p_telegram_id;
   if not found then raise exception 'link not found' using errcode = '22023'; end if;
   if exists (select 1 from public.phone_claims where phone = p_phone and user_id = v_user) then
@@ -126,22 +126,22 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
-create or replace function public.findback_telegram_unlink() returns jsonb
+create or replace function public.norfold_telegram_unlink() returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
-declare v_user text := public.findback_uid();
+declare v_user text := public.norfold_uid();
 begin
   if v_user is null then raise exception 'account required' using errcode = '28000'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('findback-telegram-links', 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold-telegram-links', 0));
   with released as (delete from public.phone_claims where user_id = v_user returning phone, user_id)
   insert into public.phone_claim_events(phone, user_id, action) select phone, user_id, 'RELEASE' from released;
   delete from public.telegram_links where user_id = v_user;
   return jsonb_build_object('unlinked', true);
 end $$;
 
-create or replace function public.findback_telegram_unlink_by_telegram(p_telegram_id bigint) returns jsonb
+create or replace function public.norfold_telegram_unlink_by_telegram(p_telegram_id bigint) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 begin
-  perform pg_advisory_xact_lock(hashtextextended('findback-telegram-links', 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold-telegram-links', 0));
   with released as (
     delete from public.phone_claims where user_id = (select user_id from public.telegram_links where telegram_id = p_telegram_id)
     returning phone, user_id
@@ -151,19 +151,19 @@ begin
   return jsonb_build_object('unlinked', true);
 end $$;
 
-revoke all on function public.findback_telegram_create_link_token() from public, anon, authenticated;
-revoke all on function public.findback_telegram_consume(text, bigint, text) from public, anon, authenticated;
-revoke all on function public.findback_telegram_set_phone(bigint, text) from public, anon, authenticated;
-revoke all on function public.findback_telegram_unlink() from public, anon, authenticated;
-revoke all on function public.findback_telegram_unlink_by_telegram(bigint) from public, anon, authenticated;
-grant execute on function public.findback_telegram_create_link_token() to authenticated;
-grant execute on function public.findback_telegram_unlink() to authenticated;
-grant execute on function public.findback_telegram_consume(text, bigint, text) to service_role;
-grant execute on function public.findback_telegram_set_phone(bigint, text) to service_role;
-grant execute on function public.findback_telegram_unlink_by_telegram(bigint) to service_role;
+revoke all on function public.norfold_telegram_create_link_token() from public, anon, authenticated;
+revoke all on function public.norfold_telegram_consume(text, bigint, text) from public, anon, authenticated;
+revoke all on function public.norfold_telegram_set_phone(bigint, text) from public, anon, authenticated;
+revoke all on function public.norfold_telegram_unlink() from public, anon, authenticated;
+revoke all on function public.norfold_telegram_unlink_by_telegram(bigint) from public, anon, authenticated;
+grant execute on function public.norfold_telegram_create_link_token() to authenticated;
+grant execute on function public.norfold_telegram_unlink() to authenticated;
+grant execute on function public.norfold_telegram_consume(text, bigint, text) to service_role;
+grant execute on function public.norfold_telegram_set_phone(bigint, text) to service_role;
+grant execute on function public.norfold_telegram_unlink_by_telegram(bigint) to service_role;
 
 -- Serialize backfill with link and claim mutations, including on a rerun.
-select pg_advisory_xact_lock(hashtextextended('findback-telegram-links', 0));
+select pg_advisory_xact_lock(hashtextextended('norfold-telegram-links', 0));
 insert into public.phone_claims(phone, user_id, claimed_at, last_verified_at)
 select distinct on (l.phone) l.phone, l.user_id, l.phone_verified_at, l.phone_verified_at
 from public.telegram_links l

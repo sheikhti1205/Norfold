@@ -1,16 +1,16 @@
--- FindBack — batched caller reaction/rating hydration for the Home feed (UXN-2).
+-- Norfold — batched caller reaction/rating hydration for the Home feed (UXN-2).
 --
--- ADDITIVE ONLY: every existing social RPC (findback_react_client,
--- findback_rate_client, findback_post_social_state_client, comment RPCs) is
+-- ADDITIVE ONLY: every existing social RPC (norfold_react_client,
+-- norfold_rate_client, norfold_post_social_state_client, comment RPCs) is
 -- untouched, so beta.1 clients observe no change.
 --
 -- The Home feed must hydrate the caller's own reaction state for a page of
--- cards without calling findback_post_social_state_client once per card. This
+-- cards without calling norfold_post_social_state_client once per card. This
 -- single RPC carries up to 20 post ids and returns one row per input id:
 --   (post_id, my_reaction, my_rating)
 -- with nulls where the caller has no reaction/rating.
 --
--- Privacy contract (mirrors findback_post_social_state_client):
+-- Privacy contract (mirrors norfold_post_social_state_client):
 -- - the actor is always auth.uid()::text, never accepted from the caller;
 -- - rows are located by the existing deterministic ids
 --   md5('reaction|<post_id>|<uid>') / md5('rating|<post_id>|<uid>');
@@ -21,7 +21,7 @@
 -- Love/Unlove rides the EXISTING reaction model: Love = LIKE, Unlove = null
 -- (delete), DISLIKE switches to LIKE. No LOVE kind is created anywhere.
 
-create or replace function public.findback_feed_reaction_state_client(p_post_ids text[])
+create or replace function public.norfold_feed_reaction_state_client(p_post_ids text[])
 returns table (post_id text, my_reaction text, my_rating integer)
 language plpgsql
 stable
@@ -50,8 +50,8 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_feed_reaction_state_client(text[]) from public, anon;
-grant execute on function public.findback_feed_reaction_state_client(text[]) to authenticated;
+revoke all on function public.norfold_feed_reaction_state_client(text[]) from public, anon;
+grant execute on function public.norfold_feed_reaction_state_client(text[]) to authenticated;
 
-comment on function public.findback_feed_reaction_state_client(text[])
-  is 'FindBack batched caller reaction/rating for feed ids (<=20 per call, deterministic ids, auth.uid only).';
+comment on function public.norfold_feed_reaction_state_client(text[])
+  is 'Norfold batched caller reaction/rating for feed ids (<=20 per call, deterministic ids, auth.uid only).';

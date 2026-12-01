@@ -20,8 +20,8 @@ create index chat_media_cleanup_tombstone_idx on public.chat_media_cleanup_queue
 -- of candidates that can never be removed (blocked source, permanent Storage
 -- error) is re-claimed in every batch of every sweep and starves everything
 -- ordered after it. The worker passes the last (bucket, key) it saw.
-drop function if exists public.findback_chat_media_cleanup_candidates(integer);
-create function public.findback_chat_media_cleanup_candidates(
+drop function if exists public.norfold_chat_media_cleanup_candidates(integer);
+create function public.norfold_chat_media_cleanup_candidates(
  p_limit integer default 100, p_after_bucket text default null, p_after_key text default null
 )
 returns table(bucket_id text,media_id text,generation text,object_key text)
@@ -37,7 +37,7 @@ begin
  end if;
  if cap=0 then return; end if;
  for due in select d.bucket_id,d.media_id,d.generation,d.object_key from (
-  select 'findback-chat-media'::text as bucket_id,a.id as media_id,a.generation,a.object_key
+  select 'norfold-chat-media'::text as bucket_id,a.id as media_id,a.generation,a.object_key
    from public.chat_media_attachments a where a.expires_at<=clock_timestamp()-interval '1 hour'
   union
   select q.bucket_id,q.media_id,q.generation,q.object_key from public.chat_media_cleanup_queue q
@@ -46,14 +46,14 @@ begin
  ) d where p_after_bucket is null or (d.bucket_id,d.object_key)>(p_after_bucket,p_after_key)
  order by d.bucket_id,d.object_key
  loop
-  if due.bucket_id='findback-chat-media' then
-   if not pg_try_advisory_xact_lock(public.findback_chat_media_source_lock_key(due.media_id,due.generation,due.object_key)) then
+  if due.bucket_id='norfold-chat-media' then
+   if not pg_try_advisory_xact_lock(public.norfold_chat_media_source_lock_key(due.media_id,due.generation,due.object_key)) then
     continue;
    end if;
    -- Check only after the common fence. In-flight captures either hold it or
    -- are now committed/visible. Later captures re-read expired/deleted metadata
    -- and cannot add a new source after this pre-Storage authorization.
-   if public.findback_chat_media_source_cleanup_blocked(due.media_id,due.generation,due.object_key) then continue; end if;
+   if public.norfold_chat_media_source_cleanup_blocked(due.media_id,due.generation,due.object_key) then continue; end if;
   end if;
   bucket_id:=due.bucket_id; media_id:=due.media_id; generation:=due.generation; object_key:=due.object_key;
   return next;
@@ -62,8 +62,8 @@ begin
  end loop;
 end
 $$;
-revoke all on function public.findback_chat_media_cleanup_candidates(integer,text,text) from public,anon,authenticated;
-grant execute on function public.findback_chat_media_cleanup_candidates(integer,text,text) to service_role;
+revoke all on function public.norfold_chat_media_cleanup_candidates(integer,text,text) from public,anon,authenticated;
+grant execute on function public.norfold_chat_media_cleanup_candidates(integer,text,text) to service_role;
 
 -- Called only after the worker verified the object is absent. Live metadata is
 -- deleted first (which queues the same key through the delete trigger), then the
@@ -73,8 +73,8 @@ grant execute on function public.findback_chat_media_cleanup_candidates(integer,
 -- Returns true only when this call actually advanced or purged the row. A
 -- caller must not count a declined acknowledgement (lost lock, blocked source,
 -- nothing due) as success.
-drop function if exists public.findback_chat_media_cleanup_done(text,text,text,text);
-create function public.findback_chat_media_cleanup_done(
+drop function if exists public.norfold_chat_media_cleanup_done(text,text,text,text);
+create function public.norfold_chat_media_cleanup_done(
  p_bucket_id text,p_media_id text,p_generation text,p_object_key text
 )
 returns boolean language plpgsql volatile security definer set search_path=public,pg_temp as $$
@@ -83,13 +83,13 @@ begin
  if current_setting('transaction_isolation')<>'read committed' then
   raise exception 'Media cleanup requires READ COMMITTED' using errcode='25001';
  end if;
- if p_bucket_id not in('findback-chat-media','findback-chat-moderation-evidence') then
+ if p_bucket_id not in('norfold-chat-media','norfold-chat-moderation-evidence') then
   raise exception 'Unknown media bucket' using errcode='22023'; end if;
- if p_bucket_id='findback-chat-media' then
-  if not pg_try_advisory_xact_lock(public.findback_chat_media_source_lock_key(p_media_id,p_generation,p_object_key)) then return false; end if;
-  if public.findback_chat_media_source_cleanup_blocked(p_media_id,p_generation,p_object_key) then return false; end if;
+ if p_bucket_id='norfold-chat-media' then
+  if not pg_try_advisory_xact_lock(public.norfold_chat_media_source_lock_key(p_media_id,p_generation,p_object_key)) then return false; end if;
+  if public.norfold_chat_media_source_cleanup_blocked(p_media_id,p_generation,p_object_key) then return false; end if;
  end if;
- select exists(select 1 from public.chat_media_attachments a where p_bucket_id='findback-chat-media'
+ select exists(select 1 from public.chat_media_attachments a where p_bucket_id='norfold-chat-media'
    and a.id=p_media_id and a.generation=p_generation and a.object_key=p_object_key
    and a.expires_at<=clock_timestamp()-interval '1 hour') into v_live;
  select exists(select 1 from public.chat_media_cleanup_queue q where q.bucket_id=p_bucket_id
@@ -103,7 +103,7 @@ begin
   get diagnostics v_changed=row_count;
   update public.chat_media_cleanup_queue set removed_at=clock_timestamp(),
    next_check_at=clock_timestamp()+interval '1 day',purge_after=clock_timestamp()+interval '7 days'
-   where bucket_id='findback-chat-media' and media_id=p_media_id and generation=p_generation
+   where bucket_id='norfold-chat-media' and media_id=p_media_id and generation=p_generation
     and object_key=p_object_key and removed_at is null;
   get diagnostics v_last=row_count; v_changed:=v_changed+v_last;
  end if;
@@ -128,19 +128,19 @@ begin
  return v_changed>0;
 end
 $$;
-revoke all on function public.findback_chat_media_cleanup_done(text,text,text,text) from public,anon,authenticated;
-grant execute on function public.findback_chat_media_cleanup_done(text,text,text,text) to service_role;
+revoke all on function public.norfold_chat_media_cleanup_done(text,text,text,text) from public,anon,authenticated;
+grant execute on function public.norfold_chat_media_cleanup_done(text,text,text,text) to service_role;
 
 -- A worker that observes bytes again after acknowledgement calls this to make
 -- the tombstone due immediately. It never creates a new provenance row for a
 -- key the database no longer tracks, and it never deletes anything.
-create function public.findback_chat_media_cleanup_recheck(
+create function public.norfold_chat_media_cleanup_recheck(
  p_bucket_id text,p_media_id text,p_generation text,p_object_key text
 )
 returns boolean language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_updated integer;
 begin
- if p_bucket_id not in('findback-chat-media','findback-chat-moderation-evidence') then
+ if p_bucket_id not in('norfold-chat-media','norfold-chat-moderation-evidence') then
   raise exception 'Unknown media bucket' using errcode='22023'; end if;
  update public.chat_media_cleanup_queue q set next_check_at=clock_timestamp(),
   not_before=least(q.not_before,clock_timestamp())
@@ -150,6 +150,6 @@ begin
  return v_updated>0;
 end
 $$;
-revoke all on function public.findback_chat_media_cleanup_recheck(text,text,text,text) from public,anon,authenticated;
-grant execute on function public.findback_chat_media_cleanup_recheck(text,text,text,text) to service_role;
+revoke all on function public.norfold_chat_media_cleanup_recheck(text,text,text,text) from public,anon,authenticated;
+grant execute on function public.norfold_chat_media_cleanup_recheck(text,text,text,text) to service_role;
 commit;

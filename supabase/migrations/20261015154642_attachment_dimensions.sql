@@ -1,4 +1,4 @@
--- FindBack - attachment display dimensions end-to-end (CF-060 M1 / IF-101).
+-- Norfold - attachment display dimensions end-to-end (CF-060 M1 / IF-101).
 --
 -- Problem: the feed cannot lay out a natural-ratio / masonry grid because
 -- public.attachments (report photos) carries no display dimensions. The comment
@@ -15,12 +15,12 @@
 --     allowed for every legacy row. Nothing is backfilled: no production image
 --     is fetched just to fill a column, and legacy rows keep rendering through
 --     the client's ratio fallback;
---   * both create RPCs (findback_create_post_client and
---     findback_create_post_client_multi) copy the staging dimensions into the
+--   * both create RPCs (norfold_create_post_client and
+--     norfold_create_post_client_multi) copy the staging dimensions into the
 --     attachment row, so the single-key and multi-key publish paths cannot
 --     diverge;
---   * both consumer readers (findback_query_posts_client,
---     findback_query_posts_nearby_client) return the two keys inside the
+--   * both consumer readers (norfold_query_posts_client,
+--     norfold_query_posts_nearby_client) return the two keys inside the
 --     existing attachment jsonb.
 --
 -- ADDITIVE ONLY. No column is dropped or retyped, no row is rewritten, no
@@ -29,7 +29,7 @@
 -- An already-installed client keeps working and simply receives two extra jsonb
 -- keys it may ignore.
 --
--- findback_query_posts (the legacy non-client reader used by services/api) is
+-- norfold_query_posts (the legacy non-client reader used by services/api) is
 -- deliberately NOT redefined: it is not on the consumer feed path, so leaving it
 -- untouched keeps this change's blast radius to the two readers the app calls.
 -- Adding the same keys there is an additive follow-up if the API ever needs it.
@@ -98,8 +98,8 @@ $$;
 -- below verbatim so this file remains self-describing and the signature is
 -- re-proven against the grants.
 -- ---------------------------------------------------------------------------
--- findback_create_post_client
-create or replace function public.findback_create_post_client(
+-- norfold_create_post_client
+create or replace function public.norfold_create_post_client(
   p_type text,
   p_title text,
   p_description text,
@@ -126,7 +126,7 @@ begin
     raise exception 'Not authenticated' using errcode = '28000';
   end if;
 
-  perform public.findback_validate_post_fields(
+  perform public.norfold_validate_post_fields(
     p_type, p_title, p_description, p_category, p_event_date,
     p_latitude, p_longitude, p_location_label, p_youtube_url
   );
@@ -173,20 +173,20 @@ end;
 $$;
 
 
-revoke all on function public.findback_create_post_client(
+revoke all on function public.norfold_create_post_client(
   text, text, text, text, text, double precision, double precision, text, text, text
 ) from public, anon;
 
-grant execute on function public.findback_create_post_client(
+grant execute on function public.norfold_create_post_client(
   text, text, text, text, text, double precision, double precision, text, text, text
 ) to authenticated;
 
-comment on function public.findback_create_post_client(
+comment on function public.norfold_create_post_client(
   text, text, text, text, text, double precision, double precision, text, text, text
-) is 'FindBack create post (authenticated): owner is auth.uid(); returns the new post id. Optional staging upload must belong to the caller and is consumed in the same transaction.';
+) is 'Norfold create post (authenticated): owner is auth.uid(); returns the new post id. Optional staging upload must belong to the caller and is consumed in the same transaction.';
 
--- findback_create_post_client_multi
-create or replace function public.findback_create_post_client_multi(
+-- norfold_create_post_client_multi
+create or replace function public.norfold_create_post_client_multi(
   p_type text,
   p_title text,
   p_description text,
@@ -234,7 +234,7 @@ begin
     end if;
   end loop;
 
-  perform public.findback_validate_post_fields(
+  perform public.norfold_validate_post_fields(
     p_type, p_title, p_description, p_category, p_event_date,
     p_latitude, p_longitude, p_location_label, p_youtube_url
   );
@@ -297,23 +297,23 @@ end;
 $$;
 
 
-revoke all on function public.findback_create_post_client_multi(
+revoke all on function public.norfold_create_post_client_multi(
   text, text, text, text, text, text[], double precision, double precision, text, text
 ) from public, anon;
 
-grant execute on function public.findback_create_post_client_multi(
+grant execute on function public.norfold_create_post_client_multi(
   text, text, text, text, text, text[], double precision, double precision, text, text
 ) to authenticated;
 
-comment on function public.findback_create_post_client_multi(
+comment on function public.norfold_create_post_client_multi(
   text, text, text, text, text, text[], double precision, double precision, text, text
-) is 'FindBack create post with 0-5 ordered attachments (authenticated): owner is auth.uid(); returns the new post id. Each staging upload must belong to the caller and is consumed in the same transaction.';
+) is 'Norfold create post with 0-5 ordered attachments (authenticated): owner is auth.uid(); returns the new post id. Each staging upload must belong to the caller and is consumed in the same transaction.';
 
 -- ---------------------------------------------------------------------------
 -- 4. Read path: the consumer feed attachments jsonb carries the dimensions
 -- ---------------------------------------------------------------------------
--- findback_query_posts_client
-create or replace function public.findback_query_posts_client(
+-- norfold_query_posts_client
+create or replace function public.norfold_query_posts_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -481,24 +481,24 @@ as $$
 $$;
 
 
-revoke all on function public.findback_query_posts_client(
+revoke all on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) from public;
 
-revoke all on function public.findback_query_posts_client(
+revoke all on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) from anon;
 
-grant execute on function public.findback_query_posts_client(
+grant execute on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) to authenticated;
 
-comment on function public.findback_query_posts_client(
+comment on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
-) is 'FindBack client feed/listing (authenticated): post + public author + aggregates + display_order-ranked attachments with keyset pagination, exact post lookup and total_count window. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Never returns author email/phone. Page size clamped to 20.';
+) is 'Norfold client feed/listing (authenticated): post + public author + aggregates + display_order-ranked attachments with keyset pagination, exact post lookup and total_count window. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Never returns author email/phone. Page size clamped to 20.';
 
--- findback_query_posts_nearby_client
-create or replace function public.findback_query_posts_nearby_client(
+-- norfold_query_posts_nearby_client
+create or replace function public.norfold_query_posts_nearby_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -683,23 +683,23 @@ as $$
 $$;
 
 
-revoke all on function public.findback_query_posts_nearby_client(
+revoke all on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 ) from public;
 
-revoke all on function public.findback_query_posts_nearby_client(
+revoke all on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 ) from anon;
 
-grant execute on function public.findback_query_posts_nearby_client(
+grant execute on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 ) to authenticated;
 
-comment on function public.findback_query_posts_nearby_client(
+comment on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
-) is 'FindBack nearby feed (authenticated): client feed filters plus Haversine radius scope (p_near_lat, p_near_lng, p_radius_m). Only map-pin rows qualify; total_count is the full proximity-filtered total before the keyset cursor. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Attachments are display_order-ranked. Never returns author email/phone or distance. Page size clamped to 20.';
+) is 'Norfold nearby feed (authenticated): client feed filters plus Haversine radius scope (p_near_lat, p_near_lng, p_radius_m). Only map-pin rows qualify; total_count is the full proximity-filtered total before the keyset cursor. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Attachments are display_order-ranked. Never returns author email/phone or distance. Page size clamped to 20.';
 

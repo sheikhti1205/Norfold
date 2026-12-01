@@ -1,4 +1,4 @@
--- FindBack — typed comment attachment relation (FBX-014).
+-- Norfold — typed comment attachment relation (FBX-014).
 --
 -- WHY: comment attachments travelled only as Markdown lines in the body
 -- (`![photo](url)` / `[video](url)`), with no typed record of who attached
@@ -14,7 +14,7 @@
 -- Shape (house style: text ids, cascade FKs, explicit ACL):
 --   * `storage_path` XOR `klipy_slug` — exactly one source per row: a local
 --     upload keeps its bucket-relative key (bucket is fixed at
---     `findback-comment-media`, see 20261011030000_comment_media_bucket_*
+--     `norfold-comment-media`, see 20261011030000_comment_media_bucket_*
 --     policies), a GIF/sticker pick keeps its provider identity.
 --   * `display_order` 1..4 unique per comment — mirrors COMMENT_ATTACH_MAX
 --     and the publish-order contract used by report photos.

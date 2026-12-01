@@ -5,13 +5,13 @@
 -- the shipped chain (the r2b admission run, 21 named violations). The current
 -- writers can be driven into every one of these states:
 --
---   * `findback_propose_match` trusts the caller's argument order, reads
+--   * `norfold_propose_match` trusts the caller's argument order, reads
 --     without locks, checks only existence/ownership/OPEN, and never records
 --     the proposer's acknowledgement. It also answers "Report not found" or
 --     "Only report owners can propose matches", which is an existence/owner
 --     oracle, and it lets a blocked, hidden or seriously sanctioned account
 --     open a consent flow.
---   * `findback_confirm_match` counts arbitrary confirmation rows instead of
+--   * `norfold_confirm_match` counts arbitrary confirmation rows instead of
 --     the two current owners, has no committed retry, no current-eligibility
 --     recheck, and no occupancy: two confirmed links can share a report.
 --   * `report_matches` has no cancellation reason, so a pending attempt
@@ -189,7 +189,7 @@ revoke all on table public.report_match_occupancy
   from public, anon, authenticated, service_role;
 
 comment on table public.report_match_occupancy is
-  'CF-050 admission authority: exactly one live CONFIRMED relationship per report. Written only by findback_confirm_match and the backfill; cleared by the relationship trigger. No grant and no policy: a definer reader is the only consumer.';
+  'CF-050 admission authority: exactly one live CONFIRMED relationship per report. Written only by norfold_confirm_match and the backfill; cleared by the relationship trigger. No grant and no policy: a definer reader is the only consumer.';
 
 insert into public.report_match_occupancy (report_id, match_id)
 select m.lost_report_id, m.id
@@ -202,7 +202,7 @@ select m.found_report_id, m.id
 
 -- 4. Occupancy follows the relationship. The trigger never locks a peer
 --    report, so it cannot invert the report-first lock order.
-create or replace function public.findback_report_match_occupancy_release()
+create or replace function public.norfold_report_match_occupancy_release()
 returns trigger
 language plpgsql
 volatile
@@ -220,14 +220,14 @@ begin
   return new;
 end;
 $$;
-revoke all on function public.findback_report_match_occupancy_release()
+revoke all on function public.norfold_report_match_occupancy_release()
   from public, anon, authenticated, service_role;
 
 drop trigger if exists trg_report_matches_occupancy_release
   on public.report_matches;
 create trigger trg_report_matches_occupancy_release
   after update of status or delete on public.report_matches
-  for each row execute function public.findback_report_match_occupancy_release();
+  for each row execute function public.norfold_report_match_occupancy_release();
 
 -- 5. Proposal: consent is explicit, orientation is derived, refusal is one
 --    generic answer.
@@ -237,7 +237,7 @@ create trigger trg_report_matches_occupancy_release
 -- byte-identical for missing, hidden, foreign, same-owner, same-type,
 -- wrong-state, blocked, sanctioned and recovery-conflicted pairs; `22023
 -- Invalid match pair` is only for caller-structural input.
-create or replace function public.findback_propose_match(p_lost_id text, p_found_id text)
+create or replace function public.norfold_propose_match(p_lost_id text, p_found_id text)
 returns text
 language plpgsql
 volatile
@@ -323,14 +323,14 @@ begin
 
   -- PROBATION and RESTRICTED are public-write controls; they do not ban a
   -- private consent flow. SUSPENDED and BANNED do.
-  if coalesce(public.findback_active_sanction_kind(v_lost_owner), '')
+  if coalesce(public.norfold_active_sanction_kind(v_lost_owner), '')
        in ('SUSPENDED', 'BANNED')
-     or coalesce(public.findback_active_sanction_kind(v_found_owner), '')
+     or coalesce(public.norfold_active_sanction_kind(v_found_owner), '')
        in ('SUSPENDED', 'BANNED') then
     raise exception 'Match unavailable' using errcode = 'P0002';
   end if;
 
-  if public.findback_is_blocked_pair(v_lost_owner, v_found_owner) then
+  if public.norfold_is_blocked_pair(v_lost_owner, v_found_owner) then
     raise exception 'Match unavailable' using errcode = 'P0002';
   end if;
 
@@ -357,15 +357,15 @@ begin
   return v_match_id;
 end;
 $$;
-revoke all on function public.findback_propose_match(text, text) from public, anon;
-grant execute on function public.findback_propose_match(text, text) to authenticated;
+revoke all on function public.norfold_propose_match(text, text) from public, anon;
+grant execute on function public.norfold_propose_match(text, text) to authenticated;
 
-comment on function public.findback_propose_match(text, text) is
+comment on function public.norfold_propose_match(text, text) is
   'CF-050 proposal (owner-only). Locks both reports lexically, derives canonical LOST->FOUND orientation, reapplies current visibility/standing/block/recovery eligibility, and records exactly the proposer''s acknowledgement. Either current owner replaying an active pair receives the same identity with no added consent. Every ineligible, foreign, hidden or missing pair answers the same P0002 Match unavailable with no write.';
 
 -- 6. Confirmation: the other owner's explicit consent, one live occupancy,
 --    atomic invalidation of conflicting attempts, committed retry.
-create or replace function public.findback_confirm_match(p_match_id text)
+create or replace function public.norfold_confirm_match(p_match_id text)
 returns text  -- 'PARTIAL' or 'MATCHED'
 language plpgsql
 volatile
@@ -444,13 +444,13 @@ begin
      or not (v_found_owner = v_uid or v_found_visibility = 'PUBLISHED') then
     raise exception 'Match unavailable' using errcode = 'P0002';
   end if;
-  if coalesce(public.findback_active_sanction_kind(v_lost_owner), '')
+  if coalesce(public.norfold_active_sanction_kind(v_lost_owner), '')
        in ('SUSPENDED', 'BANNED')
-     or coalesce(public.findback_active_sanction_kind(v_found_owner), '')
+     or coalesce(public.norfold_active_sanction_kind(v_found_owner), '')
        in ('SUSPENDED', 'BANNED') then
     raise exception 'Match unavailable' using errcode = 'P0002';
   end if;
-  if public.findback_is_blocked_pair(v_lost_owner, v_found_owner) then
+  if public.norfold_is_blocked_pair(v_lost_owner, v_found_owner) then
     raise exception 'Match unavailable' using errcode = 'P0002';
   end if;
 
@@ -573,16 +573,16 @@ begin
   raise exception 'Match unavailable' using errcode = 'P0002';
 end;
 $$;
-revoke all on function public.findback_confirm_match(text) from public, anon;
-grant execute on function public.findback_confirm_match(text) to authenticated;
+revoke all on function public.norfold_confirm_match(text) from public, anon;
+grant execute on function public.norfold_confirm_match(text) to authenticated;
 
-comment on function public.findback_confirm_match(text) is
+comment on function public.norfold_confirm_match(text) is
   'CF-050 confirmation. Locks both reports lexically then the relationship, reapplies current eligibility, records only the caller''s consent, counts the two current owners, occupies both reports, cancels competing pending attempts as SUPERSEDED_BY_CONFIRMED with no fabricated actor, and moves both reports to MATCHED atomically. A committed participant retry returns MATCHED without writes; changed eligibility answers P0002 Match unavailable.';
 
 -- 7. Participant cancellation keeps the reason vocabulary truthful. The
 --    occupancy trigger removes the authority rows when a CONFIRMED link is
 --    corrected.
-create or replace function public.findback_cancel_match(p_match_id text)
+create or replace function public.norfold_cancel_match(p_match_id text)
 returns void
 language plpgsql
 volatile
@@ -657,10 +657,10 @@ begin
    where id = p_match_id;
 end;
 $$;
-revoke all on function public.findback_cancel_match(text) from public, anon;
-grant execute on function public.findback_cancel_match(text) to authenticated;
+revoke all on function public.norfold_cancel_match(text) from public, anon;
+grant execute on function public.norfold_cancel_match(text) to authenticated;
 
-comment on function public.findback_cancel_match(text) is
+comment on function public.norfold_cancel_match(text) is
   'CF-050 cancellation. A PENDING proposal is cancelled with USER_CANCELLED. A CONFIRMED link with no completed recovery is the Wrong match action: both reports reopen to OPEN atomically, the occupancy authority is released by the relationship trigger, and confirmation rows stay as durable history. A completed recovery is refused.';
 
 commit;

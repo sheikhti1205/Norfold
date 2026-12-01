@@ -1,10 +1,10 @@
--- FindBack — close the client report-rating write path.
+-- Norfold — close the client report-rating write path.
 --
 -- WHY THIS FILE EXISTS. The app stopped writing a report rating (D1: an
 -- arbitrary score on a report was never backed by a confirmed relationship),
 -- but the SERVER still offered that write to every signed-in account:
 --
---   * `public.findback_rate_client(text, integer)` was executable by
+--   * `public.norfold_rate_client(text, integer)` was executable by
 --     `authenticated`, and it wrote straight into `public.ratings` — so any
 --     account could set a score on ANY report, including reports it has no
 --     connection to.
@@ -25,7 +25,7 @@
 --   2. Revokes INSERT/UPDATE/DELETE on `public.ratings` from the client
 --      roles. The SELECT grant stays: the ratings that already exist stay
 --      readable, and the feed still computes the average from them.
---   3. Revokes EXECUTE on `findback_rate_client(text, integer)` from
+--   3. Revokes EXECUTE on `norfold_rate_client(text, integer)` from
 --      `authenticated`. The function itself stays in the schema and stays
 --      executable by `service_role`/`postgres`, so the relationship-backed
 --      writer that replaces it (R1) can be added later without recreating
@@ -37,7 +37,7 @@
 --   * It does not touch the reaction path: reactions are a different feature
 --     with a different rule (one row per reader per target), and they keep
 --     their own write path.
---   * It does not remove the READ path. `findback_post_social_state_client`
+--   * It does not remove the READ path. `norfold_post_social_state_client`
 --     still answers "what did this reader rate?" for the historical rows, and
 --     the community average is still computed from the ratings table.
 --
@@ -73,10 +73,10 @@ revoke insert, update, delete on public.ratings from anon, authenticated, public
 -- The function is left in place (and left executable by service_role) so a
 -- future relationship-backed writer can supersede it in a reviewed migration
 -- instead of a resurrection.
-revoke execute on function public.findback_rate_client(text, integer) from anon, authenticated, public;
+revoke execute on function public.norfold_rate_client(text, integer) from anon, authenticated, public;
 -- Preserve the stated administrative contract explicitly, not via a hosted
 -- default ACL that may differ between installations.
-grant execute on function public.findback_rate_client(text, integer) to service_role;
+grant execute on function public.norfold_rate_client(text, integer) to service_role;
 
-comment on function public.findback_rate_client(text, integer) is
-  'FindBack rate a report: NOT callable by clients any more (2026-10-21). A rating was never backed by a confirmed relationship, so the client write path was closed and the community average is historical until a relationship-backed rating (R1) replaces this function. Readable history stays: the ratings table keeps its SELECT grant and findback_post_social_state_client still answers for the caller''s own historical score.';
+comment on function public.norfold_rate_client(text, integer) is
+  'Norfold rate a report: NOT callable by clients any more (2026-10-21). A rating was never backed by a confirmed relationship, so the client write path was closed and the community average is historical until a relationship-backed rating (R1) replaces this function. Readable history stays: the ratings table keeps its SELECT grant and norfold_post_social_state_client still answers for the caller''s own historical score.';

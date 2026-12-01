@@ -1,9 +1,9 @@
--- FindBack — feed total contract (#11): total_count is the full
+-- Norfold — feed total contract (#11): total_count is the full
 -- filter-matching total BEFORE the keyset cursor is applied.
 -- Replaces the two feed functions with CTE/window bodies that keep filters
 -- separate from cursor paging. Historical migrations are left untouched.
 
-create or replace function public.findback_query_posts(
+create or replace function public.norfold_query_posts(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -151,7 +151,7 @@ as $$
   limit greatest(p_limit, 0);
 $$;
 
-create or replace function public.findback_query_posts_client(
+create or replace function public.norfold_query_posts_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -295,16 +295,16 @@ as $$
   limit least(greatest(p_limit, 0), 20);
 $$;
 
-revoke all on function public.findback_query_posts_client(
+revoke all on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) from public;
-revoke all on function public.findback_query_posts_client(
+revoke all on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) from anon;
-grant execute on function public.findback_query_posts_client(
+grant execute on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) to authenticated;
 
-comment on function public.findback_query_posts_client(
+comment on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
-) is 'FindBack client feed/listing (authenticated): post + public author + aggregates + attachments with keyset pagination, exact post lookup and total_count window. Never returns author email/phone. Page size clamped to 20.';
+) is 'Norfold client feed/listing (authenticated): post + public author + aggregates + attachments with keyset pagination, exact post lookup and total_count window. Never returns author email/phone. Page size clamped to 20.';

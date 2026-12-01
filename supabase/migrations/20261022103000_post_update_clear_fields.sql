@@ -1,7 +1,7 @@
--- FindBack — an explicit way to CLEAR an optional field on your own report.
+-- Norfold — an explicit way to CLEAR an optional field on your own report.
 --
 -- WHY THIS FILE EXISTS.
--- `public.findback_update_post_client(...)` merges every incoming value into
+-- `public.norfold_update_post_client(...)` merges every incoming value into
 -- the stored row:
 --
 --     title = coalesce(nullif(btrim(coalesce(p_title, '')), ''), title)
@@ -45,7 +45,7 @@
 -- MERGED row — the values the row will actually have after the caller's
 -- arguments are coalesced with the stored ones:
 --
---     perform public.findback_validate_post_fields(
+--     perform public.norfold_validate_post_fields(
 --       v_merged_type, v_merged_title, v_merged_description, v_merged_category,
 --       v_merged_event_date, v_merged_latitude, v_merged_longitude,
 --       v_merged_location_label, v_merged_youtube_url
@@ -89,14 +89,14 @@ begin;
 -- ---------------------------------------------------------------------------
 -- 1. Drop the ten-argument function (guarded, exact signature).
 -- ---------------------------------------------------------------------------
-drop function if exists public.findback_update_post_client(
+drop function if exists public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text
 );
 
 -- ---------------------------------------------------------------------------
 -- 2. Re-create it with the explicit clear argument.
 -- ---------------------------------------------------------------------------
-create function public.findback_update_post_client(
+create function public.norfold_update_post_client(
   p_post_id text,
   p_type text default null,
   p_title text default null,
@@ -202,7 +202,7 @@ begin
   -- The merged values above already carry the clear request, so the validator
   -- sees the row as it will be stored. It runs before the UPDATE, so a
   -- refused edit leaves the stored row untouched.
-  perform public.findback_validate_post_fields(
+  perform public.norfold_validate_post_fields(
     v_merged_type,
     v_merged_title,
     v_merged_description,
@@ -235,15 +235,15 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_update_post_client(
+revoke all on function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text, text[]
 ) from public, anon;
-grant execute on function public.findback_update_post_client(
+grant execute on function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text, text[]
 ) to authenticated;
 
-comment on function public.findback_update_post_client(
+comment on function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text, text[]
-) is $cmt$FindBack update post (authenticated owner only); validates the MERGED row (the values the row will have after the caller's arguments are coalesced with the stored ones), exactly as the deployed function always has, so a value that would not satisfy the validator is never written. Null arguments leave fields unchanged. p_clear_fields (text[], default null) NAMES the optional fields to empty: only 'location_label', 'latitude' and 'longitude' can be cleared, the coordinates are one field (naming either clears both, and clearing while supplying coordinates is refused), required fields ('type', 'title', 'description', 'category', 'event_date') and unknown names are refused with 22023, an explicit value beats a clear request for the same field, and a null array (every existing caller) clears nothing at all.$cmt$;
+) is $cmt$Norfold update post (authenticated owner only); validates the MERGED row (the values the row will have after the caller's arguments are coalesced with the stored ones), exactly as the deployed function always has, so a value that would not satisfy the validator is never written. Null arguments leave fields unchanged. p_clear_fields (text[], default null) NAMES the optional fields to empty: only 'location_label', 'latitude' and 'longitude' can be cleared, the coordinates are one field (naming either clears both, and clearing while supplying coordinates is refused), required fields ('type', 'title', 'description', 'category', 'event_date') and unknown names are refused with 22023, an explicit value beats a clear request for the same field, and a null array (every existing caller) clears nothing at all.$cmt$;
 
 commit;

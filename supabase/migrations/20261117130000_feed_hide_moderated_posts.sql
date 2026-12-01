@@ -1,9 +1,9 @@
 -- Defect 2026-11-17: a taken-down report lost its photo but stayed in the
 -- feed with its title, description and metadata.
 --
--- Root cause. `findback_query_posts_client` and its Nearby sibling are
+-- Root cause. `norfold_query_posts_client` and its Nearby sibling are
 -- `security definer` readers. 20261022172000 moved the visibility atom into the
--- item_posts SELECT policy and turned `findback_visible_posts` into a plain
+-- item_posts SELECT policy and turned `norfold_visible_posts` into a plain
 -- `security_invoker` projection, which is correct for ordinary invoker reads.
 -- Inside a definer function the view runs as its owner, so the policy is
 -- bypassed and the projection returns every row, including HIDDEN, REMOVED and
@@ -13,7 +13,7 @@
 --
 -- The repair uses the same canonical helper every other definer reader already
 -- calls (match candidates, notifications, shared preview):
--- `findback_can_read_post(id)` = author OR PUBLISHED. `findback_visible_posts`
+-- `norfold_can_read_post(id)` = author OR PUBLISHED. `norfold_visible_posts`
 -- stays a projection, the RLS policy stays the one atom for invoker reads, and
 -- no moderation column becomes readable again.
 --
@@ -24,7 +24,7 @@
 --   * staff: the moderation target reader, which has its own capability check.
 begin;
 
-create or replace function public.findback_query_posts_client(
+create or replace function public.norfold_query_posts_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -123,13 +123,13 @@ as $$
       (select r.type from reactions r
         where r.post_id = p.id and r.user_id = auth.uid()::text
         limit 1) as my_reaction
-    from public.findback_visible_posts p
+    from public.norfold_visible_posts p
     join public.item_posts view_post on view_post.id = p.id
     join users u on u.id = p.user_id
     where
       -- Definer read: the view projection does not evaluate item_posts RLS, so
       -- the canonical atom is applied explicitly here.
-      public.findback_can_read_post(p.id)
+      public.norfold_can_read_post(p.id)
       and (p_post_id is null or p.id = p_post_id)
       and (p_user_id is null or p.user_id = p_user_id)
       and (p_type is null or p.type = p_type)
@@ -200,13 +200,13 @@ as $$
   limit least(greatest(p_limit, 0), 20);
 $$;
 
-revoke all on function public.findback_query_posts_client(text, text, text, text, text, text, text, text, text, text, integer, text) from public, anon;
-grant execute on function public.findback_query_posts_client(text, text, text, text, text, text, text, text, text, text, integer, text) to authenticated;
+revoke all on function public.norfold_query_posts_client(text, text, text, text, text, text, text, text, text, text, integer, text) from public, anon;
+grant execute on function public.norfold_query_posts_client(text, text, text, text, text, text, text, text, text, text, integer, text) to authenticated;
 
-comment on function public.findback_query_posts_client(text, text, text, text, text, text, text, text, text, text, integer, text)
-  is $cmt$FindBack client feed/listing (authenticated): post + public author + aggregates + display_order-ranked attachments with keyset pagination, exact post lookup and total_count window. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Never returns author email/phone. Page size clamped to 20. blocked_author is the caller-scoped, direction-free O5 signal (true when a block relationship exists between the caller and this row's author); it is projected LAST and never filters a row. Moderation visibility is enforced explicitly with findback_can_read_post because this is a definer reader.$cmt$;
+comment on function public.norfold_query_posts_client(text, text, text, text, text, text, text, text, text, text, integer, text)
+  is $cmt$Norfold client feed/listing (authenticated): post + public author + aggregates + display_order-ranked attachments with keyset pagination, exact post lookup and total_count window. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Never returns author email/phone. Page size clamped to 20. blocked_author is the caller-scoped, direction-free O5 signal (true when a block relationship exists between the caller and this row's author); it is projected LAST and never filters a row. Moderation visibility is enforced explicitly with norfold_can_read_post because this is a definer reader.$cmt$;
 
-create or replace function public.findback_query_posts_nearby_client(
+create or replace function public.norfold_query_posts_nearby_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -307,12 +307,12 @@ as $$
       (select r.type from reactions r
         where r.post_id = p.id and r.user_id = auth.uid()::text
         limit 1) as my_reaction
-    from public.findback_visible_posts p
+    from public.norfold_visible_posts p
     join public.item_posts view_post on view_post.id = p.id
     join users u on u.id = p.user_id
     where
       -- Definer read: same explicit atom as the ordinary feed above.
-      public.findback_can_read_post(p.id)
+      public.norfold_can_read_post(p.id)
       and (p_user_id is null or p.user_id = p_user_id)
       and (p_type is null or p.type = p_type)
       and (p_category is null or p.category = p_category)
@@ -398,10 +398,10 @@ as $$
   limit least(greatest(p_limit, 0), 20);
 $$;
 
-revoke all on function public.findback_query_posts_nearby_client(text, text, text, text, text, text, text, text, text, text, integer, double precision, double precision, double precision) from public, anon;
-grant execute on function public.findback_query_posts_nearby_client(text, text, text, text, text, text, text, text, text, text, integer, double precision, double precision, double precision) to authenticated;
+revoke all on function public.norfold_query_posts_nearby_client(text, text, text, text, text, text, text, text, text, text, integer, double precision, double precision, double precision) from public, anon;
+grant execute on function public.norfold_query_posts_nearby_client(text, text, text, text, text, text, text, text, text, text, integer, double precision, double precision, double precision) to authenticated;
 
-comment on function public.findback_query_posts_nearby_client(text, text, text, text, text, text, text, text, text, text, integer, double precision, double precision, double precision)
-  is $cmt$FindBack nearby feed (authenticated): client feed filters plus Haversine radius scope (p_near_lat, p_near_lng, p_radius_m). Only map-pin rows qualify; total_count is the full proximity-filtered total before the keyset cursor. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Attachments are display_order-ranked. Never returns author email/phone or distance. Page size clamped to 20. blocked_author is the caller-scoped, direction-free O5 signal (true when a block relationship exists between the caller and this row's author); it is projected LAST and never filters a row. Moderation visibility is enforced explicitly with findback_can_read_post because this is a definer reader.$cmt$;
+comment on function public.norfold_query_posts_nearby_client(text, text, text, text, text, text, text, text, text, text, integer, double precision, double precision, double precision)
+  is $cmt$Norfold nearby feed (authenticated): client feed filters plus Haversine radius scope (p_near_lat, p_near_lng, p_radius_m). Only map-pin rows qualify; total_count is the full proximity-filtered total before the keyset cursor. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Attachments are display_order-ranked. Never returns author email/phone or distance. Page size clamped to 20. blocked_author is the caller-scoped, direction-free O5 signal (true when a block relationship exists between the caller and this row's author); it is projected LAST and never filters a row. Moderation visibility is enforced explicitly with norfold_can_read_post because this is a definer reader.$cmt$;
 
 commit;

@@ -1,4 +1,4 @@
--- FindBack — direct-reply fidelity: mention the actor and mark the source read.
+-- Norfold — direct-reply fidelity: mention the actor and mark the source read.
 --
 -- The Android notification-shade reply should behave exactly like replying in
 -- the app: the reply is attributed to the actor of the parent comment via an
@@ -13,7 +13,7 @@
 alter table public.push_reply_tokens
   add column if not exists notification_id text;
 
-create or replace function public.findback_consume_reply_token_and_add_comment(
+create or replace function public.norfold_consume_reply_token_and_add_comment(
   p_token_hash text,
   p_body text
 )
@@ -95,6 +95,6 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_consume_reply_token_and_add_comment(text, text)
+revoke all on function public.norfold_consume_reply_token_and_add_comment(text, text)
   from public, anon, authenticated;
-grant execute on function public.findback_consume_reply_token_and_add_comment(text, text) to service_role;
+grant execute on function public.norfold_consume_reply_token_and_add_comment(text, text) to service_role;

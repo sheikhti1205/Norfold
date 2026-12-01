@@ -25,12 +25,12 @@
 --     clients have no grants at all, and it carries no cascading FK, so it
 --     survives the `public.users` / auth cascade that ends a deletion. A uuid
 --     is never reused, so a stale fence is inert for every future account.
---   * `findback_begin_account_deletion(uid)` is service-role-only: it takes a
+--   * `norfold_begin_account_deletion(uid)` is service-role-only: it takes a
 --     per-account advisory transaction lock, then idempotently records the
 --     fence. The Edge Function calls it BEFORE listing/removing objects, so an
 --     upload that already committed is still swept, and one that has not yet
 --     committed is refused by the guard below.
---   * `findback_guard_storage_account_write()` re-checks the owning account
+--   * `norfold_guard_storage_account_write()` re-checks the owning account
 --     through the SAME advisory lock, so a write racing the fence serializes:
 --     whichever obtains the lock first wins, and the loser sees the other's
 --     outcome. A pure removal — a versioning delete marker or an archive — is
@@ -42,8 +42,8 @@
 --     physically purge.
 --
 -- Owner mapping (must stay in step with delete-account OWNED_STORAGE_NAMESPACES):
---   findback-images/<uid>/…, findback-images/avatars/<uid>/…,
---   findback-comment-media/<uid>/… . Any other first segment in those two
+--   norfold-images/<uid>/…, norfold-images/avatars/<uid>/…,
+--   norfold-comment-media/<uid>/… . Any other first segment in those two
 --   buckets is refused (fail-closed) rather than silently written.
 -- NEVER edit an applied migration; this file only ADDS a table, functions and
 -- a trigger.
@@ -65,7 +65,7 @@ grant select, insert on public.account_deletion_fences to service_role;
 -- 2. Begin deletion: serialize against in-flight policy checks, then commit
 --    the fence before the Edge Function starts sweeping.
 -- ---------------------------------------------------------------------------
-create function public.findback_begin_account_deletion(p_user_id text)
+create function public.norfold_begin_account_deletion(p_user_id text)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   if p_user_id is null or p_user_id = '' then raise exception 'account required'; end if;
@@ -74,35 +74,35 @@ begin
     on conflict (user_id) do nothing;
 end;
 $$;
-revoke all on function public.findback_begin_account_deletion(text) from public, anon, authenticated;
-grant execute on function public.findback_begin_account_deletion(text) to service_role;
+revoke all on function public.norfold_begin_account_deletion(text) from public, anon, authenticated;
+grant execute on function public.norfold_begin_account_deletion(text) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 3. Owner mapping for a user-bytes object key (mirrors the delete-account
 --    namespace registry). Null = outside the fenced namespaces.
 -- ---------------------------------------------------------------------------
-create function public.findback_storage_account(p_bucket text, p_name text)
+create function public.norfold_storage_account(p_bucket text, p_name text)
 returns text language sql immutable set search_path = '' as $$
   select case
-    when p_bucket = 'findback-images' and pg_catalog.split_part(p_name, '/', 1) = 'avatars'
+    when p_bucket = 'norfold-images' and pg_catalog.split_part(p_name, '/', 1) = 'avatars'
       then nullif(pg_catalog.split_part(p_name, '/', 2), '')
-    when p_bucket in ('findback-images', 'findback-comment-media') and p_name like '%/%'
+    when p_bucket in ('norfold-images', 'norfold-comment-media') and p_name like '%/%'
       then nullif(pg_catalog.split_part(p_name, '/', 1), '')
     else null end
 $$;
-comment on function public.findback_storage_account(text, text)
+comment on function public.norfold_storage_account(text, text)
   is 'Owning account id for a user-bytes object key, or null when the key is outside the fenced namespaces. Mirrors delete-account OWNED_STORAGE_NAMESPACES.';
-revoke all on function public.findback_storage_account(text, text) from public, anon, authenticated;
+revoke all on function public.norfold_storage_account(text, text) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 4. Final-write trigger: the boundary privileged writers cannot bypass.
 -- ---------------------------------------------------------------------------
-create function public.findback_guard_storage_account_write()
+create function public.norfold_guard_storage_account_write()
 returns trigger language plpgsql volatile security definer set search_path = '' as $$
 declare
   new_row jsonb := to_jsonb(new);
   old_account text;
-  new_account text := public.findback_storage_account(new.bucket_id, new.name);
+  new_account text := public.norfold_storage_account(new.bucket_id, new.name);
   account_id text;
 begin
   -- A delete marker or an archived row removes bytes instead of creating
@@ -113,7 +113,7 @@ begin
   if new_row ->> 'is_delete_marker' = 'true' then return new; end if;
   if new_row ->> 'archived_at' is not null then return new; end if;
   if tg_op = 'UPDATE' then
-    old_account := public.findback_storage_account(old.bucket_id, old.name);
+    old_account := public.norfold_storage_account(old.bucket_id, old.name);
   end if;
   -- Account order is fixed within a row so concurrent writers cannot
   -- interleave in opposite orders on the same two accounts.
@@ -126,14 +126,14 @@ begin
       raise exception 'account deletion prevents storage writes' using errcode = '42501';
     end if;
   end loop;
-  if new.bucket_id in ('findback-images', 'findback-comment-media') and new_account is null then
+  if new.bucket_id in ('norfold-images', 'norfold-comment-media') and new_account is null then
     raise exception 'account required for storage write' using errcode = '42501';
   end if;
   return new;
 end;
 $$;
-revoke all on function public.findback_guard_storage_account_write() from public, anon, authenticated;
+revoke all on function public.norfold_guard_storage_account_write() from public, anon, authenticated;
 
-create trigger findback_guard_storage_account_write
+create trigger norfold_guard_storage_account_write
   before insert or update on storage.objects
-  for each row execute function public.findback_guard_storage_account_write();
+  for each row execute function public.norfold_guard_storage_account_write();

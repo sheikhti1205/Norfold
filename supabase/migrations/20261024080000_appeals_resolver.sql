@@ -3,7 +3,7 @@
 begin;
 
 -- 1. resolve_appeal RPC (staff-only)
-create or replace function public.findback_resolve_appeal(
+create or replace function public.norfold_resolve_appeal(
   p_appeal_id text,
   p_decision text,  -- 'GRANTED' or 'DENIED'
   p_reviewer_note text default null
@@ -57,7 +57,7 @@ begin
     jsonb_build_object('decision', p_decision, 'subject_kind', v_appeal.subject_kind, 'subject_id', v_appeal.subject_id));
 end;
 $$;
-revoke all on function public.findback_resolve_appeal(text,text,text) from public, anon, authenticated;
-grant execute on function public.findback_resolve_appeal(text,text,text) to authenticated;
+revoke all on function public.norfold_resolve_appeal(text,text,text) from public, anon, authenticated;
+grant execute on function public.norfold_resolve_appeal(text,text,text) to authenticated;
 
 commit;

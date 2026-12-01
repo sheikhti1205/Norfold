@@ -1,6 +1,6 @@
 -- Preserve the canonical erasure function while disambiguating its clear query.
 begin;
-create or replace function public.findback_chat_remove(p_kind text,p_conversation_id text,p_message_id text,p_through bigint)
+create or replace function public.norfold_chat_remove(p_kind text,p_conversation_id text,p_message_id text,p_through bigint)
 returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; c public.chat_conversations%rowtype; m public.chat_messages%rowtype;
  v_id text; v_key text; v_peer text; v_through bigint; v_lock text;
@@ -13,7 +13,7 @@ begin
  -- otherwise a later-committing lower sequence could be skipped by a device.
  for v_lock in select u.id from public.users u where u.id=v_uid
   or (p_kind='UNSEND' and u.id in(c.user_a,c.user_b)) order by u.id loop
-  perform pg_advisory_xact_lock(hashtextextended('findback-chat-state:'||v_lock,0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold-chat-state:'||v_lock,0));
  end loop;
  select * into c from public.chat_conversations where id=p_conversation_id and v_uid in(user_a,user_b) for update;
  if not found then raise exception 'Conversation unavailable' using errcode='42501'; end if;
@@ -59,5 +59,5 @@ begin
  end if;
  return v_id;
 end $$;
-revoke all on function public.findback_chat_remove(text,text,text,bigint) from public,anon,authenticated;
+revoke all on function public.norfold_chat_remove(text,text,text,bigint) from public,anon,authenticated;
 commit;

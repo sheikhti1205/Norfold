@@ -1,4 +1,4 @@
--- FindBack — the only admin account cannot be deleted.
+-- Norfold — the only admin account cannot be deleted.
 --
 -- The role RPCs already refuse to demote or revoke the last ADMIN
 -- (20261022143000_roles_capabilities_invitations.sql:353, :791, :1053), but
@@ -22,7 +22,7 @@
 --
 -- ONE RULE, TWO CALLERS. The predicate ("this account holds ADMIN, and no
 -- other account holds ADMIN") lives in exactly ONE function:
--- `public.findback_is_last_admin(text)`. The trigger and atomic begin-deletion
+-- `public.norfold_is_last_admin(text)`. The trigger and atomic begin-deletion
 -- below both call it. The Edge invokes begin-deletion, NOT a separate preflight.
 -- Two copies of the rule could
 -- drift apart; one cannot. The refusal SENTENCE is written once in SQL and
@@ -30,7 +30,7 @@
 -- byte-identical.
 --
 -- WHY ATOMIC ADMISSION EXISTS. The trigger alone refuses TOO LATE: `delete-account`
--- commits the storage fence (findback_begin_account_deletion) and sweeps
+-- commits the storage fence (norfold_begin_account_deletion) and sweeps
 -- every photo, avatar and comment attachment BEFORE it deletes the profile
 -- row, so a trigger refusal at that point leaves the last admin with no media
 -- and no way to upload any again (`account_deletion_fences` has no un-fence
@@ -51,7 +51,7 @@
 -- takes (20261022143000_roles_capabilities_invitations.sql:318, :562, :698,
 -- :877, :1029). Without it, two admins deleting in separate transactions each
 -- see the other and both succeed (write skew), and a concurrent
--- `findback_role_revoke` can slip between the count and the delete. With it,
+-- `norfold_role_revoke` can slip between the count and the delete. With it,
 -- admission and privilege removal are one critical section against role grants,
 -- revokes and demotions. Lock order is D1 then Storage/account; no lock spans
 -- external requests. Behavioral matrix: supabase/tests/verify_last_admin_admission.sql
@@ -98,7 +98,7 @@ grant insert(user_id) on public.account_deletion_fences to service_role;
 -- admin?" The trigger and the atomic admission both call it, so
 -- the two can never drift apart.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_is_last_admin(p_user_id text)
+create or replace function public.norfold_is_last_admin(p_user_id text)
 returns boolean
 language plpgsql
 volatile
@@ -145,11 +145,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_is_last_admin(text) from public, anon, authenticated;
-grant execute on function public.findback_is_last_admin(text) to service_role;
-grant execute on function public.findback_is_last_admin(text) to postgres;
+revoke all on function public.norfold_is_last_admin(text) from public, anon, authenticated;
+grant execute on function public.norfold_is_last_admin(text) to service_role;
+grant execute on function public.norfold_is_last_admin(text) to postgres;
 
-comment on function public.findback_is_last_admin(text) is
+comment on function public.norfold_is_last_admin(text) is
   'True when the account holds the only ADMIN role. One implementation shared by the final deletion trigger and atomic deletion admission. Service-role only.';
 
 -- ---------------------------------------------------------------------------
@@ -157,7 +157,7 @@ comment on function public.findback_is_last_admin(text) is
 --    that deletes a `public.users` row (the edge function's delete, the auth
 --    cascade, any `auth.admin.deleteUser`).
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_guard_last_admin_deletion()
+create or replace function public.norfold_guard_last_admin_deletion()
 returns trigger
 language plpgsql
 security definer
@@ -170,7 +170,7 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(20261022143000);
 
   -- The rule itself is the shared function above; it is not restated here.
-  if public.findback_is_last_admin(old.id) then
+  if public.norfold_is_last_admin(old.id) then
     raise exception 'This is the only admin account. Promote another admin before deleting this one.'
       using errcode = '42501';
   end if;
@@ -179,23 +179,23 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_guard_last_admin_deletion() from public, anon, authenticated;
+revoke all on function public.norfold_guard_last_admin_deletion() from public, anon, authenticated;
 
-comment on function public.findback_guard_last_admin_deletion() is
+comment on function public.norfold_guard_last_admin_deletion() is
   'Refuses to delete the last ADMIN account. Account deletion cascades user_roles, so the role RPC guards alone never see this path.';
 
 drop trigger if exists users_guard_last_admin_deletion on public.users;
 
 create trigger users_guard_last_admin_deletion
   before delete on public.users
-  for each row execute function public.findback_guard_last_admin_deletion();
+  for each row execute function public.norfold_guard_last_admin_deletion();
 
 -- One database transaction is the authority BEFORE any external media work.
 -- Lock order: D1 family, then account Storage lock (714). Storage policies only
 -- take the latter; they never acquire D1. No lock spans a network request.
 -- Return type changes from legacy void to a strictly validated receipt.
-drop function public.findback_begin_account_deletion(text);
-create function public.findback_begin_account_deletion(p_user_id text)
+drop function public.norfold_begin_account_deletion(text);
+create function public.norfold_begin_account_deletion(p_user_id text)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_id uuid;
@@ -220,7 +220,7 @@ begin
   if not exists(select 1 from public.users where id=p_user_id) then
     raise exception 'account unavailable' using errcode = '22023';
   end if;
-  if public.findback_is_last_admin(p_user_id) then
+  if public.norfold_is_last_admin(p_user_id) then
     raise exception 'This is the only admin account. Promote another admin before deleting this one.'
       using errcode='42501', detail='LAST_ADMIN_DELETION_BLOCKED';
   end if;
@@ -234,7 +234,7 @@ begin
   insert into public.account_deletion_fences(user_id,admission_id,admitted_at)
     values(p_user_id,v_id,now()) on conflict(user_id) do update
     set admission_id=excluded.admission_id, admitted_at=excluded.admitted_at;
-  perform public.findback_write_audit('account_deletion_admitted','user',p_user_id,
+  perform public.norfold_write_audit('account_deletion_admitted','user',p_user_id,
     'Confirmed self-service account deletion; privileges removed before media cleanup',
     jsonb_build_object('roles',v_roles,'capabilities',v_capabilities),
     jsonb_build_object('admission_id',v_id,'verified_user_id',p_user_id,
@@ -242,14 +242,14 @@ begin
   return jsonb_build_object('status','admitted','user_id',p_user_id,'admission_id',v_id);
 end;
 $$;
-revoke all on function public.findback_begin_account_deletion(text) from public, anon, authenticated;
-grant execute on function public.findback_begin_account_deletion(text) to service_role, postgres;
-comment on function public.findback_begin_account_deletion(text) is
+revoke all on function public.norfold_begin_account_deletion(text) from public, anon, authenticated;
+grant execute on function public.norfold_begin_account_deletion(text) to service_role, postgres;
+comment on function public.norfold_begin_account_deletion(text) is
   'Atomic deletion admission: D1 then Storage lock; refuse last admin before writes, otherwise remove privileges, audit and fence. Idempotent receipt; legacy fences revalidated. Never restore/unfence on partial failure.';
 
 -- Shared table-boundary guards cover RPC grant/capability edits, invitation
 -- attachment, bootstrap, direct service-role INSERT/UPDATE and future writers.
-create function public.findback_guard_deletion_pending_acquisition()
+create function public.norfold_guard_deletion_pending_acquisition()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   perform pg_catalog.pg_advisory_xact_lock(20261022143000);
@@ -268,13 +268,13 @@ begin
   return new;
 end;
 $$;
-revoke all on function public.findback_guard_deletion_pending_acquisition() from public,anon,authenticated;
+revoke all on function public.norfold_guard_deletion_pending_acquisition() from public,anon,authenticated;
 create trigger user_roles_deletion_pending before insert or update on public.user_roles
-  for each row execute function public.findback_guard_deletion_pending_acquisition();
+  for each row execute function public.norfold_guard_deletion_pending_acquisition();
 create trigger user_capabilities_deletion_pending before insert or update on public.user_role_capabilities
-  for each row execute function public.findback_guard_deletion_pending_acquisition();
+  for each row execute function public.norfold_guard_deletion_pending_acquisition();
 
-create function public.findback_guard_deletion_pending_invitation()
+create function public.norfold_guard_deletion_pending_invitation()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   perform pg_catalog.pg_advisory_xact_lock(20261022143000);
@@ -295,8 +295,8 @@ begin
   return new;
 end;
 $$;
-revoke all on function public.findback_guard_deletion_pending_invitation() from public,anon,authenticated;
+revoke all on function public.norfold_guard_deletion_pending_invitation() from public,anon,authenticated;
 create trigger role_invitations_deletion_pending before insert or update on public.role_invitations
-  for each row execute function public.findback_guard_deletion_pending_invitation();
+  for each row execute function public.norfold_guard_deletion_pending_invitation();
 
 commit;

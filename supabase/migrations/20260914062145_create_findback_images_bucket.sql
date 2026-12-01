@@ -1,4 +1,4 @@
--- FindBack listing images.
+-- Norfold listing images.
 --
 -- A single PUBLIC bucket the Node backend writes to and everyone may read from
 -- via plain public object URLs (no signed URLs). Mutations stay backend-only:
@@ -13,8 +13,8 @@
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
-  'findback-images',
-  'findback-images',
+  'norfold-images',
+  'norfold-images',
   true,
   8388608, -- 8 MB
   array['image/png', 'image/jpeg', 'image/webp', 'image/gif']

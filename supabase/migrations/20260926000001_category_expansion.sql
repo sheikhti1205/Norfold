@@ -1,11 +1,11 @@
--- FindBack — additive category taxonomy expansion (Report P3).
+-- Norfold — additive category taxonomy expansion (Report P3).
 --
 -- STATUS: STAGED PROPOSAL — NOT APPLIED. Approval + staging dry run are
 -- required before this ever runs against a live database. It is intentionally
 -- additive and forward-only: no enum rewrite, no rename of existing rows.
 --
 -- Scope: ONLY the category whitelist branch of
--- public.findback_validate_post_fields is widened from the eight released
+-- public.norfold_validate_post_fields is widened from the eight released
 -- canonical strings to the 25 proposed canonical strings. The function body,
 -- signature, security invoker setting, search_path, date/YouTube/location
 -- validation and all grants are preserved exactly as in
@@ -18,7 +18,7 @@
 -- RELEASED_CATEGORIES at the original eight until this migration is applied,
 -- so clients cannot submit a doomed category (R-051/R-052).
 
-create or replace function public.findback_validate_post_fields(
+create or replace function public.norfold_validate_post_fields(
   p_type text,
   p_title text,
   p_description text,
@@ -59,7 +59,7 @@ begin
   end if;
   -- event_date: strict YYYY-MM-DD + valid calendar date + not future
   if p_event_date is null or btrim(p_event_date) = ''
-     or not public.findback_is_valid_calendar_date(p_event_date) then
+     or not public.norfold_is_valid_calendar_date(p_event_date) then
     raise exception 'A valid date is required' using errcode = '22023';
   end if;
   if p_event_date::date > (now() at time zone 'utc')::date then
@@ -76,15 +76,15 @@ begin
   end if;
   -- youtube_url: null/empty allowed; else must be valid YouTube URL
   if p_youtube_url is not null and btrim(p_youtube_url) <> ''
-     and not public.findback_is_valid_youtube_url(p_youtube_url) then
+     and not public.norfold_is_valid_youtube_url(p_youtube_url) then
     raise exception 'YouTube URL must be a valid YouTube link' using errcode = '22023';
   end if;
 end;
 $$;
 
-revoke all on function public.findback_validate_post_fields(
+revoke all on function public.norfold_validate_post_fields(
   text, text, text, text, text, double precision, double precision, text, text
 ) from public, anon;
-grant execute on function public.findback_validate_post_fields(
+grant execute on function public.norfold_validate_post_fields(
   text, text, text, text, text, double precision, double precision, text, text
 ) to authenticated;

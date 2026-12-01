@@ -17,7 +17,7 @@ begin;
 --
 --    The reference is admission metadata, not a cascade target. Admission
 --    already requires the author to be able to read the report at send time, and
---    every later reader resolves availability live (`findback_can_read_post`).
+--    every later reader resolves availability live (`norfold_can_read_post`).
 --    Letting the FK null it out rewrites history and breaks idempotent replay,
 --    so the reference is kept and the report is never a delete-time authority.
 -- ---------------------------------------------------------------------------
@@ -37,7 +37,7 @@ alter table public.chat_messages drop constraint if exists chat_messages_context
 -- ---------------------------------------------------------------------------
 alter table public.chat_messages add column payload_identity text;
 
-create function public.findback_chat_payload_identity(
+create function public.norfold_chat_payload_identity(
  p_body text,p_type text,p_report text,p_lat double precision,p_lng double precision,p_accuracy double precision
 ) returns text language sql immutable set search_path=public,pg_temp as $$
  select encode(sha256(convert_to(
@@ -47,7 +47,7 @@ create function public.findback_chat_payload_identity(
   ||','||coalesce(encode(float8send(p_lng),'hex'),'-')
   ||','||coalesce(encode(float8send(p_accuracy),'hex'),'-'),'UTF8')),'hex')
 $$;
-revoke all on function public.findback_chat_payload_identity(text,text,text,double precision,double precision,double precision)
+revoke all on function public.norfold_chat_payload_identity(text,text,text,double precision,double precision,double precision)
  from public,anon,authenticated;
 
 -- Upgrade only reconstructable payloads, including the context/location shape
@@ -56,7 +56,7 @@ revoke all on function public.findback_chat_payload_identity(text,text,text,doub
 -- content as the original send. Keep payload_digest's historical body-only
 -- moderation contract (reporting from durable local history after mailbox TTL).
 update public.chat_messages set
- payload_identity=public.findback_chat_payload_identity(body,message_type,context_report_id,
+ payload_identity=public.norfold_chat_payload_identity(body,message_type,context_report_id,
   location_lat,location_lng,location_accuracy_m),
  payload_digest=encode(sha256(convert_to(body,'UTF8')),'hex')
 where (message_type<>'TEXT' or btrim(body)<>'')
@@ -81,7 +81,7 @@ where (message_type<>'TEXT' or btrim(body)<>'')
 --    trigger covers every writer (Unsend today, any later erasure path) instead
 --    of relying on each call site to remember the column list.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_chat_erase_unsent_content()
+create or replace function public.norfold_chat_erase_unsent_content()
 returns trigger language plpgsql set search_path=public,pg_temp as $$
 begin
  if new.unsent_at is not null then
@@ -93,12 +93,12 @@ begin
  end if;
  return new;
 end $$;
-revoke all on function public.findback_chat_erase_unsent_content() from public,anon,authenticated;
+revoke all on function public.norfold_chat_erase_unsent_content() from public,anon,authenticated;
 
 drop trigger if exists chat_messages_erase_unsent_content on public.chat_messages;
 create trigger chat_messages_erase_unsent_content
  before insert or update on public.chat_messages
- for each row execute function public.findback_chat_erase_unsent_content();
+ for each row execute function public.norfold_chat_erase_unsent_content();
 
 -- Repair content retained by an Unsend BEFORE this trigger existed as well.
 -- The backfill above runs first, while any reconstructable coordinates remain.
@@ -109,7 +109,7 @@ update public.chat_messages set body=''
 -- ---------------------------------------------------------------------------
 -- 3. Mailbox retention erases the same content set.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_cleanup_chat_mailbox()
+create or replace function public.norfold_cleanup_chat_mailbox()
 returns integer language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare n integer;
 begin
@@ -129,7 +129,7 @@ end $$;
 -- ---------------------------------------------------------------------------
 -- 4. Replay is decided before admission using the separate payload identity.
 --
---    Two changes to `findback_chat_send_internal`, both replay-only:
+--    Two changes to `norfold_chat_send_internal`, both replay-only:
 --      * the replay branch now runs BEFORE the report readability check, so a
 --        report that became unreadable (moderated, deleted, author lost access)
 --        cannot poison a retry of a message that was already accepted;
@@ -139,7 +139,7 @@ end $$;
 --        conflict for an identical payload.
 --    New work still requires a readable report and the observed epoch.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_chat_send_internal(
+create or replace function public.norfold_chat_send_internal(
   p_conversation_id text, p_body text, p_client_message_id text, p_message_type text,
   p_expected_epoch text, p_context jsonb default '{}'::jsonb
 ) returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
@@ -182,7 +182,7 @@ begin
  -- Length-prefixed body + exact coordinate bytes: injective over the payload, so
  -- digest equality IS payload equality. No delimiter inside a body can be read
  -- as structure and no two distinct fixes round to the same identity.
- v_identity:=public.findback_chat_payload_identity(p_body,p_message_type,v_report,v_lat,v_lng,v_accuracy);
+ v_identity:=public.norfold_chat_payload_identity(p_body,p_message_type,v_report,v_lat,v_lng,v_accuracy);
  select * into m from public.chat_messages where id=p_client_message_id;
  if found then
   -- Replay is state-independent and content-independent: a lost response must
@@ -199,12 +199,12 @@ begin
  end if;
  -- New work must attach a report the author can still read. Live visibility,
  -- not a copied snapshot: every later reader resolves availability again.
- if v_report is not null and not public.findback_can_read_post(v_report) then
+ if v_report is not null and not public.norfold_can_read_post(v_report) then
   raise exception 'Report unavailable' using errcode='42501'; end if;
  -- New work must bind to the boundary the client actually observed. A retry of
  -- an already-accepted message returned above and stays idempotent.
  if p_expected_epoch is null
-  or p_expected_epoch is distinct from public.findback_chat_relationship_epoch(c) then
+  or p_expected_epoch is distinct from public.norfold_chat_relationship_epoch(c) then
   raise exception 'Conversation unavailable' using errcode='42501'; end if;
  if c.state not in ('REQUEST','CONNECTED') then raise exception 'Conversation unavailable' using errcode='42501'; end if;
  -- MEDIA and LOCATION are connection-only capabilities; neither is request-stage.
@@ -213,7 +213,7 @@ begin
  if c.state='REQUEST' and c.initiated_by is not null and c.initiated_by<>v_uid then
   raise exception 'Conversation unavailable' using errcode='42501'; end if;
  v_peer:=case when c.user_a=v_uid then c.user_b else c.user_a end;
- v_blocked:=public.findback_is_blocked_pair(c.user_a,c.user_b);
+ v_blocked:=public.norfold_is_blocked_pair(c.user_a,c.user_b);
  v_first:=false;
  if c.state='REQUEST' then
   -- The request identity is created with the conversation and regenerated at
@@ -224,18 +224,18 @@ begin
    update public.chat_conversations set request_epoch=v_epoch where id=c.id;
   end if;
   v_first:=not v_blocked and not c.request_nudged;
-  perform public.findback_chat_publish_member(c.id,v_uid,'REQUEST','OUTGOING',v_epoch);
+  perform public.norfold_chat_publish_member(c.id,v_uid,'REQUEST','OUTGOING',v_epoch);
   if not v_blocked then
    if exists(select 1 from public.chat_preferences where user_id=v_peer and open_messages) then
     -- Opt-in authorizes this actual contact only; it never bulk-accepts pairs.
     update public.chat_conversations set state='CONNECTED',initiated_by=v_uid,request_epoch=v_epoch,
      request_nudged=true,updated_at=clock_timestamp() where id=c.id;
-    perform public.findback_chat_publish_member(c.id,v_uid,'CONNECTED','NONE',null);
-    perform public.findback_chat_publish_member(c.id,v_peer,'CONNECTED','NONE',null);
+    perform public.norfold_chat_publish_member(c.id,v_uid,'CONNECTED','NONE',null);
+    perform public.norfold_chat_publish_member(c.id,v_peer,'CONNECTED','NONE',null);
    else
     update public.chat_conversations set initiated_by=v_uid,request_epoch=v_epoch,request_nudged=true
      where id=c.id;
-    perform public.findback_chat_publish_member(c.id,v_peer,'REQUEST','INCOMING',v_epoch);
+    perform public.norfold_chat_publish_member(c.id,v_peer,'REQUEST','INCOMING',v_epoch);
    end if;
   end if;
  end if;
@@ -248,10 +248,10 @@ begin
   v_report,v_lat,v_lng,v_accuracy);
  -- A withheld (blocked) send still echoes to the author and never occupies the
  -- counterpart's request slot; media reservation refuses it separately.
- perform public.findback_enqueue_chat_mailbox(p_client_message_id);
+ perform public.norfold_enqueue_chat_mailbox(p_client_message_id);
  return p_client_message_id;
 end $$;
-revoke all on function public.findback_chat_send_internal(text,text,text,text,text,jsonb)
+revoke all on function public.norfold_chat_send_internal(text,text,text,text,text,jsonb)
  from public,anon,authenticated;
 
 -- ---------------------------------------------------------------------------
@@ -263,7 +263,7 @@ revoke all on function public.findback_chat_send_internal(text,text,text,text,te
 --    session INSIDE the creating statement, so no window exists between the
 --    check and the write. They delegate; they are not a second create owner.
 -- ---------------------------------------------------------------------------
-create function public.findback_create_post_client_bound(
+create function public.norfold_create_post_client_bound(
   p_expected_account text, p_type text, p_title text, p_description text, p_category text,
   p_event_date text, p_latitude double precision default null, p_longitude double precision default null,
   p_location_label text default null, p_youtube_url text default null, p_attachment_key text default null
@@ -272,15 +272,15 @@ begin
  if p_expected_account is null or p_expected_account is distinct from auth.uid()::text then
   raise exception 'Your account changed. Sign in again to publish this report.' using errcode='42501';
  end if;
- return public.findback_create_post_client(p_type,p_title,p_description,p_category,p_event_date,
+ return public.norfold_create_post_client(p_type,p_title,p_description,p_category,p_event_date,
   p_latitude,p_longitude,p_location_label,p_youtube_url,p_attachment_key);
 end $$;
-revoke all on function public.findback_create_post_client_bound(
+revoke all on function public.norfold_create_post_client_bound(
   text,text,text,text,text,text,double precision,double precision,text,text,text) from public,anon;
-grant execute on function public.findback_create_post_client_bound(
+grant execute on function public.norfold_create_post_client_bound(
   text,text,text,text,text,text,double precision,double precision,text,text,text) to authenticated;
 
-create function public.findback_create_post_client_multi_bound(
+create function public.norfold_create_post_client_multi_bound(
   p_expected_account text, p_type text, p_title text, p_description text, p_category text,
   p_event_date text, p_attachment_keys text[] default '{}',
   p_latitude double precision default null, p_longitude double precision default null,
@@ -290,12 +290,12 @@ begin
  if p_expected_account is null or p_expected_account is distinct from auth.uid()::text then
   raise exception 'Your account changed. Sign in again to publish this report.' using errcode='42501';
  end if;
- return public.findback_create_post_client_multi(p_type,p_title,p_description,p_category,p_event_date,
+ return public.norfold_create_post_client_multi(p_type,p_title,p_description,p_category,p_event_date,
   p_attachment_keys,p_latitude,p_longitude,p_location_label,p_youtube_url);
 end $$;
-revoke all on function public.findback_create_post_client_multi_bound(
+revoke all on function public.norfold_create_post_client_multi_bound(
   text,text,text,text,text,text,text[],double precision,double precision,text,text) from public,anon;
-grant execute on function public.findback_create_post_client_multi_bound(
+grant execute on function public.norfold_create_post_client_multi_bound(
   text,text,text,text,text,text,text[],double precision,double precision,text,text) to authenticated;
 
 commit;

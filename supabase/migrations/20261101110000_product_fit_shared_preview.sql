@@ -14,7 +14,7 @@ end$$;
 revoke select(public_share_enabled),insert(public_share_enabled),update(public_share_enabled)
  on public.item_posts from public,anon,authenticated;
 
-create function public.findback_shared_report_preview(p_post_id text)
+create function public.norfold_shared_report_preview(p_post_id text)
 returns table(id text,type text,title text,category text,event_month text,excerpt text)
 language sql stable security definer set search_path=public,pg_temp as $$
  with eligible as (
@@ -49,12 +49,12 @@ language sql stable security definer set search_path=public,pg_temp as $$
   'A '||lower(s.type)||' item report. Sign in to compare the details and contact the person who posted it.'
  from safe s;
 $$;
-revoke all on function public.findback_shared_report_preview(text) from public,anon,authenticated;
-grant execute on function public.findback_shared_report_preview(text) to anon,authenticated,service_role;
-comment on function public.findback_shared_report_preview(text) is
+revoke all on function public.norfold_shared_report_preview(text) from public,anon,authenticated;
+grant execute on function public.norfold_shared_report_preview(text) to anon,authenticated,service_role;
+comment on function public.norfold_shared_report_preview(text) is
  'Public six-field allowlist. No free-form text/location/media/profile. PUBLISHED + share-enabled only; absent/hidden/revoked/deleted collapse. Published block policy does not hide content, no interactions granted.';
 
-create function public.findback_report_sharing(p_post_id text,p_enabled boolean default null)
+create function public.norfold_report_sharing(p_post_id text,p_enabled boolean default null)
 returns boolean language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_enabled boolean;
 begin
@@ -70,6 +70,6 @@ begin
  return v_enabled;
 end;
 $$;
-revoke all on function public.findback_report_sharing(text,boolean) from public,anon,authenticated;
-grant execute on function public.findback_report_sharing(text,boolean) to authenticated,service_role;
+revoke all on function public.norfold_report_sharing(text,boolean) from public,anon,authenticated;
+grant execute on function public.norfold_report_sharing(text,boolean) to authenticated,service_role;
 commit;

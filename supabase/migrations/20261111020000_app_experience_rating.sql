@@ -10,13 +10,13 @@ alter table public.app_experience_ratings enable row level security;
 revoke all on public.app_experience_ratings from public, anon, authenticated;
 grant select, insert, update on public.app_experience_ratings to authenticated;
 create policy app_rating_select_own on public.app_experience_ratings for select to authenticated
-  using (user_id = public.findback_uid());
+  using (user_id = public.norfold_uid());
 create policy app_rating_insert_own on public.app_experience_ratings for insert to authenticated
-  with check (user_id = public.findback_uid());
+  with check (user_id = public.norfold_uid());
 create policy app_rating_update_own on public.app_experience_ratings for update to authenticated
-  using (user_id = public.findback_uid()) with check (user_id = public.findback_uid());
+  using (user_id = public.norfold_uid()) with check (user_id = public.norfold_uid());
 
-create function public.findback_app_rating_context()
+create function public.norfold_app_rating_context()
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_uid text := auth.uid()::text; v_result jsonb;
 begin
@@ -28,10 +28,10 @@ begin
   ) into v_result from public.app_experience_ratings;
   return v_result;
 end $$;
-revoke all on function public.findback_app_rating_context() from public, anon;
-grant execute on function public.findback_app_rating_context() to authenticated;
+revoke all on function public.norfold_app_rating_context() from public, anon;
+grant execute on function public.norfold_app_rating_context() to authenticated;
 
-create function public.findback_rate_app_client(p_score integer)
+create function public.norfold_rate_app_client(p_score integer)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_uid text := auth.uid()::text;
 begin
@@ -45,7 +45,7 @@ begin
   insert into public.app_experience_ratings(user_id, score) values (v_uid, p_score)
   on conflict (user_id) do update set score = excluded.score,
     updated_at = to_char(clock_timestamp() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
-  return public.findback_app_rating_context();
+  return public.norfold_app_rating_context();
 end $$;
-revoke all on function public.findback_rate_app_client(integer) from public, anon;
-grant execute on function public.findback_rate_app_client(integer) to authenticated;
+revoke all on function public.norfold_rate_app_client(integer) from public, anon;
+grant execute on function public.norfold_rate_app_client(integer) to authenticated;

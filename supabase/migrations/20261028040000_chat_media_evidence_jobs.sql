@@ -9,7 +9,7 @@ alter table public.chat_media_report_evidence
   (work_token is not null and work_token ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
    and work_expires_at is not null and work_expires_at<=expires_at));
 
-create function public.findback_claim_chat_media_evidence_job()
+create function public.norfold_claim_chat_media_evidence_job()
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_report_id text; v_source_id text; r public.content_reports%rowtype;
  s public.chat_media_report_sources%rowtype; e public.chat_media_report_evidence%rowtype;
@@ -59,14 +59,14 @@ begin
   where id=e.id returning * into e;
  return jsonb_build_object('id',e.id,'reportId',r.id,'sourceAttachmentId',s.source_attachment_id,
   'generation',e.generation,'workToken',e.work_token,'workExpiresAt',e.work_expires_at,
-  'sourceBucket','findback-chat-media','sourceObjectKey',s.source_object_key,
-  'bucket','findback-chat-moderation-evidence','objectKey',e.object_key,
+  'sourceBucket','norfold-chat-media','sourceObjectKey',s.source_object_key,
+  'bucket','norfold-chat-moderation-evidence','objectKey',e.object_key,
   'sha256',e.sha256,'mime',e.mime,'bytes',e.byte_size,'width',e.width,'height',e.height,'expiresAt',e.expires_at);
 end $$;
-revoke all on function public.findback_claim_chat_media_evidence_job() from public,anon,authenticated;
-grant execute on function public.findback_claim_chat_media_evidence_job() to service_role;
+revoke all on function public.norfold_claim_chat_media_evidence_job() from public,anon,authenticated;
+grant execute on function public.norfold_claim_chat_media_evidence_job() to service_role;
 
-create function public.findback_finish_chat_media_evidence_job(
+create function public.norfold_finish_chat_media_evidence_job(
  p_evidence_id text,p_generation text,p_work_token text,p_object_key text,
  p_sha text,p_mime text,p_bytes integer,p_width integer,p_height integer
 ) returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
@@ -85,9 +85,9 @@ begin
   raise exception 'Evidence work unavailable' using errcode='42501'; end if;
  -- Reuse canonical completion's opaque-generation and trusted byte checks.
  -- The winning token remains for exact retries until canonical day-90 erasure.
- perform public.findback_commit_chat_media_report_evidence(
+ perform public.norfold_commit_chat_media_report_evidence(
   p_evidence_id,p_generation,p_object_key,p_sha,p_mime,p_bytes,p_width,p_height);
 end $$;
-revoke all on function public.findback_finish_chat_media_evidence_job(text,text,text,text,text,text,integer,integer,integer) from public,anon,authenticated;
-grant execute on function public.findback_finish_chat_media_evidence_job(text,text,text,text,text,text,integer,integer,integer) to service_role;
+revoke all on function public.norfold_finish_chat_media_evidence_job(text,text,text,text,text,text,integer,integer,integer) from public,anon,authenticated;
+grant execute on function public.norfold_finish_chat_media_evidence_job(text,text,text,text,text,text,integer,integer,integer) to service_role;
 commit;

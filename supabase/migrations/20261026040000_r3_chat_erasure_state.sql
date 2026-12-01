@@ -13,14 +13,14 @@ select id,sender_id from public.chat_messages
 union select b.message_id,d.user_id from public.chat_mailbox b join public.chat_devices d on d.id=b.device_id
 on conflict do nothing;
 
-create or replace function public.findback_enqueue_chat_mailbox(p_message_id text)
+create or replace function public.norfold_enqueue_chat_mailbox(p_message_id text)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare m public.chat_messages%rowtype; c public.chat_conversations%rowtype; v_blocked boolean;
 begin
  select * into m from public.chat_messages where id=p_message_id;
  if not found then return; end if;
  select * into c from public.chat_conversations where id=m.conversation_id;
- v_blocked:=public.findback_is_blocked_pair(c.user_a,c.user_b);
+ v_blocked:=public.norfold_is_blocked_pair(c.user_a,c.user_b);
  insert into public.chat_message_audience(message_id,user_id)
  select m.id,u.id from public.users u where u.id=m.sender_id or (not v_blocked and u.id in(c.user_a,c.user_b))
  on conflict do nothing;
@@ -78,7 +78,7 @@ join public.chat_conversations c on c.id=m.conversation_id where d.user_id in(c.
 insert into public.chat_state_audience(event_id,user_id)
 select id,actor_id from public.chat_state_events where kind='DELETE_FOR_ME' on conflict do nothing;
 
-create function public.findback_chat_remove(p_kind text,p_conversation_id text,p_message_id text,p_through bigint)
+create function public.norfold_chat_remove(p_kind text,p_conversation_id text,p_message_id text,p_through bigint)
 returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; c public.chat_conversations%rowtype; m public.chat_messages%rowtype;
  v_id text; v_key text; v_peer text; v_through bigint; v_lock text;
@@ -91,7 +91,7 @@ begin
  -- otherwise a later-committing lower sequence could be skipped by a device.
  for v_lock in select u.id from public.users u where u.id=v_uid
   or (p_kind='UNSEND' and u.id in(c.user_a,c.user_b)) order by u.id loop
-  perform pg_advisory_xact_lock(hashtextextended('findback-chat-state:'||v_lock,0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold-chat-state:'||v_lock,0));
  end loop;
  select * into c from public.chat_conversations where id=p_conversation_id and v_uid in(user_a,user_b) for update;
  if not found then raise exception 'Conversation unavailable' using errcode='42501'; end if;
@@ -137,29 +137,29 @@ begin
  end if;
  return v_id;
 end $$;
-revoke all on function public.findback_chat_remove(text,text,text,bigint) from public,anon,authenticated;
+revoke all on function public.norfold_chat_remove(text,text,text,bigint) from public,anon,authenticated;
 
 -- Route the legacy author RPC through the same canonical event owner.
-create or replace function public.findback_unsend_chat_message(p_message_id text)
+create or replace function public.norfold_unsend_chat_message(p_message_id text)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_id text;
 begin
  select conversation_id into v_id from public.chat_messages where id=p_message_id;
- perform public.findback_chat_remove('UNSEND',v_id,p_message_id,null);
+ perform public.norfold_chat_remove('UNSEND',v_id,p_message_id,null);
 end $$;
 
 -- Preserve the previous exchange implementation without copying its transitions.
 -- It becomes internal only; clients retain the ONE captured-account entry point.
-alter function public.findback_chat_exchange(text,text,text,jsonb) rename to findback_chat_exchange_041;
-revoke all on function public.findback_chat_exchange_041(text,text,text,jsonb) from public,anon,authenticated;
-create function public.findback_chat_exchange(p_account_id text,p_device_id text,p_action text,p_args jsonb)
+alter function public.norfold_chat_exchange(text,text,text,jsonb) rename to norfold_chat_exchange_041;
+revoke all on function public.norfold_chat_exchange_041(text,text,text,jsonb) from public,anon,authenticated;
+create function public.norfold_chat_exchange(p_account_id text,p_device_id text,p_action text,p_args jsonb)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_after bigint; v_id text; result jsonb;
 begin
  if v_uid is null then raise exception 'Not authenticated' using errcode='28000'; end if;
  if p_account_id is null or p_account_id<>v_uid then raise exception 'Session changed' using errcode='42501'; end if;
  if p_action not in('STATE_SYNC','STATE_ACK','DELETE_FOR_ME','CLEAR_FOR_ME','UNSEND') then
-  return public.findback_chat_exchange_041(p_account_id,p_device_id,p_action,p_args);
+  return public.norfold_chat_exchange_041(p_account_id,p_device_id,p_action,p_args);
  end if;
  if not exists(select 1 from public.chat_devices where user_id=v_uid and device_id=p_device_id) then
   raise exception 'Device unavailable' using errcode='42501';
@@ -187,14 +187,14 @@ begin
    where user_id=v_uid and device_id=p_device_id;
   return 'null'::jsonb;
  else
-  v_id:=public.findback_chat_remove(p_action,p_args->>'conversationId',p_args->>'messageId',(p_args->>'throughSequence')::bigint);
+  v_id:=public.norfold_chat_remove(p_action,p_args->>'conversationId',p_args->>'messageId',(p_args->>'throughSequence')::bigint);
   return to_jsonb(v_id);
  end if;
 end $$;
-revoke all on function public.findback_chat_exchange(text,text,text,jsonb) from public,anon;
-grant execute on function public.findback_chat_exchange(text,text,text,jsonb) to authenticated;
+revoke all on function public.norfold_chat_exchange(text,text,text,jsonb) from public,anon;
+grant execute on function public.norfold_chat_exchange(text,text,text,jsonb) to authenticated;
 
-create or replace function public.findback_cleanup_chat_mailbox()
+create or replace function public.norfold_cleanup_chat_mailbox()
 returns integer language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare n integer;
 begin

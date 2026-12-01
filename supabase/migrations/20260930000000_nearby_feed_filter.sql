@@ -1,7 +1,7 @@
--- FindBack — Nearby discovery feed (UXN-1).
+-- Norfold — Nearby discovery feed (UXN-1).
 --
--- Additive ONLY: introduces `findback_query_posts_nearby_client` and touches
--- nothing else. `findback_query_posts_client` keeps its exact signature and
+-- Additive ONLY: introduces `norfold_query_posts_nearby_client` and touches
+-- nothing else. `norfold_query_posts_client` keeps its exact signature and
 -- body, so every existing reader is unaffected.
 --
 -- Contract:
@@ -26,7 +26,7 @@
 -- never persisted by this function, and never appears in shared URLs
 -- (the client URL carries only `near=<radiusKm>`).
 
-create or replace function public.findback_query_posts_nearby_client(
+create or replace function public.norfold_query_posts_nearby_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -187,20 +187,20 @@ as $$
   limit least(greatest(p_limit, 0), 20);
 $$;
 
-revoke all on function public.findback_query_posts_nearby_client(
+revoke all on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 ) from public;
-revoke all on function public.findback_query_posts_nearby_client(
+revoke all on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 ) from anon;
-grant execute on function public.findback_query_posts_nearby_client(
+grant execute on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 ) to authenticated;
 
-comment on function public.findback_query_posts_nearby_client(
+comment on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
-) is 'FindBack nearby feed (authenticated): client feed filters plus Haversine radius scope (p_near_lat, p_near_lng, p_radius_m). Only map-pin rows qualify; total_count is the full proximity-filtered total before the keyset cursor. Never returns author email/phone or distance. Page size clamped to 20.';
+) is 'Norfold nearby feed (authenticated): client feed filters plus Haversine radius scope (p_near_lat, p_near_lng, p_radius_m). Only map-pin rows qualify; total_count is the full proximity-filtered total before the keyset cursor. Never returns author email/phone or distance. Page size clamped to 20.';

@@ -20,9 +20,9 @@
 -- Behavioural guard: supabase/tests/verify_20261022160000_match_candidates_reader.sql
 begin;
 
-drop function if exists public.findback_match_candidates_client(text, integer);
+drop function if exists public.norfold_match_candidates_client(text, integer);
 
-create function public.findback_match_candidates_client(
+create function public.norfold_match_candidates_client(
   p_target_id text,
   p_limit integer default 20
 )
@@ -41,8 +41,8 @@ set search_path = public, pg_temp
 as $$
   with target as (
     select t.id, t.type
-    from public.findback_visible_posts t
-    where t.id = p_target_id and public.findback_can_read_post(t.id)
+    from public.norfold_visible_posts t
+    where t.id = p_target_id and public.norfold_can_read_post(t.id)
   ), filtered as (
     select c.*, u.username as author_username,
       u.email_verified as author_email_verified, u.phone_verified as author_phone_verified,
@@ -67,12 +67,12 @@ as $$
       (select count(r.id) from public.reactions r where r.post_id=c.id) as reaction_total,
       (select r.type from public.reactions r where r.post_id=c.id
         and r.user_id=auth.uid()::text limit 1) as my_reaction
-    from public.findback_visible_posts c
+    from public.norfold_visible_posts c
     join public.item_posts view_post on view_post.id=c.id
     join public.users u on u.id=c.user_id cross join target t
     where c.type<>t.type and c.status='OPEN' and c.id<>t.id
       and c.user_id<>(select auth.uid())::text and not c.blocked_author
-      and public.findback_can_read_post(c.id)
+      and public.norfold_can_read_post(c.id)
   )
   select id,user_id,type,title,description,category,status,event_date,latitude,longitude,
     location_label,youtube_url,created_at,updated_at,author_username,author_email_verified,
@@ -82,14 +82,14 @@ as $$
   from filtered order by created_at desc,id desc
   limit least(greatest(coalesce(p_limit,20),1),20);
 $$;
-revoke all on function public.findback_match_candidates_client(text,integer) from public,anon;
-grant execute on function public.findback_match_candidates_client(text,integer) to authenticated;
-comment on function public.findback_match_candidates_client(text,integer) is
+revoke all on function public.norfold_match_candidates_client(text,integer) from public,anon;
+grant execute on function public.norfold_match_candidates_client(text,integer) to authenticated;
+comment on function public.norfold_match_candidates_client(text,integer) is
   'Legacy compatibility reader; governed definer aggregates, explicit target/candidate visibility. Shipping matching uses v2. Legacy ratings are not recovery reputation. Carries the feed row minus the block bit, including the feed''s trailing view_count.';
 
-drop function if exists public.findback_match_candidates_v2(text, integer);
+drop function if exists public.norfold_match_candidates_v2(text, integer);
 
-create function public.findback_match_candidates_v2(
+create function public.norfold_match_candidates_v2(
   p_target_id text,
   p_limit integer default 80
 )
@@ -116,8 +116,8 @@ as $$
         left(coalesce(t.location_label,''),512))) as words,
       case when t.event_date ~ '^\d{4}-\d{2}-\d{2}$'
         and pg_input_is_valid(t.event_date,'date') then t.event_date::date end as event_day
-    from public.findback_visible_posts t
-    where t.id=p_target_id and t.status='OPEN' and not t.blocked_author and findback_can_read_post(t.id)
+    from public.norfold_visible_posts t
+    where t.id=p_target_id and t.status='OPEN' and not t.blocked_author and norfold_can_read_post(t.id)
       and (select auth.uid()) is not null
   ), eligible as (
     select c.*, u.username as author_username,
@@ -133,11 +133,11 @@ as $$
         and pg_input_is_valid(c.event_date,'date') then c.event_date::date end as event_day,
       case when left(c.created_at,10) ~ '^\d{4}-\d{2}-\d{2}$'
         and pg_input_is_valid(left(c.created_at,10),'date') then left(c.created_at,10)::date end as created_day
-    from public.findback_visible_posts c
+    from public.norfold_visible_posts c
     join public.item_posts view_post on view_post.id=c.id
     join public.users u on u.id=c.user_id
     cross join target t
-    where c.type<>t.type and c.status='OPEN' and c.id<>t.id and findback_can_read_post(c.id)
+    where c.type<>t.type and c.status='OPEN' and c.id<>t.id and norfold_can_read_post(c.id)
       and c.user_id<>(select auth.uid())::text and c.user_id<>t.user_id
       and not c.blocked_author
   ), scored as (
@@ -171,7 +171,7 @@ as $$
     (select count(r.id) from public.reactions r where r.post_id=c.id and r.type='DISLIKE'),
     (select avg(r.score) from public.ratings r where r.post_id=c.id),
     (select count(r.id) from public.ratings r where r.post_id=c.id),
-    (select count(cm.id) from public.comments cm where cm.post_id=c.id and findback_can_read_comment(cm.id)),
+    (select count(cm.id) from public.comments cm where cm.post_id=c.id and norfold_can_read_comment(cm.id)),
     coalesce((select jsonb_agg(jsonb_build_object(
       'id',a.id,'post_id',a.post_id,'file_url',a.file_url,'mime_type',a.mime_type,
       'file_name',a.file_name,'file_size',a.file_size,'created_at',a.created_at,
@@ -190,9 +190,9 @@ as $$
   order by c.relevance desc,c.created_at desc,c.id desc;
 $$;
 
-revoke all on function public.findback_match_candidates_v2(text,integer) from public,anon;
-grant execute on function public.findback_match_candidates_v2(text,integer) to authenticated;
-comment on function public.findback_match_candidates_v2(text,integer) is
+revoke all on function public.norfold_match_candidates_v2(text,integer) from public,anon;
+grant execute on function public.norfold_match_candidates_v2(text,integer) to authenticated;
+comment on function public.norfold_match_candidates_v2(text,integer) is
   'Authenticated definer relevance pool: existing visible-view/RLS and block exclusion before category/text-locality/date/geo/recency ordering, then 1..80 cap. Open opposite-type candidates exclude viewer and target author. Missing location and long-running losses are not hard-filtered. Candidate projection matches the legacy reader, no block bit or confidence score, and carries the feed''s trailing view_count. Local semantic/text ranking remains stage two.';
 
 commit;

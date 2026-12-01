@@ -14,16 +14,16 @@
 -- Verification pointer: supabase/tests/verify_norfold_device_authority.sql.
 begin;
 
-create or replace function public.findback_device_enrollment_commit(p_uid text,p_session uuid,p_challenge uuid)
+create or replace function public.norfold_device_enrollment_commit(p_uid text,p_session uuid,p_challenge uuid)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare c public.chat_device_challenges%rowtype; d public.chat_devices%rowtype; g uuid:=gen_random_uuid();
  n bigint:=floor(extract(epoch from clock_timestamp())*1000);
 begin
-  perform public.findback_device_lock_internal(p_uid,true);
+  perform public.norfold_device_lock_internal(p_uid,true);
   n:=floor(extract(epoch from clock_timestamp())*1000);
  select * into c from public.chat_device_challenges where id=p_challenge and user_id=p_uid and session_id=p_session for update;
  if not found or c.consumed_at is not null or c.expires_ms<=n then raise exception 'Device proof unavailable' using errcode='42501'; end if;
- perform public.findback_device_context_internal(p_uid,p_session,c.device_id,true);
+ perform public.norfold_device_context_internal(p_uid,p_session,c.device_id,true);
  select * into d from public.chat_devices where user_id=p_uid and device_id=c.device_id for update;
  if found and (d.revoked_at is not null or (d.public_key is not null and d.public_key<>c.public_key)) then
   raise exception 'Device unavailable' using errcode='42501'; end if;
@@ -52,7 +52,7 @@ begin
  insert into public.chat_device_sessions(session_id,user_id,device_id,generation) values(p_session,p_uid,c.device_id,g)
  on conflict(session_id) do nothing;
  update public.chat_device_challenges set consumed_at=clock_timestamp() where id=c.id;
- return public.findback_device_context_internal(p_uid,p_session,c.device_id);
+ return public.norfold_device_context_internal(p_uid,p_session,c.device_id);
 end $$;
 
 commit;

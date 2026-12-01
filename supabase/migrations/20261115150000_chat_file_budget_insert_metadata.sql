@@ -29,7 +29,7 @@
 -- NO DYNAMIC DDL: no DO block, no EXECUTE, no format().
 begin;
 
-create or replace function public.findback_chat_file_bytes_used(p_user_id text)
+create or replace function public.norfold_chat_file_bytes_used(p_user_id text)
 returns bigint
 language sql
 stable
@@ -51,29 +51,29 @@ as $$
     0
   )::bigint
   from storage.objects o
-  where o.bucket_id = 'findback-chat-files'
+  where o.bucket_id = 'norfold-chat-files'
     and starts_with(o.name, 'files/' || p_user_id || '/')
 $$;
 
-revoke all on function public.findback_chat_file_bytes_used(text)
+revoke all on function public.norfold_chat_file_bytes_used(text)
   from public, anon, authenticated;
 
-drop policy if exists findback_chat_files_insert_own on storage.objects;
-create policy findback_chat_files_insert_own
+drop policy if exists norfold_chat_files_insert_own on storage.objects;
+create policy norfold_chat_files_insert_own
   on storage.objects for insert to authenticated
   with check (
-    bucket_id = 'findback-chat-files'
+    bucket_id = 'norfold-chat-files'
     and (storage.foldername(name))[1] = 'files'
     and (storage.foldername(name))[2] = (select auth.uid())::text
-    and public.findback_chat_file_participant((storage.foldername(name))[3])
+    and public.norfold_chat_file_participant((storage.foldername(name))[3])
     and case
       when (metadata ->> 'size') ~ '^[0-9]{1,12}$'
-        then public.findback_chat_file_budget_ok(
+        then public.norfold_chat_file_budget_ok(
           (select auth.uid())::text,
           (metadata ->> 'size')::bigint
         )
       when (metadata ->> 'contentLength') ~ '^[0-9]{1,12}$'
-        then public.findback_chat_file_budget_ok(
+        then public.norfold_chat_file_budget_ok(
           (select auth.uid())::text,
           (metadata ->> 'contentLength')::bigint
         )

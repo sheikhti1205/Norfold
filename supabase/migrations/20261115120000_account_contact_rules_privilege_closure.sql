@@ -9,7 +9,7 @@
 -- security, so the grant was broader than any policy the table declares.
 --
 -- WHY REVOKING IS SAFE. Nothing reads this table directly: the client calls
--- findback_get_contact_rules() and findback_set_contact_rules(), both
+-- norfold_get_contact_rules() and norfold_set_contact_rules(), both
 -- SECURITY DEFINER and executable only by `authenticated`. Revoking the table
 -- grants removes an unreachable surface instead of adding a new dependency.
 --
@@ -24,6 +24,6 @@ drop policy if exists account_contact_rules_owner_read on public.account_contact
 drop policy if exists account_contact_rules_owner_write on public.account_contact_rules;
 
 comment on table public.account_contact_rules is
-  'Per-account contact rules. RPC-only: findback_get_contact_rules() and findback_set_contact_rules(text, text, text) are the only client paths; direct table grants and the owner RLS policies were removed on 2026-11-15 because the Supabase default grants leaked TRUNCATE and DELETE.';
+  'Per-account contact rules. RPC-only: norfold_get_contact_rules() and norfold_set_contact_rules(text, text, text) are the only client paths; direct table grants and the owner RLS policies were removed on 2026-11-15 because the Supabase default grants leaked TRUNCATE and DELETE.';
 
 commit;

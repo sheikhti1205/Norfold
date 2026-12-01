@@ -1,4 +1,4 @@
--- FindBack — keep public.users in sync when an auth user is deleted.
+-- Norfold — keep public.users in sync when an auth user is deleted.
 --
 -- public.users.id stores the Supabase Auth UUID as text but has no FK to
 -- auth.users, so deleting an auth user would otherwise leave an orphan profile.

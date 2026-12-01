@@ -1,4 +1,4 @@
--- FindBack — the trust writes: block/unblock, the durable recovery record,
+-- Norfold — the trust writes: block/unblock, the durable recovery record,
 -- participant return ratings, the DERIVED reputation tier / standing / posting
 -- limits, and feedback.
 --
@@ -15,7 +15,7 @@
 --            disjunction; this file adds the write side only.
 --   D18      Nobody may discover who blocked whom, or in which direction. The
 --            table keeps "no grant, RLS enabled, zero policies"; the writer is
---            a definer RPC, the reader stays findback_my_blocks().
+--            a definer RPC, the reader stays norfold_my_blocks().
 --   D22      Unblock restores mutual visibility ONLY when both directions are
 --            gone. An unblock clears the caller's own row and nothing else.
 --   D25      Recovery is a durable successful_returns ROW, not
@@ -36,7 +36,7 @@
 -- DECISION O3 (§13.5): the report and feedback ceilings are 2× the normal
 -- interaction limit, expressed as a multiple of ONE base function so the
 -- numbers cannot drift apart. This file introduces
--- findback_base_interaction_limit(); the report lane (B2a) consumes it.
+-- norfold_base_interaction_limit(); the report lane (B2a) consumes it.
 --
 -- CROSS-LANE DEPENDENCY, STATED PLAINLY. Standing and the post limit read
 -- public.account_sanctions, which the moderation lane (B2b) owns:
@@ -81,7 +81,7 @@ begin;
 --
 -- It is a starting operational policy (10:181), not a constant of nature: the
 -- next value change is a one-row update to THIS function.
-create or replace function public.findback_base_interaction_limit()
+create or replace function public.norfold_base_interaction_limit()
 returns integer
 language sql
 immutable
@@ -91,11 +91,11 @@ as $$
   select 5;
 $$;
 
-revoke all on function public.findback_base_interaction_limit() from public, anon;
-grant execute on function public.findback_base_interaction_limit() to authenticated;
+revoke all on function public.norfold_base_interaction_limit() from public, anon;
+grant execute on function public.norfold_base_interaction_limit() to authenticated;
 
-comment on function public.findback_base_interaction_limit() is
-  'FindBack base interaction limit (decision O3): the normal per-UTC-day posting/commenting ceiling. TRUSTED is 2x it, report and feedback ceilings are 2x it, so the numbers cannot drift apart.';
+comment on function public.norfold_base_interaction_limit() is
+  'Norfold base interaction limit (decision O3): the normal per-UTC-day posting/commenting ceiling. TRUSTED is 2x it, report and feedback ceilings are 2x it, so the numbers cannot drift apart.';
 
 
 -- ===========================================================================
@@ -105,7 +105,7 @@ comment on function public.findback_base_interaction_limit() is
 -- public.user_blocks already exists (20261017070000_visibility_kernel_and_blocks
 -- .sql) with its grant rule: `revoke all ... from public, anon, authenticated`,
 -- RLS enabled, ZERO policies, and the two read predicates
--- (findback_is_blocked_pair internal, findback_is_blocked_with_me caller-
+-- (norfold_is_blocked_pair internal, norfold_is_blocked_with_me caller-
 -- scoped). Nothing here changes that table: the writes go through the two
 -- definer RPCs below, so the direction never becomes readable and no policy has
 -- to exist on the table.
@@ -119,7 +119,7 @@ comment on function public.findback_base_interaction_limit() is
 --
 -- Idempotent on purpose: tapping Block twice is one row, and the ORIGINAL
 -- created_at is kept (a second tap must not look like a newer act).
-create or replace function public.findback_block_user(p_user_id text)
+create or replace function public.norfold_block_user(p_user_id text)
 returns void
 language plpgsql
 volatile
@@ -157,16 +157,16 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_block_user(text) from public, anon;
-grant execute on function public.findback_block_user(text) to authenticated;
+revoke all on function public.norfold_block_user(text) from public, anon;
+grant execute on function public.norfold_block_user(text) to authenticated;
 
-comment on function public.findback_block_user(text) is
-  'FindBack block (definer): writes the caller''s OWN directional block row; the existing symmetric read predicate makes the EFFECT mutual. Idempotent, self blocked with 22023, unknown target P0002. Nothing but the caller''s own row is ever written (D16/D17).';
+comment on function public.norfold_block_user(text) is
+  'Norfold block (definer): writes the caller''s OWN directional block row; the existing symmetric read predicate makes the EFFECT mutual. Idempotent, self blocked with 22023, unknown target P0002. Nothing but the caller''s own row is ever written (D16/D17).';
 
 -- Unblock a user. D22: the mutual effect clears ONLY when no direction remains.
 --
 -- The return value is DIRECTION-FREE and is exactly the bit the sanctioned
--- caller-scoped reader already answers (findback_is_blocked_with_me):
+-- caller-scoped reader already answers (norfold_is_blocked_with_me):
 --
 --   true  — a block row still exists in EITHER direction, so the pair stays
 --           hidden from each other (the caller's own unblock did not, and
@@ -174,9 +174,9 @@ comment on function public.findback_block_user(text) is
 --   false — no row remains in either direction: mutual visibility is restored.
 --
 -- It never says who blocked whom, and it is not new information: after the
--- delete the caller could ask findback_is_blocked_with_me(SAME USER) and get
+-- delete the caller could ask norfold_is_blocked_with_me(SAME USER) and get
 -- the same bit (MC §13.8).
-create or replace function public.findback_unblock_user(p_user_id text)
+create or replace function public.norfold_unblock_user(p_user_id text)
 returns boolean
 language plpgsql
 volatile
@@ -214,11 +214,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_unblock_user(text) from public, anon;
-grant execute on function public.findback_unblock_user(text) to authenticated;
+revoke all on function public.norfold_unblock_user(text) from public, anon;
+grant execute on function public.norfold_unblock_user(text) to authenticated;
 
-comment on function public.findback_unblock_user(text) is
-  'FindBack unblock (definer): deletes the caller''s OWN outgoing block row only. Returns TRUE while a block row still exists in either direction (the pair remains hidden) and FALSE once both directions are gone (D22). The bit is direction-free and equals findback_is_blocked_with_me() for the same user.';
+comment on function public.norfold_unblock_user(text) is
+  'Norfold unblock (definer): deletes the caller''s OWN outgoing block row only. Returns TRUE while a block row still exists in either direction (the pair remains hidden) and FALSE once both directions are gone (D22). The bit is direction-free and equals norfold_is_blocked_with_me() for the same user.';
 
 
 -- ===========================================================================
@@ -227,7 +227,7 @@ comment on function public.findback_unblock_user(text) is
 --
 -- A recovery is NOT item_posts.status = 'RECOVERED'. The status is the report's
 -- own lifecycle; the RELATIONSHIP is this row, because it names the two people
--- (when there are two), whether the helper was outside FindBack, and when.
+-- (when there are two), whether the helper was outside Norfold, and when.
 --
 -- The lost report's owner is the only writer today, and one lost report can be
 -- recovered ONCE: the unique index is the duplicate-recovery rule (15:355),
@@ -266,12 +266,12 @@ alter table public.successful_returns enable row level security;
 revoke all on table public.successful_returns from public, anon, authenticated;
 
 comment on table public.successful_returns is
-  'FindBack recoveries (MC D25): the durable recovery RELATIONSHIP, not item_posts.status. One row per recovered lost report. Participant-scoped reads go through findback_my_recoveries(); there is no table grant and no policy.';
+  'Norfold recoveries (MC D25): the durable recovery RELATIONSHIP, not item_posts.status. One row per recovered lost report. Participant-scoped reads go through norfold_my_recoveries(); there is no table grant and no policy.';
 
 -- Mark a lost report recovered. D25.
 --
 -- p_helper_kind is the closed vocabulary from 10:66-69:
---   FINDBACK_USER   — a FindBack account returned it: p_helper_user_id required,
+--   FINDBACK_USER   — a Norfold account returned it: p_helper_user_id required,
 --                     must exist and must not be the caller.
 --   OUTSIDE         — returned by somebody outside the app: no account id.
 --   SELF_OR_PRIVATE — the owner recovered it themselves / no public helper: no
@@ -280,7 +280,7 @@ comment on table public.successful_returns is
 -- The report's status moves to RECOVERED in the SAME transaction, but the
 -- returned id is the successful_returns row: that is the relationship the
 -- recovery screens and the rating eligibility read.
-create or replace function public.findback_mark_recovered(
+create or replace function public.norfold_mark_recovered(
   p_post_id text,
   p_helper_kind text,
   p_helper_user_id text default null
@@ -335,10 +335,10 @@ begin
 
   if v_kind = 'FINDBACK_USER' then
     if v_helper is null then
-      raise exception 'A FindBack helper is required' using errcode = '22023';
+      raise exception 'A Norfold helper is required' using errcode = '22023';
     end if;
     if v_helper = v_uid then
-      raise exception 'A FindBack helper must be another account; mark a self-recovery as self or private' using errcode = '22023';
+      raise exception 'A Norfold helper must be another account; mark a self-recovery as self or private' using errcode = '22023';
     end if;
     if not exists (select 1 from public.users u where u.id = v_helper) then
       raise exception 'Helper not found' using errcode = 'P0002';
@@ -377,11 +377,11 @@ exception
 end;
 $$;
 
-revoke all on function public.findback_mark_recovered(text, text, text) from public, anon;
-grant execute on function public.findback_mark_recovered(text, text, text) to authenticated;
+revoke all on function public.norfold_mark_recovered(text, text, text) from public, anon;
+grant execute on function public.norfold_mark_recovered(text, text, text) to authenticated;
 
-comment on function public.findback_mark_recovered(text, text, text) is
-  'FindBack recovery writer (definer, D25): the report owner marks a LOST report recovered with a closed helper kind (FINDBACK_USER / OUTSIDE / SELF_OR_PRIVATE). Returns the successful_returns row id — the relationship — and moves item_posts.status to RECOVERED in the same transaction. One recovery per report (23505 on a second).';
+comment on function public.norfold_mark_recovered(text, text, text) is
+  'Norfold recovery writer (definer, D25): the report owner marks a LOST report recovered with a closed helper kind (FINDBACK_USER / OUTSIDE / SELF_OR_PRIVATE). Returns the successful_returns row id — the relationship — and moves item_posts.status to RECOVERED in the same transaction. One recovery per report (23505 on a second).';
 
 -- The caller's own recoveries, participant-scoped (D23 ii: a block suppresses
 -- discovery, never the shared record).
@@ -389,7 +389,7 @@ comment on function public.findback_mark_recovered(text, text, text) is
 -- An account reaches a recovery only when it is the lost owner or the helper.
 -- counterpart_user_id is NULL for an outside/private helper — the recovery
 -- exists, the person is not named.
-create or replace function public.findback_my_recoveries()
+create or replace function public.norfold_my_recoveries()
 returns table (
   successful_return_id text,
   lost_post_id text,
@@ -433,11 +433,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_my_recoveries() from public, anon;
-grant execute on function public.findback_my_recoveries() to authenticated;
+revoke all on function public.norfold_my_recoveries() from public, anon;
+grant execute on function public.norfold_my_recoveries() to authenticated;
 
-comment on function public.findback_my_recoveries() is
-  'FindBack recoveries (definer, participant-only): the caller''s own recovery rows with the counterpart (NULL for an outside/private helper), the caller''s own rating and the rating about the caller. A block never hides this record (D23).';
+comment on function public.norfold_my_recoveries() is
+  'Norfold recoveries (definer, participant-only): the caller''s own recovery rows with the counterpart (NULL for an outside/private helper), the caller''s own rating and the rating about the caller. A block never hides this record (D23).';
 
 
 -- ===========================================================================
@@ -469,7 +469,7 @@ create index if not exists ix_return_ratings_rated
 alter table public.return_ratings enable row level security;
 
 -- The brief's blanket rule (D18's pattern): NO client grant on the table. Reads
--- go through findback_return_ratings(); writes through findback_rate_return().
+-- go through norfold_return_ratings(); writes through norfold_rate_return().
 revoke all on table public.return_ratings from public, anon, authenticated;
 
 -- The row rule, stated once. It is INERT today because no client role holds a
@@ -483,7 +483,7 @@ create policy return_ratings_select_participants
   using (rater_user_id = (select auth.uid())::text or rated_user_id = (select auth.uid())::text);
 
 comment on table public.return_ratings is
-  'FindBack return ratings (MC D26): one rating per DIRECTION per recovery, participants only, self impossible (derived counterpart + CHECK). No client table grant: reads via findback_return_ratings(), writes via findback_rate_return().';
+  'Norfold return ratings (MC D26): one rating per DIRECTION per recovery, participants only, self impossible (derived counterpart + CHECK). No client table grant: reads via norfold_return_ratings(), writes via norfold_rate_return().';
 
 -- Rate the OTHER participant of a recovery. D26.
 --
@@ -492,11 +492,11 @@ comment on table public.return_ratings is
 --   * once per direction — the unique key refuses a second rating by the same
 --     rater (23505), while the other participant may still rate;
 --   * self denied twice over — the counterpart is derived, and an
---     OUTSIDE/SELF_OR_PRIVATE recovery has no FindBack counterpart at all
+--     OUTSIDE/SELF_OR_PRIVATE recovery has no Norfold counterpart at all
 --     (22023), so there is nothing to rate;
 --   * a block is irrelevant here (D23): the two people of a completed return
 --     keep their rating eligibility.
-create or replace function public.findback_rate_return(p_return_id text, p_score integer)
+create or replace function public.norfold_rate_return(p_return_id text, p_score integer)
 returns text
 language plpgsql
 volatile
@@ -538,7 +538,7 @@ begin
   if v_return.helper_user_id is null
      or v_return.lost_owner_user_id is null
      or v_return.helper_user_id = v_return.lost_owner_user_id then
-    raise exception 'This recovery has no FindBack counterpart to rate' using errcode = '22023';
+    raise exception 'This recovery has no Norfold counterpart to rate' using errcode = '22023';
   end if;
 
   -- The OTHER participant. There is no parameter that could name anybody else.
@@ -565,14 +565,14 @@ exception
 end;
 $$;
 
-revoke all on function public.findback_rate_return(text, integer) from public, anon;
-grant execute on function public.findback_rate_return(text, integer) to authenticated;
+revoke all on function public.norfold_rate_return(text, integer) from public, anon;
+grant execute on function public.norfold_rate_return(text, integer) to authenticated;
 
-comment on function public.findback_rate_return(text, integer) is
-  'FindBack rating writer (definer, D26): participant-only, once per direction. The rated user is DERIVED as the other participant — there is no rated-user parameter — so a client cannot name an arbitrary target. Self rating is impossible (22023 on an outside/private recovery), and a duplicate direction is 23505.';
+comment on function public.norfold_rate_return(text, integer) is
+  'Norfold rating writer (definer, D26): participant-only, once per direction. The rated user is DERIVED as the other participant — there is no rated-user parameter — so a client cannot name an arbitrary target. Self rating is impossible (22023 on an outside/private recovery), and a duplicate direction is 23505.';
 
 -- The participants' view of one recovery's ratings.
-create or replace function public.findback_return_ratings(p_return_id text)
+create or replace function public.norfold_return_ratings(p_return_id text)
 returns table (
   rater_user_id text,
   rated_user_id text,
@@ -615,11 +615,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_return_ratings(text) from public, anon;
-grant execute on function public.findback_return_ratings(text) to authenticated;
+revoke all on function public.norfold_return_ratings(text) from public, anon;
+grant execute on function public.norfold_return_ratings(text) to authenticated;
 
-comment on function public.findback_return_ratings(text) is
-  'FindBack recovery ratings (definer, participant-only): both directions for one recovery, for its two participants. An unrelated caller gets 42501, exactly as the writer does.';
+comment on function public.norfold_return_ratings(text) is
+  'Norfold recovery ratings (definer, participant-only): both directions for one recovery, for its two participants. An unrelated caller gets 42501, exactly as the writer does.';
 
 
 -- ===========================================================================
@@ -642,7 +642,7 @@ comment on function public.findback_return_ratings(text) is
 -- An active row is one that is not revoked, has started, and has not ended.
 -- `active` is the writer's flag; revoked_at and ends_at are checked as well so
 -- a writer that forgot to flip `active` cannot keep a sanction alive.
-create or replace function public.findback_active_sanction_kind(p_user text)
+create or replace function public.norfold_active_sanction_kind(p_user text)
 returns text
 language plpgsql
 stable
@@ -676,10 +676,10 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_active_sanction_kind(text) from public, anon, authenticated;
+revoke all on function public.norfold_active_sanction_kind(text) from public, anon, authenticated;
 
-comment on function public.findback_active_sanction_kind(text) is
-  'FindBack effective sanction (definer, internal): the most serious ACTIVE sanction kind for a user, or NULL. Consumes the moderation lane''s account_sanctions history table; it never writes one.';
+comment on function public.norfold_active_sanction_kind(text) is
+  'Norfold effective sanction (definer, internal): the most serious ACTIVE sanction kind for a user, or NULL. Consumes the moderation lane''s account_sanctions history table; it never writes one.';
 
 -- The effective standing (10:156-162), subject-only.
 --
@@ -689,7 +689,7 @@ comment on function public.findback_active_sanction_kind(text) is
 -- the client can ask "my standing" with no argument; naming somebody ELSE is
 -- refused with 42501, because standing is shown to its subject only
 -- (10:163-167) — never as an internal flag to others.
-create or replace function public.findback_standing(p_user text default null)
+create or replace function public.norfold_standing(p_user text default null)
 returns text
 language plpgsql
 stable
@@ -713,7 +713,7 @@ begin
     raise exception 'Standing is visible only to the account it describes' using errcode = '42501';
   end if;
 
-  v_kind := public.findback_active_sanction_kind(v_subject);
+  v_kind := public.norfold_active_sanction_kind(v_subject);
 
   return case v_kind
     when 'BANNED' then 'BANNED'
@@ -725,11 +725,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_standing(text) from public, anon;
-grant execute on function public.findback_standing(text) to authenticated;
+revoke all on function public.norfold_standing(text) from public, anon;
+grant execute on function public.norfold_standing(text) to authenticated;
 
-comment on function public.findback_standing(text) is
-  'FindBack effective standing (definer, stable, subject-only): GOOD / PROBATION / RESTRICTED / SUSPENDED / BANNED, derived from account_sanctions at call time. Naming another account is 42501. A WARNING is a note, not a standing.';
+comment on function public.norfold_standing(text) is
+  'Norfold effective standing (definer, stable, subject-only): GOOD / PROBATION / RESTRICTED / SUSPENDED / BANNED, derived from account_sanctions at call time. Naming another account is 42501. A WARNING is a note, not a standing.';
 
 -- The reputation tier (10:133-138), DERIVED.
 --
@@ -741,7 +741,7 @@ comment on function public.findback_standing(text) is
 -- Only a LABEL is returned: there is no numeric score to display anywhere
 -- (10:145-148). PROBATION and WARNING do not erase trust here — they already
 -- cap the interaction limit, which is where their cost belongs.
-create or replace function public.findback_reputation_tier(p_user text)
+create or replace function public.norfold_reputation_tier(p_user text)
 returns text
 language plpgsql
 stable
@@ -758,7 +758,7 @@ begin
     raise exception 'A user is required' using errcode = '22023';
   end if;
 
-  v_kind := public.findback_active_sanction_kind(v_user);
+  v_kind := public.norfold_active_sanction_kind(v_user);
 
   if v_kind in ('RESTRICTED', 'SUSPENDED', 'BANNED') then
     return 'NEW';
@@ -781,11 +781,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_reputation_tier(text) from public, anon;
-grant execute on function public.findback_reputation_tier(text) to authenticated;
+revoke all on function public.norfold_reputation_tier(text) from public, anon;
+grant execute on function public.norfold_reputation_tier(text) to authenticated;
 
-comment on function public.findback_reputation_tier(text) is
-  'FindBack reputation tier (definer, stable, DERIVED): NEW / NORMAL / TRUSTED from return_ratings plus the serious part of standing. No stored score and no tier column exist; an active serious sanction returns NEW in the same derivation.';
+comment on function public.norfold_reputation_tier(text) is
+  'Norfold reputation tier (definer, stable, DERIVED): NEW / NORMAL / TRUSTED from return_ratings plus the serious part of standing. No stored score and no tier column exist; an active serious sanction returns NEW in the same derivation.';
 
 -- The posting/commenting limit (D29), DERIVED from standing + tier.
 --
@@ -797,7 +797,7 @@ comment on function public.findback_reputation_tier(text) is
 --
 -- The count is a QUERY over the authoritative rows — one indexed aggregate per
 -- write — never a counter table that can drift or need a reset job.
-create or replace function public.findback_post_limit()
+create or replace function public.norfold_post_limit()
 returns table (limit_per_day integer, burst_cooldown_seconds integer)
 language plpgsql
 stable
@@ -806,7 +806,7 @@ set search_path = public, pg_temp
 as $$
 declare
   v_uid text := auth.uid()::text;
-  v_base integer := public.findback_base_interaction_limit();
+  v_base integer := public.norfold_base_interaction_limit();
   v_standing text;
   v_tier text;
 begin
@@ -814,7 +814,7 @@ begin
     raise exception 'Not authenticated' using errcode = '28000';
   end if;
 
-  v_standing := public.findback_standing(v_uid);
+  v_standing := public.norfold_standing(v_uid);
 
   if v_standing in ('RESTRICTED', 'SUSPENDED', 'BANNED') then
     return query select 0, 0;
@@ -826,7 +826,7 @@ begin
     return;
   end if;
 
-  v_tier := public.findback_reputation_tier(v_uid);
+  v_tier := public.norfold_reputation_tier(v_uid);
 
   if v_tier = 'TRUSTED' then
     return query select v_base * 2, 60;
@@ -842,11 +842,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_post_limit() from public, anon;
-grant execute on function public.findback_post_limit() to authenticated;
+revoke all on function public.norfold_post_limit() from public, anon;
+grant execute on function public.norfold_post_limit() to authenticated;
 
-comment on function public.findback_post_limit() is
-  'FindBack interaction limit (definer, stable, DERIVED): (limit_per_day, burst_cooldown_seconds) from the caller''s standing and tier. 0 means every write is refused. Enforced by the BEFORE INSERT guard on item_posts and comments.';
+comment on function public.norfold_post_limit() is
+  'Norfold interaction limit (definer, stable, DERIVED): (limit_per_day, burst_cooldown_seconds) from the caller''s standing and tier. 0 means every write is refused. Enforced by the BEFORE INSERT guard on item_posts and comments.';
 
 -- The enforcement itself (D29).
 --
@@ -871,7 +871,7 @@ create index if not exists ix_item_posts_user_created
   on public.item_posts (user_id, created_at);
 create index if not exists ix_comments_user_created
   on public.comments (user_id, created_at);
-create or replace function public.findback_enforce_interaction_limit()
+create or replace function public.norfold_enforce_interaction_limit()
 returns trigger
 language plpgsql
 volatile
@@ -892,7 +892,7 @@ begin
 
   select l.limit_per_day, l.burst_cooldown_seconds
     into v_limit, v_cooldown
-    from public.findback_post_limit() l;
+    from public.norfold_post_limit() l;
 
   if v_limit <= 0 then
     raise exception 'POST_LIMIT_REACHED: your account cannot post or comment right now' using errcode = 'P0001';
@@ -925,20 +925,20 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_enforce_interaction_limit() from public, anon, authenticated;
+revoke all on function public.norfold_enforce_interaction_limit() from public, anon, authenticated;
 
-comment on function public.findback_enforce_interaction_limit() is
-  'FindBack interaction limit guard (definer, internal trigger): refuses an author''s own INSERT into item_posts/comments when the self-derived limit is spent (P0001 POST_LIMIT_REACHED) or the cooldown is live (P0001 POST_COOLDOWN). Reads the base tables directly, never the visibility view.';
+comment on function public.norfold_enforce_interaction_limit() is
+  'Norfold interaction limit guard (definer, internal trigger): refuses an author''s own INSERT into item_posts/comments when the self-derived limit is spent (P0001 POST_LIMIT_REACHED) or the cooldown is live (P0001 POST_COOLDOWN). Reads the base tables directly, never the visibility view.';
 
-drop trigger if exists trg_findback_item_posts_interaction_limit on public.item_posts;
-create trigger trg_findback_item_posts_interaction_limit
+drop trigger if exists trg_norfold_item_posts_interaction_limit on public.item_posts;
+create trigger trg_norfold_item_posts_interaction_limit
   before insert on public.item_posts
-  for each row execute function public.findback_enforce_interaction_limit();
+  for each row execute function public.norfold_enforce_interaction_limit();
 
-drop trigger if exists trg_findback_comments_interaction_limit on public.comments;
-create trigger trg_findback_comments_interaction_limit
+drop trigger if exists trg_norfold_comments_interaction_limit on public.comments;
+create trigger trg_norfold_comments_interaction_limit
   before insert on public.comments
-  for each row execute function public.findback_enforce_interaction_limit();
+  for each row execute function public.norfold_enforce_interaction_limit();
 
 
 -- ===========================================================================
@@ -1000,7 +1000,7 @@ create policy feedback_select_own
   using (user_id = (select auth.uid())::text);
 
 comment on table public.feedback is
-  'FindBack feedback (MC D30–D33): one row per submission, closed category vocabulary, server-assembled technical context, own-status reads only. Deleted with the account; no aggregate is retained.';
+  'Norfold feedback (MC D30–D33): one row per submission, closed category vocabulary, server-assembled technical context, own-status reads only. Deleted with the account; no aggregate is retained.';
 
 -- Submit feedback. D31.
 --
@@ -1011,7 +1011,7 @@ comment on table public.feedback is
 -- from this table for the UTC day. It is a product throttle, not a security
 -- boundary: two concurrent submissions inside one transaction window can both
 -- pass, which is accepted and recorded in the handoff.
-create or replace function public.findback_submit_feedback(
+create or replace function public.norfold_submit_feedback(
   p_category text,
   p_message text,
   p_include_technical_info boolean,
@@ -1073,7 +1073,7 @@ begin
   end if;
 
   -- 2 x base (decision O3).
-  v_limit := 2 * public.findback_base_interaction_limit();
+  v_limit := 2 * public.norfold_base_interaction_limit();
 
   select count(*)
     into v_count
@@ -1111,14 +1111,14 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_submit_feedback(text, text, boolean, text, text, text, text) from public, anon;
-grant execute on function public.findback_submit_feedback(text, text, boolean, text, text, text, text) to authenticated;
+revoke all on function public.norfold_submit_feedback(text, text, boolean, text, text, text, text) from public, anon;
+grant execute on function public.norfold_submit_feedback(text, text, boolean, text, text, text, text) to authenticated;
 
-comment on function public.findback_submit_feedback(text, text, boolean, text, text, text, text) is
-  'FindBack feedback writer (definer, D31): stores one feedback row with a closed category, a 1–2000 character message and a SERVER-assembled technical_context from four bounded named scalars (there is no jsonb parameter). Captured at the server clock. Limited to 2 x the base interaction limit per UTC day (P0001 FEEDBACK_LIMIT_REACHED).';
+comment on function public.norfold_submit_feedback(text, text, boolean, text, text, text, text) is
+  'Norfold feedback writer (definer, D31): stores one feedback row with a closed category, a 1–2000 character message and a SERVER-assembled technical_context from four bounded named scalars (there is no jsonb parameter). Captured at the server clock. Limited to 2 x the base interaction limit per UTC day (P0001 FEEDBACK_LIMIT_REACHED).';
 
 comment on table public.return_ratings is
-  'FindBack return ratings (MC D26): one rating per DIRECTION per recovery, participants only, self impossible (derived counterpart + CHECK). No client table grant: reads via findback_return_ratings(), writes via findback_rate_return().';
+  'Norfold return ratings (MC D26): one rating per DIRECTION per recovery, participants only, self impossible (derived counterpart + CHECK). No client table grant: reads via norfold_return_ratings(), writes via norfold_rate_return().';
 
 -- ---------------------------------------------------------------------------
 -- 7. Ownership notes.

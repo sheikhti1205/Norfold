@@ -28,7 +28,7 @@ alter table public.report_matches enable row level security;
 revoke all on table public.report_matches from public, anon, authenticated;
 
 -- 2. propose_match RPC (owner-only, both reports must be OPEN)
-create or replace function public.findback_propose_match(p_lost_id text, p_found_id text)
+create or replace function public.norfold_propose_match(p_lost_id text, p_found_id text)
 returns text
 language plpgsql
 volatile
@@ -67,11 +67,11 @@ begin
   return v_match_id;
 end;
 $$;
-revoke all on function public.findback_propose_match(text,text) from public, anon;
-grant execute on function public.findback_propose_match(text,text) to authenticated;
+revoke all on function public.norfold_propose_match(text,text) from public, anon;
+grant execute on function public.norfold_propose_match(text,text) to authenticated;
 
 -- 3. confirm_match RPC (both owners must confirm; sets both to MATCHED)
-create or replace function public.findback_confirm_match(p_match_id text)
+create or replace function public.norfold_confirm_match(p_match_id text)
 returns void
 language plpgsql
 volatile
@@ -121,11 +121,11 @@ begin
                  select found_report_id from public.report_matches where id = p_match_id);
 end;
 $$;
-revoke all on function public.findback_confirm_match(text) from public, anon;
-grant execute on function public.findback_confirm_match(text) to authenticated;
+revoke all on function public.norfold_confirm_match(text) from public, anon;
+grant execute on function public.norfold_confirm_match(text) to authenticated;
 
 -- 4. cancel_match RPC
-create or replace function public.findback_cancel_match(p_match_id text)
+create or replace function public.norfold_cancel_match(p_match_id text)
 returns void
 language plpgsql
 volatile
@@ -158,7 +158,7 @@ begin
     where id = p_match_id;
 end;
 $$;
-revoke all on function public.findback_cancel_match(text) from public, anon;
-grant execute on function public.findback_cancel_match(text) to authenticated;
+revoke all on function public.norfold_cancel_match(text) from public, anon;
+grant execute on function public.norfold_cancel_match(text) to authenticated;
 
 commit;

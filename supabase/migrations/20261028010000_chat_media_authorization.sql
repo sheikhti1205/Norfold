@@ -31,7 +31,7 @@ revoke all on public.chat_media_attachments from public,anon,authenticated,servi
 -- removal; wait an hour for already-admitted, bounded gateway uploads to finish.
 create table public.chat_media_cleanup_queue (
  id bigint generated always as identity primary key,
- bucket_id text not null check(bucket_id in('findback-chat-media','findback-chat-moderation-evidence')),
+ bucket_id text not null check(bucket_id in('norfold-chat-media','norfold-chat-moderation-evidence')),
  media_id text not null,
  generation text not null,
  object_key text not null,
@@ -42,29 +42,29 @@ create table public.chat_media_cleanup_queue (
 );
 alter table public.chat_media_cleanup_queue enable row level security;
 revoke all on public.chat_media_cleanup_queue from public,anon,authenticated,service_role;
-create function public.findback_chat_media_queue_deleted() returns trigger
+create function public.norfold_chat_media_queue_deleted() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
 begin
  insert into public.chat_media_cleanup_queue(bucket_id,media_id,generation,object_key)
- values('findback-chat-media',old.id,old.generation,old.object_key)
+ values('norfold-chat-media',old.id,old.generation,old.object_key)
  on conflict(bucket_id,object_key,generation) do nothing;
  return old;
 end $$;
-revoke all on function public.findback_chat_media_queue_deleted() from public,anon,authenticated,service_role;
+revoke all on function public.norfold_chat_media_queue_deleted() from public,anon,authenticated,service_role;
 create trigger chat_media_preserve_cleanup before delete on public.chat_media_attachments
- for each row execute function public.findback_chat_media_queue_deleted();
+ for each row execute function public.norfold_chat_media_queue_deleted();
 -- Restrictive, so an unrelated broad permissive Storage policy cannot admit
 -- private objects. No signed URLs/list/upsert/download for ordinary clients.
-create policy findback_chat_media_gateway_only on storage.objects as restrictive
- for all to anon,authenticated using(bucket_id<>'findback-chat-media')
- with check(bucket_id<>'findback-chat-media');
-create policy findback_chat_evidence_gateway_only on storage.objects as restrictive
- for all to anon,authenticated using(bucket_id<>'findback-chat-moderation-evidence')
- with check(bucket_id<>'findback-chat-moderation-evidence');
+create policy norfold_chat_media_gateway_only on storage.objects as restrictive
+ for all to anon,authenticated using(bucket_id<>'norfold-chat-media')
+ with check(bucket_id<>'norfold-chat-media');
+create policy norfold_chat_evidence_gateway_only on storage.objects as restrictive
+ for all to anon,authenticated using(bucket_id<>'norfold-chat-moderation-evidence')
+ with check(bucket_id<>'norfold-chat-moderation-evidence');
 
 -- A pure eligibility predicate, intentionally private. Public endpoints must
 -- bind p_actor to their verified JWT; callers cannot choose somebody else's ID.
-create function public.findback_chat_media_visible_internal(p_actor text,p_attachment text)
+create function public.norfold_chat_media_visible_internal(p_actor text,p_attachment text)
 returns boolean language sql stable security definer set search_path=public,pg_temp as $$
  select exists(select 1 from public.chat_media_attachments a
   join public.chat_messages m on m.id=a.message_id
@@ -72,13 +72,13 @@ returns boolean language sql stable security definer set search_path=public,pg_t
   join public.chat_message_audience u on u.message_id=m.id and u.user_id=p_actor
   where a.id=p_attachment and a.state='ATTACHED' and a.expires_at>statement_timestamp()
    and p_actor in(c.user_a,c.user_b) and m.unsent_at is null
-   and not public.findback_is_blocked_pair(c.user_a,c.user_b)
+   and not public.norfold_is_blocked_pair(c.user_a,c.user_b)
    and not exists(select 1 from public.chat_state_events e where e.actor_id=p_actor and e.conversation_id=c.id
     and ((e.kind='DELETE_FOR_ME' and e.message_id=m.id) or (e.kind='CLEAR_FOR_ME' and e.through_sequence>=m.event_sequence))))
 $$;
-revoke all on function public.findback_chat_media_visible_internal(text,text) from public,anon,authenticated,service_role;
+revoke all on function public.norfold_chat_media_visible_internal(text,text) from public,anon,authenticated,service_role;
 
-create function public.findback_reserve_chat_media(p_account_id text,p_message_id text,p_attachment_id text)
+create function public.norfold_reserve_chat_media(p_account_id text,p_message_id text,p_attachment_id text)
 returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; c public.chat_conversations%rowtype; m public.chat_messages%rowtype;
  a public.chat_media_attachments%rowtype;
@@ -95,7 +95,7 @@ begin
  select * into m from public.chat_messages where id=p_message_id;
  if m.sender_id<>v_uid or m.unsent_at is not null or c.state<>'CONNECTED'
   or m.receipt_connection_epoch is distinct from c.receipt_connection_epoch
-  or c.receipt_connection_epoch is null or public.findback_is_blocked_pair(c.user_a,c.user_b)
+  or c.receipt_connection_epoch is null or public.norfold_is_blocked_pair(c.user_a,c.user_b)
   or exists(select 1 from public.chat_state_events e where e.actor_id=v_uid and e.conversation_id=c.id
    and ((e.kind='DELETE_FOR_ME' and e.message_id=m.id) or (e.kind='CLEAR_FOR_ME' and e.through_sequence>=m.event_sequence))) then
   raise exception 'Media unavailable' using errcode='42501'; end if;
@@ -111,7 +111,7 @@ begin
      or a.block_epoch is distinct from c.receipt_block_epoch
      or a.expires_at<=clock_timestamp() then
    insert into public.chat_media_cleanup_queue(bucket_id,media_id,generation,object_key,reason)
-   values('findback-chat-media',a.id,a.generation,a.object_key,'GENERATION_REPLACED')
+   values('norfold-chat-media',a.id,a.generation,a.object_key,'GENERATION_REPLACED')
    on conflict(bucket_id,object_key,generation) do nothing;
    update public.chat_media_attachments set
     connection_epoch=c.receipt_connection_epoch,block_epoch=c.receipt_block_epoch,
@@ -131,13 +131,13 @@ begin
  values(p_attachment_id,m.id,v_uid,c.id,c.receipt_connection_epoch,c.receipt_block_epoch,'attachments/'||gen_random_uuid()::text);
  return p_attachment_id;
 end $$;
-revoke all on function public.findback_reserve_chat_media(text,text,text) from public,anon;
-grant execute on function public.findback_reserve_chat_media(text,text,text) to authenticated;
+revoke all on function public.norfold_reserve_chat_media(text,text,text) from public,anon;
+grant execute on function public.norfold_reserve_chat_media(text,text,text) to authenticated;
 
 -- Return only to the verified gateway, never via a client RPC or signed URL.
 -- The pair lock matches End/block/unsend. Holding it in SQL defines the admission
 -- point; it does not promise to retract bytes already delivered by the gateway.
-create function public.findback_chat_media_upload_target(p_actor text,p_attachment_id text)
+create function public.norfold_chat_media_upload_target(p_actor text,p_attachment_id text)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare a public.chat_media_attachments%rowtype; c public.chat_conversations%rowtype; m public.chat_messages%rowtype;
 begin
@@ -148,25 +148,25 @@ begin
  select * into m from public.chat_messages where id=a.message_id;
  if a.author_id is distinct from p_actor or a.expires_at<=clock_timestamp() or m.unsent_at is not null
   or c.state<>'CONNECTED' or c.receipt_connection_epoch is distinct from a.connection_epoch
-  or c.receipt_block_epoch is distinct from a.block_epoch or public.findback_is_blocked_pair(c.user_a,c.user_b)
+  or c.receipt_block_epoch is distinct from a.block_epoch or public.norfold_is_blocked_pair(c.user_a,c.user_b)
   or exists(select 1 from public.chat_state_events e where e.actor_id=p_actor and e.conversation_id=c.id
    and ((e.kind='DELETE_FOR_ME' and e.message_id=m.id) or (e.kind='CLEAR_FOR_ME' and e.through_sequence>=m.event_sequence))) then
   raise exception 'Media unavailable' using errcode='42501'; end if;
-  return jsonb_build_object('bucket','findback-chat-media','id',a.id,'generation',a.generation,
+  return jsonb_build_object('bucket','norfold-chat-media','id',a.id,'generation',a.generation,
    'objectKey',a.object_key,'expiresAt',a.expires_at);
 end $$;
-revoke all on function public.findback_chat_media_upload_target(text,text) from public,anon,authenticated;
-grant execute on function public.findback_chat_media_upload_target(text,text) to service_role;
+revoke all on function public.norfold_chat_media_upload_target(text,text) from public,anon,authenticated;
+grant execute on function public.norfold_chat_media_upload_target(text,text) to service_role;
 
 -- p_sha/mime/dimensions/size are assertions by the trusted byte-processing
 -- gateway, NOT client claims. Storage upload must be immutable (upsert false).
 -- Bind the generation actually uploaded. A late old upload/cleanup cannot
 -- mutate a fresh reservation even if the caller reuses its attachment UUID.
-create function public.findback_commit_chat_media(p_actor text,p_attachment_id text,p_generation text,p_object_key text,p_sha text,p_mime text,p_bytes integer,p_width integer,p_height integer)
+create function public.norfold_commit_chat_media(p_actor text,p_attachment_id text,p_generation text,p_object_key text,p_sha text,p_mime text,p_bytes integer,p_width integer,p_height integer)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare a public.chat_media_attachments%rowtype;
 begin
- perform public.findback_chat_media_upload_target(p_actor,p_attachment_id);
+ perform public.norfold_chat_media_upload_target(p_actor,p_attachment_id);
  select * into a from public.chat_media_attachments where id=p_attachment_id for update;
  if a.generation is distinct from p_generation or a.object_key is distinct from p_object_key then
   raise exception 'Media unavailable' using errcode='42501'; end if;
@@ -179,23 +179,23 @@ begin
  update public.chat_media_attachments set state='ATTACHED',sha256=p_sha,mime=p_mime,byte_size=p_bytes,width=p_width,height=p_height,
   expires_at=clock_timestamp()+interval '30 days' where id=p_attachment_id;
 end $$;
-revoke all on function public.findback_commit_chat_media(text,text,text,text,text,text,integer,integer,integer) from public,anon,authenticated;
-grant execute on function public.findback_commit_chat_media(text,text,text,text,text,text,integer,integer,integer) to service_role;
+revoke all on function public.norfold_commit_chat_media(text,text,text,text,text,text,integer,integer,integer) from public,anon,authenticated;
+grant execute on function public.norfold_commit_chat_media(text,text,text,text,text,text,integer,integer,integer) to service_role;
 
-create function public.findback_read_chat_media(p_actor text,p_attachment_id text)
+create function public.norfold_read_chat_media(p_actor text,p_attachment_id text)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare c_id text; a public.chat_media_attachments%rowtype;
 begin
  select conversation_id into c_id from public.chat_media_attachments where id=p_attachment_id;
  perform 1 from public.chat_conversations where id=c_id for update;
- if not public.findback_chat_media_visible_internal(p_actor,p_attachment_id) then return null; end if;
+ if not public.norfold_chat_media_visible_internal(p_actor,p_attachment_id) then return null; end if;
  select * into a from public.chat_media_attachments where id=p_attachment_id;
- return jsonb_build_object('bucket','findback-chat-media','id',a.id,'messageId',a.message_id,
+ return jsonb_build_object('bucket','norfold-chat-media','id',a.id,'messageId',a.message_id,
   'generation',a.generation,'objectKey',a.object_key,'sha256',a.sha256,
   'mime',a.mime,'bytes',a.byte_size,'width',a.width,'height',a.height,'expiresAt',a.expires_at);
 end $$;
-revoke all on function public.findback_read_chat_media(text,text) from public,anon,authenticated;
-grant execute on function public.findback_read_chat_media(text,text) to service_role;
+revoke all on function public.norfold_read_chat_media(text,text) from public,anon,authenticated;
+grant execute on function public.norfold_read_chat_media(text,text) to service_role;
 
 -- Capture the exact attached-media set in the report INSERT transaction. This
 -- table deliberately has no attachment FK or reporter identity: later unsend,
@@ -219,13 +219,13 @@ revoke all on public.chat_media_report_sources from public,anon,authenticated,se
 
 -- One immutable source identity is shared by report capture and API-first
 -- cleanup, including after FK cascades remove ordinary attachment metadata.
-create function public.findback_chat_media_source_lock_key(p_id text,p_generation text,p_key text)
+create function public.norfold_chat_media_source_lock_key(p_id text,p_generation text,p_key text)
 returns bigint language sql immutable set search_path=public,pg_temp as $$
  select hashtextextended('chat-media-source:'||jsonb_build_array(p_id,p_generation,p_key)::text,0)
 $$;
-revoke all on function public.findback_chat_media_source_lock_key(text,text,text) from public,anon,authenticated,service_role;
+revoke all on function public.norfold_chat_media_source_lock_key(text,text,text) from public,anon,authenticated,service_role;
 
-create function public.findback_capture_chat_media_report_sources() returns trigger
+create function public.norfold_capture_chat_media_report_sources() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
 declare source record;
 begin
@@ -237,7 +237,7 @@ begin
    where a.message_id=new.target_id and a.state='ATTACHED' and a.expires_at>clock_timestamp()
    order by a.id,a.generation,a.object_key
   loop
-   perform pg_advisory_xact_lock(public.findback_chat_media_source_lock_key(source.id,source.generation,source.object_key));
+   perform pg_advisory_xact_lock(public.norfold_chat_media_source_lock_key(source.id,source.generation,source.object_key));
    -- A separate volatile statement obtains a fresh READ COMMITTED snapshot
    -- after waiting. Never capture an expired/deleted pre-lock row. The lock
    -- remains held until the report and its sources become visible together.
@@ -251,9 +251,9 @@ begin
  end if;
  return new;
 end $$;
-revoke all on function public.findback_capture_chat_media_report_sources() from public,anon,authenticated,service_role;
+revoke all on function public.norfold_capture_chat_media_report_sources() from public,anon,authenticated,service_role;
 create trigger chat_media_capture_report_sources after insert on public.content_reports
- for each row execute function public.findback_capture_chat_media_report_sources();
+ for each row execute function public.norfold_capture_chat_media_report_sources();
 
 -- A report's media copy has a different owner and lifetime from ordinary chat
 -- media. It is never linked by an FK to the attachment row: unsend, ordinary
@@ -279,19 +279,19 @@ create index chat_media_report_evidence_expiry_idx on public.chat_media_report_e
 alter table public.chat_media_report_evidence enable row level security;
 revoke all on public.chat_media_report_evidence from public,anon,authenticated,service_role;
 
-create function public.findback_chat_media_queue_evidence_deleted() returns trigger
+create function public.norfold_chat_media_queue_evidence_deleted() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
 begin
  insert into public.chat_media_cleanup_queue(bucket_id,media_id,generation,object_key,reason)
- values('findback-chat-moderation-evidence',old.id,old.generation,old.object_key,'EVIDENCE_EXPIRED')
+ values('norfold-chat-moderation-evidence',old.id,old.generation,old.object_key,'EVIDENCE_EXPIRED')
  on conflict(bucket_id,object_key,generation) do nothing;
  return old;
 end $$;
-revoke all on function public.findback_chat_media_queue_evidence_deleted() from public,anon,authenticated,service_role;
+revoke all on function public.norfold_chat_media_queue_evidence_deleted() from public,anon,authenticated,service_role;
 create trigger chat_media_evidence_preserve_cleanup before delete on public.chat_media_report_evidence
- for each row execute function public.findback_chat_media_queue_evidence_deleted();
+ for each row execute function public.norfold_chat_media_queue_evidence_deleted();
 
-create function public.findback_chat_media_expire_report_copy() returns trigger
+create function public.norfold_chat_media_expire_report_copy() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
 begin
  if old.evidence_erased_at is null and new.evidence_erased_at is not null then
@@ -300,14 +300,14 @@ begin
  end if;
  return new;
 end $$;
-revoke all on function public.findback_chat_media_expire_report_copy() from public,anon,authenticated,service_role;
+revoke all on function public.norfold_chat_media_expire_report_copy() from public,anon,authenticated,service_role;
 create trigger chat_media_evidence_expiry after update of evidence_erased_at on public.content_reports
- for each row execute function public.findback_chat_media_expire_report_copy();
+ for each row execute function public.norfold_chat_media_expire_report_copy();
 
 -- Called only by the trusted gateway. While linked, p_actor is the authenticated
 -- reporter; after account unlinking, NULL denotes service-owned queued work. It
 -- returns both private object paths without exposing either bucket to a client.
-create function public.findback_reserve_chat_media_report_evidence(
+create function public.norfold_reserve_chat_media_report_evidence(
  p_actor text,p_report_id text,p_source_attachment_id text,p_evidence_id text
 ) returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare r public.content_reports%rowtype; s public.chat_media_report_sources%rowtype;
@@ -342,15 +342,15 @@ begin
    returning * into e;
   end if;
   return jsonb_build_object('id',e.id,'generation',e.generation,
-   'sourceBucket','findback-chat-media','sourceObjectKey',s.source_object_key,
-  'bucket','findback-chat-moderation-evidence','objectKey',e.object_key,
+   'sourceBucket','norfold-chat-media','sourceObjectKey',s.source_object_key,
+  'bucket','norfold-chat-moderation-evidence','objectKey',e.object_key,
   'sha256',e.sha256,'mime',e.mime,'bytes',e.byte_size,'width',e.width,'height',e.height,
   'expiresAt',e.expires_at);
 end $$;
-revoke all on function public.findback_reserve_chat_media_report_evidence(text,text,text,text) from public,anon,authenticated;
-grant execute on function public.findback_reserve_chat_media_report_evidence(text,text,text,text) to service_role;
+revoke all on function public.norfold_reserve_chat_media_report_evidence(text,text,text,text) from public,anon,authenticated;
+grant execute on function public.norfold_reserve_chat_media_report_evidence(text,text,text,text) to service_role;
 
-create function public.findback_commit_chat_media_report_evidence(
+create function public.norfold_commit_chat_media_report_evidence(
  p_evidence_id text,p_generation text,p_object_key text,p_sha text,p_mime text,
  p_bytes integer,p_width integer,p_height integer
 ) returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
@@ -371,10 +371,10 @@ begin
   raise exception 'Report evidence unavailable' using errcode='42501'; end if;
  if e.state='PENDING' then update public.chat_media_report_evidence set state='ATTACHED' where id=e.id; end if;
 end $$;
-revoke all on function public.findback_commit_chat_media_report_evidence(text,text,text,text,text,integer,integer,integer) from public,anon,authenticated;
-grant execute on function public.findback_commit_chat_media_report_evidence(text,text,text,text,text,integer,integer,integer) to service_role;
+revoke all on function public.norfold_commit_chat_media_report_evidence(text,text,text,text,text,integer,integer,integer) from public,anon,authenticated;
+grant execute on function public.norfold_commit_chat_media_report_evidence(text,text,text,text,text,integer,integer,integer) to service_role;
 
-create function public.findback_read_chat_media_report_evidence(p_actor text,p_evidence_id text)
+create function public.norfold_read_chat_media_report_evidence(p_actor text,p_evidence_id text)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare e public.chat_media_report_evidence%rowtype;
 begin
@@ -385,18 +385,18 @@ begin
  select * into e from public.chat_media_report_evidence where id=p_evidence_id and state='ATTACHED'
   and expires_at>statement_timestamp();
  if not found then return null; end if;
- return jsonb_build_object('bucket','findback-chat-moderation-evidence','id',e.id,'reportId',e.report_id,
+ return jsonb_build_object('bucket','norfold-chat-moderation-evidence','id',e.id,'reportId',e.report_id,
   'generation',e.generation,'objectKey',e.object_key,'sha256',e.sha256,'mime',e.mime,
   'bytes',e.byte_size,'width',e.width,'height',e.height,'expiresAt',e.expires_at);
 end $$;
-revoke all on function public.findback_read_chat_media_report_evidence(text,text) from public,anon,authenticated;
-grant execute on function public.findback_read_chat_media_report_evidence(text,text) to service_role;
+revoke all on function public.norfold_read_chat_media_report_evidence(text,text) from public,anon,authenticated;
+grant execute on function public.norfold_read_chat_media_report_evidence(text,text) to service_role;
 
 -- Cleanup is storage-API-first and idempotent. These return opaque server paths
 -- only to a trusted worker; they never DELETE storage.objects directly. Expiry
 -- is monotone: an expired reservation cannot be finalized or extended. The
 -- gateway MUST cap an upload below one hour, including its Storage write.
-create function public.findback_chat_media_source_cleanup_blocked(
+create function public.norfold_chat_media_source_cleanup_blocked(
  p_media_id text,p_generation text,p_object_key text
 ) returns boolean language sql volatile security definer set search_path=public,pg_temp as $$
  -- A queued stale record must never override live exact-generation metadata.
@@ -417,9 +417,9 @@ create function public.findback_chat_media_source_cleanup_blocked(
    )
  )
 $$;
-revoke all on function public.findback_chat_media_source_cleanup_blocked(text,text,text) from public,anon,authenticated,service_role;
+revoke all on function public.norfold_chat_media_source_cleanup_blocked(text,text,text) from public,anon,authenticated,service_role;
 
-create function public.findback_chat_media_cleanup_candidates(p_limit integer default 100)
+create function public.norfold_chat_media_cleanup_candidates(p_limit integer default 100)
 returns table(bucket_id text,media_id text,generation text,object_key text)
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare due record; emitted integer:=0; cap integer:=greatest(0,least(coalesce(p_limit,100),100));
@@ -429,21 +429,21 @@ begin
  end if;
  if cap=0 then return; end if;
  for due in select d.bucket_id,d.media_id,d.generation,d.object_key from (
-  select 'findback-chat-media'::text as bucket_id,a.id as media_id,a.generation,a.object_key
+  select 'norfold-chat-media'::text as bucket_id,a.id as media_id,a.generation,a.object_key
    from public.chat_media_attachments a where a.expires_at<=clock_timestamp()-interval '1 hour'
   union
   select q.bucket_id,q.media_id,q.generation,q.object_key from public.chat_media_cleanup_queue q
    where q.not_before<=clock_timestamp()
  ) d order by d.bucket_id,d.object_key
  loop
-  if due.bucket_id='findback-chat-media' then
-   if not pg_try_advisory_xact_lock(public.findback_chat_media_source_lock_key(due.media_id,due.generation,due.object_key)) then
+  if due.bucket_id='norfold-chat-media' then
+   if not pg_try_advisory_xact_lock(public.norfold_chat_media_source_lock_key(due.media_id,due.generation,due.object_key)) then
     continue;
    end if;
    -- Check only after the common fence. In-flight captures either hold it or
    -- are now committed/visible. Later captures re-read expired/deleted metadata
    -- and cannot add a new source after this pre-Storage authorization.
-   if public.findback_chat_media_source_cleanup_blocked(due.media_id,due.generation,due.object_key) then continue; end if;
+   if public.norfold_chat_media_source_cleanup_blocked(due.media_id,due.generation,due.object_key) then continue; end if;
   end if;
   bucket_id:=due.bucket_id; media_id:=due.media_id; generation:=due.generation; object_key:=due.object_key;
   return next;
@@ -452,9 +452,9 @@ begin
  end loop;
 end
 $$;
-revoke all on function public.findback_chat_media_cleanup_candidates(integer) from public,anon,authenticated;
-grant execute on function public.findback_chat_media_cleanup_candidates(integer) to service_role;
-create function public.findback_chat_media_cleanup_done(
+revoke all on function public.norfold_chat_media_cleanup_candidates(integer) from public,anon,authenticated;
+grant execute on function public.norfold_chat_media_cleanup_candidates(integer) to service_role;
+create function public.norfold_chat_media_cleanup_done(
  p_bucket_id text,p_media_id text,p_generation text,p_object_key text
 )
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
@@ -462,25 +462,25 @@ begin
  if current_setting('transaction_isolation')<>'read committed' then
   raise exception 'Media cleanup requires READ COMMITTED' using errcode='25001';
  end if;
- if p_bucket_id not in('findback-chat-media','findback-chat-moderation-evidence') then
+ if p_bucket_id not in('norfold-chat-media','norfold-chat-moderation-evidence') then
   raise exception 'Unknown media bucket' using errcode='22023'; end if;
- if p_bucket_id='findback-chat-media' then
-  if not pg_try_advisory_xact_lock(public.findback_chat_media_source_lock_key(p_media_id,p_generation,p_object_key)) then return; end if;
-  if public.findback_chat_media_source_cleanup_blocked(p_media_id,p_generation,p_object_key) then return; end if;
+ if p_bucket_id='norfold-chat-media' then
+  if not pg_try_advisory_xact_lock(public.norfold_chat_media_source_lock_key(p_media_id,p_generation,p_object_key)) then return; end if;
+  if public.norfold_chat_media_source_cleanup_blocked(p_media_id,p_generation,p_object_key) then return; end if;
  end if;
- if not exists(select 1 from public.chat_media_attachments a where p_bucket_id='findback-chat-media'
+ if not exists(select 1 from public.chat_media_attachments a where p_bucket_id='norfold-chat-media'
    and a.id=p_media_id and a.generation=p_generation and a.object_key=p_object_key
    and a.expires_at<=clock_timestamp()-interval '1 hour')
   and not exists(select 1 from public.chat_media_cleanup_queue q where q.bucket_id=p_bucket_id
    and q.media_id=p_media_id and q.generation=p_generation and q.object_key=p_object_key
    and q.not_before<=clock_timestamp()) then return; end if;
- delete from public.chat_media_attachments where p_bucket_id='findback-chat-media'
+ delete from public.chat_media_attachments where p_bucket_id='norfold-chat-media'
   and id=p_media_id and generation=p_generation and object_key=p_object_key
   and expires_at<=clock_timestamp()-interval '1 hour';
  delete from public.chat_media_cleanup_queue where bucket_id=p_bucket_id and media_id=p_media_id
   and generation=p_generation and object_key=p_object_key;
 end
 $$;
-revoke all on function public.findback_chat_media_cleanup_done(text,text,text,text) from public,anon,authenticated;
-grant execute on function public.findback_chat_media_cleanup_done(text,text,text,text) to service_role;
+revoke all on function public.norfold_chat_media_cleanup_done(text,text,text,text) from public,anon,authenticated;
+grant execute on function public.norfold_chat_media_cleanup_done(text,text,text,text) to service_role;
 commit;

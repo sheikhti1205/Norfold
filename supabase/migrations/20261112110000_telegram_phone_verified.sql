@@ -4,7 +4,7 @@ alter table public.users add column if not exists telegram_phone_verified intege
 alter table public.users drop constraint if exists users_telegram_phone_verified_check;
 alter table public.users add constraint users_telegram_phone_verified_check check (telegram_phone_verified in (0, 1));
 
-create or replace function public.findback_sync_telegram_phone_verified()
+create or replace function public.norfold_sync_telegram_phone_verified()
 returns trigger
 language plpgsql
 set search_path = public, pg_temp
@@ -39,12 +39,12 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_sync_telegram_phone_verified() from public, anon, authenticated;
+revoke all on function public.norfold_sync_telegram_phone_verified() from public, anon, authenticated;
 
 drop trigger if exists telegram_links_phone_verified on public.telegram_links;
 create trigger telegram_links_phone_verified
   after insert or update or delete on public.telegram_links
-  for each row execute function public.findback_sync_telegram_phone_verified();
+  for each row execute function public.norfold_sync_telegram_phone_verified();
 
 update public.users u
    set telegram_phone_verified = case when exists (

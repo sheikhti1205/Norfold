@@ -12,13 +12,13 @@ drop trigger if exists on_role_invitation_profile_created on public.users;
 
 -- Old internal callers must not reintroduce implicit acceptance. Keep its
 -- signature because historical functions refer to it; it confers no authority.
-create or replace function public.findback_attach_pending_role(p_user_id text, p_email text default null)
+create or replace function public.norfold_attach_pending_role(p_user_id text, p_email text default null)
 returns void language plpgsql security definer set search_path=public,pg_temp as $$
 begin return; end;
 $$;
-revoke all on function public.findback_attach_pending_role(text,text) from public,anon,authenticated,service_role;
+revoke all on function public.norfold_attach_pending_role(text,text) from public,anon,authenticated,service_role;
 
-create function public.findback_my_role_offer()
+create function public.norfold_my_role_offer()
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare
  v_uid text:=auth.uid()::text;
@@ -39,7 +39,7 @@ begin
 
  if exists(select 1 from public.bootstrap_admins b where lower(btrim(b.email))=v_email and b.claimed_at is null)
   and not exists(select 1 from public.user_roles where role='ADMIN') then
-  return jsonb_build_object('token','bootstrap:'||v_uid,'role','ADMIN','capabilities',to_jsonb(public.findback_capability_vocabulary()));
+  return jsonb_build_object('token','bootstrap:'||v_uid,'role','ADMIN','capabilities',to_jsonb(public.norfold_capability_vocabulary()));
  end if;
  select jsonb_build_object(
    'token',r.id::text||':'||md5(jsonb_build_array(r.role,r.capabilities,r.invited_at)::text),
@@ -50,10 +50,10 @@ begin
  return v_offer;
 end;
 $$;
-revoke all on function public.findback_my_role_offer() from public,anon;
-grant execute on function public.findback_my_role_offer() to authenticated;
+revoke all on function public.norfold_my_role_offer() from public,anon;
+grant execute on function public.norfold_my_role_offer() to authenticated;
 
-create function public.findback_accept_role_offer(p_token text)
+create function public.norfold_accept_role_offer(p_token text)
 returns boolean language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare
  v_uid text:=auth.uid()::text;
@@ -72,15 +72,15 @@ begin
  perform 1 from auth.users a join public.users u on u.id=a.id::text
   where a.id::text=v_uid for share of a,u;
  -- Read again under the SAME lock as every role/offer/deletion mutation.
- v_offer:=public.findback_my_role_offer();
+ v_offer:=public.norfold_my_role_offer();
  if p_token is null or v_offer is null or p_token is distinct from v_offer->>'token' then
   raise exception 'This role offer is no longer available. Refresh and try again.' using errcode='42501';
  end if;
  v_role:=v_offer->>'role';
  select coalesce(array_agg(distinct c),'{}'::text[]) into v_caps from jsonb_array_elements_text(v_offer->'capabilities') c;
  foreach v_cap in array v_caps loop
-  if v_cap is null or v_cap<>all(public.findback_capability_vocabulary())
-   or (v_role='MODERATOR' and v_cap=any(public.findback_admin_capabilities())) then
+  if v_cap is null or v_cap<>all(public.norfold_capability_vocabulary())
+   or (v_role='MODERATOR' and v_cap=any(public.norfold_admin_capabilities())) then
    raise exception 'This role offer is not valid.' using errcode='42501';
   end if;
  end loop;
@@ -112,42 +112,42 @@ begin
   update public.role_invitations r set revoked_at=v_now where r.accepted_at is null and r.revoked_at is null
    and lower(btrim(r.email))=(select lower(btrim(a.email)) from auth.users a where a.id::text=v_uid);
  end if;
- perform public.findback_write_audit('ROLE_OFFER_ACCEPTED','user_roles',v_uid,
+ perform public.norfold_write_audit('ROLE_OFFER_ACCEPTED','user_roles',v_uid,
   'Role explicitly accepted after verified account setup',
   jsonb_build_object('role',v_previous,'accepted',false),jsonb_build_object('role',v_role,'accepted',true,'invitation_id',v_inv_id));
  return true;
 end;
 $$;
-revoke all on function public.findback_accept_role_offer(text) from public,anon;
-grant execute on function public.findback_accept_role_offer(text) to authenticated;
+revoke all on function public.norfold_accept_role_offer(text) from public,anon;
+grant execute on function public.norfold_accept_role_offer(text) to authenticated;
 
 -- Existing explicit bootstrap button is still safe, but cannot bypass Auth,
 -- normal setup, consumed authority or the common atomic acceptance boundary.
-create or replace function public.findback_bootstrap_admin()
+create or replace function public.norfold_bootstrap_admin()
 returns boolean language plpgsql volatile security definer set search_path=public,pg_temp as $$
-begin return public.findback_accept_role_offer('bootstrap:'||auth.uid()::text); end;
+begin return public.norfold_accept_role_offer('bootstrap:'||auth.uid()::text); end;
 $$;
-revoke all on function public.findback_bootstrap_admin() from public,anon;
-grant execute on function public.findback_bootstrap_admin() to authenticated;
+revoke all on function public.norfold_bootstrap_admin() from public,anon;
+grant execute on function public.norfold_bootstrap_admin() to authenticated;
 
-create or replace function public.findback_bootstrap_claim_status()
+create or replace function public.norfold_bootstrap_claim_status()
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare
- v_can boolean:=coalesce(public.findback_my_role_offer()->>'token'='bootstrap:'||auth.uid()::text,false);
+ v_can boolean:=coalesce(public.norfold_my_role_offer()->>'token'='bootstrap:'||auth.uid()::text,false);
  v_has boolean:=exists(select 1 from public.user_roles where role='ADMIN');
 begin
  return jsonb_build_object('can_claim',v_can,'reason',case when v_can then null
   when v_has then 'An admin already exists'
   else 'No administrator offer is available for this account.' end,
-  'already_admin',public.findback_has_role('ADMIN'),'has_admin',v_has);
+  'already_admin',public.norfold_has_role('ADMIN'),'has_admin',v_has);
 end;
 $$;
-revoke all on function public.findback_bootstrap_claim_status() from public,anon;
-grant execute on function public.findback_bootstrap_claim_status() to authenticated;
+revoke all on function public.norfold_bootstrap_claim_status() from public,anon;
+grant execute on function public.norfold_bootstrap_claim_status() to authenticated;
 
 -- New authority/replacement is always proposed, even for an existing account.
 -- Revocation and capability management of an accepted role remain separate RPCs.
-create or replace function public.findback_role_grant(p_email text,p_role text,p_capabilities text[] default '{}')
+create or replace function public.norfold_role_grant(p_email text,p_role text,p_capabilities text[] default '{}')
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare
  v_uid text:=auth.uid()::text;
@@ -157,31 +157,31 @@ declare
 begin
  if v_uid is null then raise exception 'Not authenticated' using errcode='28000'; end if;
  perform pg_advisory_xact_lock(20261022143000);
- if not public.findback_can('roles_manage') then raise exception 'Only an admin may assign roles' using errcode='42501'; end if;
+ if not public.norfold_can('roles_manage') then raise exception 'Only an admin may assign roles' using errcode='42501'; end if;
  if v_email='' or v_email!~'^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'A valid email address is required' using errcode='22023'; end if;
  if p_role is null or p_role not in ('ADMIN','MODERATOR') then raise exception 'Unknown role' using errcode='22023'; end if;
  foreach v_cap in array coalesce(p_capabilities,'{}') loop
-  if v_cap is null or v_cap<>all(public.findback_capability_vocabulary()) then raise exception 'Unknown capability' using errcode='22023'; end if;
-  if p_role='MODERATOR' and v_cap=any(public.findback_admin_capabilities()) then raise exception 'Capability is admin-only and cannot be granted to a moderator' using errcode='22023'; end if;
+  if v_cap is null or v_cap<>all(public.norfold_capability_vocabulary()) then raise exception 'Unknown capability' using errcode='22023'; end if;
+  if p_role='MODERATOR' and v_cap=any(public.norfold_admin_capabilities()) then raise exception 'Capability is admin-only and cannot be granted to a moderator' using errcode='22023'; end if;
  end loop;
  if exists(select 1 from public.role_invitations where lower(btrim(email))=v_email and accepted_at is null and revoked_at is null) then
   raise exception 'An invitation already exists for that address' using errcode='22023';
  end if;
  insert into public.role_invitations(email,role,capabilities,invited_by,invited_at)
   values(v_email,p_role,coalesce(p_capabilities,'{}'),v_uid,v_now);
- perform public.findback_write_audit('ROLE_INVITED','role_invitations',v_email,
+ perform public.norfold_write_audit('ROLE_INVITED','role_invitations',v_email,
   'Role offered pending explicit acceptance',null,jsonb_build_object('role',p_role,'accepted',false));
  return jsonb_build_object('kind','invitation','email',v_email,'role',p_role);
 end;
 $$;
-revoke all on function public.findback_role_grant(text,text,text[]) from public,anon;
-grant execute on function public.findback_role_grant(text,text,text[]) to authenticated;
+revoke all on function public.norfold_role_grant(text,text,text[]) from public,anon;
+grant execute on function public.norfold_role_grant(text,text,text[]) to authenticated;
 
-comment on function public.findback_my_role_offer() is 'Caller-only confirmed-Auth/profile role offer. Read-only; no implicit assignment or email enumeration.';
-comment on function public.findback_accept_role_offer(text) is 'Explicit current-offer acceptance. Shared role lock, Auth identity and setup recheck, one-time consumption, server authority and audit.';
-comment on function public.findback_attach_pending_role(text,text) is 'Retired automatic attachment boundary: inert. Offers require explicit acceptance.';
-comment on function public.findback_bootstrap_admin() is 'Legacy explicit bootstrap button delegates to current-offer acceptance; no silent or repeat claim.';
-comment on function public.findback_role_grant(text,text,text[]) is 'Admin-only pending role offer, including existing accounts. No assignment until explicit acceptance.';
+comment on function public.norfold_my_role_offer() is 'Caller-only confirmed-Auth/profile role offer. Read-only; no implicit assignment or email enumeration.';
+comment on function public.norfold_accept_role_offer(text) is 'Explicit current-offer acceptance. Shared role lock, Auth identity and setup recheck, one-time consumption, server authority and audit.';
+comment on function public.norfold_attach_pending_role(text,text) is 'Retired automatic attachment boundary: inert. Offers require explicit acceptance.';
+comment on function public.norfold_bootstrap_admin() is 'Legacy explicit bootstrap button delegates to current-offer acceptance; no silent or repeat claim.';
+comment on function public.norfold_role_grant(text,text,text[]) is 'Admin-only pending role offer, including existing accounts. No assignment until explicit acceptance.';
 
 notify pgrst,'reload schema';
 commit;

@@ -1,7 +1,7 @@
 -- Audit 2026-11-15 (P1 follow-up): the chat-file budget predicate was
 -- racy by construction.
 --
--- `findback_chat_file_budget_ok` was `stable` and summed committed objects.
+-- `norfold_chat_file_budget_ok` was `stable` and summed committed objects.
 -- Two uploads for the same account in different transactions both read the same
 -- pre-insert total, both passed `used + incoming <= 100 MB`, and both landed:
 -- 100 MB of committed bytes plus two 20 MB files is 140 MB, not a refusal.
@@ -24,7 +24,7 @@
 -- never looser than before, only correct under concurrency.
 begin;
 
-create or replace function public.findback_chat_file_budget_ok(
+create or replace function public.norfold_chat_file_budget_ok(
   p_user_id text,
   p_incoming bigint
 )
@@ -47,10 +47,10 @@ begin
   -- One lock per account, released at commit/rollback. This is the whole fix:
   -- concurrent probes for the same account can no longer read the same total.
   perform pg_advisory_xact_lock(
-    hashtextextended('findback-chat-files:' || p_user_id, 0)
+    hashtextextended('norfold-chat-files:' || p_user_id, 0)
   );
 
-  -- Same accounting as findback_chat_file_bytes_used: a completed object's
+  -- Same accounting as norfold_chat_file_bytes_used: a completed object's
   -- `size`, an in-flight row's declared `contentLength`, anything else zero.
   -- This statement's snapshot is taken after the lock was granted.
   select coalesce(
@@ -67,14 +67,14 @@ begin
   )::bigint
   into v_used
   from storage.objects o
-  where o.bucket_id = 'findback-chat-files'
+  where o.bucket_id = 'norfold-chat-files'
     and starts_with(o.name, 'files/' || p_user_id || '/');
 
   return v_used + p_incoming <= 104857600;
 end;
 $$;
 
-comment on function public.findback_chat_file_budget_ok(text, bigint)
+comment on function public.norfold_chat_file_budget_ok(text, bigint)
   is $cmt$Cumulative chat-file budget predicate: true only when the caller is the account being charged and used + incoming stays within 104857600 bytes. Volatile on purpose: it serializes probes for one account with a transaction-scoped advisory lock and then sums committed objects, closing the two-upload race without a counter that Storage's repeated policy probes would double-charge.$cmt$;
 
 commit;

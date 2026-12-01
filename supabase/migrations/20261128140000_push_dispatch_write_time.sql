@@ -48,7 +48,7 @@ begin;
 -- effect on the next notification instead of waiting for a redeploy. Every
 -- precondition that is absent returns instead of raising: an insert must not fail
 -- because push infrastructure is not deployed yet.
-create or replace function public.findback_push_dispatch_now()
+create or replace function public.norfold_push_dispatch_now()
 returns void language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare v_secret text;
 begin
@@ -63,18 +63,18 @@ begin
  perform net.http_post(
   url := 'https://nfjhpigbsyyoaaktfaev.supabase.co/functions/v1/push-dispatch',
   headers := jsonb_build_object('content-type','application/json',
-   'x-findback-dispatch-secret',btrim(v_secret)),
+   'x-norfold-dispatch-secret',btrim(v_secret)),
   body := jsonb_build_object('source','write-time-trigger'),
   timeout_milliseconds := 5000);
 end $$;
 
 -- The trigger body. A failure here must not abort the insert that created the
 -- notification, so the call is wrapped; the per-minute job retries the work.
-create or replace function public.findback_push_dispatch_on_notification()
+create or replace function public.norfold_push_dispatch_on_notification()
 returns trigger language plpgsql volatile security definer set search_path = public, pg_temp as $$
 begin
  begin
-  perform public.findback_push_dispatch_now();
+  perform public.norfold_push_dispatch_now();
  exception when others then
   null;
  end;
@@ -88,7 +88,7 @@ end $$;
 -- documents (`pg_catalog` for pg_cron, `extensions` for pg_net) and the grants the
 -- hosted platform normally applies are repeated, because the dispatcher runs as
 -- this definer and needs both schemas.
-create or replace function public.findback_schedule_push_dispatch()
+create or replace function public.norfold_schedule_push_dispatch()
 returns text language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare v_net boolean := false;
 begin
@@ -121,9 +121,9 @@ begin
  -- Re-registering by name is the only supported re-run path: a changed cadence
  -- must not accumulate duplicate jobs or silently keep the old one.
  begin
-  delete from cron.job where jobname = 'findback_push_dispatch';
-  perform cron.schedule('findback_push_dispatch','* * * * *',
-   'select public.findback_push_dispatch_now()');
+  delete from cron.job where jobname = 'norfold_push_dispatch';
+  perform cron.schedule('norfold_push_dispatch','* * * * *',
+   'select public.norfold_push_dispatch_now()');
   return 'scheduled';
  exception when others then
   raise warning 'the push retry backstop was not registered (%)', sqlerrm;
@@ -134,18 +134,18 @@ end $$;
 -- Nothing here is a client surface: the trigger is the only caller of the
 -- dispatcher, and registration is the migration's and an operator's. This matches
 -- the neighbouring internal triggers, which are revoked from the client roles.
-revoke all on function public.findback_push_dispatch_now() from public, anon, authenticated;
-grant execute on function public.findback_push_dispatch_now() to service_role;
-revoke all on function public.findback_push_dispatch_on_notification() from public, anon, authenticated;
-revoke all on function public.findback_schedule_push_dispatch() from public, anon, authenticated, service_role;
+revoke all on function public.norfold_push_dispatch_now() from public, anon, authenticated;
+grant execute on function public.norfold_push_dispatch_now() to service_role;
+revoke all on function public.norfold_push_dispatch_on_notification() from public, anon, authenticated;
+revoke all on function public.norfold_schedule_push_dispatch() from public, anon, authenticated, service_role;
 
-drop trigger if exists trg_findback_push_dispatch_notification on public.notifications;
-create trigger trg_findback_push_dispatch_notification
+drop trigger if exists trg_norfold_push_dispatch_notification on public.notifications;
+create trigger trg_norfold_push_dispatch_notification
  after insert on public.notifications
- for each row execute function public.findback_push_dispatch_on_notification();
+ for each row execute function public.norfold_push_dispatch_on_notification();
 
 do $$ begin
- raise notice 'push dispatch registration: %', public.findback_schedule_push_dispatch();
+ raise notice 'push dispatch registration: %', public.norfold_schedule_push_dispatch();
 end $$;
 
 commit;

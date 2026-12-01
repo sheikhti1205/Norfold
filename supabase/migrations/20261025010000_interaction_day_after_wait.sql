@@ -3,7 +3,7 @@
 -- Same authority, quotas, standing and cooldown; sample the day after the lock.
 begin;
 
-create or replace function public.findback_enforce_interaction_limit()
+create or replace function public.norfold_enforce_interaction_limit()
 returns trigger
 language plpgsql volatile security definer set search_path = public, pg_temp
 as $$
@@ -24,12 +24,12 @@ begin
 
   v_self := coalesce(v_uid = v_actor, false);
 
-  perform pg_advisory_xact_lock(hashtextextended('findback_public_admission:' || v_actor, 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_public_admission:' || v_actor, 0));
   v_day_start := (date_trunc('day', clock_timestamp() at time zone 'utc') at time zone 'utc');
-  v_probation := public.findback_active_sanction_kind(v_actor) = 'PROBATION';
+  v_probation := public.norfold_active_sanction_kind(v_actor) = 'PROBATION';
 
   if v_probation then
-    select l.limit_per_day into v_limit from public.findback_post_limit_for(v_actor) l;
+    select l.limit_per_day into v_limit from public.norfold_post_limit_for(v_actor) l;
     if v_limit <= 0 then
       raise exception 'POST_NOT_AVAILABLE: your account cannot post or comment right now' using errcode = 'P0001';
     end if;
@@ -52,7 +52,7 @@ begin
     if v_count >= v_limit then
       raise exception 'POST_LIMIT_REACHED: you have reached today''s limit of %', v_limit using errcode = 'P0001';
     end if;
-    perform public.findback_public_admission_check(v_actor,
+    perform public.norfold_public_admission_check(v_actor,
       case tg_table_name when 'item_posts' then 'POST' else 'COMMENT' end);
     return new;
   end if;
@@ -63,7 +63,7 @@ begin
 
   select l.limit_per_day, l.burst_cooldown_seconds
     into v_limit, v_cooldown
-    from public.findback_post_limit_for(v_actor) l;
+    from public.norfold_post_limit_for(v_actor) l;
 
   if v_limit <= 0 then
     raise exception 'POST_NOT_AVAILABLE: your account cannot post or comment right now' using errcode = 'P0001';
@@ -95,8 +95,8 @@ begin
   return new;
 end;
 $$;
-revoke all on function public.findback_enforce_interaction_limit() from public, anon, authenticated;
-comment on function public.findback_enforce_interaction_limit() is
-  'FindBack interaction limit guard (definer, internal trigger): samples the UTC day after the actor lock and uses wall-clock standing/cooldown decisions. Refuses with P0001 POST_LIMIT_REACHED/POST_NOT_AVAILABLE/POST_COOLDOWN.';
+revoke all on function public.norfold_enforce_interaction_limit() from public, anon, authenticated;
+comment on function public.norfold_enforce_interaction_limit() is
+  'Norfold interaction limit guard (definer, internal trigger): samples the UTC day after the actor lock and uses wall-clock standing/cooldown decisions. Refuses with P0001 POST_LIMIT_REACHED/POST_NOT_AVAILABLE/POST_COOLDOWN.';
 
 commit;

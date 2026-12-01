@@ -1,6 +1,6 @@
 -- Web-push wakes must treat a MISSING notification_preferences row as defaults on.
 --
--- THE DEFECT. `findback_web_push_wakes` was re-created in
+-- THE DEFECT. `norfold_web_push_wakes` was re-created in
 -- 20261128123000_restore_chat_wake_delivery.sql with two inverted defaults:
 --
 --   * `exists (... p.push_enabled = 1)` excluded every recipient who had never
@@ -27,7 +27,7 @@
 --
 -- Measured on the production project before this fix: recipient
 -- 40f4f1ee-1961-4067-a587-badca15d74f8 had zero notification_preferences rows,
--- `findback_web_push_wakes(50)` returned 0 while 39 wakes for that account were
+-- `norfold_web_push_wakes(50)` returned 0 while 39 wakes for that account were
 -- un-notified; after inserting one row with push_enabled=1, messages=1 the same
 -- call returned 39 and a dispatch consumed them, proving the rest of the lane
 -- was intact.
@@ -47,7 +47,7 @@
 -- restated here exactly as in 20261128123000:126-127.
 begin;
 
-create or replace function public.findback_web_push_wakes(p_limit integer default 50)
+create or replace function public.norfold_web_push_wakes(p_limit integer default 50)
 returns table (
   wake_id text,
   recipient_id text,
@@ -75,7 +75,7 @@ begin
       select 1 from public.chat_message_audience a
       where a.message_id = m.id and a.user_id = w.recipient_id
     )
-    and not public.findback_is_blocked_pair(c.user_a, c.user_b)
+    and not public.norfold_is_blocked_pair(c.user_a, c.user_b)
     and not exists (
       select 1 from public.notification_preferences p
       where p.user_id = w.recipient_id and p.push_enabled = 0
@@ -103,7 +103,7 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_web_push_wakes(integer) from public, anon, authenticated;
-grant execute on function public.findback_web_push_wakes(integer) to service_role;
+revoke all on function public.norfold_web_push_wakes(integer) from public, anon, authenticated;
+grant execute on function public.norfold_web_push_wakes(integer) to service_role;
 
 commit;

@@ -1,4 +1,4 @@
--- FindBack — users privacy convergence (RC Phase B).
+-- Norfold — users privacy convergence (RC Phase B).
 --
 -- Live drift: the hosted project exposes public.users to anon with a broad
 -- SELECT (id, username, email, phone, password_hash, verification flags,

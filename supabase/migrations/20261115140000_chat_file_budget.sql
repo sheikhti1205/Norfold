@@ -12,13 +12,13 @@
 --      path was the client best-effort delete after a failed send.
 --
 -- WHAT THIS ADDS.
---   1. `findback_chat_file_bytes_used` - the authoritative per-account total of
+--   1. `norfold_chat_file_bytes_used` - the authoritative per-account total of
 --      the file lane, read from `storage.objects` metadata.
---   2. `findback_chat_file_budget_ok` - used + incoming <= 104857600.
+--   2. `norfold_chat_file_budget_ok` - used + incoming <= 104857600.
 --   3. The SAME insert policy re-created with the budget predicate added. The
 --      participant prefix check is carried over unchanged, so a refusal is
 --      never looser than before, only stricter.
---   4. `findback_chat_file_marker_present` - the service-only probe the
+--   4. `norfold_chat_file_marker_present` - the service-only probe the
 --      `cleanup-chat-files` worker uses to ask whether any live message still
 --      names an object.
 --
@@ -50,7 +50,7 @@ begin;
 -- ---------------------------------------------------------------------------
 -- 1. The authoritative per-account total, in bytes.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_chat_file_bytes_used(p_user_id text)
+create or replace function public.norfold_chat_file_bytes_used(p_user_id text)
 returns bigint
 language sql
 stable
@@ -72,11 +72,11 @@ as $$
     0
   )::bigint
   from storage.objects o
-  where o.bucket_id = 'findback-chat-files'
+  where o.bucket_id = 'norfold-chat-files'
     and starts_with(o.name, 'files/' || p_user_id || '/')
 $$;
 
-revoke all on function public.findback_chat_file_bytes_used(text)
+revoke all on function public.norfold_chat_file_bytes_used(text)
   from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
@@ -86,7 +86,7 @@ revoke all on function public.findback_chat_file_bytes_used(text)
 -- value is refused, and so is any id that is not the caller: a direct call can
 -- only ask about its own account.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_chat_file_budget_ok(
+create or replace function public.norfold_chat_file_budget_ok(
   p_user_id text,
   p_incoming bigint
 )
@@ -100,20 +100,20 @@ as $$
     p_incoming >= 0
     and p_incoming <= 104857600
     and p_user_id = auth.uid()::text
-    and public.findback_chat_file_bytes_used(p_user_id) + p_incoming <= 104857600,
+    and public.norfold_chat_file_bytes_used(p_user_id) + p_incoming <= 104857600,
     false
   )
 $$;
 
-revoke all on function public.findback_chat_file_budget_ok(text, bigint)
+revoke all on function public.norfold_chat_file_budget_ok(text, bigint)
   from public, anon, authenticated;
 -- The Storage insert policy runs as `authenticated`; without this grant every
 -- file upload would fail with a permission error instead of a budget refusal.
-grant execute on function public.findback_chat_file_budget_ok(text, bigint)
+grant execute on function public.norfold_chat_file_budget_ok(text, bigint)
   to authenticated;
 
-comment on function public.findback_chat_file_budget_ok(text, bigint)
-  is $cmt$Cumulative chat-file budget predicate: true only when the caller is the account being charged and used + incoming stays within 104857600 bytes (100 MB). The Storage insert policy on findback-chat-files calls this with the row metadata size, so an over-budget upload is refused as a Storage 4xx. A malformed or absent size is passed as null and refused.$cmt$;
+comment on function public.norfold_chat_file_budget_ok(text, bigint)
+  is $cmt$Cumulative chat-file budget predicate: true only when the caller is the account being charged and used + incoming stays within 104857600 bytes (100 MB). The Storage insert policy on norfold-chat-files calls this with the row metadata size, so an over-budget upload is refused as a Storage 4xx. A malformed or absent size is passed as null and refused.$cmt$;
 
 -- ---------------------------------------------------------------------------
 -- 3. The sweep probe: does any live message still name this object?
@@ -128,7 +128,7 @@ comment on function public.findback_chat_file_budget_ok(text, bigint)
 -- every message and a malformed marker must not silently read as "unreferenced"
 -- (the worker deletes on false).
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_chat_file_marker_present(p_marker text)
+create or replace function public.norfold_chat_file_marker_present(p_marker text)
 returns boolean
 language sql
 stable
@@ -143,12 +143,12 @@ as $$
     )
 $$;
 
-revoke all on function public.findback_chat_file_marker_present(text)
+revoke all on function public.norfold_chat_file_marker_present(text)
   from public, anon, authenticated;
-grant execute on function public.findback_chat_file_marker_present(text)
+grant execute on function public.norfold_chat_file_marker_present(text)
   to service_role;
 
-comment on function public.findback_chat_file_marker_present(text)
+comment on function public.norfold_chat_file_marker_present(text)
   is $cmt$Service-only probe for the cleanup-chat-files sweep: true when any chat_messages.body still contains this exact marker fragment. The fragment is built by the worker with the client marker encoder (see apps/mobile/src/services/messaging/files.ts), so encoding lives in one language. Revoked from every client role.$cmt$;
 
 -- ---------------------------------------------------------------------------
@@ -160,15 +160,15 @@ comment on function public.findback_chat_file_marker_present(text)
 -- malformed size fails the check instead of raising a cast error inside the
 -- policy.
 -- ---------------------------------------------------------------------------
-drop policy if exists findback_chat_files_insert_own on storage.objects;
-create policy findback_chat_files_insert_own
+drop policy if exists norfold_chat_files_insert_own on storage.objects;
+create policy norfold_chat_files_insert_own
   on storage.objects for insert to authenticated
   with check (
-    bucket_id = 'findback-chat-files'
+    bucket_id = 'norfold-chat-files'
     and (storage.foldername(name))[1] = 'files'
     and (storage.foldername(name))[2] = (select auth.uid())::text
-    and public.findback_chat_file_participant((storage.foldername(name))[3])
-    and public.findback_chat_file_budget_ok(
+    and public.norfold_chat_file_participant((storage.foldername(name))[3])
+    and public.norfold_chat_file_budget_ok(
       (select auth.uid())::text,
       case
         when (metadata ->> 'size') ~ '^[0-9]{1,12}$'

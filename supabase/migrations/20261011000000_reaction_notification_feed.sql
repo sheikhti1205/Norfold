@@ -1,4 +1,4 @@
--- FindBack — W1-A: REACTION notifications + feed reaction truth + attachment order.
+-- Norfold — W1-A: REACTION notifications + feed reaction truth + attachment order.
 --
 -- ADDITIVE / NON-DESTRUCTIVE. Never edits an applied migration; every object
 -- below is created or replaced in this file only. No table/column drops, no
@@ -64,9 +64,9 @@ alter table public.notifications
 --    existing 6-argument caller working: comment + status triggers).
 -- ---------------------------------------------------------------------------
 drop function if exists
-  public.findback_insert_notification(text, text, text, text, text, text);
+  public.norfold_insert_notification(text, text, text, text, text, text);
 
-create or replace function public.findback_insert_notification(
+create or replace function public.norfold_insert_notification(
   p_user_id text,
   p_actor_id text,
   p_type text,
@@ -117,7 +117,7 @@ end;
 $$;
 
 revoke all on function
-  public.findback_insert_notification(text, text, text, text, text, text, text)
+  public.norfold_insert_notification(text, text, text, text, text, text, text)
   from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
@@ -127,7 +127,7 @@ revoke all on function
 -- as REACTION with reaction_kind set, so every canonical kind commits with
 -- exactly one owner notification instead of aborting the reaction write.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_notify_reaction()
+create or replace function public.norfold_notify_reaction()
 returns trigger
 language plpgsql
 security definer
@@ -162,22 +162,22 @@ begin
     v_ntype := 'REACTION';
     v_rkind := new.type;
   end if;
-  perform public.findback_insert_notification(
+  perform public.norfold_insert_notification(
     v_owner, new.user_id, v_ntype, new.post_id, null, v_title, v_rkind
   );
   return new;
 end;
 $$;
 
-revoke all on function public.findback_notify_reaction() from public, anon, authenticated;
+revoke all on function public.norfold_notify_reaction() from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 4. FBX-009: inbox RPC returns reaction_kind (drop + recreate: the return
 --    shape grows one column; the p_deleted flag contract is unchanged).
 -- ---------------------------------------------------------------------------
-drop function if exists public.findback_list_notifications_client(boolean);
+drop function if exists public.norfold_list_notifications_client(boolean);
 
-create or replace function public.findback_list_notifications_client(
+create or replace function public.norfold_list_notifications_client(
   p_deleted boolean default false
 )
 returns table (
@@ -224,11 +224,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_list_notifications_client(boolean) from public, anon;
-grant execute on function public.findback_list_notifications_client(boolean) to authenticated;
+revoke all on function public.norfold_list_notifications_client(boolean) from public, anon;
+grant execute on function public.norfold_list_notifications_client(boolean) to authenticated;
 
-comment on function public.findback_list_notifications_client(boolean)
-  is 'FindBack notification inbox (authenticated): caller-owned rows newest first; p_deleted selects the soft-deleted view. REACTION rows carry the canonical kind in reaction_kind (null on legacy rows). Max 100.';
+comment on function public.norfold_list_notifications_client(boolean)
+  is 'Norfold notification inbox (authenticated): caller-owned rows newest first; p_deleted selects the soft-deleted view. REACTION rows carry the canonical kind in reaction_kind (null on legacy rows). Max 100.';
 
 -- ---------------------------------------------------------------------------
 -- 5. FBX-010 + FBX-011: normal feed RPC returns canonical reaction truth
@@ -242,11 +242,11 @@ comment on function public.findback_list_notifications_client(boolean)
 -- for display); the reactions SELECT policy lets this SECURITY INVOKER
 -- function see every row while the wire still exposes only the caller's own.
 -- ---------------------------------------------------------------------------
-drop function if exists public.findback_query_posts_client(
+drop function if exists public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 );
 
-create or replace function public.findback_query_posts_client(
+create or replace function public.norfold_query_posts_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -411,29 +411,29 @@ as $$
   limit least(greatest(p_limit, 0), 20);
 $$;
 
-revoke all on function public.findback_query_posts_client(
+revoke all on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) from public;
-revoke all on function public.findback_query_posts_client(
+revoke all on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) from anon;
-grant execute on function public.findback_query_posts_client(
+grant execute on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
 ) to authenticated;
 
-comment on function public.findback_query_posts_client(
+comment on function public.norfold_query_posts_client(
   text, text, text, text, text, text, text, text, text, text, integer, text
-) is 'FindBack client feed/listing (authenticated): post + public author + aggregates + display_order-ranked attachments with keyset pagination, exact post lookup and total_count window. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Never returns author email/phone. Page size clamped to 20.';
+) is 'Norfold client feed/listing (authenticated): post + public author + aggregates + display_order-ranked attachments with keyset pagination, exact post lookup and total_count window. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Never returns author email/phone. Page size clamped to 20.';
 
 -- ---------------------------------------------------------------------------
 -- 6. FBX-010 + FBX-011: nearby feed RPC, same reaction truth + ordering.
 -- ---------------------------------------------------------------------------
-drop function if exists public.findback_query_posts_nearby_client(
+drop function if exists public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 );
 
-create or replace function public.findback_query_posts_nearby_client(
+create or replace function public.norfold_query_posts_nearby_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -615,20 +615,20 @@ as $$
   limit least(greatest(p_limit, 0), 20);
 $$;
 
-revoke all on function public.findback_query_posts_nearby_client(
+revoke all on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 ) from public;
-revoke all on function public.findback_query_posts_nearby_client(
+revoke all on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 ) from anon;
-grant execute on function public.findback_query_posts_nearby_client(
+grant execute on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
 ) to authenticated;
 
-comment on function public.findback_query_posts_nearby_client(
+comment on function public.norfold_query_posts_nearby_client(
   text, text, text, text, text, text, text, text, text, text, integer,
   double precision, double precision, double precision
-) is 'FindBack nearby feed (authenticated): client feed filters plus Haversine radius scope (p_near_lat, p_near_lng, p_radius_m). Only map-pin rows qualify; total_count is the full proximity-filtered total before the keyset cursor. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Attachments are display_order-ranked. Never returns author email/phone or distance. Page size clamped to 20.';
+) is 'Norfold nearby feed (authenticated): client feed filters plus Haversine radius scope (p_near_lat, p_near_lng, p_radius_m). Only map-pin rows qualify; total_count is the full proximity-filtered total before the keyset cursor. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Attachments are display_order-ranked. Never returns author email/phone or distance. Page size clamped to 20.';

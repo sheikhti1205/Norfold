@@ -8,25 +8,25 @@ alter table public.chat_peer_sessions
 update public.chat_peer_sessions set target_user_id=user_id;
 create index chat_peer_sessions_incoming on public.chat_peer_sessions(target_session,expires_at);
 
-create function public.findback_history_peer_context_internal(p_id uuid) returns jsonb
+create function public.norfold_history_peer_context_internal(p_id uuid) returns jsonb
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
-declare u text:=auth.uid()::text; s uuid:=public.findback_device_session_internal();
+declare u text:=auth.uid()::text; s uuid:=public.norfold_device_session_internal();
  p public.chat_peer_sessions%rowtype; c public.chat_conversations%rowtype; ctx jsonb; a text; peer_user text; peer_device text;
 begin
  select * into p from public.chat_peer_sessions where id=p_id and conversation_id is not null
   and ((user_id=u and initiator_session=s) or (target_user_id=u and target_session=s));
  if not found then raise exception 'Peer unavailable' using errcode='42501'; end if;
  for a in select distinct x from unnest(array[p.user_id,p.target_user_id]) x order by x loop
-  perform public.findback_device_lock_internal(a,false);
+  perform public.norfold_device_lock_internal(a,false);
  end loop;
- ctx:=public.findback_device_context_internal(p.user_id,p.initiator_session,p.initiator_device);
+ ctx:=public.norfold_device_context_internal(p.user_id,p.initiator_session,p.initiator_device);
  if (ctx->>'generation')::uuid is distinct from p.initiator_generation then raise exception 'Peer unavailable' using errcode='42501'; end if;
- ctx:=public.findback_device_context_internal(p.target_user_id,p.target_session,p.target_device);
+ ctx:=public.norfold_device_context_internal(p.target_user_id,p.target_session,p.target_device);
  if (ctx->>'generation')::uuid is distinct from p.target_generation then raise exception 'Peer unavailable' using errcode='42501'; end if;
  select * into c from public.chat_conversations where id=p.conversation_id
   and p.user_id in(user_a,user_b) and p.target_user_id in(user_a,user_b) for update;
- if not found or p.conversation_epoch is distinct from public.findback_chat_relationship_epoch(c)
-  or (p.user_id<>p.target_user_id and (c.state<>'CONNECTED' or public.findback_is_blocked_pair(c.user_a,c.user_b))) then
+ if not found or p.conversation_epoch is distinct from public.norfold_chat_relationship_epoch(c)
+  or (p.user_id<>p.target_user_id and (c.state<>'CONNECTED' or public.norfold_is_blocked_pair(c.user_a,c.user_b))) then
   raise exception 'Peer unavailable' using errcode='42501'; end if;
  select * into p from public.chat_peer_sessions where id=p_id and expires_at>clock_timestamp() for update;
  if not found then raise exception 'Peer unavailable' using errcode='42501'; end if;
@@ -37,9 +37,9 @@ begin
   'peerPublicKey',(select public_key from public.chat_devices where user_id=peer_user and device_id=peer_device),
   'nonce',p.nonce,'issuedAt',floor(extract(epoch from p.created_at)*1000),'expiresAt',floor(extract(epoch from p.expires_at)*1000));
 end $$;
-revoke all on function public.findback_history_peer_context_internal(uuid) from public,anon,authenticated,service_role;
+revoke all on function public.norfold_history_peer_context_internal(uuid) from public,anon,authenticated,service_role;
 
-create function public.findback_history_peer(p_action text,p_args jsonb default '{}'::jsonb) returns jsonb
+create function public.norfold_history_peer(p_action text,p_args jsonb default '{}'::jsonb) returns jsonb
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare u text:=auth.uid()::text; s uuid; ctx jsonb; c public.chat_conversations%rowtype; p public.chat_peer_sessions%rowtype;
  d public.chat_devices%rowtype; r jsonb; result jsonb:='[]'; item record; t text:=p_args->>'targetDeviceId';
@@ -48,7 +48,7 @@ declare u text:=auth.uid()::text; s uuid; ctx jsonb; c public.chat_conversations
 begin
  if p_args is null or jsonb_typeof(p_args)<>'object' then raise exception 'Invalid signaling' using errcode='22023'; end if;
  if p_action in('DISCOVER','PENDING','OPEN') then
-  ctx:=public.findback_device_admission();s:=(ctx->>'sessionId')::uuid;
+  ctx:=public.norfold_device_admission();s:=(ctx->>'sessionId')::uuid;
   update public.chat_devices set last_seen_at=clock_timestamp() where user_id=u and device_id=ctx->>'deviceId';
   if p_action='PENDING' then
    if p_args<>'{}'::jsonb then raise exception 'Invalid signaling' using errcode='22023'; end if;
@@ -56,7 +56,7 @@ begin
     and target_device=ctx->>'deviceId' and conversation_id is not null and expires_at>clock_timestamp()
     order by created_at limit 16 loop
     begin
-     r:=public.findback_history_peer_context_internal(item.id);
+     r:=public.norfold_history_peer_context_internal(item.id);
      result:=result||jsonb_build_array(jsonb_build_object('sessionId',item.id,'peerAccountId',r->>'peerAccountId',
       'targetDeviceId',r->>'initiatorDeviceId','conversationId',r->>'conversationId','epoch',r->>'epoch'));
     exception when insufficient_privilege then null;
@@ -69,7 +69,7 @@ begin
   if p_action='DISCOVER' then
    if (p_args-'conversationId')<>'{}'::jsonb then raise exception 'Invalid signaling' using errcode='22023'; end if;
    select coalesce(jsonb_agg(jsonb_build_object('peerAccountId',x.user_id,'targetDeviceId',x.device_id,
-    'conversationId',c.id,'epoch',public.findback_chat_relationship_epoch(c)) order by x.user_id,x.device_id),'[]') into result
+    'conversationId',c.id,'epoch',public.norfold_chat_relationship_epoch(c)) order by x.user_id,x.device_id),'[]') into result
    from (select d.user_id,d.device_id from public.chat_devices d
     join public.chat_device_sessions b on b.session_id=d.auth_session_id and b.user_id=d.user_id and b.device_id=d.device_id
      and b.generation=d.enrollment_generation and b.revoked_at is null
@@ -79,19 +79,19 @@ begin
      and d.last_seen_at>clock_timestamp()-interval '2 minutes'
      and d.auth_session_id<>s and d.device_id<>ctx->>'deviceId'
      and not exists(select 1 from public.account_deletion_fences where user_id=d.user_id)
-     and (d.user_id=u or (c.state='CONNECTED' and not public.findback_is_blocked_pair(c.user_a,c.user_b)))
+     and (d.user_id=u or (c.state='CONNECTED' and not public.norfold_is_blocked_pair(c.user_a,c.user_b)))
     order by d.last_seen_at desc limit 40) x;
    return result;
   end if;
   if (p_args-'conversationId'-'epoch'-'peerAccountId'-'targetDeviceId')<>'{}'::jsonb
-   or p_args->>'epoch' is distinct from public.findback_chat_relationship_epoch(c)
+   or p_args->>'epoch' is distinct from public.norfold_chat_relationship_epoch(c)
    or target_user is null or target_user not in(c.user_a,c.user_b) or t is null or t=ctx->>'deviceId'
-   or (target_user<>u and (c.state<>'CONNECTED' or public.findback_is_blocked_pair(c.user_a,c.user_b))) then
+   or (target_user<>u and (c.state<>'CONNECTED' or public.norfold_is_blocked_pair(c.user_a,c.user_b))) then
    raise exception 'Peer unavailable' using errcode='42501'; end if;
-  perform public.findback_device_lock_internal(target_user,false);
+  perform public.norfold_device_lock_internal(target_user,false);
   select * into d from public.chat_devices where user_id=target_user and device_id=t and revoked_at is null and public_key is not null;
   if not found then raise exception 'Peer unavailable' using errcode='42501'; end if;
-  perform public.findback_device_context_internal(target_user,d.auth_session_id,t);
+  perform public.norfold_device_context_internal(target_user,d.auth_session_id,t);
   -- An exclusive rate lock only, never account enrollment/revocation authority.
   perform pg_advisory_xact_lock(hashtextextended('norfold-history-open:'||u,0));
   delete from public.chat_peer_sessions where user_id=u and expires_at<clock_timestamp()-interval '1 day';
@@ -99,15 +99,15 @@ begin
    raise exception 'Please try again shortly' using errcode='54000'; end if;
   insert into public.chat_peer_sessions(user_id,target_user_id,conversation_id,conversation_epoch,
    initiator_device,target_device,initiator_session,target_session,initiator_generation,target_generation,nonce,expires_at)
-   values(u,target_user,c.id,public.findback_chat_relationship_epoch(c),ctx->>'deviceId',t,s,d.auth_session_id,
+   values(u,target_user,c.id,public.norfold_chat_relationship_epoch(c),ctx->>'deviceId',t,s,d.auth_session_id,
     (ctx->>'generation')::uuid,d.enrollment_generation,encode(extensions.gen_random_bytes(32),'hex'),clock_timestamp()+interval '120 seconds')
    returning id into sid;
-  return public.findback_history_peer_context_internal(sid);
+  return public.norfold_history_peer_context_internal(sid);
  end if;
  begin sid:=(p_args->>'sessionId')::uuid; exception when invalid_text_representation then raise exception 'Peer unavailable' using errcode='42501'; end;
  if sid is null then raise exception 'Peer unavailable' using errcode='42501'; end if;
- r:=public.findback_history_peer_context_internal(sid);
- s:=public.findback_device_session_internal();
+ r:=public.norfold_history_peer_context_internal(sid);
+ s:=public.norfold_device_session_internal();
  select * into p from public.chat_peer_sessions where id=sid;
  if p_action in('CHECK','CLOSE') then
   if (p_args-'sessionId')<>'{}'::jsonb then raise exception 'Invalid signaling' using errcode='22023'; end if;
@@ -146,17 +146,17 @@ begin
  end if;
  raise exception 'Invalid signaling action' using errcode='22023';
 end $$;
-revoke all on function public.findback_history_peer(text,jsonb) from public,anon,authenticated,service_role;
-grant execute on function public.findback_history_peer(text,jsonb) to authenticated;
+revoke all on function public.norfold_history_peer(text,jsonb) from public,anon,authenticated,service_role;
+grant execute on function public.norfold_history_peer(text,jsonb) to authenticated;
 
 -- Atomic page admission: target generation/revocation and content visibility
 -- remain locked/rechecked in the SAME transaction, not two independent RPCs.
-create function public.findback_peer_history_authority(p_session_id uuid,p_candidates jsonb) returns jsonb
+create function public.norfold_peer_history_authority(p_session_id uuid,p_candidates jsonb) returns jsonb
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare ctx jsonb; begin
- ctx:=public.findback_history_peer_context_internal(p_session_id);
- return public.findback_chat_history_authority(ctx->>'conversationId',ctx->>'epoch',ctx->>'peerAccountId',p_candidates);
+ ctx:=public.norfold_history_peer_context_internal(p_session_id);
+ return public.norfold_chat_history_authority(ctx->>'conversationId',ctx->>'epoch',ctx->>'peerAccountId',p_candidates);
 end $$;
-revoke all on function public.findback_peer_history_authority(uuid,jsonb) from public,anon,authenticated,service_role;
-grant execute on function public.findback_peer_history_authority(uuid,jsonb) to authenticated;
+revoke all on function public.norfold_peer_history_authority(uuid,jsonb) from public,anon,authenticated,service_role;
+grant execute on function public.norfold_peer_history_authority(uuid,jsonb) to authenticated;
 commit;

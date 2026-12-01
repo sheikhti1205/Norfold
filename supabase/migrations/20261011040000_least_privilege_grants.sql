@@ -1,4 +1,4 @@
--- FindBack — least-privilege grants on server-only tables (FBX-034).
+-- Norfold — least-privilege grants on server-only tables (FBX-034).
 --
 -- WHY: `notifications`, `device_tokens`, `notification_preferences` and
 -- `push_reply_tokens` are reached ONLY through SECURITY DEFINER RPCs

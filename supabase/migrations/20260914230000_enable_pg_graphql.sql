@@ -1,4 +1,4 @@
--- FindBack — enable the Supabase GraphQL API (Block 10I).
+-- Norfold — enable the Supabase GraphQL API (Block 10I).
 --
 -- Exposes pg_graphql at /graphql/v1. Auth/RLS are unchanged: PostgREST resolves
 -- each request as the JWT role, so GraphQL types are filtered by column grants

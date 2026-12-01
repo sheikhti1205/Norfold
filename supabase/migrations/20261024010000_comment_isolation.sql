@@ -38,47 +38,47 @@ revoke select(parent_id,depth,moderation_visibility), insert(moderation_visibili
   on public.comments from public, anon, authenticated;
 
 -- Internal explicit-actor kernels. Never recursively query comments through RLS.
-create function public.findback_can_read_post_for(p_post_id text,p_viewer_id text)
+create function public.norfold_can_read_post_for(p_post_id text,p_viewer_id text)
 returns boolean language sql stable security definer set search_path=public,pg_temp as $$
   select p_viewer_id is not null and p_viewer_id<>''
     and exists(select 1 from public.users u where u.id=p_viewer_id)
     and exists(select 1 from public.item_posts p where p.id=p_post_id
       and (p.user_id=p_viewer_id or p.moderation_visibility='PUBLISHED'));
 $$;
-create function public.findback_can_read_comment_for(p_comment_id text,p_viewer_id text)
+create function public.norfold_can_read_comment_for(p_comment_id text,p_viewer_id text)
 returns boolean language sql stable security definer set search_path=public,pg_temp as $$
   select p_viewer_id is not null and p_viewer_id<>'' and exists(
     select 1 from public.comments c where c.id=p_comment_id
-      and public.findback_can_read_post_for(c.post_id,p_viewer_id)
+      and public.norfold_can_read_post_for(c.post_id,p_viewer_id)
       and (c.user_id=p_viewer_id or c.moderation_visibility='PUBLISHED')
       and not exists(select 1 from public.content_reports r
         where r.reporter_user_id=p_viewer_id and r.target_type='COMMENT'
           and r.target_id=c.id and r.status in ('OPEN','UNDER_REVIEW')));
 $$;
-revoke all on function public.findback_can_read_post_for(text,text),
-  public.findback_can_read_comment_for(text,text) from public,anon,authenticated;
-grant execute on function public.findback_can_read_post_for(text,text),
-  public.findback_can_read_comment_for(text,text) to service_role;
+revoke all on function public.norfold_can_read_post_for(text,text),
+  public.norfold_can_read_comment_for(text,text) from public,anon,authenticated;
+grant execute on function public.norfold_can_read_post_for(text,text),
+  public.norfold_can_read_comment_for(text,text) to service_role;
 
-create function public.findback_can_read_post(p_post_id text)
+create function public.norfold_can_read_post(p_post_id text)
 returns boolean language sql stable security definer set search_path=public,pg_temp as $$
-  select public.findback_can_read_post_for(p_post_id,auth.uid()::text);
+  select public.norfold_can_read_post_for(p_post_id,auth.uid()::text);
 $$;
-create function public.findback_can_read_comment(p_comment_id text)
+create function public.norfold_can_read_comment(p_comment_id text)
 returns boolean language sql stable security definer set search_path=public,pg_temp as $$
-  select public.findback_can_read_comment_for(p_comment_id,auth.uid()::text);
+  select public.norfold_can_read_comment_for(p_comment_id,auth.uid()::text);
 $$;
-revoke all on function public.findback_can_read_post(text),public.findback_can_read_comment(text) from public,anon;
-grant execute on function public.findback_can_read_post(text),public.findback_can_read_comment(text) to authenticated;
+revoke all on function public.norfold_can_read_post(text),public.norfold_can_read_comment(text) from public,anon;
+grant execute on function public.norfold_can_read_post(text),public.norfold_can_read_comment(text) to authenticated;
 
 drop policy if exists item_posts_select_authenticated on public.item_posts;
 create policy item_posts_select_authenticated on public.item_posts for select to authenticated
-  using(public.findback_can_read_post(id));
+  using(public.norfold_can_read_post(id));
 drop policy if exists comments_select_authenticated on public.comments;
 create policy comments_select_authenticated on public.comments for select to authenticated
-  using(public.findback_can_read_comment(id));
+  using(public.norfold_can_read_comment(id));
 
-create function public.findback_guard_comment_creation()
+create function public.norfold_guard_comment_creation()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_parent_post text; v_depth integer;
 begin
@@ -97,13 +97,13 @@ begin
   if new.parent_id is not null then
     perform 1 from public.comments c where c.id=new.parent_id for share;
   end if;
-  if not public.findback_can_read_post_for(new.post_id,new.user_id) then
+  if not public.norfold_can_read_post_for(new.post_id,new.user_id) then
     raise exception 'Comment target unavailable' using errcode='P0002';
   end if;
   new.moderation_visibility:='PUBLISHED';
   if new.parent_id is null then new.depth:=0;
   else
-    if not public.findback_can_read_comment_for(new.parent_id,new.user_id) then
+    if not public.norfold_can_read_comment_for(new.parent_id,new.user_id) then
       raise exception 'Comment target unavailable' using errcode='P0002';
     end if;
     select c.post_id,c.depth into v_parent_post,v_depth from public.comments c where c.id=new.parent_id;
@@ -114,18 +114,18 @@ begin
   end if;
   return new;
 end $$;
-revoke all on function public.findback_guard_comment_creation() from public,anon,authenticated;
+revoke all on function public.norfold_guard_comment_creation() from public,anon,authenticated;
 create trigger comments_creation_boundary before insert on public.comments
-  for each row execute function public.findback_guard_comment_creation();
+  for each row execute function public.norfold_guard_comment_creation();
 
-create or replace function public.findback_set_report_case()
+create or replace function public.norfold_set_report_case()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 begin
   new.case_type:=new.target_type;
   new.case_id:=new.target_id;
   return new;
 end $$;
-create or replace function public.findback_backfill_moderation_case_audits()
+create or replace function public.norfold_backfill_moderation_case_audits()
 returns integer language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_count integer;
 begin
@@ -142,11 +142,11 @@ comment on column public.content_reports.case_id is 'Exact original moderation s
 
 -- Retain the accepted POST/USER implementation behind the single public writer.
 -- Its legacy COMMENT branch is unreachable: no client may execute this helper.
-alter function public.findback_apply_moderation(text,text,text,text,text,text,text)
-  rename to findback_apply_post_user_moderation_internal;
-revoke all on function public.findback_apply_post_user_moderation_internal(text,text,text,text,text,text,text)
+alter function public.norfold_apply_moderation(text,text,text,text,text,text,text)
+  rename to norfold_apply_post_user_moderation_internal;
+revoke all on function public.norfold_apply_post_user_moderation_internal(text,text,text,text,text,text,text)
   from public,anon,authenticated,service_role;
-create function public.findback_apply_moderation(
+create function public.norfold_apply_moderation(
   p_target_type text,p_target_id text,p_action text,p_reason_code text,p_note text,
   p_sanction_kind text default null,p_sanction_ends_at text default null
 )
@@ -173,10 +173,10 @@ begin
   if p_target_type<>'COMMENT' then
     -- Acquire before the retained implementation snapshots state. Same lock as
     -- report/appeal/current-decision paths; transaction advisory locks re-enter.
-    perform pg_advisory_xact_lock(hashtextextended('findback_moderation:'||p_target_type||':'||p_target_id,0));
+    perform pg_advisory_xact_lock(hashtextextended('norfold_moderation:'||p_target_type||':'||p_target_id,0));
     if p_target_type='POST' then perform 1 from public.item_posts p where p.id=p_target_id for update;
     else perform 1 from public.users u where u.id=p_target_id for update; end if;
-    return public.findback_apply_post_user_moderation_internal(
+    return public.norfold_apply_post_user_moderation_internal(
       p_target_type,p_target_id,p_action,p_reason_code,p_note,p_sanction_kind,p_sanction_ends_at);
   end if;
   if p_action is null or p_action not in ('NO_ACTION','PUBLISH','HIDE','REMOVE') then
@@ -185,17 +185,17 @@ begin
   if p_sanction_kind is not null or p_sanction_ends_at is not null then
     raise exception 'Account sanctions require a user target' using errcode='22023';
   end if;
-  if p_reason_code is null or p_reason_code<>all(public.findback_report_reasons()) then
+  if p_reason_code is null or p_reason_code<>all(public.norfold_report_reasons()) then
     raise exception 'Unknown moderation reason' using errcode='22023';
   end if;
   if char_length(coalesce(p_note,''))>2000 then
     raise exception 'Moderator note is too long' using errcode='22023';
   end if;
-  if not public.findback_can(case p_action when 'NO_ACTION' then 'reports_review'
+  if not public.norfold_can(case p_action when 'NO_ACTION' then 'reports_review'
        when 'REMOVE' then 'content_remove' else 'content_hide' end) then
     raise exception 'You may not perform this moderation action' using errcode='42501';
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('findback_moderation:COMMENT:'||p_target_id,0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_moderation:COMMENT:'||p_target_id,0));
   select c.user_id,c.moderation_visibility,c.post_id into v_author,v_previous,v_post
     from public.comments c where c.id=p_target_id for update;
   if not found and p_action<>'NO_ACTION' then
@@ -239,8 +239,8 @@ begin
     closed_report_ids=excluded.closed_report_ids,known_report_ids=excluded.known_report_ids,
     decided_at=excluded.decided_at,reopened_at=null,reopened_by_appeal_id=null;
   if p_action<>'NO_ACTION' and v_author is not null then
-    perform public.findback_insert_notification(v_author,null,'MODERATION',null,null,
-      public.findback_moderation_outcome_copy(p_action,p_reason_code));
+    perform public.norfold_insert_notification(v_author,null,'MODERATION',null,null,
+      public.norfold_moderation_outcome_copy(p_action,p_reason_code));
   end if;
   if v_post is not null then
     -- NO_ACTION also closes pending own reports, changing recipient visibility
@@ -250,16 +250,16 @@ begin
   end if;
   return v_audit;
 end $$;
-revoke all on function public.findback_apply_moderation(text,text,text,text,text,text,text) from public,anon;
-grant execute on function public.findback_apply_moderation(text,text,text,text,text,text,text) to authenticated;
+revoke all on function public.norfold_apply_moderation(text,text,text,text,text,text,text) from public,anon;
+grant execute on function public.norfold_apply_moderation(text,text,text,text,text,text,text) to authenticated;
 
 -- Ordinary children must not reveal hidden-comment reaction counts or pointers.
 drop policy if exists comment_reactions_select_authenticated on public.comment_reactions;
 create policy comment_reactions_select_authenticated on public.comment_reactions for select to authenticated
-  using(public.findback_can_read_comment(comment_id));
+  using(public.norfold_can_read_comment(comment_id));
 drop policy if exists comment_reactions_insert_own on public.comment_reactions;
 create policy comment_reactions_insert_own on public.comment_reactions for insert to authenticated
-  with check(user_id=auth.uid()::text and public.findback_can_read_comment(comment_id));
+  with check(user_id=auth.uid()::text and public.norfold_can_read_comment(comment_id));
 drop policy if exists comment_attachments_select_own on public.comment_attachments;
 -- A report row is readable to any viewer of its comment. `report_post_id` is
 -- deliberately nullable (the referenced report may be deleted, ON DELETE SET
@@ -267,10 +267,10 @@ drop policy if exists comment_attachments_select_own on public.comment_attachmen
 -- "Report unavailable", so a NULL pointer must not make the row disappear.
 create policy comment_attachments_select_own on public.comment_attachments for select to authenticated using(
   (kind<>'report' and user_id=auth.uid()::text)
-  or (kind='report' and public.findback_can_read_comment(comment_id)
-      and (report_post_id is null or public.findback_can_read_post(report_post_id))));
+  or (kind='report' and public.norfold_can_read_comment(comment_id)
+      and (report_post_id is null or public.norfold_can_read_post(report_post_id))));
 
-create or replace function public.findback_react_comment_client(p_comment_id text,p_type text)
+create or replace function public.norfold_react_comment_client(p_comment_id text,p_type text)
 returns table(comment_id text,my_reaction text,reaction_counts jsonb)
 language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_id text; v_available boolean;
@@ -279,7 +279,7 @@ begin
   if p_type is not null and p_type not in ('LIKE','DISLIKE','LOVE','HELPFUL','SUPPORT','WOW') then
     raise exception 'Invalid reaction type' using errcode='22023';
   end if;
-  v_available:=public.findback_can_read_comment_for(p_comment_id,v_uid);
+  v_available:=public.norfold_can_read_comment_for(p_comment_id,v_uid);
   if not v_available and p_type is not null then
     raise exception 'Comment not found' using errcode='P0002';
   end if;
@@ -300,14 +300,14 @@ begin
 end $$;
 
 -- Keep the existing OUT contract; never expose hidden ancestry through it.
-create or replace function public.findback_list_comments_client(p_post_id text)
+create or replace function public.norfold_list_comments_client(p_post_id text)
 returns table(id text,post_id text,parent_id text,depth integer,body text,created_at text,updated_at text,
   author_id text,author_username text,author_email_verified integer,author_phone_verified integer,
   author_avatar_url text,author_created_at text,reaction_counts jsonb,my_reaction text,attachments jsonb,blocked_author boolean)
 language sql stable security definer set search_path=public,pg_temp as $$
   with recursive visible as materialized(
     select c.id,c.post_id,c.parent_id,c.body,c.created_at,c.updated_at,c.user_id
-    from public.comments c where c.post_id=p_post_id and public.findback_can_read_comment_for(c.id,auth.uid()::text)
+    from public.comments c where c.post_id=p_post_id and public.norfold_can_read_comment_for(c.id,auth.uid()::text)
     order by c.created_at,c.id limit 500
   ), ancestry(start_id,ancestor_id,next_id,hops,visited) as(
     select c.id,p.id,p.parent_id,1,array[c.id,p.id] from visible c
@@ -338,13 +338,13 @@ language sql stable security definer set search_path=public,pg_temp as $$
       'height',a.height,'created_at',a.created_at) order by a.display_order,a.created_at,a.id)
       from public.comment_attachments a where a.comment_id=c.id
         and (a.kind<>'report' or a.report_post_id is null
-          or public.findback_can_read_post_for(a.report_post_id,auth.uid()::text))),'[]'::jsonb),
-    public.findback_is_blocked_with_me(c.user_id)
+          or public.norfold_can_read_post_for(a.report_post_id,auth.uid()::text))),'[]'::jsonb),
+    public.norfold_is_blocked_with_me(c.user_id)
   from mapped c join public.users u on u.id=c.user_id left join tree t on t.node_id=c.id
   order by c.created_at,c.id;
 $$;
 
-create or replace function public.findback_add_comment_client(p_post_id text,p_body text,p_parent_id text default null)
+create or replace function public.norfold_add_comment_client(p_post_id text,p_body text,p_parent_id text default null)
 returns table(id text,post_id text,parent_id text,depth integer,body text,created_at text,updated_at text,
   author_id text,author_username text,author_email_verified integer,author_phone_verified integer,
   author_avatar_url text,author_created_at text)
@@ -367,11 +367,11 @@ end $$;
 -- Preserve the canonical attachment validation/storage path, but place caller
 -- eligibility ahead of its older raw existence/topology diagnostics. Clients
 -- cannot call the retained implementation directly.
-alter function public.findback_add_comment_with_attachments(text,text,text,jsonb)
-  rename to findback_add_comment_attachments_internal;
-revoke all on function public.findback_add_comment_attachments_internal(text,text,text,jsonb)
+alter function public.norfold_add_comment_with_attachments(text,text,text,jsonb)
+  rename to norfold_add_comment_attachments_internal;
+revoke all on function public.norfold_add_comment_attachments_internal(text,text,text,jsonb)
   from public,anon,authenticated,service_role;
-create function public.findback_add_comment_with_attachments(
+create function public.norfold_add_comment_with_attachments(
   p_post_id text,p_body text,p_parent_id text default null,p_attachments jsonb default '[]'::jsonb
 )
 returns table(id text,post_id text,parent_id text,depth integer,body text,created_at text,updated_at text,
@@ -381,10 +381,10 @@ language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_parent text:=nullif(btrim(coalesce(p_parent_id,'')),''); d jsonb; v_report text;
 begin
   if v_uid is null then raise exception 'Not authenticated' using errcode='28000'; end if;
-  if not public.findback_can_read_post_for(p_post_id,v_uid) then
+  if not public.norfold_can_read_post_for(p_post_id,v_uid) then
     raise exception 'Comment target unavailable' using errcode='P0002';
   end if;
-  if v_parent is not null and (not public.findback_can_read_comment_for(v_parent,v_uid)
+  if v_parent is not null and (not public.norfold_can_read_comment_for(v_parent,v_uid)
     or not exists(select 1 from public.comments c where c.id=v_parent and c.post_id=p_post_id and c.depth between 0 and 4)) then
     raise exception 'Comment target unavailable' using errcode='P0002';
   end if;
@@ -394,17 +394,17 @@ begin
   for d in select * from jsonb_array_elements(coalesce(p_attachments,'[]'::jsonb)) loop
     if lower(btrim(coalesce(d->>'kind','')))='report' then
       v_report:=nullif(btrim(coalesce(d->>'report_post_id','')),'');
-      if v_report is not null and not public.findback_can_read_post_for(v_report,v_uid) then
+      if v_report is not null and not public.norfold_can_read_post_for(v_report,v_uid) then
         raise exception 'Report target unavailable' using errcode='P0002';
       end if;
     end if;
   end loop;
-  return query select * from public.findback_add_comment_attachments_internal(p_post_id,p_body,v_parent,p_attachments);
+  return query select * from public.norfold_add_comment_attachments_internal(p_post_id,p_body,v_parent,p_attachments);
 end $$;
-revoke all on function public.findback_add_comment_with_attachments(text,text,text,jsonb) from public,anon;
-grant execute on function public.findback_add_comment_with_attachments(text,text,text,jsonb) to authenticated;
+revoke all on function public.norfold_add_comment_with_attachments(text,text,text,jsonb) from public,anon;
+grant execute on function public.norfold_add_comment_with_attachments(text,text,text,jsonb) to authenticated;
 
-create or replace function public.findback_delete_comment_client(p_comment_id text)
+create or replace function public.norfold_delete_comment_client(p_comment_id text)
 returns boolean language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text;
 begin
@@ -415,7 +415,7 @@ begin
   return true;
 end $$;
 
-create or replace function public.findback_submit_report(p_target_type text,p_target_id text,p_reason text,p_detail text)
+create or replace function public.norfold_submit_report(p_target_type text,p_target_id text,p_reason text,p_detail text)
 returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_detail text:=nullif(btrim(coalesce(p_detail,'')),'');
   v_now text; v_limit integer; v_burst integer; v_count integer; v_last text; v_existing text; v_snapshot jsonb; v_id text;
@@ -425,29 +425,29 @@ begin
     raise exception 'Unknown report target type' using errcode='22023'; end if;
   if p_target_id is null or btrim(p_target_id)='' then
     raise exception 'A report target id is required' using errcode='22023'; end if;
-  if p_reason is null or p_reason<>all(public.findback_report_reasons()) then
+  if p_reason is null or p_reason<>all(public.norfold_report_reasons()) then
     raise exception 'Unknown report reason' using errcode='22023'; end if;
   if char_length(v_detail)>2000 then raise exception 'Report detail is too long' using errcode='22023'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('findback_report:'||v_uid,0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_report:'||v_uid,0));
   select r.id into v_existing from public.content_reports r
     where r.reporter_user_id=v_uid and r.target_type=p_target_type and r.target_id=p_target_id;
   -- Only COMMENT retry moves ahead of visibility: its first report conceals
   -- the subject for this reporter. Preserve existing POST/USER availability.
   if p_target_type='COMMENT' and v_existing is not null then return v_existing; end if;
-  perform pg_advisory_xact_lock(hashtextextended('findback_moderation:'||p_target_type||':'||p_target_id,0));
-  if(p_target_type='POST' and not public.findback_can_read_post_for(p_target_id,v_uid))
-    or(p_target_type='COMMENT' and not public.findback_can_read_comment_for(p_target_id,v_uid))
+  perform pg_advisory_xact_lock(hashtextextended('norfold_moderation:'||p_target_type||':'||p_target_id,0));
+  if(p_target_type='POST' and not public.norfold_can_read_post_for(p_target_id,v_uid))
+    or(p_target_type='COMMENT' and not public.norfold_can_read_comment_for(p_target_id,v_uid))
     or(p_target_type='USER' and not exists(select 1 from public.users u where u.id=p_target_id)) then
     raise exception 'Report target unavailable' using errcode='P0002'; end if;
   if v_existing is not null then return v_existing; end if;
   v_now:=to_char(clock_timestamp() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
-  select l.limit_per_day,l.burst_cooldown_seconds into v_limit,v_burst from public.findback_report_limit()l;
+  select l.limit_per_day,l.burst_cooldown_seconds into v_limit,v_burst from public.norfold_report_limit()l;
   select count(*),max(r.created_at) into v_count,v_last from public.content_reports r where r.reporter_user_id=v_uid
     and r.created_at>=to_char((clock_timestamp() at time zone 'utc')-interval '24 hours','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   if v_count>=v_limit or(v_last is not null and v_last>to_char((clock_timestamp() at time zone 'utc')-
     make_interval(secs=>v_burst),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) then
     raise exception 'REPORT_LIMIT_REACHED' using errcode='P0001'; end if;
-  v_snapshot:=public.findback_capture_report_evidence(p_target_type,p_target_id);
+  v_snapshot:=public.norfold_capture_report_evidence(p_target_type,p_target_id);
   if v_snapshot is null then raise exception 'Report target unavailable' using errcode='P0002'; end if;
   insert into public.content_reports(id,reporter_user_id,target_type,target_id,
     target_post_id,target_comment_id,target_user_id,reason,detail,status,
@@ -483,13 +483,13 @@ end $$;
 -- the outcome row by row, and hosted authorization - which asks for one topic
 -- at a time - reaches the identical decision.
 -- ---------------------------------------------------------------------------
-drop policy if exists findback_realtime_receive_authenticated on realtime.messages;
-create policy findback_realtime_receive_authenticated on realtime.messages for select to authenticated
+drop policy if exists norfold_realtime_receive_authenticated on realtime.messages;
+create policy norfold_realtime_receive_authenticated on realtime.messages for select to authenticated
   using(
     topic='feed'
     or topic like 'post:%'
     or topic='notification:'||auth.uid()::text);
-create or replace function public.findback_broadcast_comment_change()
+create or replace function public.norfold_broadcast_comment_change()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_post text;
 begin
@@ -502,13 +502,13 @@ begin
     'post:changed','feed',true);
   return null;
 end $$;
-revoke all on function public.findback_broadcast_comment_change() from public,anon,authenticated;
-drop trigger if exists trg_findback_broadcast_comment on public.comments;
-create trigger trg_findback_broadcast_comment
+revoke all on function public.norfold_broadcast_comment_change() from public,anon,authenticated;
+drop trigger if exists trg_norfold_broadcast_comment on public.comments;
+create trigger trg_norfold_broadcast_comment
   after insert or update or delete on public.comments
-  for each row execute function public.findback_broadcast_comment_change();
+  for each row execute function public.norfold_broadcast_comment_change();
 
-create or replace function public.findback_broadcast_comment_reaction_change()
+create or replace function public.norfold_broadcast_comment_reaction_change()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_comment text; v_post text;
 begin
@@ -523,11 +523,11 @@ begin
     'post:changed','feed',true);
   return null;
 end $$;
-revoke all on function public.findback_broadcast_comment_reaction_change() from public,anon,authenticated;
+revoke all on function public.norfold_broadcast_comment_reaction_change() from public,anon,authenticated;
 
 -- Notification inbox: a stored row about a now-hidden comment must not reveal
 -- an actionable hidden target. Recipient and target are server-owned rows.
-create or replace function public.findback_list_notifications_client(p_deleted boolean default false)
+create or replace function public.norfold_list_notifications_client(p_deleted boolean default false)
 returns table(id text,type text,preview text,read integer,created_at text,actor_id text,
   actor_username text,post_id text,post_title text,comment_id text,reaction_kind text,blocked_actor boolean)
 language plpgsql security definer set search_path=public,pg_temp as $$
@@ -536,23 +536,23 @@ begin
   if v_uid is null then raise exception 'Not authenticated' using errcode='28000'; end if;
   return query
     select n.id,n.type,n.preview,n.read,n.created_at,n.actor_id,u.username,n.post_id,p.title,
-      n.comment_id,n.reaction_kind,public.findback_is_blocked_with_me(n.actor_id)
+      n.comment_id,n.reaction_kind,public.norfold_is_blocked_with_me(n.actor_id)
     from public.notifications n
     left join public.users u on u.id=n.actor_id
     left join public.item_posts p on p.id=n.post_id
     where n.user_id=v_uid
-      and (n.post_id is null or public.findback_can_read_post_for(n.post_id,v_uid))
-      and (n.comment_id is null or public.findback_can_read_comment_for(n.comment_id,v_uid))
+      and (n.post_id is null or public.norfold_can_read_post_for(n.post_id,v_uid))
+      and (n.comment_id is null or public.norfold_can_read_comment_for(n.comment_id,v_uid))
       and ((p_deleted and n.deleted_at is not null) or (not p_deleted and n.deleted_at is null))
     order by case when p_deleted then n.deleted_at else n.created_at end desc,n.id desc
     limit 100;
 end $$;
-revoke all on function public.findback_list_notifications_client(boolean) from public,anon;
-grant execute on function public.findback_list_notifications_client(boolean) to authenticated;
+revoke all on function public.norfold_list_notifications_client(boolean) from public,anon;
+grant execute on function public.norfold_list_notifications_client(boolean) to authenticated;
 
 -- Notification creation uses recipient eligibility too, not just inbox filtering.
 -- The exact reaction-kind dedupe and NULL-actor system outcomes are retained.
-create or replace function public.findback_insert_notification(
+create or replace function public.norfold_insert_notification(
   p_user_id text,p_actor_id text,p_type text,p_post_id text,p_comment_id text,
   p_preview text,p_reaction_kind text default null
 )
@@ -561,10 +561,10 @@ declare v_now text:=to_char(clock_timestamp() at time zone 'utc','YYYY-MM-DD"T"H
 begin
   if p_user_id is null or p_user_id=p_actor_id then return; end if;
   if p_actor_id is null and p_type not in ('STATUS','MODERATION') then return; end if;
-  if p_post_id is not null and not public.findback_can_read_post_for(p_post_id,p_user_id) then return; end if;
-  if p_comment_id is not null and (not public.findback_can_read_comment_for(p_comment_id,p_user_id)
+  if p_post_id is not null and not public.norfold_can_read_post_for(p_post_id,p_user_id) then return; end if;
+  if p_comment_id is not null and (not public.norfold_can_read_comment_for(p_comment_id,p_user_id)
      or not exists(select 1 from public.comments c where c.id=p_comment_id and c.post_id=p_post_id)) then return; end if;
-  if p_actor_id is not null and public.findback_is_blocked_pair(p_user_id,p_actor_id) then return; end if;
+  if p_actor_id is not null and public.norfold_is_blocked_pair(p_user_id,p_actor_id) then return; end if;
   if p_comment_id is null and exists(
     select 1 from public.notifications n where n.user_id=p_user_id
       and n.actor_id is not distinct from p_actor_id and n.type=p_type
@@ -575,26 +575,26 @@ begin
   values(gen_random_uuid()::text,p_user_id,p_actor_id,p_type,p_post_id,p_comment_id,
     left(nullif(p_preview,''),200),0,v_now,null,p_reaction_kind);
 end $$;
-revoke all on function public.findback_insert_notification(text,text,text,text,text,text,text) from public,anon,authenticated;
+revoke all on function public.norfold_insert_notification(text,text,text,text,text,text,text) from public,anon,authenticated;
 
 -- Privileged dispatch rechecks an existing row. No caller-supplied recipient or
 -- target can borrow another user's visibility; consumers cannot call this RPC.
-create function public.findback_notification_delivery_allowed(p_notification_id text)
+create function public.norfold_notification_delivery_allowed(p_notification_id text)
 returns boolean language sql stable security definer set search_path=public,pg_temp as $$
   select exists(select 1 from public.notifications n where n.id=p_notification_id
     and n.deleted_at is null and n.pushed_at is null
     and n.type in ('LIKE','DISLIKE','REACTION','COMMENT','MENTION','STATUS')
-    and n.post_id is not null and public.findback_can_read_post_for(n.post_id,n.user_id)
-    and (n.comment_id is null or (public.findback_can_read_comment_for(n.comment_id,n.user_id)
+    and n.post_id is not null and public.norfold_can_read_post_for(n.post_id,n.user_id)
+    and (n.comment_id is null or (public.norfold_can_read_comment_for(n.comment_id,n.user_id)
       and exists(select 1 from public.comments c where c.id=n.comment_id and c.post_id=n.post_id)))
-    and (n.actor_id is null or not public.findback_is_blocked_pair(n.user_id,n.actor_id)));
+    and (n.actor_id is null or not public.norfold_is_blocked_pair(n.user_id,n.actor_id)));
 $$;
-revoke all on function public.findback_notification_delivery_allowed(text) from public,anon,authenticated;
-grant execute on function public.findback_notification_delivery_allowed(text) to service_role;
+revoke all on function public.norfold_notification_delivery_allowed(text) from public,anon,authenticated;
+grant execute on function public.norfold_notification_delivery_allowed(text) to service_role;
 
 -- Trusted notification reply: the token row owns the actor; an unavailable post
 -- or parent returns a neutral failure and leaves the token unused.
-create or replace function public.findback_consume_reply_token_and_add_comment(p_token_hash text,p_body text)
+create or replace function public.norfold_consume_reply_token_and_add_comment(p_token_hash text,p_body text)
 returns table(ok boolean,reason text,comment_id text)
 language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_token public.push_reply_tokens%rowtype; v_now text;
@@ -626,9 +626,9 @@ begin
     from public.comments c join public.users u on u.id=c.user_id where c.id=v_token.parent_comment_id;
   if not found or v_parent_post<>v_token.post_id then
     return query select false,'parent_unavailable',null::text; return; end if;
-  if not public.findback_can_read_post_for(v_token.post_id,v_token.user_id)
-     or not public.findback_can_read_comment_for(v_token.parent_comment_id,v_token.user_id)
-     or public.findback_is_blocked_pair(v_token.user_id,v_author_id) then
+  if not public.norfold_can_read_post_for(v_token.post_id,v_token.user_id)
+     or not public.norfold_can_read_comment_for(v_token.parent_comment_id,v_token.user_id)
+     or public.norfold_is_blocked_pair(v_token.user_id,v_author_id) then
     return query select false,'parent_unavailable',null::text; return; end if;
   if v_parent_depth>=5 then return query select false,'depth_exceeded',null::text; return; end if;
   v_depth:=v_parent_depth+1; v_body:=btrim(p_body);
@@ -641,20 +641,20 @@ begin
   end if;
   return query select true,null::text,v_id;
 end $$;
-revoke all on function public.findback_consume_reply_token_and_add_comment(text,text) from public,anon,authenticated;
-grant execute on function public.findback_consume_reply_token_and_add_comment(text,text) to service_role;
+revoke all on function public.norfold_consume_reply_token_and_add_comment(text,text) from public,anon,authenticated;
+grant execute on function public.norfold_consume_reply_token_and_add_comment(text,text) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Staff readers use the exact subject identity, including a deleted COMMENT.
 -- Historical incompatible carriers are rejected by the preflight above, never
 -- silently re-keyed to a parent. Queue visibility describes the exact subject.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_moderation_queue(p_limit integer default 50)
+create or replace function public.norfold_moderation_queue(p_limit integer default 50)
 returns table(target_type text,target_id text,report_count bigint,reasons text[],
   first_reported_at text,last_reported_at text,current_visibility text,target_exists boolean,status text)
 language plpgsql stable security definer set search_path=public,pg_temp as $$
 begin
-  if not public.findback_can('reports_review') then
+  if not public.norfold_can('reports_review') then
     raise exception 'You may not read the moderation queue' using errcode='42501';
   end if;
   return query
@@ -696,12 +696,12 @@ begin
     order by g.first_reported_at,g.target_type,g.target_id
     limit least(greatest(coalesce(p_limit,50),1),200);
 end $$;
-revoke all on function public.findback_moderation_queue(integer) from public,anon;
-grant execute on function public.findback_moderation_queue(integer) to authenticated;
-comment on function public.findback_moderation_queue(integer) is
+revoke all on function public.norfold_moderation_queue(integer) from public,anon;
+grant execute on function public.norfold_moderation_queue(integer) to authenticated;
+comment on function public.norfold_moderation_queue(integer) is
   'Actionable exact POST/COMMENT/USER cases and consumer-reopened cases. A comment has its own visibility, evidence and final decider; it never inherits the parent post case.';
 
-create or replace function public.findback_moderation_target(
+create or replace function public.norfold_moderation_target(
   p_target_type text,
   p_target_id text
 )
@@ -718,7 +718,7 @@ declare
   v_case_type text;
   v_case_id text;
 begin
-  if not public.findback_can('reports_review') then
+  if not public.norfold_can('reports_review') then
     raise exception 'You may not read a moderation target' using errcode = '42501';
   end if;
 
@@ -854,8 +854,8 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_moderation_target(text,text) from public,anon,authenticated;
-grant execute on function public.findback_moderation_target(text,text) to authenticated;
+revoke all on function public.norfold_moderation_target(text,text) from public,anon,authenticated;
+grant execute on function public.norfold_moderation_target(text,text) to authenticated;
 
 
 commit;

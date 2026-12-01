@@ -1,7 +1,7 @@
 -- Bounded participant history over the canonical relationship owner. No new
 -- public report/profile reader, no consumer table grants, no retained-id output.
 begin;
-create function public.findback_my_matches(
+create function public.norfold_my_matches(
   p_post_id text default null,
   p_before_at timestamptz default null,
   p_before_id text default null,
@@ -66,8 +66,8 @@ begin
   cross join lateral (
     select coalesce(peer.id is not null and m.peer_owner is not null
       and exists(select 1 from public.users u where u.id=m.peer_owner)
-      and public.findback_can_read_post_for(peer.id,v_uid)
-      and not public.findback_is_blocked_pair(v_uid,m.peer_owner)
+      and public.norfold_can_read_post_for(peer.id,v_uid)
+      and not public.norfold_is_blocked_pair(v_uid,m.peer_owner)
       and not exists(select 1 from public.account_deletion_fences f where f.user_id=m.peer_owner),false) as visible
   ) allowed
   left join lateral (
@@ -79,8 +79,8 @@ begin
   ) r on true
   order by m.proposed_at desc,m.id desc;
 end $$;
-revoke all on function public.findback_my_matches(text,timestamptz,text,integer) from public,anon;
-grant execute on function public.findback_my_matches(text,timestamptz,text,integer) to authenticated;
-comment on function public.findback_my_matches(text,timestamptz,text,integer) is
+revoke all on function public.norfold_my_matches(text,timestamptz,text,integer) from public,anon;
+grant execute on function public.norfold_my_matches(text,timestamptz,text,integer) to authenticated;
+comment on function public.norfold_my_matches(text,timestamptz,text,integer) is
   'Participant-only bounded match history with timestamp/id cursor and own-report filter. Hidden, blocked, deleting and missing peers render unavailable without peer ids/content or retained identifiers. Own terminal history survives report/account removal.';
 commit;

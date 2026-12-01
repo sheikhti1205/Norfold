@@ -1,5 +1,5 @@
 -- ===========================================================================
--- FindBack — CF-060 B2a reports + B2b moderation + B2c appeals
+-- Norfold — CF-060 B2a reports + B2b moderation + B2c appeals
 -- ===========================================================================
 --
 -- LIVE-PENDING. This file has NOT been applied to the hosted project and no
@@ -17,7 +17,7 @@
 --   §13.11 (the 90-day evidence expiry) and §13.12 (O7).
 --   The role/capability layer is already applied (D1-ROLES,
 --   20261022143000_roles_capabilities_invitations.sql) and is REUSED here:
---   findback_can(p_capability) is the one authorization predicate, and
+--   norfold_can(p_capability) is the one authorization predicate, and
 --   admin_audit_log is the one append-only audit table. Neither is redefined.
 --   the roles contract A2.1/A2.2/A2.6 supplies the
 --   action → capability map this file enforces.
@@ -49,7 +49,7 @@
 --      duplicate retry never becomes an error and the limit cannot be raced.
 --
 -- GUARDED-DROP INVENTORY (all of them `if exists`, none CASCADE):
---   * function public.findback_insert_notification(text,text,text,text,text,text,text)
+--   * function public.norfold_insert_notification(text,text,text,text,text,text,text)
 --       — re-created ONLY so a MODERATION row may carry a NULL actor (D13:
 --       the copy may not name the moderator). Same 7-argument signature; the
 --       default keeps every 6-argument caller working.
@@ -72,7 +72,7 @@
 -- D4's receipt was a column grant plus an RLS policy. The brief for this lane
 -- requires "definer queue/receipt readers" and "the consumer's own report
 -- submission + receipt must work for an ordinary user while the moderation
--- tables stay ungranted"; findback_my_reports() therefore returns the same
+-- tables stay ungranted"; norfold_my_reports() therefore returns the same
 -- five columns as a definer reader and the table carries no grant at all.
 --
 -- OPEN PRECONDITION, NOT CLOSED BY THIS FILE (release blocker, not a defect of
@@ -84,7 +84,7 @@
 -- applying it before the precondition moves the existing oracle from "reads a
 -- constant" to "reads a real moderation state". The precondition (revoke the
 -- column, move the atom into the item_posts SELECT policy, recreate
--- findback_visible_posts with an explicit projection) is owned by the
+-- norfold_visible_posts with an explicit projection) is owned by the
 -- coordinator and must land before this file is applied.
 --
 -- WHAT THIS FILE ADDS
@@ -93,14 +93,14 @@
 --        evidence snapshot, the 90-day expiry sweep and the receipt reader).
 --   B2b  public.account_sanctions, the queue/target readers, the owner-scoped
 --        state and outcome readers, the outcome notification, and the ONE
---        privileged writer public.findback_apply_moderation(...).
+--        privileged writer public.norfold_apply_moderation(...).
 --   B2c  public.appeals (+ its identity guard and one-open-per-subject index),
---        public.findback_submit_appeal(...) and the uncalled resolver copy.
+--        public.norfold_submit_appeal(...) and the uncalled resolver copy.
 --
 -- DELIBERATELY UNREACHABLE (CF-080 owns them; nothing here writes them):
 --   * appeals.status 'UNDER_REVIEW' / 'RESOLVED' have NO writer;
---   * findback_resolve_appeal / an appeals queue DO NOT EXIST;
---   * findback_appeal_outcome_copy has NO call site.
+--   * norfold_resolve_appeal / an appeals queue DO NOT EXIST;
+--   * norfold_appeal_outcome_copy has NO call site.
 --
 -- Verification: supabase/tests/verify_20261022173000_moderation_reports_sanctions_appeals.sql
 -- (the new client-callable definers are also added, in sort order, to the
@@ -117,7 +117,7 @@ begin;
 --    `create or replace` of the function can never widen stored rows.
 -- ---------------------------------------------------------------------------
 
-create or replace function public.findback_report_reasons()
+create or replace function public.norfold_report_reasons()
 returns text[]
 language sql
 immutable
@@ -135,11 +135,11 @@ as $$
   ];
 $$;
 
-revoke all on function public.findback_report_reasons() from public, anon;
-grant execute on function public.findback_report_reasons() to authenticated;
+revoke all on function public.norfold_report_reasons() from public, anon;
+grant execute on function public.norfold_report_reasons() to authenticated;
 
-comment on function public.findback_report_reasons() is
-  'FindBack report reasons (MC D2): the closed seven-value vocabulary. A CHECK in the table spells it out too, so this function can never quietly widen stored rows.';
+comment on function public.norfold_report_reasons() is
+  'Norfold report reasons (MC D2): the closed seven-value vocabulary. A CHECK in the table spells it out too, so this function can never quietly widen stored rows.';
 
 -- ---------------------------------------------------------------------------
 -- 2. public.content_reports (MC D1 + §13.11 + the measured target identity).
@@ -220,7 +220,7 @@ create index if not exists content_reports_queue_idx
   on public.content_reports (status, target_type, target_id);
 
 comment on table public.content_reports is
-  'FindBack content reports (MC D1, amended for the measured D3/D6/D7 defects). The row is the accountability receipt and survives both the reporter and the target; the LIVE pointer columns may be nulled by their FKs, while target_id (opaque, no FK) and the bounded server-captured evidence snapshot survive until the 90-day expiry erases them (§13.11). evidence_snapshot is moderator-only and is never readable by a client role.';
+  'Norfold content reports (MC D1, amended for the measured D3/D6/D7 defects). The row is the accountability receipt and survives both the reporter and the target; the LIVE pointer columns may be nulled by their FKs, while target_id (opaque, no FK) and the bounded server-captured evidence snapshot survive until the 90-day expiry erases them (§13.11). evidence_snapshot is moderator-only and is never readable by a client role.';
 comment on column public.content_reports.target_id is
   'Immutable opaque logical target key (the id the reporter submitted). It is NOT a public projection, NOT target text and NOT a second evidence copy; B2b groups cases by (target_type, target_id).';
 comment on column public.content_reports.evidence_snapshot is
@@ -246,7 +246,7 @@ comment on constraint content_reports_target_shape_check on public.content_repor
 --     now(), so the single writer's p_now seam and production now() follow
 --     exactly one rule (a bare now() here would have made the sweep's seam
 --     unusable: the writer stamps +90 d, the guard would still read today).
-create or replace function public.findback_guard_report_evidence_immutable()
+create or replace function public.norfold_guard_report_evidence_immutable()
 returns trigger
 language plpgsql
 security definer
@@ -281,15 +281,15 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_guard_report_evidence_immutable() from public, anon, authenticated;
+revoke all on function public.norfold_guard_report_evidence_immutable() from public, anon, authenticated;
 
-comment on function public.findback_guard_report_evidence_immutable() is
-  'FindBack report evidence guard (definer, internal): the bounded evidence, its capture instant, its expiry instant and the reporter detail may change only through the single physical-erasure transition, whose stamp must be at or after the row''s own expiry instant (§13.11).';
+comment on function public.norfold_guard_report_evidence_immutable() is
+  'Norfold report evidence guard (definer, internal): the bounded evidence, its capture instant, its expiry instant and the reporter detail may change only through the single physical-erasure transition, whose stamp must be at or after the row''s own expiry instant (§13.11).';
 
 -- 3b. Target identity (§2.3 of the amendment): INSERT requires the live
 --     pointer the relaxed CHECK can no longer demand; UPDATE may not change the
 --     logical key or type, repoint a pointer, or resurrect a nulled one.
-create or replace function public.findback_guard_report_identity()
+create or replace function public.norfold_guard_report_identity()
 returns trigger
 language plpgsql
 security definer
@@ -333,20 +333,20 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_guard_report_identity() from public, anon, authenticated;
+revoke all on function public.norfold_guard_report_identity() from public, anon, authenticated;
 
-comment on function public.findback_guard_report_identity() is
-  'FindBack report identity guard (definer, internal): an INSERT must carry the live pointer for its target type, and an UPDATE may not change target_type/target_id, repoint a pointer, or resurrect a nulled one (the FK alone may null it).';
+comment on function public.norfold_guard_report_identity() is
+  'Norfold report identity guard (definer, internal): an INSERT must carry the live pointer for its target type, and an UPDATE may not change target_type/target_id, repoint a pointer, or resurrect a nulled one (the FK alone may null it).';
 
 drop trigger if exists content_reports_evidence_guard on public.content_reports;
 create trigger content_reports_evidence_guard
   before update on public.content_reports
-  for each row execute function public.findback_guard_report_evidence_immutable();
+  for each row execute function public.norfold_guard_report_evidence_immutable();
 
 drop trigger if exists content_reports_identity_guard on public.content_reports;
 create trigger content_reports_identity_guard
   before insert or update on public.content_reports
-  for each row execute function public.findback_guard_report_identity();
+  for each row execute function public.norfold_guard_report_identity();
 
 -- ---------------------------------------------------------------------------
 -- 4. Public content_reports: no grant, RLS on, zero policies (MC D36).
@@ -364,7 +364,7 @@ revoke all on table public.content_reports from public, anon, authenticated;
 --     token, any whole user row, users.email/phone/password_hash, and any
 --     internal moderation field of the target beyond the post's own current
 --     moderation_visibility (which the moderator already sees).
-create or replace function public.findback_capture_report_evidence(
+create or replace function public.norfold_capture_report_evidence(
   p_target_type text,
   p_target_id text
 )
@@ -440,16 +440,16 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_capture_report_evidence(text, text) from public, anon, authenticated;
+revoke all on function public.norfold_capture_report_evidence(text, text) from public, anon, authenticated;
 
-comment on function public.findback_capture_report_evidence(text, text) is
-  'FindBack report evidence capture (definer, internal, MC D5): builds the bounded snapshot from live rows. The reporter supplies only a reason and detail, so a client cannot forge, omit or exfiltrate through it.';
+comment on function public.norfold_capture_report_evidence(text, text) is
+  'Norfold report evidence capture (definer, internal, MC D5): builds the bounded snapshot from live rows. The reporter supplies only a reason and detail, so a client cannot forge, omit or exfiltrate through it.';
 
 -- 5b. The report limit policy seam (D6 + O3). The numeric values are policy,
 --     not code, and live in this ONE function. B3 owns the base accessor that
 --     O3 doubles; when it lands, this function becomes 2 x that base. Until
 --     then no caller may inline these numbers (the writer calls this function).
-create or replace function public.findback_report_limit()
+create or replace function public.norfold_report_limit()
 returns table (limit_per_day integer, burst_cooldown_seconds integer)
 language plpgsql
 stable
@@ -462,13 +462,13 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_report_limit() from public, anon, authenticated;
+revoke all on function public.norfold_report_limit() from public, anon, authenticated;
 
-comment on function public.findback_report_limit() is
-  'FindBack report limit policy (definer, internal): 10 reports per trailing 24 h with a 120 s burst cooldown, i.e. O3''s 2 x the D29 Normal base (5, 60). The value is policy owned by this one function, never a literal in the writer.';
+comment on function public.norfold_report_limit() is
+  'Norfold report limit policy (definer, internal): 10 reports per trailing 24 h with a 120 s burst cooldown, i.e. O3''s 2 x the D29 Normal base (5, 60). The value is policy owned by this one function, never a literal in the writer.';
 
 -- 5c. THE report writer (MC D4). One definer function; no table is granted.
-create or replace function public.findback_submit_report(
+create or replace function public.norfold_submit_report(
   p_target_type text,
   p_target_id text,
   p_reason text,
@@ -502,7 +502,7 @@ begin
   if p_target_id is null or btrim(p_target_id) = '' then
     raise exception 'A report target id is required' using errcode = '22023';
   end if;
-  if p_reason is null or p_reason <> all (public.findback_report_reasons()) then
+  if p_reason is null or p_reason <> all (public.norfold_report_reasons()) then
     raise exception 'Unknown report reason' using errcode = '22023';
   end if;
   if v_detail is not null and char_length(v_detail) > 2000 then
@@ -511,7 +511,7 @@ begin
 
   -- Serialize this reporter's target validation, dedupe, limit and insert.
   -- A count-then-insert alone cannot keep the limit under concurrency.
-  perform pg_advisory_xact_lock(hashtextextended('findback_report:' || v_uid, 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_report:' || v_uid, 0));
 
   -- Target availability against the ONE visibility decision (D10). Every
   -- failure is the SAME raise, so nonexistent, deleted and moderated are
@@ -554,7 +554,7 @@ begin
 
   select l.limit_per_day, l.burst_cooldown_seconds
     into v_limit_per_day, v_burst
-    from public.findback_report_limit() l;
+    from public.norfold_report_limit() l;
 
   select count(*), max(r.created_at)
     into v_day_count, v_last
@@ -572,7 +572,7 @@ begin
     raise exception 'REPORT_LIMIT_REACHED' using errcode = 'P0001';
   end if;
 
-  v_snapshot := public.findback_capture_report_evidence(p_target_type, p_target_id);
+  v_snapshot := public.norfold_capture_report_evidence(p_target_type, p_target_id);
   if v_snapshot is null then
     -- The target vanished between validation and capture: still neutral.
     raise exception 'Report target unavailable' using errcode = 'P0002';
@@ -611,15 +611,15 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_submit_report(text, text, text, text) from public, anon;
-grant execute on function public.findback_submit_report(text, text, text, text) to authenticated;
+revoke all on function public.norfold_submit_report(text, text, text, text) from public, anon;
+grant execute on function public.norfold_submit_report(text, text, text, text) to authenticated;
 
-comment on function public.findback_submit_report(text, text, text, text) is
-  'FindBack report writer (definer, authenticated): validates the target against the one visibility decision, returns the existing receipt for a duplicate, enforces the policy limit, and captures the evidence server-side. Idempotent for one (reporter, target); never an existence oracle (one neutral P0002).';
+comment on function public.norfold_submit_report(text, text, text, text) is
+  'Norfold report writer (definer, authenticated): validates the target against the one visibility decision, returns the existing receipt for a duplicate, enforces the policy limit, and captures the evidence server-side. Idempotent for one (reporter, target); never an existence oracle (one neutral P0002).';
 
 -- 5d. The consumer receipt (D4 shape, definer reader). Exactly five columns;
 --     no target_id, no evidence, no internal note, no reviewer, no reporter.
-create or replace function public.findback_my_reports()
+create or replace function public.norfold_my_reports()
 returns table (
   id text,
   target_type text,
@@ -647,15 +647,15 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_my_reports() from public, anon;
-grant execute on function public.findback_my_reports() to authenticated;
+revoke all on function public.norfold_my_reports() from public, anon;
+grant execute on function public.norfold_my_reports() to authenticated;
 
-comment on function public.findback_my_reports() is
-  'FindBack report receipts (definer, authenticated): the caller''s OWN reports, five columns only. This is the whole consumer read path — content_reports itself is ungranted to every client role.';
+comment on function public.norfold_my_reports() is
+  'Norfold report receipts (definer, authenticated): the caller''s OWN reports, five columns only. This is the whole consumer read path — content_reports itself is ungranted to every client role.';
 
 -- 5e. The 90-day physical erasure (§13.11). service_role only; `p_now` is a
 --     TEST SEAM for the exact expiry boundary, not a client parameter.
-create or replace function public.findback_expire_report_evidence(
+create or replace function public.norfold_expire_report_evidence(
   p_limit integer default 500,
   p_now text default null
 )
@@ -697,11 +697,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_expire_report_evidence(integer, text) from public, anon, authenticated;
-grant execute on function public.findback_expire_report_evidence(integer, text) to service_role;
+revoke all on function public.norfold_expire_report_evidence(integer, text) from public, anon, authenticated;
+grant execute on function public.norfold_expire_report_evidence(integer, text) to service_role;
 
-comment on function public.findback_expire_report_evidence(integer, text) is
-  'FindBack evidence expiry sweep (definer, service_role only): physically erases the bounded snapshot, the reporter detail and the internal note 90 days after capture, even if the case is open (§13.11). p_now is a test seam for the exact boundary, never a client parameter.';
+comment on function public.norfold_expire_report_evidence(integer, text) is
+  'Norfold evidence expiry sweep (definer, service_role only): physically erases the bounded snapshot, the reporter detail and the internal note 90 days after capture, even if the case is open (§13.11). p_now is a test seam for the exact boundary, never a client parameter.';
 
 -- ---------------------------------------------------------------------------
 -- 6. public.account_sanctions (MC D28/D39): a history table, never a flag.
@@ -737,7 +737,7 @@ alter table public.account_sanctions enable row level security;
 revoke all on table public.account_sanctions from public, anon, authenticated;
 
 comment on table public.account_sanctions is
-  'FindBack account sanctions (MC D28/D39): an append-only-ish HISTORY of WARNING/PROBATION/RESTRICTED/SUSPENDED/BANNED rows. There is no is_banned flag on users; the sanction is the standing. A revocation is a new fact written by the same privileged writer, never an edit by a client.';
+  'Norfold account sanctions (MC D28/D39): an append-only-ish HISTORY of WARNING/PROBATION/RESTRICTED/SUSPENDED/BANNED rows. There is no is_banned flag on users; the sanction is the standing. A revocation is a new fact written by the same privileged writer, never an edit by a client.';
 
 -- ---------------------------------------------------------------------------
 -- 7. admin_audit_log — REUSED, never re-created (D37). D1-ROLES already
@@ -767,7 +767,7 @@ alter table public.notifications
   add constraint notifications_type_check
   check (type in ('LIKE', 'DISLIKE', 'COMMENT', 'MENTION', 'STATUS', 'REACTION', 'MODERATION'));
 
-create or replace function public.findback_insert_notification(
+create or replace function public.norfold_insert_notification(
   p_user_id text,
   p_actor_id text,
   p_type text,
@@ -821,16 +821,16 @@ end;
 $$;
 
 revoke all on function
-  public.findback_insert_notification(text, text, text, text, text, text, text)
+  public.norfold_insert_notification(text, text, text, text, text, text, text)
   from public, anon, authenticated;
 
-comment on function public.findback_insert_notification(text, text, text, text, text, text, text) is
-  'FindBack notification insert helper (definer, internal). Unchanged from 20261011010000 except ONE delta: a MODERATION row may carry a NULL actor, because D13 forbids the copy from naming the moderator. REACTION kind-keyed dedupe is preserved. Every 6-argument caller keeps working through the default.';
+comment on function public.norfold_insert_notification(text, text, text, text, text, text, text) is
+  'Norfold notification insert helper (definer, internal). Unchanged from 20261011010000 except ONE delta: a MODERATION row may carry a NULL actor, because D13 forbids the copy from naming the moderator. REACTION kind-keyed dedupe is preserved. Every 6-argument caller keeps working through the default.';
 
 -- Consumer-safe outcome copy (D13): consequence only. No reason code, no
 -- reporter, no moderator, no report count, no internal vocabulary. It is a
 -- function, not a literal, so a later wave can extend it in one place.
-create or replace function public.findback_moderation_outcome_copy(
+create or replace function public.norfold_moderation_outcome_copy(
   p_action text,
   p_reason_code text
 )
@@ -853,16 +853,16 @@ as $$
   end;
 $$;
 
-revoke all on function public.findback_moderation_outcome_copy(text, text) from public, anon, authenticated;
+revoke all on function public.norfold_moderation_outcome_copy(text, text) from public, anon, authenticated;
 
-comment on function public.findback_moderation_outcome_copy(text, text) is
-  'FindBack moderation outcome copy (definer, internal, D13): consumer-safe consequence text. It never carries the reason code, the reporter, the moderator, the report count or an internal vocabulary. Called only by findback_apply_moderation.';
+comment on function public.norfold_moderation_outcome_copy(text, text) is
+  'Norfold moderation outcome copy (definer, internal, D13): consumer-safe consequence text. It never carries the reason code, the reporter, the moderator, the report count or an internal vocabulary. Called only by norfold_apply_moderation.';
 
 -- ---------------------------------------------------------------------------
 -- 9. THE single privileged writer (D39 + A2.2 action → capability map).
 -- ---------------------------------------------------------------------------
 
-create or replace function public.findback_apply_moderation(
+create or replace function public.norfold_apply_moderation(
   p_target_type text,
   p_target_id text,
   p_action text,
@@ -899,7 +899,7 @@ begin
   end if;
 
   -- A2.2: each action in the closed D39 vocabulary is authorized by exactly
-  -- ONE capability. An ADMIN passes every branch inside findback_can().
+  -- ONE capability. An ADMIN passes every branch inside norfold_can().
   if p_action is null or p_action not in (
        'NO_ACTION', 'PUBLISH', 'HIDE', 'REMOVE',
        'WARN', 'PROBATION', 'RESTRICT_POSTING', 'SUSPEND', 'BAN'
@@ -919,7 +919,7 @@ begin
     when 'BAN' then 'members_suspend'
   end;
 
-  if not public.findback_can(v_capability) then
+  if not public.norfold_can(v_capability) then
     raise exception 'You may not perform this moderation action' using errcode = '42501';
   end if;
 
@@ -929,7 +929,7 @@ begin
   if p_target_id is null or btrim(p_target_id) = '' then
     raise exception 'A moderation target id is required' using errcode = '22023';
   end if;
-  if p_reason_code is null or p_reason_code <> all (public.findback_report_reasons()) then
+  if p_reason_code is null or p_reason_code <> all (public.norfold_report_reasons()) then
     raise exception 'Unknown moderation reason code' using errcode = '22023';
   end if;
   if p_note is not null and char_length(p_note) > 2000 then
@@ -1073,7 +1073,7 @@ begin
      and r.status = 'OPEN';
 
   -- EXACTLY ONE audit row per action (D37). Written here rather than through
-  -- findback_write_audit() because that helper returns void and the caller
+  -- norfold_write_audit() because that helper returns void and the caller
   -- needs the audit id; the append-only invariant is unchanged (INSERT only).
   insert into public.admin_audit_log (
     id, actor_user_id, action, target_type, target_id, reason,
@@ -1087,13 +1087,13 @@ begin
   -- NULL actor. A dismissal notifies nobody: it would disclose that a report
   -- existed.
   if p_action <> 'NO_ACTION' then
-    perform public.findback_insert_notification(
+    perform public.norfold_insert_notification(
       v_notify_user,
       null,
       'MODERATION',
       v_notify_post,
       null,
-      public.findback_moderation_outcome_copy(p_action, p_reason_code)
+      public.norfold_moderation_outcome_copy(p_action, p_reason_code)
     );
   end if;
 
@@ -1101,17 +1101,17 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_apply_moderation(text, text, text, text, text, text, text) from public, anon;
-grant execute on function public.findback_apply_moderation(text, text, text, text, text, text, text) to authenticated;
+revoke all on function public.norfold_apply_moderation(text, text, text, text, text, text, text) from public, anon;
+grant execute on function public.norfold_apply_moderation(text, text, text, text, text, text, text) to authenticated;
 
-comment on function public.findback_apply_moderation(text, text, text, text, text, text, text) is
-  'FindBack moderation writer (definer, MC D39): the ONE privileged writer. Its closed action vocabulary maps each action to the D1 capability that authorizes it (NO_ACTION→reports_review, PUBLISH/HIDE→content_hide, REMOVE→content_remove, WARN/PROBATION→members_warn, RESTRICT_POSTING→members_restrict, SUSPEND/BAN→members_suspend); an ADMIN passes every action. It writes one state change, closes the report group, appends exactly one admin_audit_log row and emits one NULL-actor outcome notification.';
+comment on function public.norfold_apply_moderation(text, text, text, text, text, text, text) is
+  'Norfold moderation writer (definer, MC D39): the ONE privileged writer. Its closed action vocabulary maps each action to the D1 capability that authorizes it (NO_ACTION→reports_review, PUBLISH/HIDE→content_hide, REMOVE→content_remove, WARN/PROBATION→members_warn, RESTRICT_POSTING→members_restrict, SUSPEND/BAN→members_suspend); an ADMIN passes every action. It writes one state change, closes the report group, appends exactly one admin_audit_log row and emits one NULL-actor outcome notification.';
 
 -- ---------------------------------------------------------------------------
 -- 10. The privileged readers (D38: a "case" is derived, never a table).
 -- ---------------------------------------------------------------------------
 
-create or replace function public.findback_moderation_queue(p_limit integer default 50)
+create or replace function public.norfold_moderation_queue(p_limit integer default 50)
 returns table (
   target_type text,
   target_id text,
@@ -1129,7 +1129,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if not public.findback_can('reports_review') then
+  if not public.norfold_can('reports_review') then
     raise exception 'You may not read the moderation queue' using errcode = '42501';
   end if;
 
@@ -1178,13 +1178,13 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_moderation_queue(integer) from public, anon;
-grant execute on function public.findback_moderation_queue(integer) to authenticated;
+revoke all on function public.norfold_moderation_queue(integer) from public, anon;
+grant execute on function public.norfold_moderation_queue(integer) to authenticated;
 
-comment on function public.findback_moderation_queue(integer) is
-  'FindBack moderation queue (definer, reports_review): open report groups derived by the stable (target_type, target_id) key — no case table (D38). No reporter identity, no snapshot and no note: the queue is an index, the target reader is the detail.';
+comment on function public.norfold_moderation_queue(integer) is
+  'Norfold moderation queue (definer, reports_review): open report groups derived by the stable (target_type, target_id) key — no case table (D38). No reporter identity, no snapshot and no note: the queue is an index, the target reader is the detail.';
 
-create or replace function public.findback_moderation_target(
+create or replace function public.norfold_moderation_target(
   p_target_type text,
   p_target_id text
 )
@@ -1199,7 +1199,7 @@ declare
   v_target jsonb;
   v_exists boolean := false;
 begin
-  if not public.findback_can('reports_review') then
+  if not public.norfold_can('reports_review') then
     raise exception 'You may not read a moderation target' using errcode = '42501';
   end if;
 
@@ -1301,13 +1301,13 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_moderation_target(text, text) from public, anon;
-grant execute on function public.findback_moderation_target(text, text) to authenticated;
+revoke all on function public.norfold_moderation_target(text, text) from public, anon;
+grant execute on function public.norfold_moderation_target(text, text) to authenticated;
 
-comment on function public.findback_moderation_target(text, text) is
-  'FindBack moderation target detail (definer, reports_review): the live target row (or an honest null after deletion), its report group and its decision history. Reporter identity, moderator identity and internal case state are never projected; an expired snapshot is returned as null.';
+comment on function public.norfold_moderation_target(text, text) is
+  'Norfold moderation target detail (definer, reports_review): the live target row (or an honest null after deletion), its report group and its decision history. Reporter identity, moderator identity and internal case state are never projected; an expired snapshot is returned as null.';
 
-create or replace function public.findback_my_moderation_outcomes()
+create or replace function public.norfold_my_moderation_outcomes()
 returns table (
   target_type text,
   target_id text,
@@ -1343,13 +1343,13 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_my_moderation_outcomes() from public, anon;
-grant execute on function public.findback_my_moderation_outcomes() to authenticated;
+revoke all on function public.norfold_my_moderation_outcomes() from public, anon;
+grant execute on function public.norfold_my_moderation_outcomes() to authenticated;
 
-comment on function public.findback_my_moderation_outcomes() is
-  'FindBack own moderation outcomes (definer, authenticated, D13): the caller''s own decisions, five columns only. A deleted target no longer resolves ownership, so its outcome is not returned.';
+comment on function public.norfold_my_moderation_outcomes() is
+  'Norfold own moderation outcomes (definer, authenticated, D13): the caller''s own decisions, five columns only. A deleted target no longer resolves ownership, so its outcome is not returned.';
 
-create or replace function public.findback_my_post_moderation()
+create or replace function public.norfold_my_post_moderation()
 returns table (
   post_id text,
   moderation_visibility text,
@@ -1378,11 +1378,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_my_post_moderation() from public, anon;
-grant execute on function public.findback_my_post_moderation() to authenticated;
+revoke all on function public.norfold_my_post_moderation() from public, anon;
+grant execute on function public.norfold_my_post_moderation() to authenticated;
 
-comment on function public.findback_my_post_moderation() is
-  'FindBack own post moderation state (definer, authenticated): the caller''s own rows in every state, and no one else''s. It answers "what is the state of my row", never "may you see this row".';
+comment on function public.norfold_my_post_moderation() is
+  'Norfold own post moderation state (definer, authenticated): the caller''s own rows in every state, and no one else''s. It answers "what is the state of my row", never "may you see this row".';
 
 -- ---------------------------------------------------------------------------
 -- 11. public.appeals (MC D15 + the measured B2c deletion correction).
@@ -1429,12 +1429,12 @@ alter table public.appeals enable row level security;
 revoke all on table public.appeals from public, anon, authenticated;
 
 comment on table public.appeals is
-  'FindBack appeals (MC D15): submission is shipped here; RESOLUTION and the appeals queue are CF-080''s and do not exist yet, so the consumer affordance stays hidden (an appeal that cannot be resolved is a broken promise). The row survives both the appellant and the subject: subject_kind/subject_id are the immutable identity pair, the live pointers are nullable, and reviewer_note is never consumer-visible.';
+  'Norfold appeals (MC D15): submission is shipped here; RESOLUTION and the appeals queue are CF-080''s and do not exist yet, so the consumer affordance stays hidden (an appeal that cannot be resolved is a broken promise). The row survives both the appellant and the subject: subject_kind/subject_id are the immutable identity pair, the live pointers are nullable, and reviewer_note is never consumer-visible.';
 
 comment on constraint appeals_target_shape_check on public.appeals is
   'Measured B2c correction: the pointer for the row''s own subject kind may be occupied (equal to subject_id) or nulled by its FK. The historical claim that a SET NULL does not re-evaluate this CHECK is false (23514 on sanctioned-account deletion).';
 
-create or replace function public.findback_guard_appeal_identity()
+create or replace function public.norfold_guard_appeal_identity()
 returns trigger
 language plpgsql
 security definer
@@ -1469,17 +1469,17 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_guard_appeal_identity() from public, anon, authenticated;
+revoke all on function public.norfold_guard_appeal_identity() from public, anon, authenticated;
 
-comment on function public.findback_guard_appeal_identity() is
-  'FindBack appeal identity guard (definer, internal): an INSERT must carry the live pointer for its subject kind; an UPDATE may not change subject_kind/subject_id, repoint a pointer, or resurrect a nulled one.';
+comment on function public.norfold_guard_appeal_identity() is
+  'Norfold appeal identity guard (definer, internal): an INSERT must carry the live pointer for its subject kind; an UPDATE may not change subject_kind/subject_id, repoint a pointer, or resurrect a nulled one.';
 
 drop trigger if exists appeals_identity_guard on public.appeals;
 create trigger appeals_identity_guard
   before insert or update on public.appeals
-  for each row execute function public.findback_guard_appeal_identity();
+  for each row execute function public.norfold_guard_appeal_identity();
 
-create or replace function public.findback_submit_appeal(
+create or replace function public.norfold_submit_appeal(
   p_target_kind text,
   p_target_id text,
   p_message text
@@ -1563,15 +1563,15 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_submit_appeal(text, text, text) from public, anon;
-grant execute on function public.findback_submit_appeal(text, text, text) to authenticated;
+revoke all on function public.norfold_submit_appeal(text, text, text) from public, anon;
+grant execute on function public.norfold_submit_appeal(text, text, text) to authenticated;
 
-comment on function public.findback_submit_appeal(text, text, text) is
-  'FindBack appeal writer (definer, authenticated, MC D15): the caller must own the referenced action or sanction; one open appeal per (subject_kind, subject_id); the refusal is one neutral P0002 and a duplicate is the stable APPEAL_ALREADY_OPEN. Emits no notification and no moderator signal.';
+comment on function public.norfold_submit_appeal(text, text, text) is
+  'Norfold appeal writer (definer, authenticated, MC D15): the caller must own the referenced action or sanction; one open appeal per (subject_kind, subject_id); the refusal is one neutral P0002 and a duplicate is the stable APPEAL_ALREADY_OPEN. Emits no notification and no moderator signal.';
 
 -- The resolver's copy, deliberately UNCALLED until CF-080 lands a resolver
 -- (§13.11/D15: no later migration should be required). No grant, no call site.
-create or replace function public.findback_appeal_outcome_copy(p_status text)
+create or replace function public.norfold_appeal_outcome_copy(p_status text)
 returns text
 language sql
 immutable
@@ -1585,9 +1585,9 @@ as $$
   end;
 $$;
 
-revoke all on function public.findback_appeal_outcome_copy(text) from public, anon, authenticated;
+revoke all on function public.norfold_appeal_outcome_copy(text) from public, anon, authenticated;
 
-comment on function public.findback_appeal_outcome_copy(text) is
-  'FindBack appeal outcome copy (definer, internal): the two consumer-safe strings CF-080''s resolver will notify with. DELIBERATELY UNCALLED in this chain — there is no resolver and no appeals queue.';
+comment on function public.norfold_appeal_outcome_copy(text) is
+  'Norfold appeal outcome copy (definer, internal): the two consumer-safe strings CF-080''s resolver will notify with. DELIBERATELY UNCALLED in this chain — there is no resolver and no appeals queue.';
 
 commit;

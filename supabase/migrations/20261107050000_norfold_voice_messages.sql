@@ -74,7 +74,7 @@ commit;
 -- carries the payload. The media-visibility gate widens with it so a recipient
 -- never receives a voice envelope whose attachment they cannot read.
 begin;
-create or replace function public.findback_chat_mailbox_internal(p_device text,p_ids text[]) returns setof jsonb
+create or replace function public.norfold_chat_mailbox_internal(p_device text,p_ids text[]) returns setof jsonb
 language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare u text:=auth.uid()::text;
 begin
@@ -91,9 +91,9 @@ begin
  join public.chat_messages m on m.id=b.message_id join public.chat_conversations c on c.id=b.conversation_id
  where d.user_id=u and d.device_id=p_device and b.acked_at is null and b.expires_at>clock_timestamp()
   and (p_ids is null or m.id=any(p_ids)) and m.unsent_at is null and (m.body<>'' or m.message_type in('MEDIA','LOCATION','VOICE'))
-  and (m.sender_id=u or not public.findback_is_blocked_pair(c.user_a,c.user_b))
+  and (m.sender_id=u or not public.norfold_is_blocked_pair(c.user_a,c.user_b))
   and (m.sender_id=u or m.message_type not in('MEDIA','VOICE') or exists(select 1 from public.chat_media_attachments a
-   where a.message_id=m.id and public.findback_chat_media_visible_internal(u,a.id)))
+   where a.message_id=m.id and public.norfold_chat_media_visible_internal(u,a.id)))
  order by m.event_sequence limit 100;
 end $$;
 commit;
@@ -103,25 +103,25 @@ begin;
 -- One measured length travels with the attachment, not in the message body: a
 -- body is user text and is erased on content erasure, while the media row is
 -- the durable attachment identity.
-create or replace function public.findback_read_chat_media(p_actor text,p_attachment_id text)
+create or replace function public.norfold_read_chat_media(p_actor text,p_attachment_id text)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare c_id text; a public.chat_media_attachments%rowtype;
 begin
  select conversation_id into c_id from public.chat_media_attachments where id=p_attachment_id;
  perform 1 from public.chat_conversations where id=c_id for update;
- if not public.findback_chat_media_visible_internal(p_actor,p_attachment_id) then return null; end if;
+ if not public.norfold_chat_media_visible_internal(p_actor,p_attachment_id) then return null; end if;
  select * into a from public.chat_media_attachments where id=p_attachment_id;
- return jsonb_build_object('bucket','findback-chat-media','id',a.id,'messageId',a.message_id,
+ return jsonb_build_object('bucket','norfold-chat-media','id',a.id,'messageId',a.message_id,
   'generation',a.generation,'objectKey',a.object_key,'sha256',a.sha256,
   'mime',a.mime,'bytes',a.byte_size,'width',a.width,'height',a.height,
   'durationMs',a.duration_ms,'expiresAt',a.expires_at);
 end $$;
-revoke all on function public.findback_read_chat_media(text,text) from public,anon,authenticated;
-grant execute on function public.findback_read_chat_media(text,text) to service_role;
+revoke all on function public.norfold_read_chat_media(text,text) from public,anon,authenticated;
+grant execute on function public.norfold_read_chat_media(text,text) to service_role;
 
 -- Delivery discovery carries the same duration so a receiving device renders
 -- an honest length before any byte is downloaded.
-create or replace function public.findback_fetch_chat_media_delivery_authority_legacy_internal(p_account_id text,p_device_id text)
+create or replace function public.norfold_fetch_chat_media_delivery_authority_legacy_internal(p_account_id text,p_device_id text)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_device text; result jsonb;
 begin
@@ -135,24 +135,24 @@ begin
    'durationMs',a.duration_ms,'expiresAt',a.expires_at) payload
   from public.chat_media_attachments a
   join public.chat_message_audience u on u.message_id=a.message_id and u.user_id=v_uid
-  where public.findback_chat_media_visible_internal(v_uid,a.id)
+  where public.norfold_chat_media_visible_internal(v_uid,a.id)
    and not exists(select 1 from public.chat_media_delivery_receipts r where r.device_id=v_device and r.attachment_id=a.id)
   order by a.created_at,a.id limit 100
  ) page;
  return result;
 end $$;
-revoke all on function public.findback_fetch_chat_media_delivery_authority_legacy_internal(text,text) from public,anon,authenticated,service_role;
+revoke all on function public.norfold_fetch_chat_media_delivery_authority_legacy_internal(text,text) from public,anon,authenticated,service_role;
 
 -- The trusted gateway asserts the measured duration exactly as it asserts the
 -- digest and dimensions; clients can never certify their own length.
-drop function if exists public.findback_commit_chat_media_for_device(text,uuid,text,uuid,text,text,text,text,text,integer,integer,integer);
-drop function if exists public.findback_commit_chat_media(text,text,text,text,text,text,integer,integer,integer);
+drop function if exists public.norfold_commit_chat_media_for_device(text,uuid,text,uuid,text,text,text,text,text,integer,integer,integer);
+drop function if exists public.norfold_commit_chat_media(text,text,text,text,text,text,integer,integer,integer);
 
-create function public.findback_commit_chat_media(p_actor text,p_attachment_id text,p_generation text,p_object_key text,p_sha text,p_mime text,p_bytes integer,p_width integer,p_height integer,p_duration_ms integer default null)
+create function public.norfold_commit_chat_media(p_actor text,p_attachment_id text,p_generation text,p_object_key text,p_sha text,p_mime text,p_bytes integer,p_width integer,p_height integer,p_duration_ms integer default null)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare a public.chat_media_attachments%rowtype;
 begin
- perform public.findback_chat_media_upload_target(p_actor,p_attachment_id);
+ perform public.norfold_chat_media_upload_target(p_actor,p_attachment_id);
  select * into a from public.chat_media_attachments where id=p_attachment_id for update;
  if a.generation is distinct from p_generation or a.object_key is distinct from p_object_key then
   raise exception 'Media unavailable' using errcode='42501'; end if;
@@ -168,21 +168,21 @@ begin
  update public.chat_media_attachments set state='ATTACHED',sha256=p_sha,mime=p_mime,byte_size=p_bytes,width=p_width,height=p_height,
   duration_ms=p_duration_ms,expires_at=clock_timestamp()+interval '30 days' where id=p_attachment_id;
 end $$;
-revoke all on function public.findback_commit_chat_media(text,text,text,text,text,text,integer,integer,integer,integer) from public,anon,authenticated;
-grant execute on function public.findback_commit_chat_media(text,text,text,text,text,text,integer,integer,integer,integer) to service_role;
+revoke all on function public.norfold_commit_chat_media(text,text,text,text,text,text,integer,integer,integer,integer) from public,anon,authenticated;
+grant execute on function public.norfold_commit_chat_media(text,text,text,text,text,text,integer,integer,integer,integer) to service_role;
 
-create function public.findback_commit_chat_media_for_device(p_actor text,p_session uuid,p_device text,p_enrollment uuid,
+create function public.norfold_commit_chat_media_for_device(p_actor text,p_session uuid,p_device text,p_enrollment uuid,
  p_attachment_id text,p_generation text,p_object_key text,p_sha text,p_mime text,p_bytes integer,p_width integer,p_height integer,p_duration_ms integer default null)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$ declare ctx jsonb; begin
- perform public.findback_device_lock_internal(p_actor,false);
- ctx:=public.findback_device_context_internal(p_actor,p_session,p_device);
+ perform public.norfold_device_lock_internal(p_actor,false);
+ ctx:=public.norfold_device_context_internal(p_actor,p_session,p_device);
  if p_enrollment is null or p_enrollment is distinct from (ctx->>'generation')::uuid then raise exception 'Device unavailable' using errcode='42501'; end if;
- perform public.findback_commit_chat_media(p_actor,p_attachment_id,p_generation,p_object_key,p_sha,p_mime,p_bytes,p_width,p_height,p_duration_ms);
+ perform public.norfold_commit_chat_media(p_actor,p_attachment_id,p_generation,p_object_key,p_sha,p_mime,p_bytes,p_width,p_height,p_duration_ms);
 end $$;
-revoke all on function public.findback_commit_chat_media_for_device(text,uuid,text,uuid,text,text,text,text,text,integer,integer,integer,integer) from public,anon,authenticated,service_role;
-grant execute on function public.findback_commit_chat_media_for_device(text,uuid,text,uuid,text,text,text,text,text,integer,integer,integer,integer) to service_role;
+revoke all on function public.norfold_commit_chat_media_for_device(text,uuid,text,uuid,text,text,text,text,text,integer,integer,integer,integer) from public,anon,authenticated,service_role;
+grant execute on function public.norfold_commit_chat_media_for_device(text,uuid,text,uuid,text,text,text,text,text,integer,integer,integer,integer) to service_role;
 
-create or replace function public.findback_chat_send_internal(
+create or replace function public.norfold_chat_send_internal(
   p_conversation_id text, p_body text, p_client_message_id text, p_message_type text,
   p_expected_epoch text, p_context jsonb default '{}'::jsonb
 ) returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
@@ -225,7 +225,7 @@ begin
  -- Length-prefixed body + exact coordinate bytes: injective over the payload, so
  -- digest equality IS payload equality. No delimiter inside a body can be read
  -- as structure and no two distinct fixes round to the same identity.
- v_identity:=public.findback_chat_payload_identity(p_body,p_message_type,v_report,v_lat,v_lng,v_accuracy);
+ v_identity:=public.norfold_chat_payload_identity(p_body,p_message_type,v_report,v_lat,v_lng,v_accuracy);
  select * into m from public.chat_messages where id=p_client_message_id;
  if found then
   -- Replay is state-independent and content-independent: a lost response must
@@ -242,12 +242,12 @@ begin
  end if;
  -- New work must attach a report the author can still read. Live visibility,
  -- not a copied snapshot: every later reader resolves availability again.
- if v_report is not null and not public.findback_can_read_post(v_report) then
+ if v_report is not null and not public.norfold_can_read_post(v_report) then
   raise exception 'Report unavailable' using errcode='42501'; end if;
  -- New work must bind to the boundary the client actually observed. A retry of
  -- an already-accepted message returned above and stays idempotent.
  if p_expected_epoch is null
-  or p_expected_epoch is distinct from public.findback_chat_relationship_epoch(c) then
+  or p_expected_epoch is distinct from public.norfold_chat_relationship_epoch(c) then
   raise exception 'Conversation unavailable' using errcode='42501'; end if;
  if c.state not in ('REQUEST','CONNECTED') then raise exception 'Conversation unavailable' using errcode='42501'; end if;
  -- MEDIA and LOCATION are connection-only capabilities; neither is request-stage.
@@ -256,7 +256,7 @@ begin
  if c.state='REQUEST' and c.initiated_by is not null and c.initiated_by<>v_uid then
   raise exception 'Conversation unavailable' using errcode='42501'; end if;
  v_peer:=case when c.user_a=v_uid then c.user_b else c.user_a end;
- v_blocked:=public.findback_is_blocked_pair(c.user_a,c.user_b);
+ v_blocked:=public.norfold_is_blocked_pair(c.user_a,c.user_b);
  v_first:=false;
  if c.state='REQUEST' then
   -- The request identity is created with the conversation and regenerated at
@@ -267,18 +267,18 @@ begin
    update public.chat_conversations set request_epoch=v_epoch where id=c.id;
   end if;
   v_first:=not v_blocked and not c.request_nudged;
-  perform public.findback_chat_publish_member(c.id,v_uid,'REQUEST','OUTGOING',v_epoch);
+  perform public.norfold_chat_publish_member(c.id,v_uid,'REQUEST','OUTGOING',v_epoch);
   if not v_blocked then
    if exists(select 1 from public.chat_preferences where user_id=v_peer and open_messages) then
     -- Opt-in authorizes this actual contact only; it never bulk-accepts pairs.
     update public.chat_conversations set state='CONNECTED',initiated_by=v_uid,request_epoch=v_epoch,
      request_nudged=true,updated_at=clock_timestamp() where id=c.id;
-    perform public.findback_chat_publish_member(c.id,v_uid,'CONNECTED','NONE',null);
-    perform public.findback_chat_publish_member(c.id,v_peer,'CONNECTED','NONE',null);
+    perform public.norfold_chat_publish_member(c.id,v_uid,'CONNECTED','NONE',null);
+    perform public.norfold_chat_publish_member(c.id,v_peer,'CONNECTED','NONE',null);
    else
     update public.chat_conversations set initiated_by=v_uid,request_epoch=v_epoch,request_nudged=true
      where id=c.id;
-    perform public.findback_chat_publish_member(c.id,v_peer,'REQUEST','INCOMING',v_epoch);
+    perform public.norfold_chat_publish_member(c.id,v_peer,'REQUEST','INCOMING',v_epoch);
    end if;
   end if;
  end if;
@@ -291,10 +291,10 @@ begin
   v_report,v_lat,v_lng,v_accuracy);
  -- A withheld (blocked) send still echoes to the author and never occupies the
  -- counterpart's request slot; media reservation refuses it separately.
- perform public.findback_enqueue_chat_mailbox(p_client_message_id);
+ perform public.norfold_enqueue_chat_mailbox(p_client_message_id);
  return p_client_message_id;
 end $$;
-revoke all on function public.findback_chat_send_internal(text,text,text,text,text,jsonb)
+revoke all on function public.norfold_chat_send_internal(text,text,text,text,text,jsonb)
  from public,anon,authenticated;
 
 commit;

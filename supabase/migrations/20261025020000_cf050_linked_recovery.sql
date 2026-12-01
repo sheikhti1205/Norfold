@@ -5,7 +5,7 @@
 -- WHY THIS FILE EXISTS. Four evidenced defects, all reproduced by
 -- supabase/tests/verify_cf050_linked_recovery.sql:
 --
---   1. `findback_handover_match` set `item_posts.status = 'RECOVERED'` and
+--   1. `norfold_handover_match` set `item_posts.status = 'RECOVERED'` and
 --      returned 'RECOVERED' without writing `public.successful_returns` — the
 --      row the same schema calls the durable recovery relationship
 --      (20261023020000_trust_blocks_feedback_recovery.sql:21,242-269). A status
@@ -15,12 +15,12 @@
 --      `report_matches` and `users` (20261024120000:9-10,95-96), so deleting a
 --      match or an account erased the consent/handover evidence the owner
 --      contract requires to stay durable.
---   3. `findback_change_post_status_client` (20260914190000:274-305) accepted
+--   3. `norfold_change_post_status_client` (20260914190000:274-305) accepted
 --      `MATCHED`/`RECOVERED` for any owned report, so one authenticated call
 --      still produced a status-only RECOVERED beside a MATCHED peer with no
 --      relationship row — the exact symptom defect 1 is about — and walked
 --      straight past the new D25 guard.
---   4. `findback_cancel_match` refused anything but `PENDING`. With the new
+--   4. `norfold_cancel_match` refused anything but `PENDING`. With the new
 --      D25 guard that left a CONFIRMED link with an unresponsive counterpart as
 --      a permanent dead end, where before the owner could at least recover
 --      unilaterally.
@@ -40,7 +40,7 @@
 -- STILL OPEN, deliberately not closed here: per-report CONFIRMED/RECOVERED
 -- occupancy (two confirmed links can still share a report); `wrong_match` as a
 -- distinct audited operation and any correction of a completed recovery; direct
--- client `type` edits on a linked report (`findback_update_post_client` still
+-- client `type` edits on a linked report (`norfold_update_post_client` still
 -- accepts LOST<->FOUND, which can desync the public meaning of a link even
 -- though the relationship orientation itself is stored separately); MATCHED is
 -- still accepted by the status seam for an *unlinked* report (the client picker
@@ -49,7 +49,7 @@
 -- product effect;
 -- `successful_returns` still cascades away with a participant's reports, so the
 -- recovery relationship itself does not outlive account deletion (deletion
--- strategy gate); `findback_cancel_match` reopens a confirmed pair without
+-- strategy gate); `norfold_cancel_match` reopens a confirmed pair without
 -- asserting the reports are MATCHED, relying on the status guard for that;
 -- concurrency and deadlock probes; `report_matches.status` has no terminal
 -- RECOVERED value, so a recovered pair still reads CONFIRMED to a future
@@ -171,7 +171,7 @@ alter table public.report_matches
 
 -- 2. Confirmation writes both the live and the retained identifiers and takes
 --    the same lock order as handover (report rows lexically, then the match).
-create or replace function public.findback_confirm_match(p_match_id text)
+create or replace function public.norfold_confirm_match(p_match_id text)
 returns text  -- returns 'PARTIAL' or 'MATCHED'
 language plpgsql
 volatile
@@ -246,11 +246,11 @@ begin
   return 'PARTIAL';
 end;
 $$;
-revoke all on function public.findback_confirm_match(text) from public, anon;
-grant execute on function public.findback_confirm_match(text) to authenticated;
+revoke all on function public.norfold_confirm_match(text) from public, anon;
+grant execute on function public.norfold_confirm_match(text) to authenticated;
 
 -- 3. Handover writes the canonical recovery relationship.
-create or replace function public.findback_handover_match(p_match_id text)
+create or replace function public.norfold_handover_match(p_match_id text)
 returns text  -- 'PARTIAL' until both owners handed over, then 'RECOVERED'
 language plpgsql
 volatile
@@ -363,14 +363,14 @@ begin
   return 'PARTIAL';
 end;
 $$;
-revoke all on function public.findback_handover_match(text) from public, anon;
-grant execute on function public.findback_handover_match(text) to authenticated;
+revoke all on function public.norfold_handover_match(text) from public, anon;
+grant execute on function public.norfold_handover_match(text) to authenticated;
 
-comment on function public.findback_handover_match(text) is
+comment on function public.norfold_handover_match(text) is
   'CF-050 linked handover. Locks both reports lexically then the relationship row, records this owner''s handover, and once both have handed over writes the canonical successful_returns relationship and moves both reports to RECOVERED in the same transaction. A retry returns the same result without a second recovery row.';
 
 -- 4. D25 must not desynchronize a report that is inside a confirmed link.
-create or replace function public.findback_mark_recovered(
+create or replace function public.norfold_mark_recovered(
   p_post_id text,
   p_helper_kind text,
   p_helper_user_id text default null
@@ -457,10 +457,10 @@ begin
 
   if v_kind = 'FINDBACK_USER' then
     if v_helper is null then
-      raise exception 'A FindBack helper is required' using errcode = '22023';
+      raise exception 'A Norfold helper is required' using errcode = '22023';
     end if;
     if v_helper = v_uid then
-      raise exception 'A FindBack helper must be another account; mark a self-recovery as self or private' using errcode = '22023';
+      raise exception 'A Norfold helper must be another account; mark a self-recovery as self or private' using errcode = '22023';
     end if;
     if not exists (select 1 from public.users u where u.id = v_helper) then
       raise exception 'Helper not found' using errcode = 'P0002';
@@ -499,11 +499,11 @@ exception
 end;
 $$;
 
-revoke all on function public.findback_mark_recovered(text, text, text) from public, anon;
-grant execute on function public.findback_mark_recovered(text, text, text) to authenticated;
+revoke all on function public.norfold_mark_recovered(text, text, text) from public, anon;
+grant execute on function public.norfold_mark_recovered(text, text, text) to authenticated;
 
-comment on function public.findback_mark_recovered(text, text, text) is
-  'FindBack recovery writer (definer, D25): the report owner marks a LOST report recovered with a closed helper kind (FINDBACK_USER / OUTSIDE / SELF_OR_PRIVATE). Returns the successful_returns row id — the relationship — and moves item_posts.status to RECOVERED in the same transaction. One recovery per report (23505 on a second). Refuses a report inside a CONFIRMED link (that recovery goes through findback_handover_match) and cancels any PENDING proposal on the report, which could never be confirmed afterwards.';
+comment on function public.norfold_mark_recovered(text, text, text) is
+  'Norfold recovery writer (definer, D25): the report owner marks a LOST report recovered with a closed helper kind (FINDBACK_USER / OUTSIDE / SELF_OR_PRIVATE). Returns the successful_returns row id — the relationship — and moves item_posts.status to RECOVERED in the same transaction. One recovery per report (23505 on a second). Refuses a report inside a CONFIRMED link (that recovery goes through norfold_handover_match) and cancels any PENDING proposal on the report, which could never be confirmed afterwards.';
 
 -- 5. The generic status writer must not fabricate a linked lifecycle, and the
 --    status column must not be writable behind its back.
@@ -511,7 +511,7 @@ comment on function public.findback_mark_recovered(text, text, text) is
 -- `report_matches` has RLS enabled with no policy and no grant, so an invoker
 -- function cannot read it. This definer helper answers one question for the
 -- post's own owner only, which is what the guard needs.
-create or replace function public.findback_post_is_match_linked(p_post_id text)
+create or replace function public.norfold_post_is_match_linked(p_post_id text)
 returns boolean
 language sql
 stable
@@ -528,10 +528,10 @@ as $$
        and m.status = 'CONFIRMED'
   );
 $$;
-revoke all on function public.findback_post_is_match_linked(text) from public, anon;
-grant execute on function public.findback_post_is_match_linked(text) to authenticated;
+revoke all on function public.norfold_post_is_match_linked(text) from public, anon;
+grant execute on function public.norfold_post_is_match_linked(text) to authenticated;
 
-comment on function public.findback_post_is_match_linked(text) is
+comment on function public.norfold_post_is_match_linked(text) is
   'True only when the caller owns the report and it is part of a CONFIRMED match. A PENDING proposal deliberately does not freeze the report lifecycle. Used by the generic status writer to refuse a lifecycle change that belongs to the relationship seam.';
 
 -- The column grant was the real bypass: `authenticated` could PATCH
@@ -542,7 +542,7 @@ comment on function public.findback_post_is_match_linked(text) is
 -- report can desync the public meaning of a link).
 revoke update (status) on public.item_posts from authenticated;
 
-create or replace function public.findback_change_post_status_client(
+create or replace function public.norfold_change_post_status_client(
   p_post_id text,
   p_status text
 )
@@ -586,7 +586,7 @@ begin
   end if;
 
   -- RECOVERED is never a status write: it is the durable recovery
-  -- relationship, written by findback_mark_recovered or the linked handover.
+  -- relationship, written by norfold_mark_recovered or the linked handover.
   -- The client routes it through the recovery sheet, so refusing costs no flow.
   if p_status = 'RECOVERED' then
     raise exception 'Use Mark recovered on the report to record a recovery'
@@ -595,7 +595,7 @@ begin
 
   -- Ordinary unlinked close/reopen stays available. A confirmed report's
   -- lifecycle belongs to the match.
-  if public.findback_post_is_match_linked(p_post_id) then
+  if public.norfold_post_is_match_linked(p_post_id) then
     raise exception 'This report is part of a match, so its status cannot be changed here'
       using errcode = 'P0001';
   end if;
@@ -612,16 +612,16 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_change_post_status_client(text, text)
+revoke all on function public.norfold_change_post_status_client(text, text)
   from public, anon;
-grant execute on function public.findback_change_post_status_client(text, text)
+grant execute on function public.norfold_change_post_status_client(text, text)
   to authenticated;
 
-comment on function public.findback_change_post_status_client(text, text) is
+comment on function public.norfold_change_post_status_client(text, text) is
   'The single authenticated seam for an ordinary report status change. Definer because the status column grant is revoked from authenticated; ownership is enforced by the WHERE clause. Refuses RECOVERED (a relationship write), any change to a report that already has a recorded recovery, and any change to a report inside a CONFIRMED match.';
 
 -- 6. Either participant can correct a confirmed link before recovery.
-create or replace function public.findback_cancel_match(p_match_id text)
+create or replace function public.norfold_cancel_match(p_match_id text)
 returns void
 language plpgsql
 volatile
@@ -693,10 +693,10 @@ begin
    where id = p_match_id;
 end;
 $$;
-revoke all on function public.findback_cancel_match(text) from public, anon;
-grant execute on function public.findback_cancel_match(text) to authenticated;
+revoke all on function public.norfold_cancel_match(text) from public, anon;
+grant execute on function public.norfold_cancel_match(text) to authenticated;
 
-comment on function public.findback_cancel_match(text) is
+comment on function public.norfold_cancel_match(text) is
   'CF-050 cancellation. A PENDING proposal is cancelled as before. A CONFIRMED link with no completed recovery is the Wrong match action: both reports reopen to OPEN atomically and the confirmation rows stay as durable history. A completed recovery is refused.';
 
 -- 7. A report cannot be born matched or recovered.
@@ -706,7 +706,7 @@ comment on function public.findback_cancel_match(text) is
 -- MATCHED or RECOVERED with no relationship behind it. The trigger constrains
 -- API roles only: definer RPCs, migrations, fixtures and the service role are
 -- unaffected. It runs as the invoker, so `current_user` is the API role.
-create or replace function public.findback_guard_post_lifecycle()
+create or replace function public.norfold_guard_post_lifecycle()
 returns trigger
 language plpgsql
 volatile
@@ -723,9 +723,9 @@ $$;
 drop trigger if exists trg_item_posts_lifecycle_guard on public.item_posts;
 create trigger trg_item_posts_lifecycle_guard
   before insert on public.item_posts
-  for each row execute function public.findback_guard_post_lifecycle();
+  for each row execute function public.norfold_guard_post_lifecycle();
 
-comment on function public.findback_guard_post_lifecycle() is
+comment on function public.norfold_guard_post_lifecycle() is
   'Rejects an API-created report that starts MATCHED or RECOVERED. MATCHED and RECOVERED are relationship states, not an initial lifecycle a caller may assert.';
 
 -- 8. A cancelled pair must be able to be proposed again.

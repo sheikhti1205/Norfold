@@ -1,8 +1,8 @@
--- FindBack — the admin-claim eligibility question, asked of the server.
+-- Norfold — the admin-claim eligibility question, asked of the server.
 --
 -- WHY THIS FILE EXISTS.
 -- The one-time admin claim already exists and is correct:
--- `public.findback_bootstrap_admin()`
+-- `public.norfold_bootstrap_admin()`
 -- (20261022143000_roles_capabilities_invitations.sql) is a definer function
 -- that takes the advisory lock, requires a VERIFIED address, requires the
 -- address to be in `bootstrap_admins`, refuses while any ADMIN row exists,
@@ -40,7 +40,7 @@
 --
 -- ONE SOURCE OF TRUTH FOR THE REFUSAL SENTENCES.
 -- The reason strings are BYTE-IDENTICAL to the sentences
--- `findback_bootstrap_admin()` raises, and they are evaluated in the SAME
+-- `norfold_bootstrap_admin()` raises, and they are evaluated in the SAME
 -- ORDER, so the surface and the action can never disagree about why a claim
 -- is refused. The existing claim migration is applied and must never be
 -- edited, so the binding is enforced by a static parity test
@@ -64,7 +64,7 @@
 
 begin;
 
-create or replace function public.findback_bootstrap_claim_status()
+create or replace function public.norfold_bootstrap_claim_status()
 returns jsonb
 language plpgsql
 stable
@@ -102,7 +102,7 @@ begin
     into v_caller_is_admin, v_any_admin;
 
   -- THE SAME ORDER AND THE SAME SENTENCES AS THE CLAIM.
-  -- findback_bootstrap_admin() checks, in this order: no address, address not
+  -- norfold_bootstrap_admin() checks, in this order: no address, address not
   -- confirmed, address not on the allowlist, an admin already exists. The
   -- status answers with the claim's own sentences for the same conditions, so
   -- the screen can never promise a claim the server will refuse for a
@@ -129,10 +129,10 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_bootstrap_claim_status() from public, anon;
-grant execute on function public.findback_bootstrap_claim_status() to authenticated;
+revoke all on function public.norfold_bootstrap_claim_status() from public, anon;
+grant execute on function public.norfold_bootstrap_claim_status() to authenticated;
 
-comment on function public.findback_bootstrap_claim_status() is
-  'FindBack admin-claim eligibility (definer, stable, read-only): answers ONLY about the caller — can_claim, reason, already_admin, has_admin. The reason sentences are the ones findback_bootstrap_admin() raises, in the same order. The allowlist is consulted by existence on the address of the caller, so neither the list nor the identity of anybody else is revealed.';
+comment on function public.norfold_bootstrap_claim_status() is
+  'Norfold admin-claim eligibility (definer, stable, read-only): answers ONLY about the caller — can_claim, reason, already_admin, has_admin. The reason sentences are the ones norfold_bootstrap_admin() raises, in the same order. The allowlist is consulted by existence on the address of the caller, so neither the list nor the identity of anybody else is revealed.';
 
 commit;

@@ -2,7 +2,7 @@
 -- mailbox. Event kind remains TEXT for backward-compatible message delivery;
 -- message.messageType is the authoritative TEXT/MEDIA classification.
 begin;
-create or replace function public.findback_fetch_chat_mailbox(p_device_id text)
+create or replace function public.norfold_fetch_chat_mailbox(p_device_id text)
 returns setof jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text;
 begin
@@ -16,7 +16,7 @@ begin
  join public.chat_messages m on m.id=b.message_id join public.chat_conversations c on c.id=b.conversation_id
  where d.user_id=v_uid and d.device_id=p_device_id and b.acked_at is null and b.expires_at>clock_timestamp()
   and m.unsent_at is null and (m.body<>'' or m.message_type='MEDIA')
-  and (m.sender_id=v_uid or not public.findback_is_blocked_pair(c.user_a,c.user_b))
+  and (m.sender_id=v_uid or not public.norfold_is_blocked_pair(c.user_a,c.user_b))
  order by m.event_sequence limit 100;
 end $$;
 commit;

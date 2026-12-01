@@ -1,6 +1,6 @@
 -- Write-time push dispatch request timeout.
 --
--- WHAT WAS MEASURED. `public.findback_push_dispatch_now()` enqueued its HTTP
+-- WHAT WAS MEASURED. `public.norfold_push_dispatch_now()` enqueued its HTTP
 -- call with `timeout_milliseconds := 5000`. On the deployed project a
 -- `push-dispatch` Edge Function cold start takes about five seconds, and that
 -- 5 s timeout aborts the transfer before the function answers. Two adjacent
@@ -29,7 +29,7 @@ begin;
 -- The dispatcher, re-created with a timeout that survives a cold start. Every
 -- precondition that is absent still returns instead of raising: an insert must
 -- not fail because push infrastructure is not deployed yet.
-create or replace function public.findback_push_dispatch_now()
+create or replace function public.norfold_push_dispatch_now()
 returns void language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare v_secret text;
 begin
@@ -44,7 +44,7 @@ begin
  perform net.http_post(
   url := 'https://nfjhpigbsyyoaaktfaev.supabase.co/functions/v1/push-dispatch',
   headers := jsonb_build_object('content-type','application/json',
-   'x-findback-dispatch-secret',btrim(v_secret)),
+   'x-norfold-dispatch-secret',btrim(v_secret)),
   body := jsonb_build_object('source','write-time-trigger'),
   timeout_milliseconds := 15000);
 end $$;
@@ -52,7 +52,7 @@ end $$;
 -- Nothing here is a client surface: the trigger is the only caller of the
 -- dispatcher. Repeated in the file that replaces the function so the
 -- internal-only contract does not depend on the applied file's ACLs.
-revoke all on function public.findback_push_dispatch_now() from public, anon, authenticated;
-grant execute on function public.findback_push_dispatch_now() to service_role;
+revoke all on function public.norfold_push_dispatch_now() from public, anon, authenticated;
+grant execute on function public.norfold_push_dispatch_now() to service_role;
 
 commit;

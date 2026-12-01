@@ -112,7 +112,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid      text := public.findback_uid();
+  v_uid      text := public.norfold_uid();
   v_username text := nullif(btrim(coalesce(p_username, '')), '');
   v_display  text := nullif(btrim(coalesce(p_display_name, '')), '');
   v_avatar   text := nullif(btrim(coalesce(p_avatar_url, '')), '');

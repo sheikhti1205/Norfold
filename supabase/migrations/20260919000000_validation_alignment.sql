@@ -1,4 +1,4 @@
--- FindBack — validation alignment for create/update (W6 #17, #16).
+-- Norfold — validation alignment for create/update (W6 #17, #16).
 --
 -- This migration tightens server-side validation to match the client:
 -- 1. event_date: strict YYYY-MM-DD + valid calendar date + not future.
@@ -10,7 +10,7 @@
 -- Accepts: youtube.com/watch?v=, youtube.com/embed/, youtube.com/shorts/, youtu.be/
 -- Rejects: arbitrary https, vimeo, etc.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_is_valid_youtube_url(p_url text)
+create or replace function public.norfold_is_valid_youtube_url(p_url text)
 returns boolean
 language sql
 security invoker
@@ -25,7 +25,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Helper: strict calendar date check (YYYY-MM-DD, valid day for month/year).
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_is_valid_calendar_date(p_date text)
+create or replace function public.norfold_is_valid_calendar_date(p_date text)
 returns boolean
 language plpgsql
 security invoker
@@ -56,7 +56,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Replace the shared validation function with stricter checks.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_validate_post_fields(
+create or replace function public.norfold_validate_post_fields(
   p_type text,
   p_title text,
   p_description text,
@@ -92,7 +92,7 @@ begin
   end if;
   -- event_date: strict YYYY-MM-DD + valid calendar date + not future
   if p_event_date is null or btrim(p_event_date) = ''
-     or not public.findback_is_valid_calendar_date(p_event_date) then
+     or not public.norfold_is_valid_calendar_date(p_event_date) then
     raise exception 'A valid date is required' using errcode = '22023';
   end if;
   if p_event_date::date > (now() at time zone 'utc')::date then
@@ -109,23 +109,23 @@ begin
   end if;
   -- youtube_url: null/empty allowed; else must be valid YouTube URL
   if p_youtube_url is not null and btrim(p_youtube_url) <> ''
-     and not public.findback_is_valid_youtube_url(p_youtube_url) then
+     and not public.norfold_is_valid_youtube_url(p_youtube_url) then
     raise exception 'YouTube URL must be a valid YouTube link' using errcode = '22023';
   end if;
 end;
 $$;
 
-revoke all on function public.findback_validate_post_fields(
+revoke all on function public.norfold_validate_post_fields(
   text, text, text, text, text, double precision, double precision, text, text
 ) from public, anon;
-grant execute on function public.findback_validate_post_fields(
+grant execute on function public.norfold_validate_post_fields(
   text, text, text, text, text, double precision, double precision, text, text
 ) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Update the UPDATE function to validate the MERGED row (coalesced new + existing).
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_update_post_client(
+create or replace function public.norfold_update_post_client(
   p_post_id text,
   p_type text default null,
   p_title text default null,
@@ -183,7 +183,7 @@ begin
   v_merged_youtube_url    := coalesce(nullif(btrim(coalesce(p_youtube_url, '')), ''), v_existing.youtube_url);
 
   -- Validate the MERGED row (all fields after coalescing)
-  perform public.findback_validate_post_fields(
+  perform public.norfold_validate_post_fields(
     v_merged_type,
     v_merged_title,
     v_merged_description,
@@ -216,13 +216,13 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_update_post_client(
+revoke all on function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text
 ) from public, anon;
-grant execute on function public.findback_update_post_client(
+grant execute on function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text
 ) to authenticated;
 
-comment on function public.findback_update_post_client(
+comment on function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text
-) is 'FindBack update post (authenticated owner only); validates the merged row (coalesced new + existing). Null arguments leave fields unchanged.';
+) is 'Norfold update post (authenticated owner only); validates the merged row (coalesced new + existing). Null arguments leave fields unchanged.';

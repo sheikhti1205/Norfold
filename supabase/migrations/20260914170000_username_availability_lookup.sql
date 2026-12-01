@@ -1,4 +1,4 @@
--- FindBack — anon username availability lookup (Block 10C).
+-- Norfold — anon username availability lookup (Block 10C).
 --
 -- The Register screen checks whether a username is free before signup, i.e.
 -- BEFORE the user is authenticated. Block 10C moves that check off the Node

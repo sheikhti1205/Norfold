@@ -2,18 +2,18 @@
 -- stop taking the conversation row lock and stop writing.
 --
 -- WHY. Every conversation read used to cost a writing transaction:
--- `findback_chat_head_internal` selected the conversation row `for update` and
+-- `norfold_chat_head_internal` selected the conversation row `for update` and
 -- inserted the position-zero head (20261103020000:125,127). Reads therefore
 -- serialised against sends on the same conversation row, and every read wrote.
 --
 -- WHAT CHANGES.
---   * `findback_chat_head_internal` is now read-only. It reads the conversation
+--   * `norfold_chat_head_internal` is now read-only. It reads the conversation
 --     row, the member state and the head in ONE statement, so membership, epoch,
 --     revision, position and the counters are one MVCC snapshot. It takes no row
 --     lock and inserts nothing. The member-state join stays INNER, so a missing
 --     member state is still refused (42501), never read as an empty head.
 --   * A head row that has never been written is reported as position zero with
---     the deterministic stream id `findback_chat_zero_stream_id(account,
+--     the deterministic stream id `norfold_chat_zero_stream_id(account,
 --     conversation)`. The BEFORE INSERT trigger on chat_conversation_heads gives
 --     EVERY writer path that same id when it creates the row without an explicit
 --     stream id, so the identity the read reported is the identity the first
@@ -42,11 +42,11 @@ begin;
 -- reader's derivation and the writer's stored value can never disagree. The
 -- 'z' prefix keeps it out of the gen_random_uuid shape while still matching the
 -- client's opaque-token alphabet.
-create or replace function public.findback_chat_zero_stream_id(p_user text,p_conversation text)
+create or replace function public.norfold_chat_zero_stream_id(p_user text,p_conversation text)
 returns text language sql immutable set search_path=public,pg_temp as $$
  select 'z'||encode(sha256(convert_to('norfold-chat-head:'||p_user||':'||p_conversation,'UTF8')),'hex')
 $$;
-revoke all on function public.findback_chat_zero_stream_id(text,text)
+revoke all on function public.norfold_chat_zero_stream_id(text,text)
  from public,anon,authenticated,service_role;
 
 -- Remove the random default so a writer that omits stream_id cannot get a
@@ -61,21 +61,21 @@ alter table public.chat_conversation_heads alter column stream_id drop default;
 -- change. Existing rows are not touched (the trigger fires on INSERT only). No
 -- elevation is needed: the only writers hold the head table, and the derivation
 -- above is called in the same owner context, so this runs as the invoker.
-create or replace function public.findback_chat_head_zero_stream() returns trigger
+create or replace function public.norfold_chat_head_zero_stream() returns trigger
 language plpgsql volatile security invoker set search_path=public,pg_temp as $$
 begin
  if new.stream_id is null then
-  new.stream_id:=public.findback_chat_zero_stream_id(new.user_id,new.conversation_id);
+  new.stream_id:=public.norfold_chat_zero_stream_id(new.user_id,new.conversation_id);
  end if;
  return new;
 end $$;
-revoke all on function public.findback_chat_head_zero_stream()
+revoke all on function public.norfold_chat_head_zero_stream()
  from public,anon,authenticated,service_role;
 drop trigger if exists chat_conversation_heads_zero_stream on public.chat_conversation_heads;
 create trigger chat_conversation_heads_zero_stream before insert on public.chat_conversation_heads
- for each row execute function public.findback_chat_head_zero_stream();
+ for each row execute function public.norfold_chat_head_zero_stream();
 
-create or replace function public.findback_chat_head_internal(p_user text,p_device text,p_conversation text) returns jsonb
+create or replace function public.norfold_chat_head_internal(p_user text,p_device text,p_conversation text) returns jsonb
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare result jsonb;
 begin
@@ -85,8 +85,8 @@ begin
  -- cannot be mixed across a concurrent send. The member-state join is inner, so
  -- a missing member state is refused, never read as an empty head. No row lock.
  select jsonb_build_object('accountId',p_user,'conversationId',c.id,
-  'streamId',coalesce(h.stream_id,public.findback_chat_zero_stream_id(p_user,c.id)),
-  'epoch',public.findback_chat_relationship_epoch(c),'revision',s.revision,
+  'streamId',coalesce(h.stream_id,public.norfold_chat_zero_stream_id(p_user,c.id)),
+  'epoch',public.norfold_chat_relationship_epoch(c),'revision',s.revision,
   'position',coalesce(h.position,0),'messageHead',coalesce(h.message_head,0),
   'stateHead',coalesce(h.state_head,0),
   'serverTime',floor(extract(epoch from clock_timestamp())*1000)::bigint) into result
@@ -97,7 +97,7 @@ begin
  if result is null then raise exception 'Conversation unavailable' using errcode='42501'; end if;
  return result;
 end $$;
-revoke all on function public.findback_chat_head_internal(text,text,text)
+revoke all on function public.norfold_chat_head_internal(text,text,text)
  from public,anon,authenticated,service_role;
 
 notify pgrst, 'reload schema';

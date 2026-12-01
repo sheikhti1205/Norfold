@@ -9,7 +9,7 @@
 -- Fix-forward: 20261109010000 is applied and immutable.
 begin;
 
-create or replace function public.findback_submit_person_report(
+create or replace function public.norfold_submit_person_report(
   p_account_id text,
   p_peer_id text,
   p_conversation_id text,
@@ -52,7 +52,7 @@ begin
   if p_account_id is null or p_account_id <> v_uid then
     raise exception 'Session changed' using errcode = '42501';
   end if;
-  if p_reason is null or p_reason <> all (public.findback_report_reasons()) then
+  if p_reason is null or p_reason <> all (public.norfold_report_reasons()) then
     raise exception 'Unknown report reason' using errcode = '22023';
   end if;
   if v_detail is not null and char_length(v_detail) > 2000 then
@@ -92,7 +92,7 @@ begin
     end if;
   end if;
 
-  perform pg_advisory_xact_lock(hashtextextended('findback_report:' || v_uid, 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_report:' || v_uid, 0));
 
   -- Resolve the 1:1 conversation. A supplied id must have both participants;
   -- with no id, the unique pair row is used. No conversation is allowed only
@@ -194,7 +194,7 @@ begin
   end if;
 
   select l.limit_per_day, l.burst_cooldown_seconds into v_limit, v_burst
-    from public.findback_report_limit() l;
+    from public.norfold_report_limit() l;
   select count(*), max(r.created_at) into v_day_count, v_last
     from public.content_reports r
    where r.reporter_user_id = v_uid
@@ -210,7 +210,7 @@ begin
   end if;
 
   -- One case per person serializes the report group with the one decider.
-  perform pg_advisory_xact_lock(hashtextextended('findback_moderation:USER:' || p_peer_id, 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_moderation:USER:' || p_peer_id, 0));
 
   v_snapshot := jsonb_build_object(
     'target_type', 'USER',
@@ -240,10 +240,10 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_submit_person_report(text, text, text, text, text, text[], text[]) from public, anon;
-grant execute on function public.findback_submit_person_report(text, text, text, text, text, text[], text[]) to authenticated;
+revoke all on function public.norfold_submit_person_report(text, text, text, text, text, text[], text[]) from public, anon;
+grant execute on function public.norfold_submit_person_report(text, text, text, text, text, text[], text[]) to authenticated;
 
-comment on function public.findback_submit_person_report(text, text, text, text, text, text[], text[]) is
+comment on function public.norfold_submit_person_report(text, text, text, text, text, text[], text[]) is
   'Person report writer (definer, authenticated): one receipt for a peer plus 0..20 reporter-selected messages, each verified against the server payload digest. Unsent, foreign, undisclosed and malformed selections fail the whole request neutrally.';
 
 commit;

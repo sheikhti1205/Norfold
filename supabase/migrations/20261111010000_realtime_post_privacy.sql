@@ -1,5 +1,5 @@
 -- Shared feed signals must not identify a post or expose its metadata.
-create or replace function public.findback_broadcast_post_change()
+create or replace function public.norfold_broadcast_post_change()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_id text := case when tg_op = 'DELETE' then old.id else new.id end;
@@ -13,9 +13,9 @@ begin
   return null;
 end;
 $$;
-revoke all on function public.findback_broadcast_post_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_post_change() from public, anon, authenticated;
 
-create or replace function public.findback_broadcast_comment_change()
+create or replace function public.norfold_broadcast_comment_change()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_post text;
 begin
@@ -26,9 +26,9 @@ begin
   perform realtime.send(jsonb_build_object('invalidate',true),'post:changed','feed',true);
   return null;
 end $$;
-revoke all on function public.findback_broadcast_comment_change() from public,anon,authenticated;
+revoke all on function public.norfold_broadcast_comment_change() from public,anon,authenticated;
 
-create or replace function public.findback_broadcast_comment_reaction_change()
+create or replace function public.norfold_broadcast_comment_reaction_change()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_comment text; v_post text;
 begin
@@ -41,9 +41,9 @@ begin
   perform realtime.send(jsonb_build_object('invalidate',true),'post:changed','feed',true);
   return null;
 end $$;
-revoke all on function public.findback_broadcast_comment_reaction_change() from public,anon,authenticated;
+revoke all on function public.norfold_broadcast_comment_reaction_change() from public,anon,authenticated;
 
-create or replace function public.findback_broadcast_reaction_change()
+create or replace function public.norfold_broadcast_reaction_change()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_post text; v_like bigint; v_dislike bigint; v_counts jsonb;
 begin
@@ -59,16 +59,16 @@ begin
   return null;
 end;
 $$;
-revoke all on function public.findback_broadcast_reaction_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_reaction_change() from public, anon, authenticated;
 
-drop policy if exists findback_realtime_receive_authenticated on realtime.messages;
+drop policy if exists norfold_realtime_receive_authenticated on realtime.messages;
 -- Realtime caches authorization for a connection; a visibility change does not
 -- revoke an already joined subscriber until its channel is reauthorized.
-create policy findback_realtime_receive_authenticated on realtime.messages for select to authenticated
+create policy norfold_realtime_receive_authenticated on realtime.messages for select to authenticated
 using (
   topic = 'feed'
   or (topic like 'post:%' and exists (
-    select 1 from public.findback_visible_posts p where p.id = substring(topic from 6)
+    select 1 from public.norfold_visible_posts p where p.id = substring(topic from 6)
   ))
   or topic = 'notification:' || auth.uid()::text
 );

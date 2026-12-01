@@ -1,5 +1,5 @@
 -- ===========================================================================
--- FindBack — CF-060 B2a: the moderation-privacy precondition
+-- Norfold — CF-060 B2a: the moderation-privacy precondition
 --            (Residual 1 + Residual 12), applied BEFORE the first writer of
 --            public.item_posts.moderation_visibility.
 -- ===========================================================================
@@ -19,7 +19,7 @@
 -- the CF-060 B2a work order, reproduced because the reviewer will
 -- demand the argument and not the assertion).
 --
---   "B1 made `findback_visible_posts` a `security_invoker` view whose `WHERE`
+--   "B1 made `norfold_visible_posts` a `security_invoker` view whose `WHERE`
 --    names `moderation_visibility`, so it needs the caller's column privilege
 --    or every read fails `42501`
 --    (20261017070000_visibility_kernel_and_blocks.sql:250-269). The grant
@@ -92,8 +92,8 @@
 -- THE FOUR MOVES (the CF-060 B2a work order §2.7, rows 14-17):
 --   14  revoke select (moderation_visibility) on public.item_posts
 --   15  replace the base SELECT policy with the owner clause + the atom
---   16  recreate public.findback_visible_posts as an explicit projection
---   17  recreate public.findback_list_notifications_client with the atom
+--   16  recreate public.norfold_visible_posts as an explicit projection
+--   17  recreate public.norfold_list_notifications_client with the atom
 --       evaluated explicitly
 --
 -- ---------------------------------------------------------------------------
@@ -102,7 +102,7 @@
 -- complete guarded-drop inventory is:
 --   * drop policy if exists item_posts_select_authenticated on public.item_posts
 --       — re-created immediately, in the same transaction (row 15).
---   * drop view if exists public.findback_visible_posts
+--   * drop view if exists public.norfold_visible_posts
 --       — re-created immediately, in the same transaction (row 16).
 -- No function is dropped: the inbox reader (row 17) keeps its signature and
 -- its OUT columns, so `create or replace` is sufficient. A retried apply is
@@ -125,16 +125,16 @@
 --     moderation column leaves the fourteen granted columns and nothing else.
 --     The insert/update/delete policies (20260914190000_post_mutations.sql and
 --     the 20260914191000 initplan fix) are UNTOUCHED.
---   * public.findback_visible_posts: revoked from public, anon and
+--   * public.norfold_visible_posts: revoked from public, anon and
 --     authenticated, then SELECT granted to authenticated only. anon gains
 --     nothing.
---   * public.findback_list_notifications_client: revoked from public and
+--   * public.norfold_list_notifications_client: revoked from public and
 --     anon, EXECUTE granted to authenticated only. It is a definer, so it
 --     keeps its own privileges internally and grants no row access.
 --
 -- ---------------------------------------------------------------------------
 -- THE ONE CONCESSION THIS FILE DOES NOT MAKE. The comment reader
--- (public.findback_list_comments_client) reads public.comments, whose own
+-- (public.norfold_list_comments_client) reads public.comments, whose own
 -- row rules are unchanged by this file. Invoker writers that check post
 -- existence now inherit the stricter item_posts SELECT policy: a stranger
 -- cannot comment/react on a HIDDEN target through those checks.
@@ -159,7 +159,7 @@ begin;
 --    fourteen. The consequence is deliberate and is reported: a client
 --    `select * from item_posts` now fails with 42501, because `*` names a
 --    column the caller may not read. No client does that (the mobile app
---    reads posts through the findback_query_posts_client RPC), and the
+--    reads posts through the norfold_query_posts_client RPC), and the
 --    migration's own view now projects the fourteen columns explicitly, so
 --    nothing in the chain depends on the wildcard.
 -- ---------------------------------------------------------------------------
@@ -196,7 +196,7 @@ create policy item_posts_select_authenticated
   using (user_id = (select auth.uid())::text or moderation_visibility = 'PUBLISHED');
 
 comment on policy item_posts_select_authenticated on public.item_posts is
-  $cmt$FindBack ordinary-viewer post visibility, moved here from the view's WHERE (CF-060 B2a §2.7 row 15). Two disjuncts: the owner clause (the author sees their own row in every moderation state) and the moderation atom (everyone else sees a row only while it is PUBLISHED). A moderated post is therefore ABSENT to a stranger, byte-identically to an id that never existed (contract §13.1). The atom is decided HERE and nowhere else for an ordinary reader; the column privilege is revoked, and a policy needs no column privilege from the caller.$cmt$;
+  $cmt$Norfold ordinary-viewer post visibility, moved here from the view's WHERE (CF-060 B2a §2.7 row 15). Two disjuncts: the owner clause (the author sees their own row in every moderation state) and the moderation atom (everyone else sees a row only while it is PUBLISHED). A moderated post is therefore ABSENT to a stranger, byte-identically to an id that never existed (contract §13.1). The atom is decided HERE and nowhere else for an ordinary reader; the column privilege is revoked, and a policy needs no column privilege from the caller.$cmt$;
 
 -- ---------------------------------------------------------------------------
 -- 3. Row 16 — the view becomes a PROJECTION.
@@ -219,14 +219,14 @@ comment on policy item_posts_select_authenticated on public.item_posts is
 --
 --    The DROP is a plain RESTRICT drop, guarded by `if exists`, and the
 --    re-created view has the same name, so the readers that select from it
---    (findback_query_posts_client, findback_query_posts_nearby_client,
---    findback_match_candidates_client) resolve to the new definition. Their
+--    (norfold_query_posts_client, norfold_query_posts_nearby_client,
+--    norfold_match_candidates_client) resolve to the new definition. Their
 --    own return shapes are unchanged: they name the fourteen columns
 --    explicitly and never selected moderation_visibility.
 -- ---------------------------------------------------------------------------
-drop view if exists public.findback_visible_posts;
+drop view if exists public.norfold_visible_posts;
 
-create view public.findback_visible_posts with (security_invoker = true) as
+create view public.norfold_visible_posts with (security_invoker = true) as
 select
   p.id,
   p.user_id,
@@ -242,22 +242,22 @@ select
   p.youtube_url,
   p.created_at,
   p.updated_at,
-  public.findback_is_blocked_with_me(p.user_id) as blocked_author
+  public.norfold_is_blocked_with_me(p.user_id) as blocked_author
 from public.item_posts p;
 
-revoke all on public.findback_visible_posts from public, anon, authenticated;
-grant select on public.findback_visible_posts to authenticated;
+revoke all on public.norfold_visible_posts from public, anon, authenticated;
+grant select on public.norfold_visible_posts to authenticated;
 
-comment on view public.findback_visible_posts is
-  $cmt$FindBack ordinary-viewer post projection (CF-060 B2a §2.7 row 16). The visibility predicate now lives in the item_posts SELECT policy, so this view carries NO WHERE and no second copy of it (D11). security_invoker, so it adds no privilege beyond public.item_posts RLS and the caller's own column grants. The projection is EXPLICIT: the fourteen columns granted by 20260914180000_client_post_reads.sql:57-59, plus blocked_author — the caller-scoped, direction-free O5 signal that marks a row whose author is blocked with the caller. Blocking is surfaced, never applied as a row filter. moderation_visibility is NOT projected: the column privilege is revoked and the predicate is the policy's job.$cmt$;
+comment on view public.norfold_visible_posts is
+  $cmt$Norfold ordinary-viewer post projection (CF-060 B2a §2.7 row 16). The visibility predicate now lives in the item_posts SELECT policy, so this view carries NO WHERE and no second copy of it (D11). security_invoker, so it adds no privilege beyond public.item_posts RLS and the caller's own column grants. The projection is EXPLICIT: the fourteen columns granted by 20260914180000_client_post_reads.sql:57-59, plus blocked_author — the caller-scoped, direction-free O5 signal that marks a row whose author is blocked with the caller. Blocking is surfaced, never applied as a row filter. moderation_visibility is NOT projected: the column privilege is revoked and the predicate is the policy's job.$cmt$;
 
 -- ---------------------------------------------------------------------------
 -- 4. Row 17 — the inbox reader evaluates the atom EXPLICITLY.
 --
---    public.findback_list_notifications_client is a SECURITY DEFINER reader,
+--    public.norfold_list_notifications_client is a SECURITY DEFINER reader,
 --    and a definer bypasses RLS on public.item_posts. Its D21 moderation
 --    half used to be enforced by asking the view
---    (`exists (select 1 from public.findback_visible_posts v where v.id = n.post_id)`),
+--    (`exists (select 1 from public.norfold_visible_posts v where v.id = n.post_id)`),
 --    and the view's WHERE was the atom. Row 16 removes that WHERE, so without
 --    this change the reader would silently stop filtering: a stored-then-
 --    hidden row would be rendered again, which is the D21 defect
@@ -282,7 +282,7 @@ comment on view public.findback_visible_posts is
 --    only, and both name public.item_posts. The outer `p` still supplies
 --    post_title.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_list_notifications_client(
+create or replace function public.norfold_list_notifications_client(
   p_deleted boolean default false
 )
 returns table (
@@ -315,7 +315,7 @@ begin
       n.actor_id, u.username as actor_username,
       n.post_id, p.title as post_title,
       n.comment_id, n.reaction_kind,
-      public.findback_is_blocked_with_me(n.actor_id) as blocked_actor
+      public.norfold_is_blocked_with_me(n.actor_id) as blocked_actor
     from public.notifications n
     left join public.users u on u.id = n.actor_id
     left join public.item_posts p on p.id = n.post_id
@@ -342,10 +342,10 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_list_notifications_client(boolean) from public, anon;
-grant execute on function public.findback_list_notifications_client(boolean) to authenticated;
+revoke all on function public.norfold_list_notifications_client(boolean) from public, anon;
+grant execute on function public.norfold_list_notifications_client(boolean) to authenticated;
 
-comment on function public.findback_list_notifications_client(boolean) is
-  $cmt$FindBack notification inbox (authenticated): caller-owned rows newest first; p_deleted selects the soft-deleted view. REACTION rows carry the canonical kind in reaction_kind (null on legacy rows). Max 100. blocked_actor is the O5 signal: true when the caller is blocked with the row's actor (caller-scoped, direction-free); the row is returned either way. Moderation still collapses: the D21 moderation half is evaluated EXPLICITLY here (CF-060 B2a §2.7 row 17), because this reader is a definer and a definer bypasses the item_posts SELECT policy; a row whose target post is not visible to this caller is not rendered.$cmt$;
+comment on function public.norfold_list_notifications_client(boolean) is
+  $cmt$Norfold notification inbox (authenticated): caller-owned rows newest first; p_deleted selects the soft-deleted view. REACTION rows carry the canonical kind in reaction_kind (null on legacy rows). Max 100. blocked_actor is the O5 signal: true when the caller is blocked with the row's actor (caller-scoped, direction-free); the row is returned either way. Moderation still collapses: the D21 moderation half is evaluated EXPLICITLY here (CF-060 B2a §2.7 row 17), because this reader is a definer and a definer bypasses the item_posts SELECT policy; a row whose target post is not visible to this caller is not rendered.$cmt$;
 
 commit;

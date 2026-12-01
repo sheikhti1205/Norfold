@@ -3,7 +3,7 @@
 begin;
 alter table public.chat_member_state add column muted boolean not null default false;
 
-create function public.findback_chat_set_muted(
+create function public.norfold_chat_set_muted(
  p_account_id text,p_device_id text,p_conversation_id text,p_muted boolean
 ) returns boolean language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text;
@@ -23,10 +23,10 @@ begin
  -- Existing member revision trigger wakes only this user's other installations.
  return p_muted;
 end $$;
-revoke all on function public.findback_chat_set_muted(text,text,text,boolean) from public,anon,authenticated;
-grant execute on function public.findback_chat_set_muted(text,text,text,boolean) to authenticated;
+revoke all on function public.norfold_chat_set_muted(text,text,text,boolean) from public,anon,authenticated;
+grant execute on function public.norfold_chat_set_muted(text,text,text,boolean) to authenticated;
 
-create or replace function public.findback_chat_views(p_after text default null)
+create or replace function public.norfold_chat_views(p_after text default null)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; result jsonb;
 begin
@@ -36,7 +36,7 @@ begin
    'peerId',case when c.user_a=v_uid then c.user_b else c.user_a end,
    'mode',v.mode,'request',v.request_direction,'requestEpoch',v.request_epoch,
    'ownHidden',v.hidden,'ownDeclined',v.declined,'ownMuted',v.muted,'revision',v.revision,
-   'epoch',public.findback_chat_relationship_epoch(c),
+   'epoch',public.norfold_chat_relationship_epoch(c),
    'ownBlocked',exists(select 1 from public.user_blocks b where b.blocker_user_id=v_uid
      and b.blocked_user_id=case when c.user_a=v_uid then c.user_b else c.user_a end)) as value
   from public.chat_member_state v join public.chat_conversations c on c.id=v.conversation_id
@@ -50,7 +50,7 @@ end $$;
 -- CHAT_CONNECTED is a silent data wake, not an ordinary notification. Preserve
 -- the latter, mailbox/audience and realtime even while notifications are muted.
 -- Keep the final pre-send eligibility check authoritative, including queued wakes.
-create or replace function public.findback_chat_external_wake_delivery(
+create or replace function public.norfold_chat_external_wake_delivery(
  p_wake_id text,p_device_id text,p_claim_token text
 ) returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare w public.chat_external_wakes%rowtype; d public.chat_external_wake_devices%rowtype;
@@ -66,7 +66,7 @@ begin
  if c.id is null or m.id is null or m.unsent_at is not null or w.recipient_id not in(c.user_a,c.user_b)
   or m.sender_id not in(c.user_a,c.user_b) or m.sender_id=w.recipient_id
   or not exists(select 1 from public.chat_message_audience a where a.message_id=m.id and a.user_id=w.recipient_id)
-  or public.findback_is_blocked_pair(c.user_a,c.user_b)
+  or public.norfold_is_blocked_pair(c.user_a,c.user_b)
   or exists(select 1 from public.notification_preferences p where p.user_id=w.recipient_id and p.push_enabled=0)
   or (w.kind='CHAT_REQUEST' and (c.state<>'REQUEST' or c.request_epoch is distinct from w.request_epoch
     or not m.first_approach or not exists(select 1 from public.chat_member_state v
@@ -81,6 +81,6 @@ begin
 end $$;
 comment on column public.chat_member_state.muted is
  'This viewer notification preference only. Does not change peer state, message delivery, media or receipt authority.';
-comment on function public.findback_chat_set_muted(text,text,text,boolean) is
+comment on function public.norfold_chat_set_muted(text,text,text,boolean) is
  'Account/registered-installation fenced explicit own mute setter; idempotent, revision wakes only the viewer.';
 commit;

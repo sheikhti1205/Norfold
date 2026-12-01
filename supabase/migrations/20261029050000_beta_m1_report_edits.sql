@@ -7,7 +7,7 @@ alter table public.report_matches add constraint report_matches_cancel_reason_ch
   check(cancel_reason is null or cancel_reason in
     ('USER_CANCELLED','SUPERSEDED_BY_CONFIRMED','REPORT_CHANGED'));
 
-create or replace function public.findback_guard_report_edit()
+create or replace function public.norfold_guard_report_edit()
 returns trigger language plpgsql volatile security definer
 set search_path = public, pg_temp as $$
 begin
@@ -33,9 +33,9 @@ begin
   end if;
   return new;
 end $$;
-revoke all on function public.findback_guard_report_edit() from public,anon,authenticated,service_role;
+revoke all on function public.norfold_guard_report_edit() from public,anon,authenticated,service_role;
 create trigger trg_item_posts_match_edit_guard before update of type,status on public.item_posts
-  for each row execute function public.findback_guard_report_edit();
-comment on function public.findback_guard_report_edit() is
+  for each row execute function public.norfold_guard_report_edit();
+comment on function public.norfold_guard_report_edit() is
   'All-writer relationship type guard. Confirmed/recovered reports cannot change type. Type changes and non-OPEN transitions invalidate pending consent without acquiring any peer report lock.';
 commit;

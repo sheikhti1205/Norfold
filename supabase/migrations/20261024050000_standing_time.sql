@@ -4,7 +4,7 @@
 begin;
 
 -- 1. Effective sanction kind uses wall-clock time, not transaction start.
-create or replace function public.findback_active_sanction_kind(p_user text)
+create or replace function public.norfold_active_sanction_kind(p_user text)
 returns text
 language plpgsql
 volatile
@@ -37,12 +37,12 @@ begin
   return v_kind;
 end;
 $$;
-revoke all on function public.findback_active_sanction_kind(text) from public, anon, authenticated;
-comment on function public.findback_active_sanction_kind(text) is
-  'FindBack effective sanction (definer, internal): the most serious ACTIVE sanction kind for a user, or NULL. Uses clock_timestamp() so sanctions starting or expiring during a lock wait are honored. Consumes account_sanctions; never writes one.';
+revoke all on function public.norfold_active_sanction_kind(text) from public, anon, authenticated;
+comment on function public.norfold_active_sanction_kind(text) is
+  'Norfold effective sanction (definer, internal): the most serious ACTIVE sanction kind for a user, or NULL. Uses clock_timestamp() so sanctions starting or expiring during a lock wait are honored. Consumes account_sanctions; never writes one.';
 
 -- 2. Reputation tier becomes volatile because it calls the volatile helper.
-create or replace function public.findback_reputation_tier(p_user text)
+create or replace function public.norfold_reputation_tier(p_user text)
 returns text
 language plpgsql
 volatile
@@ -59,7 +59,7 @@ begin
     raise exception 'A user is required' using errcode = '22023';
   end if;
 
-  v_kind := public.findback_active_sanction_kind(v_user);
+  v_kind := public.norfold_active_sanction_kind(v_user);
 
   if v_kind in ('RESTRICTED', 'SUSPENDED', 'BANNED') then
     return 'NEW';
@@ -81,13 +81,13 @@ begin
   return 'NEW';
 end;
 $$;
-revoke all on function public.findback_reputation_tier(text) from public, anon;
-grant execute on function public.findback_reputation_tier(text) to authenticated;
-comment on function public.findback_reputation_tier(text) is
-  'FindBack reputation tier (definer, volatile, DERIVED): NEW / NORMAL / TRUSTED from return_ratings plus the serious part of standing. Uses clock_timestamp() via the sanction helper. No stored score.';
+revoke all on function public.norfold_reputation_tier(text) from public, anon;
+grant execute on function public.norfold_reputation_tier(text) to authenticated;
+comment on function public.norfold_reputation_tier(text) is
+  'Norfold reputation tier (definer, volatile, DERIVED): NEW / NORMAL / TRUSTED from return_ratings plus the serious part of standing. Uses clock_timestamp() via the sanction helper. No stored score.';
 
 -- 3. Interaction limit guard uses wall-clock time for day boundary and cooldown.
-create or replace function public.findback_enforce_interaction_limit()
+create or replace function public.norfold_enforce_interaction_limit()
 returns trigger
 language plpgsql volatile security definer set search_path = public, pg_temp
 as $$
@@ -108,11 +108,11 @@ begin
 
   v_self := coalesce(v_uid = v_actor, false);
 
-  perform pg_advisory_xact_lock(hashtextextended('findback_public_admission:' || v_actor, 0));
-  v_probation := public.findback_active_sanction_kind(v_actor) = 'PROBATION';
+  perform pg_advisory_xact_lock(hashtextextended('norfold_public_admission:' || v_actor, 0));
+  v_probation := public.norfold_active_sanction_kind(v_actor) = 'PROBATION';
 
   if v_probation then
-    select l.limit_per_day into v_limit from public.findback_post_limit_for(v_actor) l;
+    select l.limit_per_day into v_limit from public.norfold_post_limit_for(v_actor) l;
     if v_limit <= 0 then
       raise exception 'POST_NOT_AVAILABLE: your account cannot post or comment right now' using errcode = 'P0001';
     end if;
@@ -135,7 +135,7 @@ begin
     if v_count >= v_limit then
       raise exception 'POST_LIMIT_REACHED: you have reached today''s limit of %', v_limit using errcode = 'P0001';
     end if;
-    perform public.findback_public_admission_check(v_actor,
+    perform public.norfold_public_admission_check(v_actor,
       case tg_table_name when 'item_posts' then 'POST' else 'COMMENT' end);
     return new;
   end if;
@@ -146,7 +146,7 @@ begin
 
   select l.limit_per_day, l.burst_cooldown_seconds
     into v_limit, v_cooldown
-    from public.findback_post_limit_for(v_actor) l;
+    from public.norfold_post_limit_for(v_actor) l;
 
   if v_limit <= 0 then
     raise exception 'POST_NOT_AVAILABLE: your account cannot post or comment right now' using errcode = 'P0001';
@@ -178,13 +178,13 @@ begin
   return new;
 end;
 $$;
-revoke all on function public.findback_enforce_interaction_limit() from public, anon, authenticated;
-comment on function public.findback_enforce_interaction_limit() is
-  'FindBack interaction limit guard (definer, internal trigger): uses clock_timestamp() for sanction/day/cooldown decisions so sanctions starting or expiring during lock waits are honored. Refuses with P0001 POST_LIMIT_REACHED/POST_NOT_AVAILABLE/POST_COOLDOWN.';
+revoke all on function public.norfold_enforce_interaction_limit() from public, anon, authenticated;
+comment on function public.norfold_enforce_interaction_limit() is
+  'Norfold interaction limit guard (definer, internal trigger): uses clock_timestamp() for sanction/day/cooldown decisions so sanctions starting or expiring during lock waits are honored. Refuses with P0001 POST_LIMIT_REACHED/POST_NOT_AVAILABLE/POST_COOLDOWN.';
 
 -- 4. post_limit_for becomes volatile because it calls volatile helpers.
 -- Fix F3-2: restore input normalization that was lost.
-create or replace function public.findback_post_limit_for(p_user text)
+create or replace function public.norfold_post_limit_for(p_user text)
 returns table (limit_per_day integer, burst_cooldown_seconds integer)
 language plpgsql
 volatile
@@ -192,7 +192,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_base integer := public.findback_base_interaction_limit();
+  v_base integer := public.norfold_base_interaction_limit();
   v_kind text;
   v_tier text;
 begin
@@ -201,14 +201,14 @@ begin
     raise exception 'A user is required' using errcode = '22023';
   end if;
 
-  v_kind := public.findback_active_sanction_kind(p_user);
+  v_kind := public.norfold_active_sanction_kind(p_user);
 
   if v_kind in ('RESTRICTED', 'SUSPENDED', 'BANNED') then
     return query select 0, 0;
     return;
   end if;
 
-  v_tier := public.findback_reputation_tier(p_user);
+  v_tier := public.norfold_reputation_tier(p_user);
 
   if v_kind = 'PROBATION' then
     return query select
@@ -230,11 +230,11 @@ begin
   return query select 3, 120;
 end;
 $$;
-revoke all on function public.findback_post_limit_for(text) from public, anon, authenticated;
+revoke all on function public.norfold_post_limit_for(text) from public, anon, authenticated;
 
 -- Fix F3-1: promote client-facing functions to volatile because they call
 -- the volatile sanction helper and clock_timestamp().
-create or replace function public.findback_standing(p_user text default null)
+create or replace function public.norfold_standing(p_user text default null)
 returns text
 language plpgsql
 volatile
@@ -258,7 +258,7 @@ begin
     raise exception 'Standing is visible only to the account it describes' using errcode = '42501';
   end if;
 
-  v_kind := public.findback_active_sanction_kind(v_subject);
+  v_kind := public.norfold_active_sanction_kind(v_subject);
 
   return case v_kind
     when 'BANNED' then 'BANNED'
@@ -269,10 +269,10 @@ begin
   end;
 end;
 $$;
-revoke all on function public.findback_standing(text) from public, anon;
-grant execute on function public.findback_standing(text) to authenticated;
+revoke all on function public.norfold_standing(text) from public, anon;
+grant execute on function public.norfold_standing(text) to authenticated;
 
-create or replace function public.findback_post_limit()
+create or replace function public.norfold_post_limit()
 returns table (limit_per_day integer, burst_cooldown_seconds integer)
 language plpgsql
 volatile
@@ -280,10 +280,10 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  return query select * from public.findback_post_limit_for(auth.uid()::text);
+  return query select * from public.norfold_post_limit_for(auth.uid()::text);
 end;
 $$;
-revoke all on function public.findback_post_limit() from public, anon;
-grant execute on function public.findback_post_limit() to authenticated;
+revoke all on function public.norfold_post_limit() from public, anon;
+grant execute on function public.norfold_post_limit() to authenticated;
 
 commit;

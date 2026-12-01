@@ -30,7 +30,7 @@ alter table public.chat_conversation_heads enable row level security;
 alter table public.chat_conversation_log enable row level security;
 revoke all on public.chat_conversation_heads,public.chat_conversation_log from public,anon,authenticated,service_role;
 
-create function public.findback_chat_append_position_internal(p_user text,p_conversation text,p_kind text,
+create function public.norfold_chat_append_position_internal(p_user text,p_conversation text,p_kind text,
  p_source text,p_message text,p_provenance text default 'LIVE') returns boolean
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare n bigint;
@@ -51,41 +51,41 @@ begin
  return true;
 end $$;
 
-create function public.findback_chat_position_audience() returns trigger
+create function public.norfold_chat_position_audience() returns trigger
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare m public.chat_messages%rowtype;
 begin
  select * into m from public.chat_messages where id=new.message_id;
  if m.sender_id=new.user_id or m.message_type<>'MEDIA' or exists(select 1 from public.chat_media_attachments a
-  where a.message_id=m.id and public.findback_chat_media_visible_internal(new.user_id,a.id)) then
-  perform public.findback_chat_append_position_internal(new.user_id,m.conversation_id,'MESSAGE',m.id,m.id);
+  where a.message_id=m.id and public.norfold_chat_media_visible_internal(new.user_id,a.id)) then
+  perform public.norfold_chat_append_position_internal(new.user_id,m.conversation_id,'MESSAGE',m.id,m.id);
  end if;
  return null;
 end $$;
 create trigger chat_position_audience after insert on public.chat_message_audience
- for each row execute function public.findback_chat_position_audience();
+ for each row execute function public.norfold_chat_position_audience();
 
-create function public.findback_chat_position_media() returns trigger
+create function public.norfold_chat_position_media() returns trigger
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare u text; v_conversation text; added boolean;
 begin
  if old.state='PENDING' and new.state='ATTACHED' then
   select conversation_id into v_conversation from public.chat_messages where id=new.message_id;
   for u in select user_id from public.chat_message_audience where message_id=new.message_id order by user_id loop
-   if public.findback_chat_media_visible_internal(u,new.id) then
-    added:=public.findback_chat_append_position_internal(u,v_conversation,'MESSAGE',new.message_id,new.message_id);
-    if not added then perform public.findback_chat_append_position_internal(u,v_conversation,'MEDIA',new.id||':'||new.generation,new.message_id); end if;
+   if public.norfold_chat_media_visible_internal(u,new.id) then
+    added:=public.norfold_chat_append_position_internal(u,v_conversation,'MESSAGE',new.message_id,new.message_id);
+    if not added then perform public.norfold_chat_append_position_internal(u,v_conversation,'MEDIA',new.id||':'||new.generation,new.message_id); end if;
    end if;
   end loop;
  end if;
  return null;
 end $$;
 create trigger chat_position_media after update of state on public.chat_media_attachments
- for each row execute function public.findback_chat_position_media();
+ for each row execute function public.norfold_chat_position_media();
 
 -- Publication provenance prevents an UNSEND from disclosing a never-published
 -- new-era peer photo. Historical uncertainty keeps conservative suppression.
-create function public.findback_chat_position_state() returns trigger
+create function public.norfold_chat_position_state() returns trigger
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare e public.chat_state_events%rowtype;
 begin
@@ -95,28 +95,28 @@ begin
    and conversation_id=e.conversation_id and kind='MESSAGE' and source_id=e.message_id and provenance='LIVE')
   and not exists(select 1 from public.chat_conversation_log where user_id=new.user_id
    and conversation_id=e.conversation_id and kind='MESSAGE' and source_id=e.message_id) then return null; end if;
- perform public.findback_chat_append_position_internal(new.user_id,e.conversation_id,'STATE',e.id,e.message_id);
+ perform public.norfold_chat_append_position_internal(new.user_id,e.conversation_id,'STATE',e.id,e.message_id);
  return new;
 end $$;
 create trigger chat_position_state before insert on public.chat_state_audience
- for each row execute function public.findback_chat_position_state();
+ for each row execute function public.norfold_chat_position_state();
 
 -- Deterministic NEW stream, not a claim to reconstruct historical commit times.
 -- PENDING peer media remains unpublished. No installation receives a baseline.
 do $$ declare r record; begin
  for r in select a.user_id,m.* from public.chat_message_audience a join public.chat_messages m on m.id=a.message_id
   where a.user_id=m.sender_id or m.message_type<>'MEDIA' or exists(select 1 from public.chat_media_attachments x
-   where x.message_id=m.id and public.findback_chat_media_visible_internal(a.user_id,x.id))
+   where x.message_id=m.id and public.norfold_chat_media_visible_internal(a.user_id,x.id))
   order by a.user_id,m.conversation_id,m.sent_at,m.id loop
-  perform public.findback_chat_append_position_internal(r.user_id,r.conversation_id,'MESSAGE',r.id,r.id,'MIGRATED');
+  perform public.norfold_chat_append_position_internal(r.user_id,r.conversation_id,'MESSAGE',r.id,r.id,'MIGRATED');
  end loop;
  for r in select a.user_id,e.* from public.chat_state_audience a join public.chat_state_events e on e.id=a.event_id
   order by a.user_id,e.conversation_id,e.event_sequence loop
-  perform public.findback_chat_append_position_internal(r.user_id,r.conversation_id,'STATE',r.id,r.message_id,'MIGRATED');
+  perform public.norfold_chat_append_position_internal(r.user_id,r.conversation_id,'STATE',r.id,r.message_id,'MIGRATED');
  end loop;
 end $$;
 
-create function public.findback_chat_head_internal(p_user text,p_device text,p_conversation text) returns jsonb
+create function public.norfold_chat_head_internal(p_user text,p_device text,p_conversation text) returns jsonb
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare c public.chat_conversations%rowtype; result jsonb;
 begin
@@ -126,7 +126,7 @@ begin
  if not found then raise exception 'Conversation unavailable' using errcode='42501'; end if;
  insert into public.chat_conversation_heads(user_id,conversation_id) values(p_user,p_conversation) on conflict do nothing;
  select jsonb_build_object('accountId',p_user,'conversationId',c.id,'streamId',h.stream_id,
-  'epoch',public.findback_chat_relationship_epoch(c),'revision',s.revision,
+  'epoch',public.norfold_chat_relationship_epoch(c),'revision',s.revision,
   'position',h.position,'messageHead',h.message_head,'stateHead',h.state_head,
   'serverTime',floor(extract(epoch from clock_timestamp())*1000)::bigint) into result
  from public.chat_conversation_heads h join public.chat_member_state s
@@ -137,7 +137,7 @@ begin
 end $$;
 
 -- One mailbox eligibility/envelope owner for legacy SYNC and bounded ranges.
-create function public.findback_chat_mailbox_internal(p_device text,p_ids text[]) returns setof jsonb
+create function public.norfold_chat_mailbox_internal(p_device text,p_ids text[]) returns setof jsonb
 language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare u text:=auth.uid()::text;
 begin
@@ -154,22 +154,22 @@ begin
  join public.chat_messages m on m.id=b.message_id join public.chat_conversations c on c.id=b.conversation_id
  where d.user_id=u and d.device_id=p_device and b.acked_at is null and b.expires_at>clock_timestamp()
   and (p_ids is null or m.id=any(p_ids)) and m.unsent_at is null and (m.body<>'' or m.message_type in('MEDIA','LOCATION'))
-  and (m.sender_id=u or not public.findback_is_blocked_pair(c.user_a,c.user_b))
+  and (m.sender_id=u or not public.norfold_is_blocked_pair(c.user_a,c.user_b))
   and (m.sender_id=u or m.message_type<>'MEDIA' or exists(select 1 from public.chat_media_attachments a
-   where a.message_id=m.id and public.findback_chat_media_visible_internal(u,a.id)))
+   where a.message_id=m.id and public.norfold_chat_media_visible_internal(u,a.id)))
  order by m.event_sequence limit 100;
 end $$;
-create or replace function public.findback_fetch_chat_mailbox(p_device_id text) returns setof jsonb
+create or replace function public.norfold_fetch_chat_mailbox(p_device_id text) returns setof jsonb
 language sql stable security definer set search_path=public,pg_temp as $$
- select * from public.findback_chat_mailbox_internal(p_device_id,null)
+ select * from public.norfold_chat_mailbox_internal(p_device_id,null)
 $$;
 
-create function public.findback_chat_conversation_sync_internal(p_user text,p_device text,p_head jsonb,p_after bigint)
+create function public.norfold_chat_conversation_sync_internal(p_user text,p_device text,p_head jsonb,p_after bigint)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare h jsonb; target bigint; last_position bigint; messages jsonb; entries jsonb:='[]'::jsonb;
  r record; e public.chat_state_events%rowtype; value jsonb; envelope jsonb; ids text[]; expected_message bigint; expected_state bigint;
 begin
- h:=public.findback_chat_head_internal(p_user,p_device,p_head->>'conversationId');
+ h:=public.norfold_chat_head_internal(p_user,p_device,p_head->>'conversationId');
  target:=(p_head->>'position')::bigint;
  if p_after is null or target is null or p_after<0 or p_after>target or target>(h->>'position')::bigint
   or (h-'serverTime'-'position'-'messageHead'-'stateHead') is distinct from
@@ -182,7 +182,7 @@ begin
  last_position:=p_after;
  select array_agg(message_id) into ids from (select message_id from public.chat_conversation_log
   where user_id=p_user and conversation_id=p_head->>'conversationId' and position>p_after and position<=target order by position limit 100) page;
- select coalesce(jsonb_agg(x),'[]'::jsonb) into messages from public.findback_chat_mailbox_internal(p_device,coalesce(ids,'{}'::text[])) x;
+ select coalesce(jsonb_agg(x),'[]'::jsonb) into messages from public.norfold_chat_mailbox_internal(p_device,coalesce(ids,'{}'::text[])) x;
  for r in select * from public.chat_conversation_log where user_id=p_user and conversation_id=p_head->>'conversationId'
   and position>p_after and position<=target order by position limit 100 loop
   if r.position<>last_position+1 then raise exception 'Conversation range incomplete' using errcode='40001'; end if;
@@ -208,30 +208,30 @@ begin
   'afterPosition',p_after,'throughPosition',last_position,'entries',entries);
 end $$;
 
-revoke all on function public.findback_chat_append_position_internal(text,text,text,text,text,text),
- public.findback_chat_position_audience(),public.findback_chat_position_media(),public.findback_chat_position_state(),
- public.findback_chat_head_internal(text,text,text),public.findback_chat_mailbox_internal(text,text[]),
- public.findback_chat_conversation_sync_internal(text,text,jsonb,bigint)
+revoke all on function public.norfold_chat_append_position_internal(text,text,text,text,text,text),
+ public.norfold_chat_position_audience(),public.norfold_chat_position_media(),public.norfold_chat_position_state(),
+ public.norfold_chat_head_internal(text,text,text),public.norfold_chat_mailbox_internal(text,text[]),
+ public.norfold_chat_conversation_sync_internal(text,text,jsonb,bigint)
  from public,anon,authenticated,service_role;
 
 -- Existing exchange is extended below; no second endpoint or wrapper chain.
-create or replace function public.findback_chat_exchange(p_account_id text,p_device_id text,p_action text,p_args jsonb)
+create or replace function public.norfold_chat_exchange(p_account_id text,p_device_id text,p_action text,p_args jsonb)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_result jsonb; v_other text; v_after bigint; v_id text; v_head jsonb;
 begin
  if v_uid is null then raise exception 'Not authenticated' using errcode='28000'; end if;
  if p_account_id is null or p_account_id<>v_uid then raise exception 'Session changed' using errcode='42501'; end if;
  case p_action
- when 'HEAD' then return public.findback_chat_head_internal(v_uid,p_device_id,p_args->>'conversationId');
- when 'CONVERSATION_SYNC' then return public.findback_chat_conversation_sync_internal(v_uid,p_device_id,p_args->'head',(p_args->>'afterPosition')::bigint);
- when 'REGISTER' then return to_jsonb(public.findback_register_chat_device(p_device_id,p_args->>'platform'));
- when 'VIEWS' then return public.findback_chat_views(p_args->>'afterId');
- when 'PRIVATE' then perform public.findback_chat_private_state(p_args->>'conversationId',p_args->>'operation');
- when 'CREATE' then return to_jsonb(public.findback_create_conversation(p_args->>'otherId'));
- when 'ACCEPT' then perform public.findback_accept_conversation(p_args->>'conversationId',p_args->>'expectedEpoch');
- when 'END' then perform public.findback_end_conversation(p_args->>'conversationId');
- when 'BLOCK' then perform public.findback_block_conversation(p_args->>'conversationId');
- when 'RECEIPTS' then perform public.findback_set_chat_receipts((p_args->>'enabled')::boolean);
+ when 'HEAD' then return public.norfold_chat_head_internal(v_uid,p_device_id,p_args->>'conversationId');
+ when 'CONVERSATION_SYNC' then return public.norfold_chat_conversation_sync_internal(v_uid,p_device_id,p_args->'head',(p_args->>'afterPosition')::bigint);
+ when 'REGISTER' then return to_jsonb(public.norfold_register_chat_device(p_device_id,p_args->>'platform'));
+ when 'VIEWS' then return public.norfold_chat_views(p_args->>'afterId');
+ when 'PRIVATE' then perform public.norfold_chat_private_state(p_args->>'conversationId',p_args->>'operation');
+ when 'CREATE' then return to_jsonb(public.norfold_create_conversation(p_args->>'otherId'));
+ when 'ACCEPT' then perform public.norfold_accept_conversation(p_args->>'conversationId',p_args->>'expectedEpoch');
+ when 'END' then perform public.norfold_end_conversation(p_args->>'conversationId');
+ when 'BLOCK' then perform public.norfold_block_conversation(p_args->>'conversationId');
+ when 'RECEIPTS' then perform public.norfold_set_chat_receipts((p_args->>'enabled')::boolean);
  when 'PREFERENCES' then
   select jsonb_build_object('readReceipts',coalesce((select enabled from public.chat_preferences where user_id=v_uid),false),
    'openMessages',coalesce((select open_messages from public.chat_preferences where user_id=v_uid),false)) into v_result;
@@ -250,18 +250,18 @@ begin
   -- validation is still performed by the canonical send owner below.
   if not exists(select 1 from public.chat_messages
    where id=p_args->>'messageId' and conversation_id=p_args->>'conversationId' and sender_id=v_uid) then
-   v_head:=public.findback_chat_head_internal(v_uid,p_device_id,p_args->>'conversationId');
+   v_head:=public.norfold_chat_head_internal(v_uid,p_device_id,p_args->>'conversationId');
    if jsonb_typeof(p_args->'expectedHead') is distinct from 'object'
     or (v_head-'serverTime') is distinct from ((p_args->'expectedHead')-'serverTime') then
     raise exception 'Conversation changed' using errcode='40001'; end if;
   end if;
-  return to_jsonb(public.findback_chat_send_internal(p_args->>'conversationId',p_args->>'body',p_args->>'messageId',
+  return to_jsonb(public.norfold_chat_send_internal(p_args->>'conversationId',p_args->>'body',p_args->>'messageId',
    coalesce(p_args->>'messageType','TEXT'),p_args->>'expectedEpoch',
    jsonb_strip_nulls(jsonb_build_object('reportId',p_args->>'contextReportId','location',p_args->'location'))));
  when 'SYNC' then
-  select coalesce(jsonb_agg(e),'[]'::jsonb) into v_result from public.findback_fetch_chat_mailbox(p_device_id) e;
+  select coalesce(jsonb_agg(e),'[]'::jsonb) into v_result from public.norfold_fetch_chat_mailbox(p_device_id) e;
   return v_result;
- when 'ACK' then perform public.findback_ack_chat_message(p_args->>'mailboxId',p_device_id);
+ when 'ACK' then perform public.norfold_ack_chat_message(p_args->>'mailboxId',p_device_id);
  when 'STATE_SYNC' then
   if not exists(select 1 from public.chat_devices where user_id=v_uid and device_id=p_device_id) then raise exception 'Device unavailable' using errcode='42501'; end if;
   v_after:=(p_args->>'afterSequence')::bigint;
@@ -284,7 +284,7 @@ begin
   update public.chat_devices set state_ack_sequence=greatest(state_ack_sequence,v_after) where user_id=v_uid and device_id=p_device_id;
  when 'UNSEND','DELETE_FOR_ME','CLEAR_FOR_ME' then
   if not exists(select 1 from public.chat_devices where user_id=v_uid and device_id=p_device_id) then raise exception 'Device unavailable' using errcode='42501'; end if;
-  v_id:=public.findback_chat_remove(p_action,p_args->>'conversationId',p_args->>'messageId',(p_args->>'throughSequence')::bigint);
+  v_id:=public.norfold_chat_remove(p_action,p_args->>'conversationId',p_args->>'messageId',(p_args->>'throughSequence')::bigint);
   return to_jsonb(v_id);
  else raise exception 'Invalid chat operation' using errcode='22023';
  end case;

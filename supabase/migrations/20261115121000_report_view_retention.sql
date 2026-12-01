@@ -1,7 +1,7 @@
 -- Audit 2026-11-15 (P2): make report-view retention operational.
 --
 -- WHAT WAS MISSING. 20261112130000 created the deduplication table, its
--- increment trigger and findback_prune_report_views(90), but nothing ever
+-- increment trigger and norfold_prune_report_views(90), but nothing ever
 -- called the prune function: the live project has no pg_cron extension and no
 -- cron.job relation, so the 90-day retention was a comment, not a policy.
 --
@@ -34,8 +34,8 @@ begin
 
   if to_regclass('cron.job') is not null then
     begin
-      execute $sql$select cron.unschedule(jobid) from cron.job where jobname = 'findback-prune-report-views'$sql$;
-      execute $sql$select cron.schedule('findback-prune-report-views', '23 3 * * *', 'select public.findback_prune_report_views(90)')$sql$;
+      execute $sql$select cron.unschedule(jobid) from cron.job where jobname = 'norfold-prune-report-views'$sql$;
+      execute $sql$select cron.schedule('norfold-prune-report-views', '23 3 * * *', 'select public.norfold_prune_report_views(90)')$sql$;
     exception when others then
       raise warning 'report-view prune job was not scheduled (%)', sqlerrm;
     end;
@@ -44,6 +44,6 @@ end;
 $do$;
 
 comment on table public.report_views is
-  'One row per (report, viewer, calendar day). Drives the accumulated item_posts.view_count; rows older than 90 days are pruned by the findback-prune-report-views pg_cron job when pg_cron is available. The lifetime counter is intentionally not decremented.';
+  'One row per (report, viewer, calendar day). Drives the accumulated item_posts.view_count; rows older than 90 days are pruned by the norfold-prune-report-views pg_cron job when pg_cron is available. The lifetime counter is intentionally not decremented.';
 
 commit;

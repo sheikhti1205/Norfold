@@ -1,11 +1,11 @@
--- FindBack - consume the staging upload inside the create-post transaction.
+-- Norfold - consume the staging upload inside the create-post transaction.
 --
 -- A successful publish previously left its `uploads` staging row behind. The
 -- row is now deleted in the same transaction that inserts the attachment, so a
 -- later create failure rolls the deletion back and the client never needs a
 -- second round-trip. Ownership is still enforced by the caller's own RLS.
 
-create or replace function public.findback_create_post_client(
+create or replace function public.norfold_create_post_client(
   p_type text,
   p_title text,
   p_description text,
@@ -32,7 +32,7 @@ begin
     raise exception 'Not authenticated' using errcode = '28000';
   end if;
 
-  perform public.findback_validate_post_fields(
+  perform public.norfold_validate_post_fields(
     p_type, p_title, p_description, p_category, p_event_date,
     p_latitude, p_longitude, p_location_label, p_youtube_url
   );
@@ -76,13 +76,13 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_create_post_client(
+revoke all on function public.norfold_create_post_client(
   text, text, text, text, text, double precision, double precision, text, text, text
 ) from public, anon;
-grant execute on function public.findback_create_post_client(
+grant execute on function public.norfold_create_post_client(
   text, text, text, text, text, double precision, double precision, text, text, text
 ) to authenticated;
 
-comment on function public.findback_create_post_client(
+comment on function public.norfold_create_post_client(
   text, text, text, text, text, double precision, double precision, text, text, text
-) is 'FindBack create post (authenticated): owner is auth.uid(); returns the new post id. Optional staging upload must belong to the caller and is consumed in the same transaction.';
+) is 'Norfold create post (authenticated): owner is auth.uid(); returns the new post id. Optional staging upload must belong to the caller and is consumed in the same transaction.';

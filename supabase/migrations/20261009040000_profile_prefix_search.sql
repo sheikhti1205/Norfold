@@ -1,4 +1,4 @@
--- FindBack — profile prefix search for @mention autocomplete (post-v1 W3.2).
+-- Norfold — profile prefix search for @mention autocomplete (post-v1 W3.2).
 --
 -- ADDITIVE ONLY. The Supabase GitHub integration auto-applies migrations on
 -- push, so this file must be safe to run once against the live schema: no
@@ -21,10 +21,10 @@
 -- Security choice: SECURITY DEFINER with a locked search_path, mirroring the
 -- W1 `public_profile_by_username(text)` style, so the function works for every
 -- authenticated caller without widening table grants on public.users. The
--- caller must be authenticated (resolved via public.findback_uid(); 28000
+-- caller must be authenticated (resolved via public.norfold_uid(); 28000
 -- otherwise) and anon is explicitly revoked the EXECUTE default.
 
-create or replace function public.findback_search_profiles_client(p_prefix text)
+create or replace function public.norfold_search_profiles_client(p_prefix text)
 returns table (
   id text,
   username text,
@@ -39,7 +39,7 @@ as $$
 declare
   v_prefix text := nullif(btrim(coalesce(p_prefix, '')), '');
 begin
-  if public.findback_uid() is null then
+  if public.norfold_uid() is null then
     raise exception 'not authenticated' using errcode = '28000';
   end if;
   -- A blank prefix matches nothing (the client short-circuits before calling).
@@ -57,6 +57,6 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_search_profiles_client(text) from public;
-revoke execute on function public.findback_search_profiles_client(text) from anon;
-grant execute on function public.findback_search_profiles_client(text) to authenticated;
+revoke all on function public.norfold_search_profiles_client(text) from public;
+revoke execute on function public.norfold_search_profiles_client(text) from anon;
+grant execute on function public.norfold_search_profiles_client(text) to authenticated;

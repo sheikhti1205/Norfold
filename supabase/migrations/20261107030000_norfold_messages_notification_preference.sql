@@ -15,10 +15,10 @@ alter table public.notification_preferences
 -- leaving the old five-argument definition would make every five-argument call
 -- ambiguous. Both are new in this wave, and the explicit grants further down
 -- restore the only role that may call them.
-drop function if exists public.findback_get_notification_preferences_client();
-drop function if exists public.findback_set_notification_preferences_client(boolean, boolean, boolean, boolean, boolean);
+drop function if exists public.norfold_get_notification_preferences_client();
+drop function if exists public.norfold_set_notification_preferences_client(boolean, boolean, boolean, boolean, boolean);
 
-create or replace function public.findback_get_notification_preferences_client()
+create or replace function public.norfold_get_notification_preferences_client()
 returns table (
   push_enabled integer,
   likes integer,
@@ -55,7 +55,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_set_notification_preferences_client(
+create or replace function public.norfold_set_notification_preferences_client(
   p_push_enabled boolean,
   p_likes boolean,
   p_comments boolean,
@@ -96,7 +96,7 @@ $$;
 
 -- Connected messages obey the new preference. Requests keep their existing
 -- policy: the first approach is not silenced by the Messages switch.
-create or replace function public.findback_chat_external_wake_delivery(p_wake_id text,p_device_id text,p_claim_token text)
+create or replace function public.norfold_chat_external_wake_delivery(p_wake_id text,p_device_id text,p_claim_token text)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare w public.chat_external_wakes%rowtype; d public.chat_external_wake_devices%rowtype;
  c public.chat_conversations%rowtype; m public.chat_messages%rowtype; v_token text;
@@ -110,7 +110,7 @@ begin
  if c.id is null or m.id is null or m.unsent_at is not null or w.recipient_id not in(c.user_a,c.user_b)
   or m.sender_id not in(c.user_a,c.user_b) or m.sender_id=w.recipient_id
   or not exists(select 1 from public.chat_message_audience a where a.message_id=m.id and a.user_id=w.recipient_id)
-  or public.findback_is_blocked_pair(c.user_a,c.user_b)
+  or public.norfold_is_blocked_pair(c.user_a,c.user_b)
   or exists(select 1 from public.notification_preferences p where p.user_id=w.recipient_id and p.push_enabled=0)
   or (w.kind='CHAT_CONNECTED' and exists(select 1 from public.notification_preferences p
       where p.user_id=w.recipient_id and p.messages=0))
@@ -123,11 +123,11 @@ begin
  return jsonb_build_object('wakeId',w.id,'recipientId',w.recipient_id,'conversationId',w.conversation_id,'kind',w.kind,'token',v_token);
 end $$;
 
-revoke all on function public.findback_get_notification_preferences_client() from public, anon;
-grant execute on function public.findback_get_notification_preferences_client() to authenticated;
-revoke all on function public.findback_set_notification_preferences_client(boolean,boolean,boolean,boolean,boolean,boolean) from public, anon;
-grant execute on function public.findback_set_notification_preferences_client(boolean,boolean,boolean,boolean,boolean,boolean) to authenticated;
-revoke all on function public.findback_chat_external_wake_delivery(text,text,text) from public,anon,authenticated;
-grant execute on function public.findback_chat_external_wake_delivery(text,text,text) to service_role;
+revoke all on function public.norfold_get_notification_preferences_client() from public, anon;
+grant execute on function public.norfold_get_notification_preferences_client() to authenticated;
+revoke all on function public.norfold_set_notification_preferences_client(boolean,boolean,boolean,boolean,boolean,boolean) from public, anon;
+grant execute on function public.norfold_set_notification_preferences_client(boolean,boolean,boolean,boolean,boolean,boolean) to authenticated;
+revoke all on function public.norfold_chat_external_wake_delivery(text,text,text) from public,anon,authenticated;
+grant execute on function public.norfold_chat_external_wake_delivery(text,text,text) to service_role;
 
 commit;

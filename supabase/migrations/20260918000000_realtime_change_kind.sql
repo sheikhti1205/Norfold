@@ -1,4 +1,4 @@
--- FindBack — Realtime feed change kinds.
+-- Norfold — Realtime feed change kinds.
 --
 -- The `feed` topic previously sent `{postId, op}` for item_posts and bare
 -- `{postId}` for comments/reactions/ratings. The client inferred "new post"
@@ -11,7 +11,7 @@
 -- ---------------------------------------------------------------------------
 -- item_posts -> change = INSERT | UPDATE | DELETE
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_broadcast_post_change()
+create or replace function public.norfold_broadcast_post_change()
 returns trigger
 language plpgsql
 security definer
@@ -38,7 +38,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- comments -> change = COMMENT_CHANGE (never a new post)
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_broadcast_comment_change()
+create or replace function public.norfold_broadcast_comment_change()
 returns trigger
 language plpgsql
 security definer
@@ -92,7 +92,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- reactions -> change = REACTION_CHANGE (never a new post)
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_broadcast_reaction_change()
+create or replace function public.norfold_broadcast_reaction_change()
 returns trigger
 language plpgsql
 security definer
@@ -127,7 +127,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- ratings -> change = RATING_CHANGE (never a new post)
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_broadcast_rating_change()
+create or replace function public.norfold_broadcast_rating_change()
 returns trigger
 language plpgsql
 security definer
@@ -157,7 +157,7 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_broadcast_post_change() from public, anon, authenticated;
-revoke all on function public.findback_broadcast_comment_change() from public, anon, authenticated;
-revoke all on function public.findback_broadcast_reaction_change() from public, anon, authenticated;
-revoke all on function public.findback_broadcast_rating_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_post_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_comment_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_reaction_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_rating_change() from public, anon, authenticated;

@@ -25,7 +25,7 @@ comment on column public.appeals.resolved_by is 'Nullable live reviewer pointer;
 
 -- Role changes/deletion use D1. Take it before lifecycle/case/row locks and
 -- reauthorize after acquisition. Never consult a nonexistent users.role column.
-create function public.findback_lock_appeal_case(p_appeal_id text)
+create function public.norfold_lock_appeal_case(p_appeal_id text)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_type text; v_id text;
 begin
@@ -35,15 +35,15 @@ begin
     or (a.subject_kind='SANCTION' and d.sanction_id=a.subject_id)
  limit 1;
  if v_type is not null then
-  perform pg_advisory_xact_lock(hashtextextended('findback_moderation:'||v_type||':'||v_id,0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_moderation:'||v_type||':'||v_id,0));
  end if;
 end $$;
-revoke all on function public.findback_lock_appeal_case(text) from public,anon,authenticated,service_role;
+revoke all on function public.norfold_lock_appeal_case(text) from public,anon,authenticated,service_role;
 
 -- Existing canonical reversal entry, now private and implemented. Only the
 -- resolver calls it after authorization/serialization. An old appeal may revoke
 -- its own still-effective sanction, but never undo a newer visibility decision.
-create or replace function public.findback_reverse_appeal_action(p_appeal_id text)
+create or replace function public.norfold_reverse_appeal_action(p_appeal_id text)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare
  a public.appeals%rowtype; l public.admin_audit_log%rowtype;
@@ -113,7 +113,7 @@ begin
    where target_type=d.target_type and target_id=d.target_id;
  end if;
 end $$;
-revoke all on function public.findback_reverse_appeal_action(text) from public,anon,authenticated,service_role;
+revoke all on function public.norfold_reverse_appeal_action(text) from public,anon,authenticated,service_role;
 
 -- Transfer/clear the re-evaluation marker for the case an appeal belongs to.
 -- Derive the case from the appeal's DURABLE subject association, never from
@@ -122,7 +122,7 @@ revoke all on function public.findback_reverse_appeal_action(text) from public,a
 -- matched nothing and a still-open sibling appeal silently lost the marker while
 -- the case read final. moderation_case_audits survives every rewrite; a sanction
 -- appeal resolves its case through the sanction's owner.
-create function public.findback_close_appeal_reopening(p_appeal_id text)
+create function public.norfold_close_appeal_reopening(p_appeal_id text)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_type text; v_id text; v_pending text;
  v_now text:=to_char(clock_timestamp() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
@@ -155,25 +155,25 @@ begin
    reopened_at=coalesce(reopened_at,v_now) where target_type=v_type and target_id=v_id;
  end if;
 end $$;
-revoke all on function public.findback_close_appeal_reopening(text) from public,anon,authenticated,service_role;
+revoke all on function public.norfold_close_appeal_reopening(text) from public,anon,authenticated,service_role;
 
-create or replace function public.findback_resolve_appeal(p_appeal_id text,p_decision text,p_reviewer_note text default null)
+create or replace function public.norfold_resolve_appeal(p_appeal_id text,p_decision text,p_reviewer_note text default null)
 returns void language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare a public.appeals%rowtype;
  v_note text:=nullif(btrim(p_reviewer_note),'');
  v_now text; v_applied boolean:=false;
 begin
  if auth.uid() is null then raise exception 'Not authenticated' using errcode='28000'; end if;
- if not public.findback_can('appeals_review') then raise exception 'You may not review appeals' using errcode='42501'; end if;
+ if not public.norfold_can('appeals_review') then raise exception 'You may not review appeals' using errcode='42501'; end if;
  if p_appeal_id is null or btrim(p_appeal_id)='' or p_appeal_id<>btrim(p_appeal_id)
    or p_decision is null or p_decision not in ('GRANTED','DENIED')
    or v_note is null or char_length(v_note)>2000 then
   raise exception 'An appeal, decision and review reason are required' using errcode='22023';
  end if;
  perform pg_advisory_xact_lock(20261022143000);
- if not public.findback_can('appeals_review') then raise exception 'You may not review appeals' using errcode='42501'; end if;
+ if not public.norfold_can('appeals_review') then raise exception 'You may not review appeals' using errcode='42501'; end if;
  perform pg_advisory_xact_lock(20261029060000);
- perform public.findback_lock_appeal_case(p_appeal_id);
+ perform public.norfold_lock_appeal_case(p_appeal_id);
  select * into a from public.appeals where id=p_appeal_id for update;
  if not found then raise exception 'Appeal unavailable' using errcode='P0002'; end if;
  -- A sanction does not revoke roles, so the appellant may still hold
@@ -188,7 +188,7 @@ begin
  if a.status='RESOLVED' then raise exception 'APPEAL_ALREADY_RESOLVED' using errcode='P0001'; end if;
  if a.expires_at<=clock_timestamp() then raise exception 'APPEAL_EXPIRED' using errcode='P0001'; end if;
  if p_decision='GRANTED' then
-  perform public.findback_reverse_appeal_action(a.id);
+  perform public.norfold_reverse_appeal_action(a.id);
   -- The reversal writes reason APPEAL_GRANTED with this appeal id only when it
   -- actually restored/revoked something. The durable record lets the outcome
   -- trigger tell a real grant from a no-op against a superseded/deleted/already
@@ -199,27 +199,27 @@ begin
  v_now:=to_char(clock_timestamp() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
  update public.appeals set status='RESOLVED',decision=p_decision,resolved_at=v_now,
   resolved_by=auth.uid()::text,reviewer_note=v_note where id=a.id;
- perform public.findback_write_audit('APPEAL_RESOLVED','APPEAL',a.id,v_note,
+ perform public.norfold_write_audit('APPEAL_RESOLVED','APPEAL',a.id,v_note,
   jsonb_build_object('status',a.status),
   jsonb_build_object('status','RESOLVED','decision',p_decision,'reversal_applied',v_applied));
- perform public.findback_close_appeal_reopening(a.id);
+ perform public.norfold_close_appeal_reopening(a.id);
 end $$;
-revoke all on function public.findback_resolve_appeal(text,text,text) from public,anon,authenticated;
-grant execute on function public.findback_resolve_appeal(text,text,text) to authenticated;
+revoke all on function public.norfold_resolve_appeal(text,text,text) from public,anon,authenticated;
+grant execute on function public.norfold_resolve_appeal(text,text,text) to authenticated;
 
 -- Moderation outcomes are events, not a lifetime null-target row. Existing
 -- visibility/block guards and other types' dedupe remain unchanged.
-create or replace function public.findback_insert_notification(
+create or replace function public.norfold_insert_notification(
  p_user_id text,p_actor_id text,p_type text,p_post_id text,p_comment_id text,p_preview text,p_reaction_kind text default null
 ) returns void language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_now text:=to_char(clock_timestamp() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
 begin
  if p_user_id is null or p_user_id=p_actor_id then return; end if;
  if p_actor_id is null and p_type not in ('STATUS','MODERATION') then return; end if;
- if p_post_id is not null and not public.findback_can_read_post_for(p_post_id,p_user_id) then return; end if;
- if p_comment_id is not null and (not public.findback_can_read_comment_for(p_comment_id,p_user_id)
+ if p_post_id is not null and not public.norfold_can_read_post_for(p_post_id,p_user_id) then return; end if;
+ if p_comment_id is not null and (not public.norfold_can_read_comment_for(p_comment_id,p_user_id)
   or not exists(select 1 from public.comments c where c.id=p_comment_id and c.post_id=p_post_id)) then return; end if;
- if p_actor_id is not null and public.findback_is_blocked_pair(p_user_id,p_actor_id) then return; end if;
+ if p_actor_id is not null and public.norfold_is_blocked_pair(p_user_id,p_actor_id) then return; end if;
  if p_comment_id is null and p_type<>'STATUS' and not(p_type='MODERATION' and p_actor_id is null) and exists(
   select 1 from public.notifications n where n.user_id=p_user_id and n.actor_id is not distinct from p_actor_id
    and n.type=p_type and n.post_id is not distinct from p_post_id and n.comment_id is null and n.deleted_at is null
@@ -228,9 +228,9 @@ begin
  insert into public.notifications(id,user_id,actor_id,type,post_id,comment_id,preview,read,created_at,deleted_at,reaction_kind)
  values(gen_random_uuid()::text,p_user_id,p_actor_id,p_type,p_post_id,p_comment_id,left(nullif(p_preview,''),200),0,v_now,null,p_reaction_kind);
 end $$;
-revoke all on function public.findback_insert_notification(text,text,text,text,text,text,text) from public,anon,authenticated;
+revoke all on function public.norfold_insert_notification(text,text,text,text,text,text,text) from public,anon,authenticated;
 
-create or replace function public.findback_notify_appeal_resolved()
+create or replace function public.norfold_notify_appeal_resolved()
 returns trigger language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_inserted text; v_type text; v_applied boolean;
 begin
@@ -246,7 +246,7 @@ begin
    values(new.id,new.appellant_user_id,v_type)
    on conflict(appeal_id,recipient_id,notification_type) do nothing returning id into v_inserted;
   if v_inserted is not null then
-   perform public.findback_insert_notification(new.appellant_user_id,null,'MODERATION',null,null,
+   perform public.norfold_insert_notification(new.appellant_user_id,null,'MODERATION',null,null,
     case new.decision when 'GRANTED' then
       case when v_applied then 'Your appeal was granted.'
        else 'Your appeal was reviewed. No further change was applied.' end
@@ -256,9 +256,9 @@ begin
  end if;
  return new;
 end $$;
-revoke all on function public.findback_notify_appeal_resolved() from public,anon,authenticated,service_role;
+revoke all on function public.norfold_notify_appeal_resolved() from public,anon,authenticated,service_role;
 
-create or replace function public.findback_expire_stale_appeals()
+create or replace function public.norfold_expire_stale_appeals()
 returns integer language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_id text; a public.appeals%rowtype; v_count integer:=0; v_now text;
 begin
@@ -266,7 +266,7 @@ begin
  perform pg_advisory_xact_lock(20261029060000);
  for v_id in select id from public.appeals where status in ('SUBMITTED','UNDER_REVIEW')
   and expires_at<=clock_timestamp() order by id limit 100 loop
-  perform public.findback_lock_appeal_case(v_id);
+  perform public.norfold_lock_appeal_case(v_id);
   select * into a from public.appeals where id=v_id for update;
   if a.status='RESOLVED' or a.expires_at>clock_timestamp() then continue; end if;
   v_now:=to_char(clock_timestamp() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
@@ -275,19 +275,19 @@ begin
   insert into public.admin_audit_log(id,actor_user_id,action,target_type,target_id,reason,previous_state,new_state,created_at)
   values(gen_random_uuid()::text,null,'APPEAL_EXPIRED','APPEAL',v_id,null,
    jsonb_build_object('status',a.status),jsonb_build_object('status','RESOLVED','decision','EXPIRED'),v_now);
-  perform public.findback_close_appeal_reopening(v_id);
+  perform public.norfold_close_appeal_reopening(v_id);
   v_count:=v_count+1;
  end loop;
  return v_count;
 end $$;
-revoke all on function public.findback_expire_stale_appeals() from public,anon,authenticated;
-grant execute on function public.findback_expire_stale_appeals() to service_role;
+revoke all on function public.norfold_expire_stale_appeals() from public,anon,authenticated;
+grant execute on function public.norfold_expire_stale_appeals() to service_role;
 
 -- Preserve strict owner/cursor/raw keyset behavior. Only a RESOLVED receipt
 -- gains its safe decision; pending receipts remain the same six-field shape.
 -- Full replacement (not rename+wrap): the chain keeps exactly one declaration of
 -- this signature, so static ACL/EXECUTE guards can resolve every statement.
-create or replace function public.findback_my_appeals(
+create or replace function public.norfold_my_appeals(
  p_limit integer default 50,p_before_submitted_at text default null,p_before_id text default null
 ) returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text;
@@ -326,12 +326,12 @@ begin
  ) into v_result;
  return v_result;
 end $$;
-revoke all on function public.findback_my_appeals(integer,text,text) from public,anon;
-grant execute on function public.findback_my_appeals(integer,text,text) to authenticated;
-comment on function public.findback_my_appeals(integer,text,text) is 'Owner-only durable appeal receipt pages. Safe identity/status/time fields plus a decision only on a RESOLVED receipt; no staff identity, note, message or live-target dependency. Raw keyset continuation survives client filtering. No owner parameter or staff bypass.';
+revoke all on function public.norfold_my_appeals(integer,text,text) from public,anon;
+grant execute on function public.norfold_my_appeals(integer,text,text) to authenticated;
+comment on function public.norfold_my_appeals(integer,text,text) is 'Owner-only durable appeal receipt pages. Safe identity/status/time fields plus a decision only on a RESOLVED receipt; no staff identity, note, message or live-target dependency. Raw keyset continuation survives client filtering. No owner parameter or staff bypass.';
 
 comment on table public.appeals is 'Durable safety appeals. Uppercase lifecycle; safe GRANTED/DENIED/EXPIRED result on resolution. Appellant/target pointers anonymize on deletion; private message/reviewer note never appear in consumer readers.';
-comment on function public.findback_resolve_appeal(text,text,text) is 'Canonical appeals_review-authorized atomic resolver. D1/lifecycle/case/row ordering and reauthorization; required reason; refuses self-review; one APPEAL_RESOLVED resolution audit plus, only for a real grant, the reversal state-change audit; exactly one inbox outcome; exact original reversal only, never a newer visibility decision or report lifecycle; a no-op grant is reported honestly, not as a change.';
-comment on function public.findback_reverse_appeal_action(text) is 'Private resolver delegate, no client execute. Restores exact original content state only while its case audit remains current; independently revokes only the appealed sanction; records state-change audit and final case generation.';
-comment on function public.findback_expire_stale_appeals() is 'Internal30day expiry: same serialization as resolver; RESOLVED/EXPIRED, system audit and own generic inbox result, no reversal. Consumer execute denied.';
+comment on function public.norfold_resolve_appeal(text,text,text) is 'Canonical appeals_review-authorized atomic resolver. D1/lifecycle/case/row ordering and reauthorization; required reason; refuses self-review; one APPEAL_RESOLVED resolution audit plus, only for a real grant, the reversal state-change audit; exactly one inbox outcome; exact original reversal only, never a newer visibility decision or report lifecycle; a no-op grant is reported honestly, not as a change.';
+comment on function public.norfold_reverse_appeal_action(text) is 'Private resolver delegate, no client execute. Restores exact original content state only while its case audit remains current; independently revokes only the appealed sanction; records state-change audit and final case generation.';
+comment on function public.norfold_expire_stale_appeals() is 'Internal30day expiry: same serialization as resolver; RESOLVED/EXPIRED, system audit and own generic inbox result, no reversal. Consumer execute denied.';
 commit;

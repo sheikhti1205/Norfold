@@ -30,7 +30,7 @@ alter table public.appeals
   add column if not exists expires_at timestamptz default (clock_timestamp() + interval '30 days');
 
 -- 3. Notify on appeal resolution (staff-only trigger)
-create or replace function public.findback_notify_appeal_resolved()
+create or replace function public.norfold_notify_appeal_resolved()
 returns trigger
 language plpgsql
 volatile
@@ -57,10 +57,10 @@ drop trigger if exists trg_appeal_notify on public.appeals;
 create trigger trg_appeal_notify
   after update on public.appeals
   for each row
-  execute function public.findback_notify_appeal_resolved();
+  execute function public.norfold_notify_appeal_resolved();
 
 -- 4. Expire stale appeals (cron-callable)
-create or replace function public.findback_expire_stale_appeals()
+create or replace function public.norfold_expire_stale_appeals()
 returns integer
 language plpgsql
 volatile
@@ -86,12 +86,12 @@ begin
   return coalesce(v_count, 0);
 end;
 $$;
-revoke all on function public.findback_expire_stale_appeals() from public, anon, authenticated;
+revoke all on function public.norfold_expire_stale_appeals() from public, anon, authenticated;
 
 -- 5. Reversal consistency: when an appeal is reversed, restore the original action
 -- This is a placeholder for the actual reversal logic which depends on the appealed entity type.
 -- The function logs the reversal for audit purposes.
-create or replace function public.findback_reverse_appeal_action(p_appeal_id text)
+create or replace function public.norfold_reverse_appeal_action(p_appeal_id text)
 returns void
 language plpgsql
 volatile
@@ -113,7 +113,7 @@ begin
   -- Audit log entry is created by the caller.
 end;
 $$;
-revoke all on function public.findback_reverse_appeal_action(text) from public, anon, authenticated;
-grant execute on function public.findback_reverse_appeal_action(text) to authenticated;
+revoke all on function public.norfold_reverse_appeal_action(text) from public, anon, authenticated;
+grant execute on function public.norfold_reverse_appeal_action(text) to authenticated;
 
 commit;

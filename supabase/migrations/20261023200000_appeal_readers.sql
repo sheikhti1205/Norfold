@@ -8,7 +8,7 @@
 -- affected-post-owner authority for comment actions remain follow-on work.
 begin;
 
-create or replace function public.findback_my_appeals(
+create or replace function public.norfold_my_appeals(
   p_limit integer default 50,
   p_before_submitted_at text default null,
   p_before_id text default null
@@ -63,12 +63,12 @@ begin
   return v_result;
 end;
 $$;
-revoke all on function public.findback_my_appeals(integer,text,text) from public,anon;
-grant execute on function public.findback_my_appeals(integer,text,text) to authenticated;
-comment on function public.findback_my_appeals(integer,text,text) is
+revoke all on function public.norfold_my_appeals(integer,text,text) from public,anon;
+grant execute on function public.norfold_my_appeals(integer,text,text) to authenticated;
+comment on function public.norfold_my_appeals(integer,text,text) is
   'Owner-only durable appeal receipt pages. Safe identity/status/time fields only, no staff identity, note, message or live-target dependency. Raw keyset continuation survives client filtering. No owner parameter or staff bypass.';
 
-create or replace function public.findback_my_appeal_subjects(
+create or replace function public.norfold_my_appeal_subjects(
   p_limit integer default 50,
   p_before_created_at text default null,
   p_before_subject_kind text default null,
@@ -158,8 +158,8 @@ begin
   return v_result;
 end;
 $$;
-revoke all on function public.findback_my_appeal_subjects(integer,text,text,text) from public,anon;
-grant execute on function public.findback_my_appeal_subjects(integer,text,text,text) to authenticated;
-comment on function public.findback_my_appeal_subjects(integer,text,text,text) is
+revoke all on function public.norfold_my_appeal_subjects(integer,text,text,text) from public,anon;
+grant execute on function public.norfold_my_appeal_subjects(integer,text,text,text) to authenticated;
+comment on function public.norfold_my_appeal_subjects(integer,text,text,text) is
   'Owner-only paged discovery of current adverse content audit subjects and all effective own sanctions. Original audit-target authority, never canonical case ownership. Explicit sanction audit aliases identify only own open receipts; no private audit fields are projected. Does not change submission eligibility, finality or resolve appeals.';
 commit;

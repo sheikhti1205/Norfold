@@ -1,4 +1,4 @@
--- FindBack — initial PostgreSQL schema (Supabase).
+-- Norfold — initial PostgreSQL schema (Supabase).
 -- Mirrors services/api/src/db/sqliteAdapter.ts (SQLITE_SCHEMA).
 -- Apply with `npm run db:migrate` once DATABASE_URL points at the project.
 --

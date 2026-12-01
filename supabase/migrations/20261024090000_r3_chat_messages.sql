@@ -4,7 +4,7 @@ begin;
 
 -- 1. send_message RPC (participants only, CONNECTED or REQUEST state)
 -- Request-stage messages are text-only. No media/linkification before acceptance.
-create or replace function public.findback_send_chat_message(
+create or replace function public.norfold_send_chat_message(
   p_conversation_id text,
   p_body text
 )
@@ -48,11 +48,11 @@ begin
   return v_msg_id;
 end;
 $$;
-revoke all on function public.findback_send_chat_message(text,text) from public, anon;
-grant execute on function public.findback_send_chat_message(text,text) to authenticated;
+revoke all on function public.norfold_send_chat_message(text,text) from public, anon;
+grant execute on function public.norfold_send_chat_message(text,text) to authenticated;
 
 -- 2. unsend_message RPC (author-only, tombstone preserves moderation evidence)
-create or replace function public.findback_unsend_chat_message(p_message_id text)
+create or replace function public.norfold_unsend_chat_message(p_message_id text)
 returns void
 language plpgsql
 volatile
@@ -80,12 +80,12 @@ begin
     where id = p_message_id;
 end;
 $$;
-revoke all on function public.findback_unsend_chat_message(text) from public, anon;
-grant execute on function public.findback_unsend_chat_message(text) to authenticated;
+revoke all on function public.norfold_unsend_chat_message(text) from public, anon;
+grant execute on function public.norfold_unsend_chat_message(text) to authenticated;
 
 -- 3. mark_read RPC (reciprocal: only works if both have receipts enabled)
 -- For now, simple mark-as-read by recipient. Consent check is client-side.
-create or replace function public.findback_mark_chat_read(p_message_id text)
+create or replace function public.norfold_mark_chat_read(p_message_id text)
 returns void
 language plpgsql
 volatile
@@ -119,8 +119,8 @@ begin
     where id = p_message_id and read_at is null;
 end;
 $$;
-revoke all on function public.findback_mark_chat_read(text) from public, anon;
-grant execute on function public.findback_mark_chat_read(text) to authenticated;
+revoke all on function public.norfold_mark_chat_read(text) from public, anon;
+grant execute on function public.norfold_mark_chat_read(text) to authenticated;
 
 -- 4. delete_for_me tracking table (per-user, per-device)
 create table if not exists public.chat_deleted_for_me (

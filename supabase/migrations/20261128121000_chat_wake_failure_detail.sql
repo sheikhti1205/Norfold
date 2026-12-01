@@ -20,8 +20,8 @@ alter table public.chat_external_wake_devices
 -- function is dropped first: Postgres would otherwise keep both overloads and a
 -- four-argument call would be ambiguous. The state machine, the attempt ceiling,
 -- the lease release and the SENT/SUPPRESSED/INVALID/RETRY mapping are unchanged.
-drop function if exists public.findback_finish_chat_external_wake(text,text,text,text);
-create function public.findback_finish_chat_external_wake(p_wake_id text,p_device_id text,p_claim_token text,p_result text,
+drop function if exists public.norfold_finish_chat_external_wake(text,text,text,text);
+create function public.norfold_finish_chat_external_wake(p_wake_id text,p_device_id text,p_claim_token text,p_result text,
  p_status integer default null,p_error text default null)
 returns boolean language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare n integer;
@@ -37,6 +37,6 @@ begin
   and d.claim_token=p_claim_token and d.lease_until>clock_timestamp();
  get diagnostics n=row_count; return n=1;
 end $$;
-revoke all on function public.findback_finish_chat_external_wake(text,text,text,text,integer,text) from public,anon,authenticated;
-grant execute on function public.findback_finish_chat_external_wake(text,text,text,text,integer,text) to service_role;
+revoke all on function public.norfold_finish_chat_external_wake(text,text,text,text,integer,text) from public,anon,authenticated;
+grant execute on function public.norfold_finish_chat_external_wake(text,text,text,text,integer,text) to service_role;
 commit;

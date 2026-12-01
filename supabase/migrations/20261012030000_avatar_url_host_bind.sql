@@ -2,13 +2,13 @@
 --
 -- Client (`services/avatar.ts isAvatarStorageUrl`) already fail-closes on
 -- lookalike hosts. The server RPCs below previously accepted any https URL
--- containing the `/findback-images/...` marker, so
--- `https://evil.example/findback-images/avatars/<uid>/x.jpg` passed shape
+-- containing the `/norfold-images/...` marker, so
+-- `https://evil.example/norfold-images/avatars/<uid>/x.jpg` passed shape
 -- checks. This migration re-replaces both RPCs (CREATE OR REPLACE, same
 -- signatures/grants — additive, no applied migration edited) with the exact
 -- discipline: host must be a single-label `<project-ref>.supabase.co`, path
 -- must start with
--- `/storage/v1/object/public/findback-images/avatars/<caller-uid>/` followed
+-- `/storage/v1/object/public/norfold-images/avatars/<caller-uid>/` followed
 -- by an object name, no `..`, no encoded dots. Behavior otherwise unchanged.
 --
 -- LIVE-PENDING: verify on the live project with
@@ -53,7 +53,7 @@ begin
   if v_path is null then
     return false;
   end if;
-  v_prefix := '/storage/v1/object/public/findback-images/avatars/' || p_uid || '/';
+  v_prefix := '/storage/v1/object/public/norfold-images/avatars/' || p_uid || '/';
   if position(v_prefix in v_path) <> 1 then
     return false;
   end if;
@@ -86,7 +86,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid    text := public.findback_uid();
+  v_uid    text := public.norfold_uid();
   v_avatar text := nullif(btrim(coalesce(p_avatar_url, '')), '');
 begin
   if v_uid is null then
@@ -128,7 +128,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid   text := public.findback_uid();
+  v_uid   text := public.norfold_uid();
   v_key   text := nullif(btrim(coalesce(p_object_key, '')), '');
   v_url   text := nullif(btrim(coalesce(p_avatar_url, '')), '');
   v_parts text[];
@@ -176,7 +176,7 @@ begin
 
   select exists(
     select 1 from storage.objects o
-     where o.bucket_id = 'findback-images'
+     where o.bucket_id = 'norfold-images'
        and o.name = v_key
   ) into v_exists;
   if not coalesce(v_exists, false) then

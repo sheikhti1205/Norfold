@@ -27,10 +27,10 @@ begin;
 -- Report photos stop being permanent public objects. The bucket is private;
 -- reads go through a short-lived signed URL that Storage only issues when the
 -- caller can currently read the owning report (policy below). Avatars stay in
--- the existing public `findback-images` bucket: they are profile-public.
+-- the existing public `norfold-images` bucket: they are profile-public.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
-  'findback-report-media', 'findback-report-media', false, 8388608,
+  'norfold-report-media', 'norfold-report-media', false, 8388608,
   array['image/jpeg','image/png','image/webp','image/gif']
 )
 on conflict (id) do update
@@ -43,13 +43,13 @@ on conflict (id) do update
 -- ---------------------------------------------------------------------------
 alter table public.attachments add column if not exists storage_path text;
 comment on column public.attachments.storage_path
-  is 'Authoritative storage object key in findback-report-media. Null only on legacy public-URL rows; new publishes always set it.';
+  is 'Authoritative storage object key in norfold-report-media. Null only on legacy public-URL rows; new publishes always set it.';
 comment on column public.attachments.file_url
   is 'Legacy absolute public URL (older rows) OR the storage key for private report-media rows. New rows always carry storage_path as the authority.';
 
 alter table public.uploads add column if not exists object_key text;
 comment on column public.uploads.object_key
-  is 'Object key the caller uploaded and the server verified in findback-report-media. file_url mirrors it for legacy readers.';
+  is 'Object key the caller uploaded and the server verified in norfold-report-media. file_url mirrors it for legacy readers.';
 
 create index if not exists attachments_storage_path_idx
   on public.attachments (storage_path);
@@ -61,58 +61,58 @@ begin
   end if;
 end $$;
 
-drop policy if exists findback_report_media_insert_own on storage.objects;
-create policy findback_report_media_insert_own
+drop policy if exists norfold_report_media_insert_own on storage.objects;
+create policy norfold_report_media_insert_own
   on storage.objects for insert to authenticated
   with check (
-    bucket_id = 'findback-report-media'
+    bucket_id = 'norfold-report-media'
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
-drop policy if exists findback_report_media_delete_own on storage.objects;
-create policy findback_report_media_delete_own
+drop policy if exists norfold_report_media_delete_own on storage.objects;
+create policy norfold_report_media_delete_own
   on storage.objects for delete to authenticated
   using (
-    bucket_id = 'findback-report-media'
+    bucket_id = 'norfold-report-media'
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
 -- The uploader may read their own staged object (editor preview / retry).
-drop policy if exists findback_report_media_select_own on storage.objects;
-create policy findback_report_media_select_own
+drop policy if exists norfold_report_media_select_own on storage.objects;
+create policy norfold_report_media_select_own
   on storage.objects for select to authenticated
   using (
-    bucket_id = 'findback-report-media'
+    bucket_id = 'norfold-report-media'
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
 -- Published media is readable only while its report is readable by this caller
 -- (owner visibility, moderation state, block/sanction rules all live in
--- findback_can_read_post_for). A hidden, deleted or non-visible report cannot
+-- norfold_can_read_post_for). A hidden, deleted or non-visible report cannot
 -- mint a URL, so the bytes stop being served.
 --
 -- The policy calls the caller-derived single-argument form on purpose: a policy
 -- expression runs with the caller's privileges and the two-argument form is not
 -- executable by `authenticated`, and letting a client pass an arbitrary viewer
--- id would also leak another account's visibility. `findback_can_read_post` is
+-- id would also leak another account's visibility. `norfold_can_read_post` is
 -- already granted and binds the viewer to auth.uid() itself.
-drop policy if exists findback_report_media_select_authorized on storage.objects;
-create policy findback_report_media_select_authorized
+drop policy if exists norfold_report_media_select_authorized on storage.objects;
+create policy norfold_report_media_select_authorized
   on storage.objects for select to authenticated
   using (
-    bucket_id = 'findback-report-media'
+    bucket_id = 'norfold-report-media'
     and exists (
       select 1
         from public.attachments a
        where a.storage_path = storage.objects.name
-         and public.findback_can_read_post(a.post_id)
+         and public.norfold_can_read_post(a.post_id)
     )
   );
 
 -- ---------------------------------------------------------------------------
 -- 3. Governed staging: the client proves bytes, never metadata
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_stage_upload(
+create or replace function public.norfold_stage_upload(
   p_id text,
   p_object_key text,
   p_file_name text,
@@ -171,7 +171,7 @@ begin
   select (o.metadata ->> 'size')::bigint
     into v_object_size
     from storage.objects o
-   where o.bucket_id = 'findback-report-media'
+   where o.bucket_id = 'norfold-report-media'
      and o.name = v_key;
   if not found then
     raise exception 'Uploaded photo was not found in storage' using errcode = '22023';
@@ -192,12 +192,12 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_stage_upload(text,text,text,text,bigint,integer,integer)
+revoke all on function public.norfold_stage_upload(text,text,text,text,bigint,integer,integer)
   from public, anon;
-grant execute on function public.findback_stage_upload(text,text,text,text,bigint,integer,integer)
+grant execute on function public.norfold_stage_upload(text,text,text,text,bigint,integer,integer)
   to authenticated;
 
-create or replace function public.findback_discard_staged_upload(p_id text)
+create or replace function public.norfold_discard_staged_upload(p_id text)
 returns boolean
 language plpgsql
 security definer
@@ -219,7 +219,7 @@ begin
   end if;
   if v_key is not null then
     insert into public.report_media_cleanup_queue (bucket_id, object_key)
-    values ('findback-report-media', v_key)
+    values ('norfold-report-media', v_key)
     on conflict (bucket_id, object_key) do nothing;
   end if;
   delete from public.uploads where id = p_id and user_id = v_uid;
@@ -227,8 +227,8 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_discard_staged_upload(text) from public, anon;
-grant execute on function public.findback_discard_staged_upload(text) to authenticated;
+revoke all on function public.norfold_discard_staged_upload(text) from public, anon;
+grant execute on function public.norfold_discard_staged_upload(text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 4. Publish becomes the only writer of attachments and owns staging consume
@@ -236,7 +236,7 @@ grant execute on function public.findback_discard_staged_upload(text) to authent
 -- The functions are now SECURITY DEFINER: the table grants disappear below, and
 -- each body keeps its own auth.uid() ownership checks (a definer call must never
 -- trust the caller's session for ownership).
-create or replace function public.findback_create_post_client(
+create or replace function public.norfold_create_post_client(
   p_type text,
   p_title text,
   p_description text,
@@ -263,7 +263,7 @@ begin
     raise exception 'Not authenticated' using errcode = '28000';
   end if;
 
-  perform public.findback_validate_post_fields(
+  perform public.norfold_validate_post_fields(
     p_type, p_title, p_description, p_category, p_event_date,
     p_latitude, p_longitude, p_location_label, p_youtube_url
   );
@@ -302,7 +302,7 @@ begin
       end if;
       if not exists (
         select 1 from storage.objects o
-         where o.bucket_id = 'findback-report-media'
+         where o.bucket_id = 'norfold-report-media'
            and o.name = v_upload.object_key
       ) then
         raise exception 'Staged photo is no longer available; upload it again'
@@ -325,14 +325,14 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_create_post_client(
+revoke all on function public.norfold_create_post_client(
   text, text, text, text, text, double precision, double precision, text, text, text
 ) from public, anon;
-grant execute on function public.findback_create_post_client(
+grant execute on function public.norfold_create_post_client(
   text, text, text, text, text, double precision, double precision, text, text, text
 ) to authenticated;
 
-create or replace function public.findback_create_post_client_multi(
+create or replace function public.norfold_create_post_client_multi(
   p_type text,
   p_title text,
   p_description text,
@@ -380,7 +380,7 @@ begin
     end if;
   end loop;
 
-  perform public.findback_validate_post_fields(
+  perform public.norfold_validate_post_fields(
     p_type, p_title, p_description, p_category, p_event_date,
     p_latitude, p_longitude, p_location_label, p_youtube_url
   );
@@ -423,7 +423,7 @@ begin
         end if;
         if not exists (
           select 1 from storage.objects o
-           where o.bucket_id = 'findback-report-media'
+           where o.bucket_id = 'norfold-report-media'
              and o.name = v_upload.object_key
         ) then
           raise exception 'Staged photo is no longer available; upload it again'
@@ -453,16 +453,16 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_create_post_client_multi(
+revoke all on function public.norfold_create_post_client_multi(
   text, text, text, text, text, text[], double precision, double precision, text, text
 ) from public, anon;
-grant execute on function public.findback_create_post_client_multi(
+grant execute on function public.norfold_create_post_client_multi(
   text, text, text, text, text, text[], double precision, double precision, text, text
 ) to authenticated;
 
 -- Update keeps its body (explicit owner filter, field validation) and only
 -- changes owner: the table write grant disappears below.
-alter function public.findback_update_post_client(
+alter function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text, text[]
 ) security definer;
 
@@ -474,7 +474,7 @@ alter function public.findback_update_post_client(
 -- remove the object and acknowledge it; a failure leaves retryable work.
 create table if not exists public.report_media_cleanup_queue (
   id text primary key default gen_random_uuid()::text,
-  bucket_id text not null default 'findback-report-media',
+  bucket_id text not null default 'norfold-report-media',
   object_key text not null,
   enqueued_at timestamptz not null default clock_timestamp(),
   leased_at timestamptz null,
@@ -497,7 +497,7 @@ as $$
 begin
   if old.storage_path is not null then
     insert into public.report_media_cleanup_queue (bucket_id, object_key)
-    values ('findback-report-media', old.storage_path)
+    values ('norfold-report-media', old.storage_path)
     on conflict (bucket_id, object_key) do nothing;
   end if;
   return old;
@@ -596,7 +596,7 @@ begin
      for update skip locked
   ), queued as (
     insert into public.report_media_cleanup_queue (bucket_id, object_key)
-    select 'findback-report-media', s.object_key
+    select 'norfold-report-media', s.object_key
       from stale s
      where s.object_key is not null
     on conflict (bucket_id, object_key) do nothing
@@ -627,18 +627,18 @@ update storage.buckets
          'image/jpeg','image/jpg','image/png','image/webp','image/gif',
          'image/heic','image/heif','image/avif','image/bmp'
        ]
- where id = 'findback-comment-media';
+ where id = 'norfold-comment-media';
 
-drop policy if exists findback_comment_media_insert_own on storage.objects;
-create policy findback_comment_media_insert_own
+drop policy if exists norfold_comment_media_insert_own on storage.objects;
+create policy norfold_comment_media_insert_own
   on storage.objects for insert to authenticated
   with check (
-    bucket_id = 'findback-comment-media'
+    bucket_id = 'norfold-comment-media'
     and (storage.foldername(name))[1] = (select auth.uid())::text
     and name ~* '\.(jpg|jpeg|png|webp|gif|heic|heif|avif|bmp)$'
   );
 
-create or replace function public.findback_reject_new_comment_video()
+create or replace function public.norfold_reject_new_comment_video()
 returns trigger
 language plpgsql
 security definer
@@ -653,16 +653,16 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_reject_new_comment_video()
+revoke all on function public.norfold_reject_new_comment_video()
   from public, anon, authenticated;
 
 drop trigger if exists comment_attachments_no_new_video on public.comment_attachments;
 create trigger comment_attachments_no_new_video
   before insert on public.comment_attachments
-  for each row execute function public.findback_reject_new_comment_video();
+  for each row execute function public.norfold_reject_new_comment_video();
 
 -- Comment photos stay in their governed bucket (see P11 report); direct row
--- writes are revoked below, so only findback_add_comment_with_attachments (and
+-- writes are revoked below, so only norfold_add_comment_with_attachments (and
 -- its internal definer) can create an attachment row.
 
 -- Every path the app actually uses is an RPC above. These revokes close the
@@ -708,7 +708,7 @@ grant select (storage_path) on public.attachments to authenticated;
 
 -- The pre-P1 alternate match reader is dead in the app; close its read path
 -- instead of keeping a second, older candidate projector alive.
-revoke execute on function public.findback_match_candidates_client(text, integer)
+revoke execute on function public.norfold_match_candidates_client(text, integer)
   from authenticated;
 
 -- Policies whose only writer grant is gone. Keeping them would advertise an
@@ -739,8 +739,8 @@ alter policy comment_attachments_select_own on public.comment_attachments
     ((kind <> 'report'::text) and (user_id = (select auth.uid())::text))
     or (
       (kind = 'report'::text)
-      and findback_can_read_comment(comment_id)
-      and (report_post_id is null or findback_can_read_post(report_post_id))
+      and norfold_can_read_comment(comment_id)
+      and (report_post_id is null or norfold_can_read_post(report_post_id))
     )
   );
 
@@ -751,7 +751,7 @@ alter policy comment_attachments_select_own on public.comment_attachments
 -- DEFINER because the caller no longer holds SELECT on reactions/ratings, and
 -- each one gains the visibility predicate RLS used to supply implicitly.
 
-CREATE OR REPLACE FUNCTION public.findback_query_posts_client(p_user_id text DEFAULT NULL::text, p_type text DEFAULT NULL::text, p_category text DEFAULT NULL::text, p_status text DEFAULT NULL::text, p_q text DEFAULT NULL::text, p_date_from text DEFAULT NULL::text, p_date_to text DEFAULT NULL::text, p_cursor_created_at text DEFAULT NULL::text, p_cursor_id text DEFAULT NULL::text, p_order text DEFAULT 'desc'::text, p_limit integer DEFAULT 10, p_post_id text DEFAULT NULL::text)
+CREATE OR REPLACE FUNCTION public.norfold_query_posts_client(p_user_id text DEFAULT NULL::text, p_type text DEFAULT NULL::text, p_category text DEFAULT NULL::text, p_status text DEFAULT NULL::text, p_q text DEFAULT NULL::text, p_date_from text DEFAULT NULL::text, p_date_to text DEFAULT NULL::text, p_cursor_created_at text DEFAULT NULL::text, p_cursor_id text DEFAULT NULL::text, p_order text DEFAULT 'desc'::text, p_limit integer DEFAULT 10, p_post_id text DEFAULT NULL::text)
  RETURNS TABLE(id text, user_id text, type text, title text, description text, category text, status text, event_date text, latitude double precision, longitude double precision, location_label text, youtube_url text, created_at text, updated_at text, author_username text, author_email_verified integer, author_phone_verified integer, author_avatar_url text, author_created_at text, like_count bigint, dislike_count bigint, rating_avg numeric, rating_count bigint, comment_count bigint, attachments jsonb, total_count bigint, reaction_counts jsonb, reaction_total bigint, my_reaction text, blocked_author boolean)
  LANGUAGE sql
  SECURITY DEFINER
@@ -770,7 +770,7 @@ AS $function$
       (select count(r.id) from reactions r where r.post_id = p.id and r.type = 'DISLIKE') as dislike_count,
       (select avg(ra.score) from ratings ra where ra.post_id = p.id) as rating_avg,
       (select count(ra.id) from ratings ra where ra.post_id = p.id) as rating_count,
-      (select count(c.id) from comments c where c.post_id = p.id and findback_can_read_comment(c.id)) as comment_count,
+      (select count(c.id) from comments c where c.post_id = p.id and norfold_can_read_comment(c.id)) as comment_count,
       coalesce((
         select jsonb_agg(
           jsonb_build_object(
@@ -804,10 +804,10 @@ AS $function$
       (select r.type from reactions r
         where r.post_id = p.id and r.user_id = auth.uid()::text
         limit 1) as my_reaction
-    from public.findback_visible_posts p
+    from public.norfold_visible_posts p
     join users u on u.id = p.user_id
     where
-      findback_can_read_post(p.id)
+      norfold_can_read_post(p.id)
       and       (p_post_id is null or p.id = p_post_id)
       and (p_user_id is null or p.user_id = p_user_id)
       and (p_type is null or p.type = p_type)
@@ -879,7 +879,7 @@ $function$
 ;
 
 
-CREATE OR REPLACE FUNCTION public.findback_query_posts_nearby_client(p_user_id text DEFAULT NULL::text, p_type text DEFAULT NULL::text, p_category text DEFAULT NULL::text, p_status text DEFAULT NULL::text, p_q text DEFAULT NULL::text, p_date_from text DEFAULT NULL::text, p_date_to text DEFAULT NULL::text, p_cursor_created_at text DEFAULT NULL::text, p_cursor_id text DEFAULT NULL::text, p_order text DEFAULT 'desc'::text, p_limit integer DEFAULT 10, p_near_lat double precision DEFAULT NULL::double precision, p_near_lng double precision DEFAULT NULL::double precision, p_radius_m double precision DEFAULT NULL::double precision)
+CREATE OR REPLACE FUNCTION public.norfold_query_posts_nearby_client(p_user_id text DEFAULT NULL::text, p_type text DEFAULT NULL::text, p_category text DEFAULT NULL::text, p_status text DEFAULT NULL::text, p_q text DEFAULT NULL::text, p_date_from text DEFAULT NULL::text, p_date_to text DEFAULT NULL::text, p_cursor_created_at text DEFAULT NULL::text, p_cursor_id text DEFAULT NULL::text, p_order text DEFAULT 'desc'::text, p_limit integer DEFAULT 10, p_near_lat double precision DEFAULT NULL::double precision, p_near_lng double precision DEFAULT NULL::double precision, p_radius_m double precision DEFAULT NULL::double precision)
  RETURNS TABLE(id text, user_id text, type text, title text, description text, category text, status text, event_date text, latitude double precision, longitude double precision, location_label text, youtube_url text, created_at text, updated_at text, author_username text, author_email_verified integer, author_phone_verified integer, author_avatar_url text, author_created_at text, like_count bigint, dislike_count bigint, rating_avg numeric, rating_count bigint, comment_count bigint, attachments jsonb, total_count bigint, reaction_counts jsonb, reaction_total bigint, my_reaction text, blocked_author boolean)
  LANGUAGE sql
  SECURITY DEFINER
@@ -898,7 +898,7 @@ AS $function$
       (select count(r.id) from reactions r where r.post_id = p.id and r.type = 'DISLIKE') as dislike_count,
       (select avg(ra.score) from ratings ra where ra.post_id = p.id) as rating_avg,
       (select count(ra.id) from ratings ra where ra.post_id = p.id) as rating_count,
-      (select count(c.id) from comments c where c.post_id = p.id and findback_can_read_comment(c.id)) as comment_count,
+      (select count(c.id) from comments c where c.post_id = p.id and norfold_can_read_comment(c.id)) as comment_count,
       coalesce((
         select jsonb_agg(
           jsonb_build_object(
@@ -932,10 +932,10 @@ AS $function$
       (select r.type from reactions r
         where r.post_id = p.id and r.user_id = auth.uid()::text
         limit 1) as my_reaction
-    from public.findback_visible_posts p
+    from public.norfold_visible_posts p
     join users u on u.id = p.user_id
     where
-      findback_can_read_post(p.id)
+      norfold_can_read_post(p.id)
       and       (p_user_id is null or p.user_id = p_user_id)
       and (p_type is null or p.type = p_type)
       and (p_category is null or p.category = p_category)
@@ -1022,7 +1022,7 @@ $function$
 ;
 
 
-CREATE OR REPLACE FUNCTION public.findback_match_candidates_v2(p_target_id text, p_limit integer DEFAULT 80)
+CREATE OR REPLACE FUNCTION public.norfold_match_candidates_v2(p_target_id text, p_limit integer DEFAULT 80)
  RETURNS TABLE(id text, user_id text, type text, title text, description text, category text, status text, event_date text, latitude double precision, longitude double precision, location_label text, youtube_url text, created_at text, updated_at text, author_username text, author_email_verified integer, author_phone_verified integer, author_avatar_url text, author_created_at text, like_count bigint, dislike_count bigint, rating_avg numeric, rating_count bigint, comment_count bigint, attachments jsonb, total_count bigint, reaction_counts jsonb, reaction_total bigint, my_reaction text)
  LANGUAGE sql
  SECURITY DEFINER
@@ -1036,8 +1036,8 @@ AS $function$
         left(coalesce(t.location_label,''),512))) as words,
       case when t.event_date ~ '^\d{4}-\d{2}-\d{2}$'
         and pg_input_is_valid(t.event_date,'date') then t.event_date::date end as event_day
-    from public.findback_visible_posts t
-    where t.id=p_target_id and t.status='OPEN' and not t.blocked_author and findback_can_read_post(t.id)
+    from public.norfold_visible_posts t
+    where t.id=p_target_id and t.status='OPEN' and not t.blocked_author and norfold_can_read_post(t.id)
       and (select auth.uid()) is not null
   ), eligible as (
     select c.*, u.username as author_username,
@@ -1052,10 +1052,10 @@ AS $function$
         and pg_input_is_valid(c.event_date,'date') then c.event_date::date end as event_day,
       case when left(c.created_at,10) ~ '^\d{4}-\d{2}-\d{2}$'
         and pg_input_is_valid(left(c.created_at,10),'date') then left(c.created_at,10)::date end as created_day
-    from public.findback_visible_posts c
+    from public.norfold_visible_posts c
     join public.users u on u.id=c.user_id
     cross join target t
-    where c.type<>t.type and c.status='OPEN' and c.id<>t.id and findback_can_read_post(c.id)
+    where c.type<>t.type and c.status='OPEN' and c.id<>t.id and norfold_can_read_post(c.id)
       and c.user_id<>(select auth.uid())::text and c.user_id<>t.user_id
       and not c.blocked_author
   ), scored as (
@@ -1089,7 +1089,7 @@ AS $function$
     (select count(r.id) from public.reactions r where r.post_id=c.id and r.type='DISLIKE'),
     (select avg(r.score) from public.ratings r where r.post_id=c.id),
     (select count(r.id) from public.ratings r where r.post_id=c.id),
-    (select count(cm.id) from public.comments cm where cm.post_id=c.id and findback_can_read_comment(cm.id)),
+    (select count(cm.id) from public.comments cm where cm.post_id=c.id and norfold_can_read_comment(cm.id)),
     coalesce((select jsonb_agg(jsonb_build_object(
       'id',a.id,'post_id',a.post_id,'file_url',a.file_url,'mime_type',a.mime_type,
       'file_name',a.file_name,'file_size',a.file_size,'created_at',a.created_at,
@@ -1109,7 +1109,7 @@ $function$
 ;
 
 
-CREATE OR REPLACE FUNCTION public.findback_feed_reaction_state_client(p_post_ids text[])
+CREATE OR REPLACE FUNCTION public.norfold_feed_reaction_state_client(p_post_ids text[])
  RETURNS TABLE(post_id text, my_reaction text, my_rating integer)
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1140,7 +1140,7 @@ $function$
 ;
 
 
-CREATE OR REPLACE FUNCTION public.findback_post_social_state_client(p_post_id text)
+CREATE OR REPLACE FUNCTION public.norfold_post_social_state_client(p_post_id text)
  RETURNS TABLE(my_reaction text, my_rating integer)
  LANGUAGE sql
  SECURITY DEFINER
@@ -1168,7 +1168,7 @@ $function$
 -- Service-role only. The actor is re-checked against the message sender here,
 -- so even a misused service key cannot wake a third party's devices for a
 -- message that account did not send.
-create or replace function public.findback_claim_chat_external_wakes_for_message(
+create or replace function public.norfold_claim_chat_external_wakes_for_message(
   p_message_id text,
   p_actor text,
   p_limit integer default 100
@@ -1219,9 +1219,9 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_claim_chat_external_wakes_for_message(text, text, integer)
+revoke all on function public.norfold_claim_chat_external_wakes_for_message(text, text, integer)
   from public, anon, authenticated;
-grant execute on function public.findback_claim_chat_external_wakes_for_message(text, text, integer)
+grant execute on function public.norfold_claim_chat_external_wakes_for_message(text, text, integer)
   to service_role;
 
 -- ---------------------------------------------------------------------------

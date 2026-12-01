@@ -1,4 +1,4 @@
--- FindBack — push devices, notification preferences, and dispatch marker.
+-- Norfold — push devices, notification preferences, and dispatch marker.
 --
 -- The mobile app registers an FCM device token and opts into notification
 -- categories here. `push-dispatch` (Edge Function) reads unsent notifications,
@@ -54,7 +54,7 @@ create index if not exists idx_notifications_dispatch
 -- ---------------------------------------------------------------------------
 -- Client RPCs
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_register_device_token_client(
+create or replace function public.norfold_register_device_token_client(
   p_token text,
   p_platform text
 )
@@ -83,7 +83,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_unregister_device_token_client(p_token text)
+create or replace function public.norfold_unregister_device_token_client(p_token text)
 returns integer
 language plpgsql
 security definer
@@ -103,7 +103,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_get_notification_preferences_client()
+create or replace function public.norfold_get_notification_preferences_client()
 returns table (
   push_enabled integer,
   likes integer,
@@ -138,7 +138,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_set_notification_preferences_client(
+create or replace function public.norfold_set_notification_preferences_client(
   p_push_enabled boolean,
   p_likes boolean,
   p_comments boolean,
@@ -174,19 +174,19 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_register_device_token_client(text, text) from public, anon;
-grant execute on function public.findback_register_device_token_client(text, text) to authenticated;
+revoke all on function public.norfold_register_device_token_client(text, text) from public, anon;
+grant execute on function public.norfold_register_device_token_client(text, text) to authenticated;
 
-revoke all on function public.findback_unregister_device_token_client(text) from public, anon;
-grant execute on function public.findback_unregister_device_token_client(text) to authenticated;
+revoke all on function public.norfold_unregister_device_token_client(text) from public, anon;
+grant execute on function public.norfold_unregister_device_token_client(text) to authenticated;
 
-revoke all on function public.findback_get_notification_preferences_client() from public, anon;
-grant execute on function public.findback_get_notification_preferences_client() to authenticated;
+revoke all on function public.norfold_get_notification_preferences_client() from public, anon;
+grant execute on function public.norfold_get_notification_preferences_client() to authenticated;
 
-revoke all on function public.findback_set_notification_preferences_client(boolean, boolean, boolean, boolean, boolean) from public, anon;
-grant execute on function public.findback_set_notification_preferences_client(boolean, boolean, boolean, boolean, boolean) to authenticated;
+revoke all on function public.norfold_set_notification_preferences_client(boolean, boolean, boolean, boolean, boolean) from public, anon;
+grant execute on function public.norfold_set_notification_preferences_client(boolean, boolean, boolean, boolean, boolean) to authenticated;
 
 comment on table public.device_tokens
-  is 'FindBack FCM device tokens (one per user/token). Read only by push-dispatch via service role.';
+  is 'Norfold FCM device tokens (one per user/token). Read only by push-dispatch via service role.';
 comment on table public.notification_preferences
-  is 'FindBack per-user push/notification category preferences. Absent row means all categories on.';
+  is 'Norfold per-user push/notification category preferences. Absent row means all categories on.';

@@ -20,7 +20,7 @@
 -- volatility, security-definer flag, search_path and grants are unchanged.
 begin;
 
-create or replace function public.findback_chat_external_wake_delivery_authority_legacy_internal(
+create or replace function public.norfold_chat_external_wake_delivery_authority_legacy_internal(
  p_wake_id text,p_device_id text,p_claim_token text
 ) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare w public.chat_external_wakes%rowtype; d public.chat_external_wake_devices%rowtype;
@@ -37,7 +37,7 @@ begin
  if c.id is null or m.id is null or m.unsent_at is not null or w.recipient_id not in(c.user_a,c.user_b)
   or m.sender_id not in(c.user_a,c.user_b) or m.sender_id=w.recipient_id
   or not exists(select 1 from public.chat_message_audience a where a.message_id=m.id and a.user_id=w.recipient_id)
-  or public.findback_is_blocked_pair(c.user_a,c.user_b)
+  or public.norfold_is_blocked_pair(c.user_a,c.user_b)
   or exists(select 1 from public.notification_preferences p where p.user_id=w.recipient_id and p.push_enabled=0)
   or (w.kind='CHAT_REQUEST' and (c.state<>'REQUEST' or c.request_epoch is distinct from w.request_epoch
     or not m.first_approach or not exists(select 1 from public.chat_member_state v

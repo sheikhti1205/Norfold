@@ -1,4 +1,4 @@
--- FindBack — saved reports (bookmarks): the `post_saves` table and its three
+-- Norfold — saved reports (bookmarks): the `post_saves` table and its three
 -- client RPCs.
 --
 -- WHY THIS FILE EXISTS. A visible Save/bookmark action is required on
@@ -18,7 +18,7 @@
 --     public.users(id) ON DELETE CASCADE`. A uuid column cannot reference a
 --     text primary key, so the ids here are TEXT exactly like every other
 --     table in the chain, and the RPC parameter is `text` for the same
---     reason (`findback_react_client(text, text)` is the precedent).
+--     reason (`norfold_react_client(text, text)` is the precedent).
 --   * The caller is derived as `auth.uid()::text`, the way every client RPC
 --     in this chain derives it.
 --   * `created_at` is TEXT in the house format
@@ -53,11 +53,11 @@
 --      table has no client grant today, so the RPCs are the only surface.
 --   5. A save verifies the target report EXISTS before it writes, by reading
 --      `public.item_posts` — the same existence check the house uses in
---      `findback_add_comment_client(text, text)`. A save is an ID-LEVEL
+--      `norfold_add_comment_client(text, text)`. A save is an ID-LEVEL
 --      fact (which report id this reader bookmarked); it carries no post
 --      content, no title, no author, so it is not a second visibility rule
 --      and it does not compete with the ONE visibility predicate of the
---      chain (`public.findback_visible_posts`, the D9 kernel). The report
+--      chain (`public.norfold_visible_posts`, the D9 kernel). The report
 --      CONTENT stays governed by that single predicate at read time, which
 --      is where the feed, the nearby list, search and the reader itself
 --      already decide what a reader may see.
@@ -122,7 +122,7 @@ alter table public.post_saves enable row level security;
 revoke all on public.post_saves from public, anon, authenticated;
 
 comment on table public.post_saves is
-  'FindBack saved reports: one row per (report, reader). Read and written only through findback_save_post_client / findback_unsave_post_client / findback_list_saved_posts_client; the caller is always auth.uid(). No client role holds a table grant.';
+  'Norfold saved reports: one row per (report, reader). Read and written only through norfold_save_post_client / norfold_unsave_post_client / norfold_list_saved_posts_client; the caller is always auth.uid(). No client role holds a table grant.';
 
 -- ---------------------------------------------------------------------------
 -- 2. RLS policies — the owner-scoped backstop.
@@ -150,14 +150,14 @@ create policy post_saves_delete_own
   using (user_id = (select auth.uid())::text);
 
 -- ---------------------------------------------------------------------------
--- 3. findback_save_post_client — save one report.
+-- 3. norfold_save_post_client — save one report.
 -- ---------------------------------------------------------------------------
 -- SECURITY DEFINER because the table is granted to nobody; the definer
 -- therefore has to do the authorization itself, which it does by taking the
 -- caller from `auth.uid()` and nothing else.
 --
 -- The existence check reads `public.item_posts` — the table every other
--- client RPC in this chain checks against (`findback_add_comment_client`).
+-- client RPC in this chain checks against (`norfold_add_comment_client`).
 -- A save of an id that is not a report stores nothing.
 --
 -- The three functions are dropped before they are created because
@@ -165,9 +165,9 @@ create policy post_saves_delete_own
 -- The drop is guarded with `if exists` and the function is re-created and
 -- re-granted in the same transaction, exactly as the D9 kernel does for its
 -- own re-created readers.
-drop function if exists public.findback_save_post_client(text);
+drop function if exists public.norfold_save_post_client(text);
 
-create function public.findback_save_post_client(p_post_id text)
+create function public.norfold_save_post_client(p_post_id text)
 returns boolean
 language plpgsql
 security definer
@@ -197,20 +197,20 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_save_post_client(text) from public, anon;
-grant execute on function public.findback_save_post_client(text) to authenticated;
+revoke all on function public.norfold_save_post_client(text) from public, anon;
+grant execute on function public.norfold_save_post_client(text) to authenticated;
 
-comment on function public.findback_save_post_client(text) is
-  'FindBack save a report (authenticated): saves the report for the CALLER only (auth.uid(), never a parameter). The report must exist in public.item_posts; a re-save refreshes the server save clock without creating a duplicate. Returns true on success.';
+comment on function public.norfold_save_post_client(text) is
+  'Norfold save a report (authenticated): saves the report for the CALLER only (auth.uid(), never a parameter). The report must exist in public.item_posts; a re-save refreshes the server save clock without creating a duplicate. Returns true on success.';
 
 -- ---------------------------------------------------------------------------
--- 4. findback_unsave_post_client — remove one report.
+-- 4. norfold_unsave_post_client — remove one report.
 -- ---------------------------------------------------------------------------
 -- Deletes the CALLER's own row and nothing else: the delete predicate names
 -- `user_id = v_uid`, so no other reader's row is even reachable from here.
-drop function if exists public.findback_unsave_post_client(text);
+drop function if exists public.norfold_unsave_post_client(text);
 
-create function public.findback_unsave_post_client(p_post_id text)
+create function public.norfold_unsave_post_client(p_post_id text)
 returns boolean
 language plpgsql
 security definer
@@ -233,14 +233,14 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_unsave_post_client(text) from public, anon;
-grant execute on function public.findback_unsave_post_client(text) to authenticated;
+revoke all on function public.norfold_unsave_post_client(text) from public, anon;
+grant execute on function public.norfold_unsave_post_client(text) to authenticated;
 
-comment on function public.findback_unsave_post_client(text) is
-  'FindBack remove a saved report (authenticated): deletes the CALLER''s own row for that report (auth.uid(), never a parameter) and touches no other reader''s row. Removing a report that is not saved is a no-op. Returns true.';
+comment on function public.norfold_unsave_post_client(text) is
+  'Norfold remove a saved report (authenticated): deletes the CALLER''s own row for that report (auth.uid(), never a parameter) and touches no other reader''s row. Removing a report that is not saved is a no-op. Returns true.';
 
 -- ---------------------------------------------------------------------------
--- 5. findback_list_saved_posts_client — the caller's saved reports.
+-- 5. norfold_list_saved_posts_client — the caller's saved reports.
 -- ---------------------------------------------------------------------------
 -- The caller's own rows, newest first. No title, no author, no report body:
 -- the list says WHICH reports are saved and WHEN, and the client reads the
@@ -251,9 +251,9 @@ comment on function public.findback_unsave_post_client(text) is
 -- Return ONE scalar JSON value: PostgREST row limits must not silently omit
 -- older saves. The aggregate reads one database snapshot and includes every
 -- caller-owned id; the device's 200-entry cache budget is not an account limit.
-drop function if exists public.findback_list_saved_posts_client();
+drop function if exists public.norfold_list_saved_posts_client();
 
-create function public.findback_list_saved_posts_client()
+create function public.norfold_list_saved_posts_client()
 returns jsonb
 language plpgsql
 stable
@@ -276,8 +276,8 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_list_saved_posts_client() from public, anon;
-grant execute on function public.findback_list_saved_posts_client() to authenticated;
+revoke all on function public.norfold_list_saved_posts_client() from public, anon;
+grant execute on function public.norfold_list_saved_posts_client() to authenticated;
 
-comment on function public.findback_list_saved_posts_client() is
-  'FindBack complete saved-report snapshot (authenticated): JSON {complete:true,items:[{post_id,saved_at}]}, newest first. Only the CALLER''s rows. Device cache limits do not limit the account list.';
+comment on function public.norfold_list_saved_posts_client() is
+  'Norfold complete saved-report snapshot (authenticated): JSON {complete:true,items:[{post_id,saved_at}]}, newest first. Only the CALLER''s rows. Device cache limits do not limit the account list.';

@@ -1,4 +1,4 @@
--- FindBack — notification inbox actions: read/unread, soft delete, restore.
+-- Norfold — notification inbox actions: read/unread, soft delete, restore.
 --
 -- Extends 20260928000000_notifications.sql. The inbox gains an explicit
 -- read/unread toggle, a soft-delete timestamp, and a restore path. Soft delete
@@ -27,7 +27,7 @@ create index if not exists idx_notifications_user_deleted
 -- Insert helper: dedupe only against ACTIVE rows, so deleting a notification
 -- and then repeating the same action can notify again.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_insert_notification(
+create or replace function public.norfold_insert_notification(
   p_user_id text,
   p_actor_id text,
   p_type text,
@@ -74,7 +74,7 @@ $$;
 -- Reaction trigger: only supersede ACTIVE unread rows on a reaction switch, so
 -- a previously deleted LIKE/DISLIKE row does not block the new notification.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_notify_reaction()
+create or replace function public.norfold_notify_reaction()
 returns trigger
 language plpgsql
 security definer
@@ -98,7 +98,7 @@ begin
     and n.comment_id is null
     and n.read = 0
     and n.deleted_at is null;
-  perform public.findback_insert_notification(
+  perform public.norfold_insert_notification(
     v_owner, new.user_id, new.type, new.post_id, null, v_title
   );
   return new;
@@ -106,12 +106,12 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- Client RPCs. `findback_list_notifications_client` gains a deleted flag, so
+-- Client RPCs. `norfold_list_notifications_client` gains a deleted flag, so
 -- the old zero-argument signature must be dropped before recreating it.
 -- ---------------------------------------------------------------------------
-drop function if exists public.findback_list_notifications_client();
+drop function if exists public.norfold_list_notifications_client();
 
-create or replace function public.findback_list_notifications_client(
+create or replace function public.norfold_list_notifications_client(
   p_deleted boolean default false
 )
 returns table (
@@ -157,7 +157,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_notification_count_client()
+create or replace function public.norfold_notification_count_client()
 returns integer
 language plpgsql
 security definer
@@ -177,7 +177,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_mark_notifications_read_client(p_ids text[] default null)
+create or replace function public.norfold_mark_notifications_read_client(p_ids text[] default null)
 returns integer
 language plpgsql
 security definer
@@ -201,7 +201,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_mark_notifications_unread_client(p_ids text[] default null)
+create or replace function public.norfold_mark_notifications_unread_client(p_ids text[] default null)
 returns integer
 language plpgsql
 security definer
@@ -225,7 +225,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_delete_notifications_client(p_ids text[] default null)
+create or replace function public.norfold_delete_notifications_client(p_ids text[] default null)
 returns integer
 language plpgsql
 security definer
@@ -249,7 +249,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_restore_notifications_client(p_ids text[] default null)
+create or replace function public.norfold_restore_notifications_client(p_ids text[] default null)
 returns integer
 language plpgsql
 security definer
@@ -272,29 +272,29 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_list_notifications_client(boolean) from public, anon;
-grant execute on function public.findback_list_notifications_client(boolean) to authenticated;
+revoke all on function public.norfold_list_notifications_client(boolean) from public, anon;
+grant execute on function public.norfold_list_notifications_client(boolean) to authenticated;
 
-revoke all on function public.findback_notification_count_client() from public, anon;
-grant execute on function public.findback_notification_count_client() to authenticated;
+revoke all on function public.norfold_notification_count_client() from public, anon;
+grant execute on function public.norfold_notification_count_client() to authenticated;
 
-revoke all on function public.findback_mark_notifications_read_client(text[]) from public, anon;
-grant execute on function public.findback_mark_notifications_read_client(text[]) to authenticated;
+revoke all on function public.norfold_mark_notifications_read_client(text[]) from public, anon;
+grant execute on function public.norfold_mark_notifications_read_client(text[]) to authenticated;
 
-revoke all on function public.findback_mark_notifications_unread_client(text[]) from public, anon;
-grant execute on function public.findback_mark_notifications_unread_client(text[]) to authenticated;
+revoke all on function public.norfold_mark_notifications_unread_client(text[]) from public, anon;
+grant execute on function public.norfold_mark_notifications_unread_client(text[]) to authenticated;
 
-revoke all on function public.findback_delete_notifications_client(text[]) from public, anon;
-grant execute on function public.findback_delete_notifications_client(text[]) to authenticated;
+revoke all on function public.norfold_delete_notifications_client(text[]) from public, anon;
+grant execute on function public.norfold_delete_notifications_client(text[]) to authenticated;
 
-revoke all on function public.findback_restore_notifications_client(text[]) from public, anon;
-grant execute on function public.findback_restore_notifications_client(text[]) to authenticated;
+revoke all on function public.norfold_restore_notifications_client(text[]) from public, anon;
+grant execute on function public.norfold_restore_notifications_client(text[]) to authenticated;
 
-comment on function public.findback_list_notifications_client(boolean)
-  is 'FindBack notification inbox (authenticated): caller-owned rows newest first; p_deleted selects the soft-deleted view. Max 100.';
-comment on function public.findback_mark_notifications_unread_client(text[])
-  is 'FindBack mark notifications unread (authenticated): caller-owned active ids, or all when p_ids is null. Returns rows updated.';
-comment on function public.findback_delete_notifications_client(text[])
-  is 'FindBack soft-delete notifications (authenticated): caller-owned active ids, or all when p_ids is null. Returns rows updated.';
-comment on function public.findback_restore_notifications_client(text[])
-  is 'FindBack restore soft-deleted notifications (authenticated): caller-owned deleted ids, or all when p_ids is null. Returns rows updated.';
+comment on function public.norfold_list_notifications_client(boolean)
+  is 'Norfold notification inbox (authenticated): caller-owned rows newest first; p_deleted selects the soft-deleted view. Max 100.';
+comment on function public.norfold_mark_notifications_unread_client(text[])
+  is 'Norfold mark notifications unread (authenticated): caller-owned active ids, or all when p_ids is null. Returns rows updated.';
+comment on function public.norfold_delete_notifications_client(text[])
+  is 'Norfold soft-delete notifications (authenticated): caller-owned active ids, or all when p_ids is null. Returns rows updated.';
+comment on function public.norfold_restore_notifications_client(text[])
+  is 'Norfold restore soft-deleted notifications (authenticated): caller-owned deleted ids, or all when p_ids is null. Returns rows updated.';

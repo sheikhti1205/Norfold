@@ -9,7 +9,7 @@
 -- public display field (which clients still cannot write directly).
 drop index if exists public.ux_users_phone_lower;
 
-create or replace function public.findback_normalize_bd_phone(p_phone text)
+create or replace function public.norfold_normalize_bd_phone(p_phone text)
 returns text
 language sql
 immutable
@@ -21,7 +21,7 @@ as $$
   from (select regexp_replace(p_phone, '[[:space:]-]', '', 'g') as cleaned) n
 $$;
 
-revoke all on function public.findback_normalize_bd_phone(text) from public, anon, authenticated;
+revoke all on function public.norfold_normalize_bd_phone(text) from public, anon, authenticated;
 
 create or replace function public.handle_auth_user_updated()
 returns trigger
@@ -30,11 +30,11 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_phone text := public.findback_normalize_bd_phone(
+  v_phone text := public.norfold_normalize_bd_phone(
     coalesce(new.raw_user_meta_data ->> 'phone', new.phone));
   v_email_verified integer := case when new.email_confirmed_at is not null then 1 else 0 end;
   v_phone_verified integer := case when new.phone_confirmed_at is not null
-    and v_phone = public.findback_normalize_bd_phone(new.phone) then 1 else 0 end;
+    and v_phone = public.norfold_normalize_bd_phone(new.phone) then 1 else 0 end;
 begin
   update public.users
      set email_verified = v_email_verified,
@@ -63,10 +63,10 @@ for each row execute function public.handle_auth_user_updated();
 -- Converge existing display numbers and stale/legacy badges. Metadata booleans
 -- are deliberately ignored. Invalid metadata keeps the display but clears proof.
 update public.users u
-   set phone = coalesce(public.findback_normalize_bd_phone(coalesce(a.raw_user_meta_data ->> 'phone', a.phone)), u.phone),
+   set phone = coalesce(public.norfold_normalize_bd_phone(coalesce(a.raw_user_meta_data ->> 'phone', a.phone)), u.phone),
        phone_verified = case when a.phone_confirmed_at is not null
-         and public.findback_normalize_bd_phone(coalesce(a.raw_user_meta_data ->> 'phone', a.phone))
-           = public.findback_normalize_bd_phone(a.phone) then 1 else 0 end,
+         and public.norfold_normalize_bd_phone(coalesce(a.raw_user_meta_data ->> 'phone', a.phone))
+           = public.norfold_normalize_bd_phone(a.phone) then 1 else 0 end,
        email_verified = case when a.email_confirmed_at is not null then 1 else 0 end,
        updated_at = to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
   from auth.users a

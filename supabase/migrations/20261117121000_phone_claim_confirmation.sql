@@ -26,7 +26,7 @@ create index if not exists phone_claim_events_attempt_lookup
   on public.phone_claim_events(user_id, phone, created_at desc)
   where action = 'ATTEMPT';
 
-create or replace function public.findback_telegram_set_phone(
+create or replace function public.norfold_telegram_set_phone(
   p_telegram_id bigint,
   p_phone text
 )
@@ -46,7 +46,7 @@ begin
   if p_phone is null or p_phone !~ '^\+[0-9]{7,15}$' or p_phone !~ '^\+[1-9][0-9]{6,14}$' then
     raise exception 'invalid phone' using errcode = '22023';
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('findback-telegram-links', 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold-telegram-links', 0));
   select user_id into v_user from public.telegram_links where telegram_id = p_telegram_id;
   if not found then raise exception 'link not found' using errcode = '22023'; end if;
 
@@ -116,7 +116,7 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_telegram_set_phone(bigint, text) from public, anon, authenticated;
-grant execute on function public.findback_telegram_set_phone(bigint, text) to service_role;
+revoke all on function public.norfold_telegram_set_phone(bigint, text) from public, anon, authenticated;
+grant execute on function public.norfold_telegram_set_phone(bigint, text) to service_role;
 
 commit;

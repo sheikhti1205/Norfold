@@ -8,11 +8,11 @@
 -- What this migration adds:
 --   * an open-report dedupe rule, so repeat misconduct after a closed case can
 --     be reported again while an open case still answers retries idempotently;
---   * public.findback_submit_person_report(...), which validates every selected
+--   * public.norfold_submit_person_report(...), which validates every selected
 --     message against the reporter's audience, the peer as sender, unsent_at,
 --     and the body digest before storing a bounded snapshot;
 --   * media capture for USER reports (images and voice), carrying duration;
---   * public.findback_moderation_queue_count() for an honest staff badge.
+--   * public.norfold_moderation_queue_count() for an honest staff badge.
 --
 -- Evidence stays server-built. No client-supplied type, sequence, sender,
 -- attachment id, storage key or snapshot is accepted. Media bytes are copied
@@ -43,7 +43,7 @@ comment on index public.content_reports_open_dedupe_key is
 -- ---------------------------------------------------------------------------
 -- 2. The existing writers answer only an OPEN case as a retry.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_submit_report(p_target_type text,p_target_id text,p_reason text,p_detail text)
+create or replace function public.norfold_submit_report(p_target_type text,p_target_id text,p_reason text,p_detail text)
 returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_detail text:=nullif(btrim(coalesce(p_detail,'')),'');
   v_now text; v_limit integer; v_burst integer; v_count integer; v_last text; v_existing text; v_snapshot jsonb; v_id text;
@@ -53,10 +53,10 @@ begin
     raise exception 'Unknown report target type' using errcode='22023'; end if;
   if p_target_id is null or btrim(p_target_id)='' then
     raise exception 'A report target id is required' using errcode='22023'; end if;
-  if p_reason is null or p_reason<>all(public.findback_report_reasons()) then
+  if p_reason is null or p_reason<>all(public.norfold_report_reasons()) then
     raise exception 'Unknown report reason' using errcode='22023'; end if;
   if char_length(v_detail)>2000 then raise exception 'Report detail is too long' using errcode='22023'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('findback_report:'||v_uid,0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_report:'||v_uid,0));
   -- An OPEN duplicate retry returns the SURVIVING receipt id before any limit
   -- is considered (the measured ordering inference). It never raises 23505.
   -- A CLOSED receipt is history, not a lock on the target.
@@ -66,20 +66,20 @@ begin
   -- Only COMMENT retry moves ahead of visibility: its first report conceals
   -- the subject for this reporter. Preserve existing POST/USER availability.
   if p_target_type='COMMENT' and v_existing is not null then return v_existing; end if;
-  perform pg_advisory_xact_lock(hashtextextended('findback_moderation:'||p_target_type||':'||p_target_id,0));
-  if(p_target_type='POST' and not public.findback_can_read_post_for(p_target_id,v_uid))
-    or(p_target_type='COMMENT' and not public.findback_can_read_comment_for(p_target_id,v_uid))
+  perform pg_advisory_xact_lock(hashtextextended('norfold_moderation:'||p_target_type||':'||p_target_id,0));
+  if(p_target_type='POST' and not public.norfold_can_read_post_for(p_target_id,v_uid))
+    or(p_target_type='COMMENT' and not public.norfold_can_read_comment_for(p_target_id,v_uid))
     or(p_target_type='USER' and not exists(select 1 from public.users u where u.id=p_target_id)) then
     raise exception 'Report target unavailable' using errcode='P0002'; end if;
   if v_existing is not null then return v_existing; end if;
   v_now:=to_char(clock_timestamp() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
-  select l.limit_per_day,l.burst_cooldown_seconds into v_limit,v_burst from public.findback_report_limit()l;
+  select l.limit_per_day,l.burst_cooldown_seconds into v_limit,v_burst from public.norfold_report_limit()l;
   select count(*),max(r.created_at) into v_count,v_last from public.content_reports r where r.reporter_user_id=v_uid
     and r.created_at>=to_char((clock_timestamp() at time zone 'utc')-interval '24 hours','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   if v_count>=v_limit or(v_last is not null and v_last>to_char((clock_timestamp() at time zone 'utc')-
     make_interval(secs=>v_burst),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) then
     raise exception 'REPORT_LIMIT_REACHED' using errcode='P0001'; end if;
-  v_snapshot:=public.findback_capture_report_evidence(p_target_type,p_target_id);
+  v_snapshot:=public.norfold_capture_report_evidence(p_target_type,p_target_id);
   if v_snapshot is null then raise exception 'Report target unavailable' using errcode='P0002'; end if;
   insert into public.content_reports(id,reporter_user_id,target_type,target_id,
     target_post_id,target_comment_id,target_user_id,reason,detail,status,
@@ -99,13 +99,13 @@ begin
   return v_id;
 end $$;
 
-revoke all on function public.findback_submit_report(text, text, text, text) from public, anon;
-grant execute on function public.findback_submit_report(text, text, text, text) to authenticated;
+revoke all on function public.norfold_submit_report(text, text, text, text) from public, anon;
+grant execute on function public.norfold_submit_report(text, text, text, text) to authenticated;
 
 -- The message writer answers only an OPEN case as a retry too. Everything else
 -- about it is unchanged: the digest, the audience and the case lock still own
 -- admission.
-create or replace function public.findback_submit_message_report(
+create or replace function public.norfold_submit_message_report(
  p_account_id text,p_message_id text,p_reason text,p_detail text,p_body text
 ) returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare
@@ -116,9 +116,9 @@ begin
  if v_uid is null then raise exception 'Not authenticated' using errcode='28000'; end if;
  if p_account_id is null or p_account_id<>v_uid then raise exception 'Session changed' using errcode='42501'; end if;
  if p_message_id is null or btrim(p_message_id)='' then raise exception 'Report target unavailable' using errcode='P0002'; end if;
- if p_reason is null or p_reason<>all(public.findback_report_reasons()) then raise exception 'Unknown report reason' using errcode='22023'; end if;
+ if p_reason is null or p_reason<>all(public.norfold_report_reasons()) then raise exception 'Unknown report reason' using errcode='22023'; end if;
  if char_length(v_detail)>2000 then raise exception 'Report detail is too long' using errcode='22023'; end if;
- perform pg_advisory_xact_lock(hashtextextended('findback_report:'||v_uid,0));
+ perform pg_advisory_xact_lock(hashtextextended('norfold_report:'||v_uid,0));
  -- A retry is a receipt lookup owned by this authenticated reporter, including
  -- after unsend or message unlinkage; it never changes captured evidence.
  select r.id into v_existing from public.content_reports r where r.reporter_user_id=v_uid
@@ -133,7 +133,7 @@ begin
     or encode(sha256(convert_to(p_body,'UTF8')),'hex') is distinct from v_message.payload_digest then
   raise exception 'Report target unavailable' using errcode='P0002';
  end if;
- perform pg_advisory_xact_lock(hashtextextended('findback_moderation:USER:'||v_message.sender_id,0));
+ perform pg_advisory_xact_lock(hashtextextended('norfold_moderation:USER:'||v_message.sender_id,0));
  -- Recheck delivery provenance after the case lock; row deletion is serialized
  -- by the message FK on insert. Missing or changed identity fails closed.
  if not exists(select 1 from public.chat_messages m join public.chat_conversations c on c.id=m.conversation_id
@@ -143,7 +143,7 @@ begin
   raise exception 'Report target unavailable' using errcode='P0002';
  end if;
  v_now:=to_char(clock_timestamp() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
- select l.limit_per_day,l.burst_cooldown_seconds into v_limit,v_burst from public.findback_report_limit() l;
+ select l.limit_per_day,l.burst_cooldown_seconds into v_limit,v_burst from public.norfold_report_limit() l;
  select count(*),max(r.created_at) into v_count,v_last from public.content_reports r where r.reporter_user_id=v_uid
   and r.created_at>=to_char((clock_timestamp() at time zone 'utc')-interval '24 hours','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
  if v_count>=v_limit or (v_last is not null and v_last>to_char((clock_timestamp() at time zone 'utc')-
@@ -160,8 +160,8 @@ begin
  return v_id;
 end $$;
 
-revoke all on function public.findback_submit_message_report(text,text,text,text,text) from public,anon;
-grant execute on function public.findback_submit_message_report(text,text,text,text,text) to authenticated;
+revoke all on function public.norfold_submit_message_report(text,text,text,text,text) from public,anon;
+grant execute on function public.norfold_submit_message_report(text,text,text,text,text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 3. The person report writer.
@@ -171,7 +171,7 @@ grant execute on function public.findback_submit_message_report(text,text,text,t
 --    server verifies each against the stored payload digest and reads type,
 --    sequence, sender, conversation and attachment from its own rows.
 -- ---------------------------------------------------------------------------
-create function public.findback_submit_person_report(
+create function public.norfold_submit_person_report(
   p_account_id text,
   p_peer_id text,
   p_conversation_id text,
@@ -214,7 +214,7 @@ begin
   if p_account_id is null or p_account_id <> v_uid then
     raise exception 'Session changed' using errcode = '42501';
   end if;
-  if p_reason is null or p_reason <> all (public.findback_report_reasons()) then
+  if p_reason is null or p_reason <> all (public.norfold_report_reasons()) then
     raise exception 'Unknown report reason' using errcode = '22023';
   end if;
   if v_detail is not null and char_length(v_detail) > 2000 then
@@ -254,7 +254,7 @@ begin
     end if;
   end if;
 
-  perform pg_advisory_xact_lock(hashtextextended('findback_report:' || v_uid, 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_report:' || v_uid, 0));
 
   -- Resolve the 1:1 conversation. A supplied id must have both participants;
   -- with no id, the unique pair row is used. No conversation is allowed only
@@ -356,7 +356,7 @@ begin
   end if;
 
   select l.limit_per_day, l.burst_cooldown_seconds into v_limit, v_burst
-    from public.findback_report_limit() l;
+    from public.norfold_report_limit() l;
   select count(*), max(r.created_at) into v_day_count, v_last
     from public.content_reports r
    where r.reporter_user_id = v_uid
@@ -372,7 +372,7 @@ begin
   end if;
 
   -- One case per person serializes the report group with the one decider.
-  perform pg_advisory_xact_lock(hashtextextended('findback_moderation:USER:' || p_peer_id, 0));
+  perform pg_advisory_xact_lock(hashtextextended('norfold_moderation:USER:' || p_peer_id, 0));
 
   v_snapshot := jsonb_build_object(
     'target_type', 'USER',
@@ -402,10 +402,10 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_submit_person_report(text, text, text, text, text, text[], text[]) from public, anon;
-grant execute on function public.findback_submit_person_report(text, text, text, text, text, text[], text[]) to authenticated;
+revoke all on function public.norfold_submit_person_report(text, text, text, text, text, text[], text[]) from public, anon;
+grant execute on function public.norfold_submit_person_report(text, text, text, text, text, text[], text[]) to authenticated;
 
-comment on function public.findback_submit_person_report(text, text, text, text, text, text[], text[]) is
+comment on function public.norfold_submit_person_report(text, text, text, text, text, text[], text[]) is
   'Person report writer (definer, authenticated): one receipt for a peer plus 0..20 reporter-selected messages, each verified against the server payload digest. Unsent, foreign, undisclosed and malformed selections fail the whole request neutrally.';
 
 -- ---------------------------------------------------------------------------
@@ -451,7 +451,7 @@ alter table public.chat_media_report_evidence validate constraint chat_media_rep
 
 -- The MESSAGE branch is unchanged. The USER branch captures exactly the
 -- attachments of the message ids the writer put in its snapshot.
-create or replace function public.findback_capture_chat_media_report_sources() returns trigger
+create or replace function public.norfold_capture_chat_media_report_sources() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
 declare source record;
 begin
@@ -463,7 +463,7 @@ begin
    where a.message_id=new.target_id and a.state='ATTACHED' and a.expires_at>clock_timestamp()
    order by a.id,a.generation,a.object_key
   loop
-   perform pg_advisory_xact_lock(public.findback_chat_media_source_lock_key(source.id,source.generation,source.object_key));
+   perform pg_advisory_xact_lock(public.norfold_chat_media_source_lock_key(source.id,source.generation,source.object_key));
    -- A separate volatile statement obtains a fresh READ COMMITTED snapshot
    -- after waiting. Never capture an expired/deleted pre-lock row. The lock
    -- remains held until the report and its sources become visible together.
@@ -484,7 +484,7 @@ begin
    where a.state='ATTACHED' and a.expires_at>clock_timestamp()
    order by a.id,a.generation,a.object_key
   loop
-   perform pg_advisory_xact_lock(public.findback_chat_media_source_lock_key(source.id,source.generation,source.object_key));
+   perform pg_advisory_xact_lock(public.norfold_chat_media_source_lock_key(source.id,source.generation,source.object_key));
    insert into public.chat_media_report_sources(report_id,source_attachment_id,source_message_id,
     source_generation,source_object_key,sha256,mime,byte_size,width,height,duration_ms)
    select new.id,a.id,a.message_id,a.generation,a.object_key,a.sha256,a.mime,a.byte_size,a.width,a.height,a.duration_ms
@@ -499,7 +499,7 @@ end $$;
 -- ---------------------------------------------------------------------------
 -- 5. Service-owned copy work accepts a person report's captured sources.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_claim_chat_media_evidence_job()
+create or replace function public.norfold_claim_chat_media_evidence_job()
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_report_id text; v_source_id text; r public.content_reports%rowtype;
  s public.chat_media_report_sources%rowtype; e public.chat_media_report_evidence%rowtype;
@@ -549,15 +549,15 @@ begin
   where id=e.id returning * into e;
  return jsonb_build_object('id',e.id,'reportId',r.id,'sourceAttachmentId',s.source_attachment_id,
   'generation',e.generation,'workToken',e.work_token,'workExpiresAt',e.work_expires_at,
-  'sourceBucket','findback-chat-media','sourceObjectKey',s.source_object_key,
-  'bucket','findback-chat-moderation-evidence','objectKey',e.object_key,
+  'sourceBucket','norfold-chat-media','sourceObjectKey',s.source_object_key,
+  'bucket','norfold-chat-moderation-evidence','objectKey',e.object_key,
   'sha256',e.sha256,'mime',e.mime,'bytes',e.byte_size,'width',e.width,'height',e.height,
   'durationMs',e.duration_ms,'expiresAt',e.expires_at);
 end $$;
 
 -- The reporter-owned reservation path carries the same duration; its checks
 -- are otherwise unchanged.
-create or replace function public.findback_reserve_chat_media_report_evidence(
+create or replace function public.norfold_reserve_chat_media_report_evidence(
  p_actor text,p_report_id text,p_source_attachment_id text,p_evidence_id text
 ) returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare r public.content_reports%rowtype; s public.chat_media_report_sources%rowtype;
@@ -592,15 +592,15 @@ begin
    returning * into e;
   end if;
   return jsonb_build_object('id',e.id,'generation',e.generation,
-   'sourceBucket','findback-chat-media','sourceObjectKey',s.source_object_key,
-  'bucket','findback-chat-moderation-evidence','objectKey',e.object_key,
+   'sourceBucket','norfold-chat-media','sourceObjectKey',s.source_object_key,
+  'bucket','norfold-chat-moderation-evidence','objectKey',e.object_key,
   'sha256',e.sha256,'mime',e.mime,'bytes',e.byte_size,'width',e.width,'height',e.height,
   'durationMs',e.duration_ms,'expiresAt',e.expires_at);
 end $$;
 
 -- The staff reader returns the duration too; it still never returns a bucket
 -- or object key to a client.
-create or replace function public.findback_read_chat_media_report_evidence(p_actor text,p_evidence_id text)
+create or replace function public.norfold_read_chat_media_report_evidence(p_actor text,p_evidence_id text)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare e public.chat_media_report_evidence%rowtype;
 begin
@@ -611,7 +611,7 @@ begin
  select * into e from public.chat_media_report_evidence where id=p_evidence_id and state='ATTACHED'
   and expires_at>statement_timestamp();
  if not found then return null; end if;
- return jsonb_build_object('bucket','findback-chat-moderation-evidence','id',e.id,'reportId',e.report_id,
+ return jsonb_build_object('bucket','norfold-chat-moderation-evidence','id',e.id,'reportId',e.report_id,
   'generation',e.generation,'objectKey',e.object_key,'sha256',e.sha256,'mime',e.mime,
   'bytes',e.byte_size,'width',e.width,'height',e.height,'durationMs',e.duration_ms,'expiresAt',e.expires_at);
 end $$;
@@ -619,7 +619,7 @@ end $$;
 -- ---------------------------------------------------------------------------
 -- 6. The case reader projects a bounded media manifest, never a key.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_moderation_target(
+create or replace function public.norfold_moderation_target(
   p_target_type text,
   p_target_id text
 )
@@ -636,7 +636,7 @@ declare
   v_case_type text;
   v_case_id text;
 begin
-  if not public.findback_can('reports_review') then
+  if not public.norfold_can('reports_review') then
     raise exception 'You may not read a moderation target' using errcode = '42501';
   end if;
 
@@ -793,7 +793,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 7. An honest staff queue count, grouped exactly like the queue.
 -- ---------------------------------------------------------------------------
-create function public.findback_moderation_queue_count()
+create function public.norfold_moderation_queue_count()
 returns integer
 language plpgsql
 stable
@@ -802,7 +802,7 @@ set search_path = public, pg_temp
 as $$
 declare v_count integer;
 begin
-  if not public.findback_can('reports_review') then
+  if not public.norfold_can('reports_review') then
     raise exception 'You may not read the moderation queue' using errcode = '42501';
   end if;
   with report_cases as (
@@ -824,10 +824,10 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_moderation_queue_count() from public, anon;
-grant execute on function public.findback_moderation_queue_count() to authenticated;
+revoke all on function public.norfold_moderation_queue_count() from public, anon;
+grant execute on function public.norfold_moderation_queue_count() to authenticated;
 
-comment on function public.findback_moderation_queue_count() is
+comment on function public.norfold_moderation_queue_count() is
   'Open moderation cases, grouped by the exact (target_type, target_id) case the queue shows. Capability-gated; the client shows a badge only when this is above zero.';
 
 commit;

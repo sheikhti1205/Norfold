@@ -31,7 +31,7 @@ alter table public.notifications
   add constraint notifications_type_check
   check (type in ('LIKE', 'DISLIKE', 'COMMENT', 'MENTION', 'STATUS', 'REACTION', 'MODERATION', 'ROLE'));
 
-create or replace function public.findback_notify_role_assignment()
+create or replace function public.norfold_notify_role_assignment()
 returns trigger
 language plpgsql
 security definer
@@ -72,14 +72,14 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_notify_role_assignment() from public, anon, authenticated;
+revoke all on function public.norfold_notify_role_assignment() from public, anon, authenticated;
 
 drop trigger if exists user_roles_notify_assignment on public.user_roles;
 create trigger user_roles_notify_assignment
   after insert or update or delete on public.user_roles
-  for each row execute function public.findback_notify_role_assignment();
+  for each row execute function public.norfold_notify_role_assignment();
 
-create or replace function public.findback_notify_capability_change()
+create or replace function public.norfold_notify_capability_change()
 returns trigger
 language plpgsql
 security definer
@@ -131,14 +131,14 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_notify_capability_change() from public, anon, authenticated;
+revoke all on function public.norfold_notify_capability_change() from public, anon, authenticated;
 
 drop trigger if exists user_role_capabilities_notify_change on public.user_role_capabilities;
 create trigger user_role_capabilities_notify_change
   after insert or delete on public.user_role_capabilities
-  for each row execute function public.findback_notify_capability_change();
+  for each row execute function public.norfold_notify_capability_change();
 
-comment on function public.findback_notify_role_assignment() is
+comment on function public.norfold_notify_role_assignment() is
   'Consumer inbox sentence for a role grant, change or revoke. Actor is intentionally NULL.';
-comment on function public.findback_notify_capability_change() is
+comment on function public.norfold_notify_capability_change() is
   'Consumer inbox sentence for a capability change, collapsed to one row per transaction.';

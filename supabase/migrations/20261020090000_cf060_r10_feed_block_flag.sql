@@ -1,8 +1,8 @@
 -- ===========================================================================
--- CF-060 Residual 10 (1/2: feed/detail/my-reports reader) — public.findback_query_posts_client
+-- CF-060 Residual 10 (1/2: feed/detail/my-reports reader) — public.norfold_query_posts_client
 -- ===========================================================================
 -- The two feed readers deliberately did NOT project the O5 block bit that B1's
--- public.findback_visible_posts view already exposes (the B1 draft note
+-- public.norfold_visible_posts view already exposes (the B1 draft note
 -- Residual 10, :357-365). This migration closes that gap for ONE reader.
 --
 -- Shape policy (design §2.2): the body is the applied B1 text with exactly two
@@ -24,7 +24,7 @@
 --
 -- Additive on the wire (PostgREST returns rows keyed by column name) and
 -- requires no new grant: the view's whole-row SELECT to authenticated already
--- covers the new output, and findback_is_blocked_with_me (called by the view)
+-- covers the new output, and norfold_is_blocked_with_me (called by the view)
 -- is already granted. anon gains nothing.
 --
 -- Verification: supabase/tests/verify_20261020090500_cf060_r10_feed_block_flag.sql
@@ -41,9 +41,9 @@
 
 begin;
 
-drop function if exists public.findback_query_posts_client(text, text, text, text, text, text, text, text, text, text, integer, text);
+drop function if exists public.norfold_query_posts_client(text, text, text, text, text, text, text, text, text, text, integer, text);
 
-create function public.findback_query_posts_client(
+create function public.norfold_query_posts_client(
   p_user_id text default null,
   p_type text default null,
   p_category text default null,
@@ -140,7 +140,7 @@ as $$
       (select r.type from reactions r
         where r.post_id = p.id and r.user_id = auth.uid()::text
         limit 1) as my_reaction
-    from public.findback_visible_posts p
+    from public.norfold_visible_posts p
     join users u on u.id = p.user_id
     where
       (p_post_id is null or p.id = p_post_id)
@@ -212,13 +212,13 @@ as $$
   limit least(greatest(p_limit, 0), 20);
 $$;
 
-revoke all on function public.findback_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text) from public;
+revoke all on function public.norfold_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text) from public;
 
-revoke all on function public.findback_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text) from anon;
+revoke all on function public.norfold_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text) from anon;
 
-grant execute on function public.findback_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text) to authenticated;
+grant execute on function public.norfold_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text) to authenticated;
 
-comment on function public.findback_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text)
-  is $cmt$FindBack client feed/listing (authenticated): post + public author + aggregates + display_order-ranked attachments with keyset pagination, exact post lookup and total_count window. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Never returns author email/phone. Page size clamped to 20. blocked_author is the caller-scoped, direction-free O5 signal (true when a block relationship exists between the caller and this row's author); it is projected LAST and never filters a row.$cmt$;
+comment on function public.norfold_query_posts_client(  text, text, text, text, text, text, text, text, text, text, integer, text)
+  is $cmt$Norfold client feed/listing (authenticated): post + public author + aggregates + display_order-ranked attachments with keyset pagination, exact post lookup and total_count window. reaction_counts/reaction_total/my_reaction are the canonical reaction truth (LIKE folded to LOVE); like_count/dislike_count remain as compat. Never returns author email/phone. Page size clamped to 20. blocked_author is the caller-scoped, direction-free O5 signal (true when a block relationship exists between the caller and this row's author); it is projected LAST and never filters a row.$cmt$;
 
 commit;

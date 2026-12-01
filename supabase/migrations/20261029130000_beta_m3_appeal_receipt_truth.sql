@@ -3,7 +3,7 @@
 -- audit, never staff notes/identities. No applied migration is modified.
 begin;
 
-create or replace function public.findback_my_appeals(
+create or replace function public.norfold_my_appeals(
  p_limit integer default 50,p_before_submitted_at text default null,p_before_id text default null
 ) returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text;
@@ -40,18 +40,18 @@ begin
  ) into v_result;
  return v_result;
 end $$;
-revoke all on function public.findback_my_appeals(integer,text,text) from public,anon;
-grant execute on function public.findback_my_appeals(integer,text,text) to authenticated;
+revoke all on function public.norfold_my_appeals(integer,text,text) from public,anon;
+grant execute on function public.norfold_my_appeals(integer,text,text) to authenticated;
 
-create or replace function public.findback_staff_appeals(
+create or replace function public.norfold_staff_appeals(
  p_status text default null,p_limit integer default 25,p_before_submitted_at text default null,p_before_id text default null
 ) returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare v_limit integer:=least(greatest(coalesce(p_limit,25),1),100); v_result jsonb;
 begin
- if not public.findback_can('appeals_review') then raise exception 'You may not review appeals' using errcode='42501'; end if;
+ if not public.norfold_can('appeals_review') then raise exception 'You may not review appeals' using errcode='42501'; end if;
  if p_status is not null and p_status not in ('SUBMITTED','UNDER_REVIEW','RESOLVED') then
   raise exception 'Invalid appeal filter' using errcode='22023'; end if;
- perform public.findback_check_staff_cursor(p_before_submitted_at,p_before_id);
+ perform public.norfold_check_staff_cursor(p_before_submitted_at,p_before_id);
  with candidates as materialized (
   select a.id,a.subject_kind,a.subject_id,a.status,a.decision,a.submitted_at,a.resolved_at,
    case when a.status='RESOLVED' and a.decision='GRANTED' then exists(
@@ -70,15 +70,15 @@ begin
  ) into v_result;
  return v_result;
 end $$;
-revoke all on function public.findback_staff_appeals(text,integer,text,text) from public,anon;
-grant execute on function public.findback_staff_appeals(text,integer,text,text) to authenticated;
+revoke all on function public.norfold_staff_appeals(text,integer,text,text) from public,anon;
+grant execute on function public.norfold_staff_appeals(text,integer,text,text) to authenticated;
 
-create or replace function public.findback_staff_appeal(p_appeal_id text)
+create or replace function public.norfold_staff_appeal(p_appeal_id text)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare a public.appeals%rowtype; l public.admin_audit_log%rowtype;
  v_case_type text; v_case_id text; v_action jsonb; v_evidence jsonb;
 begin
- if not public.findback_can('appeals_review') then raise exception 'You may not review appeals' using errcode='42501'; end if;
+ if not public.norfold_can('appeals_review') then raise exception 'You may not review appeals' using errcode='42501'; end if;
  if p_appeal_id is null or btrim(p_appeal_id)='' or btrim(p_appeal_id)<>p_appeal_id then
   raise exception 'Choose an appeal' using errcode='22023'; end if;
  select * into a from public.appeals where id=p_appeal_id;
@@ -113,8 +113,8 @@ begin
   'appellant_user_id',a.appellant_user_id,'message',a.message,'reviewer_note',a.reviewer_note,
   'original_action',v_action,'evidence',v_evidence);
 end $$;
-revoke all on function public.findback_staff_appeal(text) from public,anon;
-grant execute on function public.findback_staff_appeal(text) to authenticated;
+revoke all on function public.norfold_staff_appeal(text) from public,anon;
+grant execute on function public.norfold_staff_appeal(text) to authenticated;
 
-comment on function public.findback_my_appeals(integer,text,text) is 'Owner-only durable receipt pages; safe identity/status/time/decision and nullable change_applied fact. No staff text/identity or live-target dependency; raw keyset continuation.';
+comment on function public.norfold_my_appeals(integer,text,text) is 'Owner-only durable receipt pages; safe identity/status/time/decision and nullable change_applied fact. No staff text/identity or live-target dependency; raw keyset continuation.';
 commit;

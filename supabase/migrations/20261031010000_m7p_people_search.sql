@@ -3,7 +3,7 @@
 -- LIVE-PENDING: supabase/tests/verify_m7p_people_search.sql. Do not push before
 -- migration + dependent acceptance; no hosted application in this pass.
 begin;
-create function public.findback_search_people(
+create function public.norfold_search_people(
   p_query text, p_cursor jsonb default null, p_limit integer default 20
 ) returns jsonb
 language plpgsql stable security definer
@@ -50,7 +50,7 @@ begin
     from public.users u
     where u.id<>v_me
       and not exists(select 1 from public.account_deletion_fences f where f.user_id::text=u.id)
-      and not public.findback_is_blocked_pair(v_me,u.id)
+      and not public.norfold_is_blocked_pair(v_me,u.id)
       and (lower(u.username)=v_query or (length(v_query)>=2 and (
            left(lower(u.username),length(v_query))=v_query
            or position(v_query in lower(coalesce(u.display_name,'')))>0)))
@@ -72,8 +72,8 @@ begin
   ) into v_result;
   return v_result;
 end $$;
-revoke all on function public.findback_search_people(text,jsonb,integer) from public,anon,authenticated;
-grant execute on function public.findback_search_people(text,jsonb,integer) to authenticated;
-comment on function public.findback_search_people(text,jsonb,integer) is
+revoke all on function public.norfold_search_people(text,jsonb,integer) from public,anon,authenticated;
+grant execute on function public.norfold_search_people(text,jsonb,integer) to authenticated;
+comment on function public.norfold_search_people(text,jsonb,integer) is
   'Authenticated public identity search; exact/prefix/display-name ranking, bounded keyset pages; excludes deleting accounts and symmetric blocks. No private identity or relationship state.';
 commit;

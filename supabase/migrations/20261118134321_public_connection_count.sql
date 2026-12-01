@@ -16,7 +16,7 @@
 -- Verification: call it as a signed-in member and compare against
 -- `select count(*) from chat_conversations where state = 'CONNECTED' and ...`.
 
-create or replace function public.findback_public_connection_count_client(p_user_id text default null)
+create or replace function public.norfold_public_connection_count_client(p_user_id text default null)
 returns integer
 language plpgsql
 stable
@@ -24,8 +24,8 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_me text := public.findback_uid();
-  v_target text := coalesce(nullif(btrim(coalesce(p_user_id, '')), ''), public.findback_uid());
+  v_me text := public.norfold_uid();
+  v_target text := coalesce(nullif(btrim(coalesce(p_user_id, '')), ''), public.norfold_uid());
   v_count integer;
 begin
   if v_me is null
@@ -46,7 +46,7 @@ begin
   from public.chat_conversations c
   where c.state = 'CONNECTED'
     and (c.user_a = v_target or c.user_b = v_target)
-    and not public.findback_is_blocked_pair(c.user_a, c.user_b)
+    and not public.norfold_is_blocked_pair(c.user_a, c.user_b)
     and not exists (
       select 1 from public.account_deletion_fences f
       where f.user_id = c.user_a or f.user_id = c.user_b
@@ -56,5 +56,5 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_public_connection_count_client(text) from public, anon;
-grant execute on function public.findback_public_connection_count_client(text) to authenticated;
+revoke all on function public.norfold_public_connection_count_client(text) from public, anon;
+grant execute on function public.norfold_public_connection_count_client(text) to authenticated;

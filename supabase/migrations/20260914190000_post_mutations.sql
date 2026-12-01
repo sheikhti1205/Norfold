@@ -1,4 +1,4 @@
--- FindBack — direct authenticated post mutations (Block 10E).
+-- Norfold — direct authenticated post mutations (Block 10E).
 --
 -- Mobile creates and changes the status of its own posts straight through the
 -- Data API instead of the Node API. (The Node routes stay as reference until
@@ -62,7 +62,7 @@ create policy uploads_select_own
 -- Shared validation + a mutation-safe timestamp.
 -- PostgREST maps 22023 -> 400 and 42501 -> 403.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_validate_post_fields(
+create or replace function public.norfold_validate_post_fields(
   p_type text,
   p_title text,
   p_description text,
@@ -116,17 +116,17 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_validate_post_fields(
+revoke all on function public.norfold_validate_post_fields(
   text, text, text, text, text, double precision, double precision, text, text
 ) from public, anon;
-grant execute on function public.findback_validate_post_fields(
+grant execute on function public.norfold_validate_post_fields(
   text, text, text, text, text, double precision, double precision, text, text
 ) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Create
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_create_post_client(
+create or replace function public.norfold_create_post_client(
   p_type text,
   p_title text,
   p_description text,
@@ -153,7 +153,7 @@ begin
     raise exception 'Not authenticated' using errcode = '28000';
   end if;
 
-  perform public.findback_validate_post_fields(
+  perform public.norfold_validate_post_fields(
     p_type, p_title, p_description, p_category, p_event_date,
     p_latitude, p_longitude, p_location_label, p_youtube_url
   );
@@ -192,10 +192,10 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_create_post_client(
+revoke all on function public.norfold_create_post_client(
   text, text, text, text, text, double precision, double precision, text, text, text
 ) from public, anon;
-grant execute on function public.findback_create_post_client(
+grant execute on function public.norfold_create_post_client(
   text, text, text, text, text, double precision, double precision, text, text, text
 ) to authenticated;
 
@@ -203,7 +203,7 @@ grant execute on function public.findback_create_post_client(
 -- Update (owner only). Null arguments mean "leave unchanged"; the current UI
 -- has no edit screen, so this exists for completeness and future use.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_update_post_client(
+create or replace function public.norfold_update_post_client(
   p_post_id text,
   p_type text default null,
   p_title text default null,
@@ -230,7 +230,7 @@ begin
   end if;
 
   if p_type is not null then
-    perform public.findback_validate_post_fields(
+    perform public.norfold_validate_post_fields(
       p_type,
       coalesce(p_title, 'placeholder title'),
       coalesce(p_description, 'placeholder description'),
@@ -261,17 +261,17 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_update_post_client(
+revoke all on function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text
 ) from public, anon;
-grant execute on function public.findback_update_post_client(
+grant execute on function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text
 ) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Change status (owner only)
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_change_post_status_client(
+create or replace function public.norfold_change_post_status_client(
   p_post_id text,
   p_status text
 )
@@ -304,15 +304,15 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_change_post_status_client(text, text)
+revoke all on function public.norfold_change_post_status_client(text, text)
   from public, anon;
-grant execute on function public.findback_change_post_status_client(text, text)
+grant execute on function public.norfold_change_post_status_client(text, text)
   to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Delete (owner only)
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_delete_post_client(p_post_id text)
+create or replace function public.norfold_delete_post_client(p_post_id text)
 returns boolean
 language plpgsql
 security invoker
@@ -336,16 +336,16 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_delete_post_client(text) from public, anon;
-grant execute on function public.findback_delete_post_client(text) to authenticated;
+revoke all on function public.norfold_delete_post_client(text) from public, anon;
+grant execute on function public.norfold_delete_post_client(text) to authenticated;
 
-comment on function public.findback_create_post_client(
+comment on function public.norfold_create_post_client(
   text, text, text, text, text, double precision, double precision, text, text, text
-) is 'FindBack create post (authenticated): owner is auth.uid(); returns the new post id. Optional staging upload must belong to the caller.';
-comment on function public.findback_change_post_status_client(text, text)
-  is 'FindBack change post status (authenticated owner only).';
-comment on function public.findback_delete_post_client(text)
-  is 'FindBack delete post (authenticated owner only).';
-comment on function public.findback_update_post_client(
+) is 'Norfold create post (authenticated): owner is auth.uid(); returns the new post id. Optional staging upload must belong to the caller.';
+comment on function public.norfold_change_post_status_client(text, text)
+  is 'Norfold change post status (authenticated owner only).';
+comment on function public.norfold_delete_post_client(text)
+  is 'Norfold delete post (authenticated owner only).';
+comment on function public.norfold_update_post_client(
   text, text, text, text, text, text, double precision, double precision, text, text
-) is 'FindBack update post (authenticated owner only); null arguments leave fields unchanged.';
+) is 'Norfold update post (authenticated owner only); null arguments leave fields unchanged.';

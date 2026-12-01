@@ -18,7 +18,7 @@ begin;
 -- Eligibility, unchanged from the mute release: the wake must still be claimed,
 -- unexpired and internally consistent, the pair unblocked, the recipient in the
 -- audience, and the message still current for its conversation state.
-create or replace function public.findback_chat_external_wake_delivery_authority_legacy_internal(
+create or replace function public.norfold_chat_external_wake_delivery_authority_legacy_internal(
  p_wake_id text,p_device_id text,p_claim_token text
 ) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare w public.chat_external_wakes%rowtype; d public.chat_external_wake_devices%rowtype;
@@ -34,7 +34,7 @@ begin
  if c.id is null or m.id is null or m.unsent_at is not null or w.recipient_id not in(c.user_a,c.user_b)
   or m.sender_id not in(c.user_a,c.user_b) or m.sender_id=w.recipient_id
   or not exists(select 1 from public.chat_message_audience a where a.message_id=m.id and a.user_id=w.recipient_id)
-  or public.findback_is_blocked_pair(c.user_a,c.user_b)
+  or public.norfold_is_blocked_pair(c.user_a,c.user_b)
   or exists(select 1 from public.notification_preferences p where p.user_id=w.recipient_id and p.push_enabled=0)
   or (w.kind='CHAT_REQUEST' and (c.state<>'REQUEST' or c.request_epoch is distinct from w.request_epoch
     or not m.first_approach or not exists(select 1 from public.chat_member_state v
@@ -52,20 +52,20 @@ end $$;
 
 -- Service-side admission, not an everlasting grant: the token row is resolved
 -- first, and the send is refused unless the device authority still admits it.
-create or replace function public.findback_chat_external_wake_delivery(
+create or replace function public.norfold_chat_external_wake_delivery(
  p_wake_id text,p_device_id text,p_claim_token text
 ) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare d public.device_tokens%rowtype; begin
  select * into d from public.device_tokens where id=p_device_id;
- if not found or not public.findback_device_push_allowed(d.user_id,d.token) then return null; end if;
- return public.findback_chat_external_wake_delivery_authority_legacy_internal(p_wake_id,p_device_id,p_claim_token);
+ if not found or not public.norfold_device_push_allowed(d.user_id,d.token) then return null; end if;
+ return public.norfold_chat_external_wake_delivery_authority_legacy_internal(p_wake_id,p_device_id,p_claim_token);
 end $$;
 
 -- The browser lane answers to the same eligibility rules, so a blocked pair, a
 -- declined request, a muted viewer, an unsent message or a disabled preference
 -- suppresses both channels identically. Columns, ordering and the clamp are
 -- unchanged.
-create or replace function public.findback_web_push_wakes(p_limit integer default 50)
+create or replace function public.norfold_web_push_wakes(p_limit integer default 50)
 returns table (
   wake_id text,
   recipient_id text,
@@ -93,7 +93,7 @@ begin
       select 1 from public.chat_message_audience a
       where a.message_id = m.id and a.user_id = w.recipient_id
     )
-    and not public.findback_is_blocked_pair(c.user_a, c.user_b)
+    and not public.norfold_is_blocked_pair(c.user_a, c.user_b)
     and exists (
       select 1 from public.notification_preferences p
       where p.user_id = w.recipient_id and p.push_enabled = 1
@@ -121,9 +121,9 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_chat_external_wake_delivery(text,text,text), public.findback_chat_external_wake_delivery_authority_legacy_internal(text,text,text) from public, anon, authenticated, service_role;
-grant execute on function public.findback_chat_external_wake_delivery(text,text,text) to service_role;
-revoke all on function public.findback_web_push_wakes(integer) from public, anon, authenticated;
-grant execute on function public.findback_web_push_wakes(integer) to service_role;
+revoke all on function public.norfold_chat_external_wake_delivery(text,text,text), public.norfold_chat_external_wake_delivery_authority_legacy_internal(text,text,text) from public, anon, authenticated, service_role;
+grant execute on function public.norfold_chat_external_wake_delivery(text,text,text) to service_role;
+revoke all on function public.norfold_web_push_wakes(integer) from public, anon, authenticated;
+grant execute on function public.norfold_web_push_wakes(integer) to service_role;
 
 commit;

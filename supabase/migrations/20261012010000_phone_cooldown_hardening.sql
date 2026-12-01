@@ -1,4 +1,4 @@
--- FindBack — phone-change cooldown hardening (follow-up to 20261012000000).
+-- Norfold — phone-change cooldown hardening (follow-up to 20261012000000).
 --
 -- ADDITIVE ONLY. The Supabase GitHub integration auto-applies migrations on
 -- push, so this file must be safe to run once against the live schema: one
@@ -43,7 +43,7 @@
 -- 1. Safe eligible-at parse. IMMUTABLE, server-owned, no grants: only the
 --    two SECURITY DEFINER RPCs below call it.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_safe_eligible_at(p_eligible_at text)
+create or replace function public.norfold_safe_eligible_at(p_eligible_at text)
 returns timestamptz
 language plpgsql
 immutable
@@ -59,7 +59,7 @@ exception when others then
 end;
 $$;
 
-revoke all on function public.findback_safe_eligible_at(text)
+revoke all on function public.norfold_safe_eligible_at(text)
   from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
@@ -78,7 +78,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid text := public.findback_uid();
+  v_uid text := public.norfold_uid();
   v_eligible_at text;
   v_verified boolean;
 begin
@@ -95,13 +95,13 @@ begin
     raise exception 'profile not found' using errcode = 'P0002';
   end if;
 
-  if public.findback_safe_eligible_at(v_eligible_at) is null then
+  if public.norfold_safe_eligible_at(v_eligible_at) is null then
     return query select true, null::text, v_verified;
     return;
   end if;
 
   return query select
-    (now() at time zone 'utc') >= public.findback_safe_eligible_at(v_eligible_at),
+    (now() at time zone 'utc') >= public.norfold_safe_eligible_at(v_eligible_at),
     v_eligible_at,
     v_verified;
 end;
@@ -126,8 +126,8 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid     text := public.findback_uid();
-  v_desired text := public.findback_normalize_bd_phone(coalesce(p_new_phone, ''));
+  v_uid     text := public.norfold_uid();
+  v_desired text := public.norfold_normalize_bd_phone(coalesce(p_new_phone, ''));
   v_phone   text;
   v_verified integer;
   v_eligible_at text;
@@ -162,7 +162,7 @@ begin
 
   -- Same normalized number reverification: allowed under OTP policy, no
   -- cooldown restart.
-  if public.findback_normalize_bd_phone(coalesce(v_phone, '')) = v_desired then
+  if public.norfold_normalize_bd_phone(coalesce(v_phone, '')) = v_desired then
     return query select true, null::text;
     return;
   end if;
@@ -170,7 +170,7 @@ begin
   -- Different verified replacement before the recorded date: reject on the
   -- server clock with the stable marker and the eligible date. A corrupt
   -- stored value parses to NULL (eligible) instead of raising 500.
-  v_gate := public.findback_safe_eligible_at(v_eligible_at);
+  v_gate := public.norfold_safe_eligible_at(v_eligible_at);
   if v_gate is not null
      and (now() at time zone 'utc') < v_gate then
     raise exception 'PHONE_CHANGE_COOLDOWN eligible_at=%', v_eligible_at using errcode = 'P0001';

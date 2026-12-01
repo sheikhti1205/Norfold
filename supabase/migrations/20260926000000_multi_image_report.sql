@@ -1,11 +1,11 @@
--- FindBack — multi-image report support (forward-only).
+-- Norfold — multi-image report support (forward-only).
 --
 -- Design (see the D1 design note): extend the existing public.attachments /
 -- public.uploads infrastructure instead of adding a parallel image table.
 -- Legacy writers produce at most one attachment per post, so adding a
 -- display_order column with a deterministic backfill keeps every old row
 -- readable and every old installed client working. The old single-key
--- public.findback_create_post_client RPC is NOT modified or removed here;
+-- public.norfold_create_post_client RPC is NOT modified or removed here;
 -- this migration only adds a new versioned multi-key RPC beside it.
 --
 -- No live-data deletion, no storage.objects change, no RLS/policy/grant
@@ -85,7 +85,7 @@ $$;
 -- aborts the whole function, so there is no ghost post and no orphaned
 -- attachment. PostgREST maps 22023 -> 400, 42501 -> 403, 40001 -> 409.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_create_post_client_multi(
+create or replace function public.norfold_create_post_client_multi(
   p_type text,
   p_title text,
   p_description text,
@@ -133,7 +133,7 @@ begin
     end if;
   end loop;
 
-  perform public.findback_validate_post_fields(
+  perform public.norfold_validate_post_fields(
     p_type, p_title, p_description, p_category, p_event_date,
     p_latitude, p_longitude, p_location_label, p_youtube_url
   );
@@ -193,13 +193,13 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_create_post_client_multi(
+revoke all on function public.norfold_create_post_client_multi(
   text, text, text, text, text, text[], double precision, double precision, text, text
 ) from public, anon;
-grant execute on function public.findback_create_post_client_multi(
+grant execute on function public.norfold_create_post_client_multi(
   text, text, text, text, text, text[], double precision, double precision, text, text
 ) to authenticated;
 
-comment on function public.findback_create_post_client_multi(
+comment on function public.norfold_create_post_client_multi(
   text, text, text, text, text, text[], double precision, double precision, text, text
-) is 'FindBack create post with 0-5 ordered attachments (authenticated): owner is auth.uid(); returns the new post id. Each staging upload must belong to the caller and is consumed in the same transaction.';
+) is 'Norfold create post with 0-5 ordered attachments (authenticated): owner is auth.uid(); returns the new post id. Each staging upload must belong to the caller and is consumed in the same transaction.';

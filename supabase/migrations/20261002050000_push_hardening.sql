@@ -1,4 +1,4 @@
--- FindBack — push hardening: token ownership, atomic reply, retry bookkeeping,
+-- Norfold — push hardening: token ownership, atomic reply, retry bookkeeping,
 -- and revocation of direct table grants on server-only tables.
 --
 -- Fixes three correctness/privacy defects found in review:
@@ -32,7 +32,7 @@ alter table public.device_tokens
 
 -- Registration claims the token for the signed-in user even when another user
 -- previously held it (same phone, account switch). Scoped to auth.uid().
-create or replace function public.findback_register_device_token_client(
+create or replace function public.norfold_register_device_token_client(
   p_token text,
   p_platform text
 )
@@ -63,8 +63,8 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_register_device_token_client(text, text) from public, anon;
-grant execute on function public.findback_register_device_token_client(text, text) to authenticated;
+revoke all on function public.norfold_register_device_token_client(text, text) from public, anon;
+grant execute on function public.norfold_register_device_token_client(text, text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 2. Atomic reply-token consumption + reply insert.
@@ -73,7 +73,7 @@ grant execute on function public.findback_register_device_token_client(text, tex
 -- caller sees `used_at` and is rejected. The comment insert and the token
 -- stamp happen in the same transaction, so a failed insert never burns the
 -- token. Service-role only: the device has no Supabase session.
-create or replace function public.findback_consume_reply_token_and_add_comment(
+create or replace function public.norfold_consume_reply_token_and_add_comment(
   p_token_hash text,
   p_body text
 )
@@ -140,9 +140,9 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_consume_reply_token_and_add_comment(text, text)
+revoke all on function public.norfold_consume_reply_token_and_add_comment(text, text)
   from public, anon, authenticated;
-grant execute on function public.findback_consume_reply_token_and_add_comment(text, text) to service_role;
+grant execute on function public.norfold_consume_reply_token_and_add_comment(text, text) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 3. Bounded retry bookkeeping for push-dispatch.
@@ -152,7 +152,7 @@ alter table public.notifications add column if not exists push_last_error text;
 
 -- Increments the attempt counter for the given still-pending notifications and
 -- retires any that reached the attempt ceiling. Returns how many were retired.
-create or replace function public.findback_record_push_failure(
+create or replace function public.norfold_record_push_failure(
   p_ids text[],
   p_error text,
   p_max_attempts integer
@@ -185,9 +185,9 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_record_push_failure(text[], text, integer)
+revoke all on function public.norfold_record_push_failure(text[], text, integer)
   from public, anon, authenticated;
-grant execute on function public.findback_record_push_failure(text[], text, integer) to service_role;
+grant execute on function public.norfold_record_push_failure(text[], text, integer) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 4. Revoke direct table grants on server/RPC-only tables.

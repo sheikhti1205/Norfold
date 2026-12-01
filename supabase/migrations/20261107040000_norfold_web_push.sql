@@ -30,7 +30,7 @@ revoke all on public.web_push_subscriptions from public, anon, authenticated;
 -- the endpoint is the identity and the row is refreshed in place. Signing into
 -- another account on the same browser re-points the endpoint instead of leaving
 -- a delivery path to the previous account.
-create or replace function public.findback_register_web_push_subscription_client(
+create or replace function public.norfold_register_web_push_subscription_client(
   p_endpoint text,
   p_p256dh text,
   p_auth text
@@ -65,7 +65,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_unregister_web_push_subscription_client(p_endpoint text)
+create or replace function public.norfold_unregister_web_push_subscription_client(p_endpoint text)
 returns integer
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -92,7 +92,7 @@ alter table public.chat_external_wakes
  * One row per subscription so the sender can report a dead endpoint precisely.
  * A wake with no subscription simply never appears and stays unnotified.
  */
-create or replace function public.findback_web_push_wakes(p_limit integer default 50)
+create or replace function public.norfold_web_push_wakes(p_limit integer default 50)
 returns table (
   wake_id text,
   recipient_id text,
@@ -120,7 +120,7 @@ begin
       select 1 from public.chat_message_audience a
       where a.message_id = m.id and a.user_id = w.recipient_id
     )
-    and not public.findback_is_blocked_pair(c.user_a, c.user_b)
+    and not public.norfold_is_blocked_pair(c.user_a, c.user_b)
     and exists (
       select 1 from public.notification_preferences p
       where p.user_id = w.recipient_id and p.push_enabled = 1
@@ -147,7 +147,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_finish_web_push_wake(p_wake_id text)
+create or replace function public.norfold_finish_web_push_wake(p_wake_id text)
 returns boolean
 language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
@@ -162,7 +162,7 @@ end;
 $$;
 
 /** A 404/410 from the push service means the browser is gone for good. */
-create or replace function public.findback_prune_web_push_subscription(p_endpoint text)
+create or replace function public.norfold_prune_web_push_subscription(p_endpoint text)
 returns integer
 language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
@@ -174,16 +174,16 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_register_web_push_subscription_client(text, text, text) from public, anon;
-grant execute on function public.findback_register_web_push_subscription_client(text, text, text) to authenticated;
-revoke all on function public.findback_unregister_web_push_subscription_client(text) from public, anon;
-grant execute on function public.findback_unregister_web_push_subscription_client(text) to authenticated;
+revoke all on function public.norfold_register_web_push_subscription_client(text, text, text) from public, anon;
+grant execute on function public.norfold_register_web_push_subscription_client(text, text, text) to authenticated;
+revoke all on function public.norfold_unregister_web_push_subscription_client(text) from public, anon;
+grant execute on function public.norfold_unregister_web_push_subscription_client(text) to authenticated;
 
-revoke all on function public.findback_web_push_wakes(integer) from public, anon, authenticated;
-grant execute on function public.findback_web_push_wakes(integer) to service_role;
-revoke all on function public.findback_finish_web_push_wake(text) from public, anon, authenticated;
-grant execute on function public.findback_finish_web_push_wake(text) to service_role;
-revoke all on function public.findback_prune_web_push_subscription(text) from public, anon, authenticated;
-grant execute on function public.findback_prune_web_push_subscription(text) to service_role;
+revoke all on function public.norfold_web_push_wakes(integer) from public, anon, authenticated;
+grant execute on function public.norfold_web_push_wakes(integer) to service_role;
+revoke all on function public.norfold_finish_web_push_wake(text) from public, anon, authenticated;
+grant execute on function public.norfold_finish_web_push_wake(text) to service_role;
+revoke all on function public.norfold_prune_web_push_subscription(text) from public, anon, authenticated;
+grant execute on function public.norfold_prune_web_push_subscription(text) to service_role;
 
 commit;

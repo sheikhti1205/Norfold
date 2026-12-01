@@ -9,58 +9,58 @@ begin;
 -- which is exactly how this migration failed in production. A temp relation
 -- needs no privilege beyond the session that created it, and the batch drops it
 -- before returning so single SEND in the same transaction keeps its own wakes.
-create or replace function public.findback_chat_batch_wakes_deferred() returns boolean
+create or replace function public.norfold_chat_batch_wakes_deferred() returns boolean
 language sql stable set search_path=pg_catalog,pg_temp as $$
  select exists(select 1 from pg_catalog.pg_class
   where relnamespace=pg_catalog.pg_my_temp_schema() and relname='norfold_chat_batch_wakes')
 $$;
 
-create or replace function public.findback_chat_wake_message_audience() returns trigger
+create or replace function public.norfold_chat_wake_message_audience() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_conversation text; v_message text;
 begin
- if public.findback_chat_batch_wakes_deferred() then return null; end if;
+ if public.norfold_chat_batch_wakes_deferred() then return null; end if;
  select m.conversation_id,m.id into v_conversation,v_message
   from public.chat_messages m where m.id=new.message_id;
- perform public.findback_chat_wake_internal_targeted(new.user_id,v_conversation,v_message);
+ perform public.norfold_chat_wake_internal_targeted(new.user_id,v_conversation,v_message);
  return null;
 end $$;
 
-create or replace function public.findback_enqueue_chat_external_wake() returns trigger
+create or replace function public.norfold_enqueue_chat_external_wake() returns trigger
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 begin
- if public.findback_chat_batch_wakes_deferred() then return null; end if;
- perform public.findback_chat_enqueue_external_wake_internal(new.message_id,new.user_id);
+ if public.norfold_chat_batch_wakes_deferred() then return null; end if;
+ perform public.norfold_chat_enqueue_external_wake_internal(new.message_id,new.user_id);
  return null;
 end $$;
 
-create or replace function public.findback_chat_wake_member() returns trigger
+create or replace function public.norfold_chat_wake_member() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_peer text;
 begin
  -- SEND can only publish member changes for the author and admitted peer.
  -- Both are covered by the batch's audience hint for the triggering message.
- if public.findback_chat_batch_wakes_deferred() then return null; end if;
+ if public.norfold_chat_batch_wakes_deferred() then return null; end if;
  if tg_op='INSERT' then
-  perform public.findback_chat_wake_internal(new.user_id);
+  perform public.norfold_chat_wake_internal(new.user_id);
   return null;
  end if;
  if new.mode is distinct from old.mode or new.request_direction is distinct from old.request_direction
   or new.request_epoch is distinct from old.request_epoch or new.hidden is distinct from old.hidden
   or new.declined is distinct from old.declined or new.revision is distinct from old.revision then
-  perform public.findback_chat_wake_internal(new.user_id);
+  perform public.norfold_chat_wake_internal(new.user_id);
  end if;
  if new.read_context is distinct from old.read_context or new.read_through is distinct from old.read_through then
   select case when c.user_a=new.user_id then c.user_b else c.user_a end into v_peer
    from public.chat_conversations c where c.id=new.conversation_id and new.user_id in(c.user_a,c.user_b);
-  perform public.findback_chat_wake_internal(v_peer);
+  perform public.norfold_chat_wake_internal(v_peer);
  end if;
  return null;
 end $$;
 
 -- Single SEND and SEND_BATCH share payload identity, admission, and insertion.
 -- Only the private batch coordinator can supply an already-locked row and gate.
-create or replace function public.findback_chat_send_item_internal(
+create or replace function public.norfold_chat_send_item_internal(
  p_conversation_id text, p_body text, p_client_message_id text, p_message_type text,
  p_expected_epoch text, p_context jsonb, p_locked public.chat_conversations, p_batch_gate text, p_actor text
 ) returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
@@ -111,7 +111,7 @@ begin
   where t.id=v_reply and t.conversation_id=c.id) then
   raise exception 'Invalid reply target' using errcode='22023'; end if;
  v_digest:=encode(sha256(convert_to(p_body,'UTF8')),'hex');
- v_identity:=public.findback_chat_payload_identity(p_body,p_message_type,v_report,v_lat,v_lng,v_accuracy);
+ v_identity:=public.norfold_chat_payload_identity(p_body,p_message_type,v_report,v_lat,v_lng,v_accuracy);
  select * into m from public.chat_messages where id=p_client_message_id;
  if found then
   -- The stored identity, not the current body or report, authorizes replay.
@@ -122,10 +122,10 @@ begin
   raise exception 'Message identity conflict' using errcode='22023';
  end if;
  if p_batch_gate is not null then return 'REFUSED'; end if;
- if v_report is not null and not public.findback_can_read_post(v_report) then
+ if v_report is not null and not public.norfold_can_read_post(v_report) then
   raise exception 'Report unavailable' using errcode='42501'; end if;
  if p_locked.id is null and (p_expected_epoch is null
-  or p_expected_epoch is distinct from public.findback_chat_relationship_epoch(c)) then
+  or p_expected_epoch is distinct from public.norfold_chat_relationship_epoch(c)) then
   raise exception 'Conversation unavailable' using errcode='42501'; end if;
  if c.state not in ('REQUEST','CONNECTED') then raise exception 'Conversation unavailable' using errcode='42501'; end if;
  if p_message_type in ('MEDIA','LOCATION','VOICE') and c.state<>'CONNECTED' then
@@ -133,9 +133,9 @@ begin
  if c.state='REQUEST' and c.initiated_by is not null and c.initiated_by<>v_uid then
   raise exception 'Conversation unavailable' using errcode='42501'; end if;
  v_peer:=case when c.user_a=v_uid then c.user_b else c.user_a end;
- v_blocked:=public.findback_is_blocked_pair(c.user_a,c.user_b);
+ v_blocked:=public.norfold_is_blocked_pair(c.user_a,c.user_b);
  if c.state='REQUEST' and not v_blocked then
-  v_blocked:=not public.findback_contact_permits_internal(v_peer,c.id);
+  v_blocked:=not public.norfold_contact_permits_internal(v_peer,c.id);
  end if;
  v_first:=false;
  if c.state='REQUEST' then
@@ -145,17 +145,17 @@ begin
    update public.chat_conversations set request_epoch=v_epoch where id=c.id;
   end if;
   v_first:=not v_blocked and not c.request_nudged;
-  perform public.findback_chat_publish_member(c.id,v_uid,'REQUEST','OUTGOING',v_epoch);
+  perform public.norfold_chat_publish_member(c.id,v_uid,'REQUEST','OUTGOING',v_epoch);
   if not v_blocked then
    if exists(select 1 from public.chat_preferences where user_id=v_peer and open_messages) then
     update public.chat_conversations set state='CONNECTED',initiated_by=v_uid,request_epoch=v_epoch,
      request_nudged=true,updated_at=clock_timestamp() where id=c.id;
-    perform public.findback_chat_publish_member(c.id,v_uid,'CONNECTED','NONE',null);
-    perform public.findback_chat_publish_member(c.id,v_peer,'CONNECTED','NONE',null);
+    perform public.norfold_chat_publish_member(c.id,v_uid,'CONNECTED','NONE',null);
+    perform public.norfold_chat_publish_member(c.id,v_peer,'CONNECTED','NONE',null);
    else
     update public.chat_conversations set initiated_by=v_uid,request_epoch=v_epoch,request_nudged=true
      where id=c.id;
-    perform public.findback_chat_publish_member(c.id,v_peer,'REQUEST','INCOMING',v_epoch);
+    perform public.norfold_chat_publish_member(c.id,v_peer,'REQUEST','INCOMING',v_epoch);
    end if;
   end if;
  end if;
@@ -165,25 +165,25 @@ begin
  values(p_client_message_id,c.id,v_uid,p_body,v_digest,v_identity,v_first,p_message_type,
   case when c.state='CONNECTED' then c.receipt_connection_epoch else null end,
   v_report,v_lat,v_lng,v_accuracy,v_reply,v_client);
- perform public.findback_enqueue_chat_mailbox(p_client_message_id);
+ perform public.norfold_enqueue_chat_mailbox(p_client_message_id);
  return 'ACCEPTED';
 end $$;
 
-create or replace function public.findback_chat_send_internal(
+create or replace function public.norfold_chat_send_internal(
  p_conversation_id text, p_body text, p_client_message_id text, p_message_type text,
  p_expected_epoch text, p_context jsonb default '{}'::jsonb
 ) returns text language plpgsql volatile security definer set search_path=public,pg_temp as $$
 begin
- perform public.findback_chat_send_item_internal(p_conversation_id,p_body,p_client_message_id,
+ perform public.norfold_chat_send_item_internal(p_conversation_id,p_body,p_client_message_id,
   p_message_type,p_expected_epoch,p_context,null,null,auth.uid()::text);
  return p_client_message_id;
 end $$;
 
 -- Caller already validated the device and holds the conversation lock.
-create or replace function public.findback_chat_batch_head_internal(p_user text,c public.chat_conversations)
+create or replace function public.norfold_chat_batch_head_internal(p_user text,c public.chat_conversations)
 returns jsonb language sql volatile security definer set search_path=public,pg_temp as $$
  select jsonb_build_object('accountId',p_user,'conversationId',(c).id,'streamId',h.stream_id,
-  'epoch',public.findback_chat_relationship_epoch(c),'revision',s.revision,
+  'epoch',public.norfold_chat_relationship_epoch(c),'revision',s.revision,
   'position',h.position,'messageHead',h.message_head,'stateHead',h.state_head,
   'serverTime',floor(extract(epoch from clock_timestamp())*1000)::bigint)
  from public.chat_conversation_heads h join public.chat_member_state s
@@ -191,7 +191,7 @@ returns jsonb language sql volatile security definer set search_path=public,pg_t
  where h.user_id=p_user and h.conversation_id=(c).id
 $$;
 
-create or replace function public.findback_chat_send_batch_internal(p_uid text,p_device text,p_args jsonb)
+create or replace function public.norfold_chat_send_batch_internal(p_uid text,p_device text,p_args jsonb)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare
  c public.chat_conversations%rowtype; v_conversation text:=p_args->>'conversationId';
@@ -225,7 +225,7 @@ begin
    and ((user_a=p_uid and user_b=v_recipient) or (user_b=p_uid and user_a=v_recipient)) for update;
  if not found then raise exception 'Conversation unavailable' using errcode='42501'; end if;
  insert into public.chat_conversation_heads(user_id,conversation_id) values(p_uid,c.id) on conflict do nothing;
- v_head:=public.findback_chat_batch_head_internal(p_uid,c);
+ v_head:=public.norfold_chat_batch_head_internal(p_uid,c);
  if v_head is null then raise exception 'Conversation unavailable' using errcode='42501'; end if;
  if jsonb_typeof(p_args->'expectedHead') is distinct from 'object'
   or (v_head-'serverTime') is distinct from ((p_args->'expectedHead')-'serverTime') then
@@ -241,7 +241,7 @@ begin
    if coalesce(v_item->>'messageType','TEXT')<>'TEXT' then
     v_status:='REFUSED'; v_code:='UNSUPPORTED_MESSAGE_TYPE';
    else
-    v_status:=public.findback_chat_send_item_internal(c.id,v_item->>'body',v_id,'TEXT',null,
+    v_status:=public.norfold_chat_send_item_internal(c.id,v_item->>'body',v_id,'TEXT',null,
      jsonb_strip_nulls(jsonb_build_object('reportId',v_item->>'contextReportId','location',v_item->'location',
       'replyToId',v_item->>'replyToId','createdAt',v_item->>'createdAt')),c,v_gate,p_uid);
     if v_status='CONFLICT' then v_code:='MESSAGE_ID_CONFLICT'; end if;
@@ -277,7 +277,7 @@ begin
   for w in select distinct on (a.user_id) a.user_id,a.message_id
    from unnest(v_written) with ordinality i(id,n) join public.chat_message_audience a on a.message_id=i.id
    order by a.user_id,i.n loop
-   perform public.findback_chat_wake_internal_targeted(w.user_id,c.id,w.message_id);
+   perform public.norfold_chat_wake_internal_targeted(w.user_id,c.id,w.message_id);
   end loop;
   -- Keep the oldest eligible external hint (including first-approach semantics).
   select m.id into v_id from unnest(v_written) with ordinality i(id,n)
@@ -285,8 +285,8 @@ begin
    join public.chat_message_audience a on a.message_id=m.id and a.user_id=v_recipient
    where c.state='CONNECTED' or m.first_approach
    order by i.n limit 1;
-  if found then perform public.findback_chat_enqueue_external_wake_internal(v_id,v_recipient); end if;
-  v_head:=public.findback_chat_batch_head_internal(p_uid,c);
+  if found then perform public.norfold_chat_enqueue_external_wake_internal(v_id,v_recipient); end if;
+  v_head:=public.norfold_chat_batch_head_internal(p_uid,c);
  end if;
  drop table pg_temp.norfold_chat_batch_wakes;
  return jsonb_build_object('head',v_head,'outcomes',v_outcomes);
@@ -296,7 +296,7 @@ end $$;
 -- statement_timeout on authenticated and authenticator. An RPC cannot arm a
 -- shorter deadline from inside its already-running statement. Burst protection
 -- comes from the send-only 250ms lock wait and the bounded batch.
-create or replace function public.findback_chat_exchange(p_account_id text,p_device_id text,p_action text,p_args jsonb)
+create or replace function public.norfold_chat_exchange(p_account_id text,p_device_id text,p_action text,p_args jsonb)
 returns jsonb language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare v_uid text:=auth.uid()::text; v_result jsonb; v_other text; v_after bigint; v_id text; v_head jsonb;
 begin
@@ -305,17 +305,17 @@ begin
  case p_action
  when 'SEND_BATCH' then
   perform set_config('lock_timeout','250ms',true);
-  return public.findback_chat_send_batch_internal(v_uid,p_device_id,p_args);
- when 'HEAD' then return public.findback_chat_head_internal(v_uid,p_device_id,p_args->>'conversationId');
- when 'CONVERSATION_SYNC' then return public.findback_chat_conversation_sync_internal(v_uid,p_device_id,p_args->'head',(p_args->>'afterPosition')::bigint);
- when 'REGISTER' then return to_jsonb(public.findback_register_chat_device(p_device_id,p_args->>'platform'));
- when 'VIEWS' then return public.findback_chat_views(p_args->>'afterId');
- when 'PRIVATE' then perform public.findback_chat_private_state(p_args->>'conversationId',p_args->>'operation');
- when 'CREATE' then return to_jsonb(public.findback_create_conversation(p_args->>'otherId'));
- when 'ACCEPT' then perform public.findback_accept_conversation(p_args->>'conversationId',p_args->>'expectedEpoch');
- when 'END' then perform public.findback_end_conversation(p_args->>'conversationId');
- when 'BLOCK' then perform public.findback_block_conversation(p_args->>'conversationId');
- when 'RECEIPTS' then perform public.findback_set_chat_receipts((p_args->>'enabled')::boolean);
+  return public.norfold_chat_send_batch_internal(v_uid,p_device_id,p_args);
+ when 'HEAD' then return public.norfold_chat_head_internal(v_uid,p_device_id,p_args->>'conversationId');
+ when 'CONVERSATION_SYNC' then return public.norfold_chat_conversation_sync_internal(v_uid,p_device_id,p_args->'head',(p_args->>'afterPosition')::bigint);
+ when 'REGISTER' then return to_jsonb(public.norfold_register_chat_device(p_device_id,p_args->>'platform'));
+ when 'VIEWS' then return public.norfold_chat_views(p_args->>'afterId');
+ when 'PRIVATE' then perform public.norfold_chat_private_state(p_args->>'conversationId',p_args->>'operation');
+ when 'CREATE' then return to_jsonb(public.norfold_create_conversation(p_args->>'otherId'));
+ when 'ACCEPT' then perform public.norfold_accept_conversation(p_args->>'conversationId',p_args->>'expectedEpoch');
+ when 'END' then perform public.norfold_end_conversation(p_args->>'conversationId');
+ when 'BLOCK' then perform public.norfold_block_conversation(p_args->>'conversationId');
+ when 'RECEIPTS' then perform public.norfold_set_chat_receipts((p_args->>'enabled')::boolean);
  when 'PREFERENCES' then
   select jsonb_build_object('readReceipts',coalesce((select enabled from public.chat_preferences where user_id=v_uid),false),
    'openMessages',coalesce((select open_messages from public.chat_preferences where user_id=v_uid),false)) into v_result;
@@ -335,19 +335,19 @@ begin
   -- validation is still performed by the canonical send owner below.
   if not exists(select 1 from public.chat_messages
    where id=p_args->>'messageId' and conversation_id=p_args->>'conversationId' and sender_id=v_uid) then
-   v_head:=public.findback_chat_head_internal(v_uid,p_device_id,p_args->>'conversationId');
+   v_head:=public.norfold_chat_head_internal(v_uid,p_device_id,p_args->>'conversationId');
    if jsonb_typeof(p_args->'expectedHead') is distinct from 'object'
     or (v_head-'serverTime') is distinct from ((p_args->'expectedHead')-'serverTime') then
     raise exception 'Conversation changed' using errcode='40001'; end if;
   end if;
-  return to_jsonb(public.findback_chat_send_internal(p_args->>'conversationId',p_args->>'body',p_args->>'messageId',
+  return to_jsonb(public.norfold_chat_send_internal(p_args->>'conversationId',p_args->>'body',p_args->>'messageId',
    coalesce(p_args->>'messageType','TEXT'),p_args->>'expectedEpoch',
    jsonb_strip_nulls(jsonb_build_object('reportId',p_args->>'contextReportId','location',p_args->'location',
     'replyToId',p_args->>'replyToId','createdAt',p_args->>'createdAt'))));
  when 'SYNC' then
-  select coalesce(jsonb_agg(e),'[]'::jsonb) into v_result from public.findback_fetch_chat_mailbox(p_device_id) e;
+  select coalesce(jsonb_agg(e),'[]'::jsonb) into v_result from public.norfold_fetch_chat_mailbox(p_device_id) e;
   return v_result;
- when 'ACK' then perform public.findback_ack_chat_message(p_args->>'mailboxId',p_device_id);
+ when 'ACK' then perform public.norfold_ack_chat_message(p_args->>'mailboxId',p_device_id);
  when 'STATE_SYNC' then
   if not exists(select 1 from public.chat_devices where user_id=v_uid and device_id=p_device_id) then raise exception 'Device unavailable' using errcode='42501'; end if;
   v_after:=(p_args->>'afterSequence')::bigint;
@@ -370,21 +370,21 @@ begin
   update public.chat_devices set state_ack_sequence=greatest(state_ack_sequence,v_after) where user_id=v_uid and device_id=p_device_id;
  when 'UNSEND','DELETE_FOR_ME','CLEAR_FOR_ME' then
   if not exists(select 1 from public.chat_devices where user_id=v_uid and device_id=p_device_id) then raise exception 'Device unavailable' using errcode='42501'; end if;
-  v_id:=public.findback_chat_remove(p_action,p_args->>'conversationId',p_args->>'messageId',(p_args->>'throughSequence')::bigint);
+  v_id:=public.norfold_chat_remove(p_action,p_args->>'conversationId',p_args->>'messageId',(p_args->>'throughSequence')::bigint);
   return to_jsonb(v_id);
  else raise exception 'Invalid chat operation' using errcode='22023';
  end case;
  return 'null'::jsonb;
 end $$;
 
-revoke all on function public.findback_chat_wake_message_audience(),public.findback_enqueue_chat_external_wake(),
- public.findback_chat_wake_member(),public.findback_chat_batch_wakes_deferred(),
- public.findback_chat_send_item_internal(text,text,text,text,text,jsonb,public.chat_conversations,text,text),
- public.findback_chat_batch_head_internal(text,public.chat_conversations),public.findback_chat_send_batch_internal(text,text,jsonb)
+revoke all on function public.norfold_chat_wake_message_audience(),public.norfold_enqueue_chat_external_wake(),
+ public.norfold_chat_wake_member(),public.norfold_chat_batch_wakes_deferred(),
+ public.norfold_chat_send_item_internal(text,text,text,text,text,jsonb,public.chat_conversations,text,text),
+ public.norfold_chat_batch_head_internal(text,public.chat_conversations),public.norfold_chat_send_batch_internal(text,text,jsonb)
  from public,anon,authenticated,service_role;
-revoke all on function public.findback_chat_send_internal(text,text,text,text,text,jsonb) from public,anon,authenticated;
-revoke all on function public.findback_chat_exchange(text,text,text,jsonb) from public,anon;
-grant execute on function public.findback_chat_exchange(text,text,text,jsonb) to authenticated;
+revoke all on function public.norfold_chat_send_internal(text,text,text,text,text,jsonb) from public,anon,authenticated;
+revoke all on function public.norfold_chat_exchange(text,text,text,jsonb) from public,anon;
+grant execute on function public.norfold_chat_exchange(text,text,text,jsonb) to authenticated;
 
 notify pgrst, 'reload schema';
 

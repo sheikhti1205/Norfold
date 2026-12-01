@@ -1,7 +1,7 @@
--- FindBack — W1-A-FIX: kind-keyed REACTION dedupe (follow-up to 20261011000000).
+-- Norfold — W1-A-FIX: kind-keyed REACTION dedupe (follow-up to 20261011000000).
 --
 -- ADDITIVE / NON-DESTRUCTIVE. This file only replaces
--- public.findback_insert_notification/7 in place (same signature, same
+-- public.norfold_insert_notification/7 in place (same signature, same
 -- defaults, same grants); it never edits 20261011000000, drops nothing,
 -- deletes no data, and changes no RLS or grant.
 --
@@ -23,7 +23,7 @@
 -- STATUS rule, post/comment/type dedupe shape, and the revoke line are all
 -- carried over unchanged; only the REACTION kind predicate is added.
 
-create or replace function public.findback_insert_notification(
+create or replace function public.norfold_insert_notification(
   p_user_id text,
   p_actor_id text,
   p_type text,
@@ -80,5 +80,5 @@ end;
 $$;
 
 revoke all on function
-  public.findback_insert_notification(text, text, text, text, text, text, text)
+  public.norfold_insert_notification(text, text, text, text, text, text, text)
   from public, anon, authenticated;

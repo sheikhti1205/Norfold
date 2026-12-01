@@ -1,4 +1,4 @@
--- FindBack — direct Supabase Auth profile provisioning + users RLS bootstrap.
+-- Norfold — direct Supabase Auth profile provisioning + users RLS bootstrap.
 --
 -- Mobile now authenticates directly against Supabase Auth, so a public.users
 -- profile row must be created from auth.users. IDs stay TEXT (they store the
@@ -8,7 +8,7 @@
 -- ---------------------------------------------------------------------------
 -- Helper: the caller's app user id (auth.uid() as canonical text).
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_uid()
+create or replace function public.norfold_uid()
 returns text
 language sql
 stable
@@ -16,8 +16,8 @@ as $$
   select auth.uid()::text
 $$;
 
-revoke all on function public.findback_uid() from public, anon;
-grant execute on function public.findback_uid() to authenticated;
+revoke all on function public.norfold_uid() from public, anon;
+grant execute on function public.norfold_uid() to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Profile provisioning: create public.users from a new auth user.
@@ -110,7 +110,7 @@ create trigger on_auth_user_updated
 -- NOTE: this exposes whether a username maps to an account; accept that
 -- trade-off for the course build and revisit later.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_login_email(p_identifier text)
+create or replace function public.norfold_login_email(p_identifier text)
 returns text
 language sql
 stable
@@ -124,8 +124,8 @@ as $$
    limit 1
 $$;
 
-revoke all on function public.findback_login_email(text) from public;
-grant execute on function public.findback_login_email(text) to anon, authenticated;
+revoke all on function public.norfold_login_email(text) from public;
+grant execute on function public.norfold_login_email(text) to anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- users RLS bootstrap: self-only, safe columns, no client writes.
@@ -148,4 +148,4 @@ create policy users_select_self
   on public.users
   for select
   to authenticated
-  using (id = public.findback_uid());
+  using (id = public.norfold_uid());

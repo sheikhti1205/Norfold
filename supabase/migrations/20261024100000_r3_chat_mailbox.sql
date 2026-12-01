@@ -72,7 +72,7 @@ create policy chat_outbox_owner on public.chat_outbox
   with check (device_id in (select id from public.chat_devices where user_id = auth.uid()::text));
 
 -- 4. Enqueue message to mailbox (for offline recipients)
-create or replace function public.findback_enqueue_chat_mailbox(
+create or replace function public.norfold_enqueue_chat_mailbox(
   p_message_id text
 )
 returns void
@@ -109,10 +109,10 @@ begin
   end loop;
 end;
 $$;
-revoke all on function public.findback_enqueue_chat_mailbox(text) from public, anon, authenticated;
+revoke all on function public.norfold_enqueue_chat_mailbox(text) from public, anon, authenticated;
 
 -- 5. ACK message (device confirms persistence)
-create or replace function public.findback_ack_chat_message(
+create or replace function public.norfold_ack_chat_message(
   p_mailbox_id text
 )
 returns void
@@ -132,11 +132,11 @@ begin
       and device_id in (select id from public.chat_devices where user_id = v_uid);
 end;
 $$;
-revoke all on function public.findback_ack_chat_message(text) from public, anon, authenticated;
-grant execute on function public.findback_ack_chat_message(text) to authenticated;
+revoke all on function public.norfold_ack_chat_message(text) from public, anon, authenticated;
+grant execute on function public.norfold_ack_chat_message(text) to authenticated;
 
 -- 6. Cleanup expired mailbox entries (TTL ~30 days)
-create or replace function public.findback_cleanup_chat_mailbox()
+create or replace function public.norfold_cleanup_chat_mailbox()
 returns integer
 language plpgsql
 volatile
@@ -151,6 +151,6 @@ begin
   return v_count;
 end;
 $$;
-revoke all on function public.findback_cleanup_chat_mailbox() from public, anon, authenticated;
+revoke all on function public.norfold_cleanup_chat_mailbox() from public, anon, authenticated;
 
 commit;

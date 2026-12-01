@@ -1,7 +1,7 @@
--- FindBack — multi-kind reactions (W3.3).
+-- Norfold — multi-kind reactions (W3.3).
 --
 -- ADDITIVE / NON-DESTRUCTIVE. Widens the reaction vocabulary from the original
--- LIKE/DISLIKE pair to a real four-kind FindBack model:
+-- LIKE/DISLIKE pair to a real four-kind Norfold model:
 --
 --   LOVE, HELPFUL, SUPPORT, WOW
 --
@@ -110,9 +110,9 @@ create policy comment_reactions_delete_own
 -- dropped and recreated. `like_count`/`dislike_count`/`my_reaction` keep their
 -- existing meaning for current callers (my_reaction is the raw stored kind).
 -- ---------------------------------------------------------------------------
-drop function if exists public.findback_react_client(text, text);
+drop function if exists public.norfold_react_client(text, text);
 
-create or replace function public.findback_react_client(p_post_id text, p_type text)
+create or replace function public.norfold_react_client(p_post_id text, p_type text)
 returns table (
   post_id text,
   like_count bigint,
@@ -170,11 +170,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_react_client(text, text) from public, anon;
-grant execute on function public.findback_react_client(text, text) to authenticated;
+revoke all on function public.norfold_react_client(text, text) from public, anon;
+grant execute on function public.norfold_react_client(text, text) to authenticated;
 
-comment on function public.findback_react_client(text, text)
-  is 'FindBack react (authenticated): one reaction per user (LIKE/DISLIKE/LOVE/HELPFUL/SUPPORT/WOW), null removes, returns counts + per-kind reaction_counts + caller reaction.';
+comment on function public.norfold_react_client(text, text)
+  is 'Norfold react (authenticated): one reaction per user (LIKE/DISLIKE/LOVE/HELPFUL/SUPPORT/WOW), null removes, returns counts + per-kind reaction_counts + caller reaction.';
 
 -- ---------------------------------------------------------------------------
 -- 4. Comment reactions: set the caller's reaction, return per-kind counts.
@@ -182,7 +182,7 @@ comment on function public.findback_react_client(text, text)
 -- SECURITY DEFINER (per W3.3): bypasses RLS, therefore it validates auth.uid()
 -- itself and scopes the delete to the caller's own row explicitly. anon revoked.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_react_comment_client(p_comment_id text, p_type text)
+create or replace function public.norfold_react_comment_client(p_comment_id text, p_type text)
 returns table (
   comment_id text,
   my_reaction text,
@@ -236,11 +236,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_react_comment_client(text, text) from public, anon;
-grant execute on function public.findback_react_comment_client(text, text) to authenticated;
+revoke all on function public.norfold_react_comment_client(text, text) from public, anon;
+grant execute on function public.norfold_react_comment_client(text, text) to authenticated;
 
-comment on function public.findback_react_comment_client(text, text)
-  is 'FindBack comment react (authenticated): one reaction per user on a comment, null removes, returns per-kind reaction_counts + caller reaction.';
+comment on function public.norfold_react_comment_client(text, text)
+  is 'Norfold comment react (authenticated): one reaction per user on a comment, null removes, returns per-kind reaction_counts + caller reaction.';
 
 -- ---------------------------------------------------------------------------
 -- 5. Comment list: preserve every existing column, add per-comment reaction
@@ -248,9 +248,9 @@ comment on function public.findback_react_comment_client(text, text)
 --
 -- SECURITY INVOKER: relies on the column grants + SELECT policy above.
 -- ---------------------------------------------------------------------------
-drop function if exists public.findback_list_comments_client(text);
+drop function if exists public.norfold_list_comments_client(text);
 
-create or replace function public.findback_list_comments_client(p_post_id text)
+create or replace function public.norfold_list_comments_client(p_post_id text)
 returns table (
   id text,
   post_id text,
@@ -301,17 +301,17 @@ as $$
   limit 500;
 $$;
 
-revoke all on function public.findback_list_comments_client(text) from public, anon;
-grant execute on function public.findback_list_comments_client(text) to authenticated;
+revoke all on function public.norfold_list_comments_client(text) from public, anon;
+grant execute on function public.norfold_list_comments_client(text) to authenticated;
 
-comment on function public.findback_list_comments_client(text)
-  is 'FindBack comment list (authenticated): public comment tree + author projection + per-comment per-kind reaction_counts and caller my_reaction. Never returns reaction user ids.';
+comment on function public.norfold_list_comments_client(text)
+  is 'Norfold comment list (authenticated): public comment tree + author projection + per-comment per-kind reaction_counts and caller my_reaction. Never returns reaction user ids.';
 
 -- ---------------------------------------------------------------------------
 -- 6. Realtime: post reactions carry per-kind counts too (additive; the existing
 --    likeCount/dislikeCount keys are retained for current subscribers).
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_broadcast_reaction_change()
+create or replace function public.norfold_broadcast_reaction_change()
 returns trigger
 language plpgsql
 security definer
@@ -359,14 +359,14 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_broadcast_reaction_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_reaction_change() from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 7. Realtime: comment reactions resolve their post and broadcast
 --    reaction:changed on post:<postId> (mirrors the post reaction trigger),
 --    carrying commentId so the client can target the comment.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_broadcast_comment_reaction_change()
+create or replace function public.norfold_broadcast_comment_reaction_change()
 returns trigger
 language plpgsql
 security definer
@@ -415,9 +415,9 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_broadcast_comment_reaction_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_comment_reaction_change() from public, anon, authenticated;
 
-drop trigger if exists trg_findback_broadcast_comment_reaction on public.comment_reactions;
-create trigger trg_findback_broadcast_comment_reaction
+drop trigger if exists trg_norfold_broadcast_comment_reaction on public.comment_reactions;
+create trigger trg_norfold_broadcast_comment_reaction
   after insert or update or delete on public.comment_reactions
-  for each row execute function public.findback_broadcast_comment_reaction_change();
+  for each row execute function public.norfold_broadcast_comment_reaction_change();

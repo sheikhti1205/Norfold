@@ -1,4 +1,4 @@
--- FindBack — private inbox Realtime signal.
+-- Norfold — private inbox Realtime signal.
 --
 -- When a notification row is inserted the badge/inbox should update without
 -- waiting for the next focus poll. Broadcast a SIGNAL ONLY on the recipient's
@@ -11,7 +11,7 @@
 -- Same conventions as 20260914210000_realtime_broadcast.sql: SECURITY DEFINER,
 -- revoked from public/anon/authenticated, private channel (true).
 
-create or replace function public.findback_broadcast_notification()
+create or replace function public.norfold_broadcast_notification()
 returns trigger
 language plpgsql
 security definer
@@ -28,9 +28,9 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_broadcast_notification() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_notification() from public, anon, authenticated;
 
-drop trigger if exists trg_findback_broadcast_notification on public.notifications;
-create trigger trg_findback_broadcast_notification
+drop trigger if exists trg_norfold_broadcast_notification on public.notifications;
+create trigger trg_norfold_broadcast_notification
   after insert on public.notifications
-  for each row execute function public.findback_broadcast_notification();
+  for each row execute function public.norfold_broadcast_notification();

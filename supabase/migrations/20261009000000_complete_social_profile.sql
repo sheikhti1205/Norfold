@@ -1,4 +1,4 @@
--- FindBack — social profile completion RPC (W0 staged).
+-- Norfold — social profile completion RPC (W0 staged).
 --
 -- STAGED ONLY. DO NOT APPLY to any database without explicit
 -- authorization (per the social-UI stop conditions:
@@ -20,7 +20,7 @@
 --   2. `complete_social_profile(p_username, p_phone, p_display_name,
 --      p_avatar_url)` — SECURITY DEFINER (callers hold no table writes) with
 --      a locked search_path, mirroring 20260914120000/20260920000000 style:
---        * caller == self via public.findback_uid(); unauthenticated → 28000.
+--        * caller == self via public.norfold_uid(); unauthenticated → 28000.
 --        * username: same ^[A-Za-z0-9_]{3,20}$ rule as the auth trigger.
 --        * phone: same ^(\+?88)?01[3-9][0-9]{8}$ Bangladesh rule.
 --        * display name: required, 1–80 chars (client pre-validates the same).
@@ -28,7 +28,7 @@
 --        * email: taken from server-controlled auth.users (never a parameter).
 --        * email_verified: from auth email_confirmed_at (same as trigger).
 --        * phone_verified: ALWAYS 0. A Google-supplied phone is prefill only —
---          it never counts as FindBack/Supabase SMS verification.
+--          it never counts as Norfold/Supabase SMS verification.
 --        * single INSERT ... on conflict (id) do nothing: an existing
 --          (identity-linked same-email) profile is preserved untouched, even
 --          if this RPC is ever called for it. Case-insensitive username/email
@@ -58,7 +58,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid      text := public.findback_uid();
+  v_uid      text := public.norfold_uid();
   v_username text := nullif(btrim(coalesce(p_username, '')), '');
   v_phone    text := nullif(btrim(coalesce(p_phone, '')), '');
   v_display  text := nullif(btrim(coalesce(p_display_name, '')), '');

@@ -1,4 +1,4 @@
--- FindBack — comment attachment parity (follow-up to 20261011020000/030000).
+-- Norfold — comment attachment parity (follow-up to 20261011020000/030000).
 --
 -- ADDITIVE ONLY. The Supabase GitHub integration auto-applies migrations on
 -- push, so this file must be safe to run once against the live schema: new
@@ -30,7 +30,7 @@
 --      25 MB comment-media ceiling, dimensions sane.
 --   4. No atomic create path: the spec's stage-then-consume transaction
 --      (create comment + attachment rows atomically; foreign staged keys and
---      arbitrary URLs rejected) had no RPC. findback_add_comment_with_-
+--      arbitrary URLs rejected) had no RPC. norfold_add_comment_with_-
 --      attachments is that path: caller from the session, owned-key and
 --      slug validation, max 4 descriptors with unique display_order 1..4.
 --   5. No ordered attachment read: the comment list RPC returned no
@@ -140,9 +140,9 @@ alter table public.comment_attachments
 -- 3. Comment list: same RPC + ordered public-safe attachment JSON.
 --    SECURITY INVOKER preserved (row visibility unchanged by this file).
 -- ---------------------------------------------------------------------------
-drop function if exists public.findback_list_comments_client(text);
+drop function if exists public.norfold_list_comments_client(text);
 
-create or replace function public.findback_list_comments_client(p_post_id text)
+create or replace function public.norfold_list_comments_client(p_post_id text)
 returns table (
   id text,
   post_id text,
@@ -214,11 +214,11 @@ as $$
   limit 500;
 $$;
 
-revoke all on function public.findback_list_comments_client(text) from public, anon;
-grant execute on function public.findback_list_comments_client(text) to authenticated;
+revoke all on function public.norfold_list_comments_client(text) from public, anon;
+grant execute on function public.norfold_list_comments_client(text) to authenticated;
 
-comment on function public.findback_list_comments_client(text)
-  is 'FindBack comment list (authenticated): public comment tree + author projection + per-comment per-kind reaction_counts and caller my_reaction + display_order-ranked attachments (public-safe fields only; never user_id or storage_path). Never returns reaction user ids.';
+comment on function public.norfold_list_comments_client(text)
+  is 'Norfold comment list (authenticated): public comment tree + author projection + per-comment per-kind reaction_counts and caller my_reaction + display_order-ranked attachments (public-safe fields only; never user_id or storage_path). Never returns reaction user ids.';
 
 -- ---------------------------------------------------------------------------
 -- 4. Atomic create: comment + staged attachment descriptors in one
@@ -236,7 +236,7 @@ comment on function public.findback_list_comments_client(text)
 --    URL, a 5th descriptor, or a duplicate display_order raises 22023 and
 --    persists nothing.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_add_comment_with_attachments(
+create or replace function public.norfold_add_comment_with_attachments(
   p_post_id text,
   p_body text,
   p_parent_id text default null,
@@ -262,7 +262,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid text := public.findback_uid();
+  v_uid text := public.norfold_uid();
   v_id text := gen_random_uuid()::text;
   v_now text := to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   v_parent text := nullif(btrim(coalesce(p_parent_id, '')), '');
@@ -411,15 +411,15 @@ end;
 $$;
 
 revoke all on function
-  public.findback_add_comment_with_attachments(text, text, text, jsonb)
+  public.norfold_add_comment_with_attachments(text, text, text, jsonb)
   from public, anon;
 grant execute on function
-  public.findback_add_comment_with_attachments(text, text, text, jsonb)
+  public.norfold_add_comment_with_attachments(text, text, text, jsonb)
   to authenticated;
 
 comment on function
-  public.findback_add_comment_with_attachments(text, text, text, jsonb)
-  is 'FindBack atomic comment create (authenticated): comment + up to 4 staged attachment descriptors in one transaction. STORAGE keys must be caller-owned; KLIPY picks are slug-identified; urls https-only. Raises 22023 and persists nothing on any invalid descriptor.';
+  public.norfold_add_comment_with_attachments(text, text, text, jsonb)
+  is 'Norfold atomic comment create (authenticated): comment + up to 4 staged attachment descriptors in one transaction. STORAGE keys must be caller-owned; KLIPY picks are slug-identified; urls https-only. Raises 22023 and persists nothing on any invalid descriptor.';
 
 -- ---------------------------------------------------------------------------
 -- 5. Orphan-byte cleanup queue. DB cascade removes attachment rows, never

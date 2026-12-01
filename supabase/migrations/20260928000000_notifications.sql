@@ -1,4 +1,4 @@
--- FindBack — real notifications inbox.
+-- Norfold — real notifications inbox.
 --
 -- Mobile reads a per-user notification inbox directly from Supabase via narrow
 -- client RPCs (same pattern as the social client RPCs in
@@ -13,7 +13,7 @@
 --   * Triggers run as SECURITY DEFINER (they must see post owners and
 --     mentioned users across RLS) and are revoked from public/anon/
 --     authenticated (same convention as 20260914210000_realtime_broadcast.sql).
---   * The three `findback_*_client` RPCs below run as SECURITY DEFINER so they
+--   * The three `norfold_*_client` RPCs below run as SECURITY DEFINER so they
 --     can read through the policy-less RLS, but scope every row to
 --     auth.uid()::text — the caller only ever sees their own inbox. EXECUTE is
 --     granted ONLY to `authenticated`.
@@ -54,7 +54,7 @@ alter table public.notifications enable row level security;
 -- ---------------------------------------------------------------------------
 -- Helper: insert one notification row (shared by both triggers).
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_insert_notification(
+create or replace function public.norfold_insert_notification(
   p_user_id text,
   p_actor_id text,
   p_type text,
@@ -108,7 +108,7 @@ $$;
 -- UNREAD LIKE/DISLIKE row on the same post first, so switches stay one
 -- current row. Read rows are history and are left alone.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_notify_reaction()
+create or replace function public.norfold_notify_reaction()
 returns trigger
 language plpgsql
 security definer
@@ -133,7 +133,7 @@ begin
     and n.post_id = new.post_id
     and n.comment_id is null
     and n.read = 0;
-  perform public.findback_insert_notification(
+  perform public.norfold_insert_notification(
     v_owner, new.user_id, new.type, new.post_id, null, v_title
   );
   return new;
@@ -145,7 +145,7 @@ $$;
 -- (MENTION rows via a users lookup). Self-notifies and duplicates are
 -- skipped: a mentioned post owner keeps only their COMMENT row.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_notify_comment()
+create or replace function public.norfold_notify_comment()
 returns trigger
 language plpgsql
 security definer
@@ -163,7 +163,7 @@ begin
   where p.id = new.post_id;
 
   if v_owner is not null and v_owner <> new.user_id then
-    perform public.findback_insert_notification(
+    perform public.norfold_insert_notification(
       v_owner, new.user_id, 'COMMENT', new.post_id, new.id, new.body
     );
   end if;
@@ -198,7 +198,7 @@ begin
     ) then
       continue;
     end if;
-    perform public.findback_insert_notification(
+    perform public.norfold_insert_notification(
       v_mentioned_id, new.user_id, 'MENTION', new.post_id, new.id, new.body
     );
   end loop;
@@ -214,7 +214,7 @@ $$;
 -- STATUS notification with a NULL actor (actor_id is nullable for exactly
 -- this case) and the preview "Your report status changed to X".
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_notify_status()
+create or replace function public.norfold_notify_status()
 returns trigger
 language plpgsql
 security definer
@@ -224,7 +224,7 @@ begin
   if new.status is distinct from old.status
      and new.status in ('MATCHED', 'RECOVERED', 'CLOSED')
      and new.user_id is not null then
-    perform public.findback_insert_notification(
+    perform public.norfold_insert_notification(
       new.user_id, null, 'STATUS', new.id, null,
       'Your report status changed to ' || new.status
     );
@@ -233,31 +233,31 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_insert_notification(text, text, text, text, text, text)
+revoke all on function public.norfold_insert_notification(text, text, text, text, text, text)
   from public, anon, authenticated;
-revoke all on function public.findback_notify_reaction() from public, anon, authenticated;
-revoke all on function public.findback_notify_comment() from public, anon, authenticated;
-revoke all on function public.findback_notify_status() from public, anon, authenticated;
+revoke all on function public.norfold_notify_reaction() from public, anon, authenticated;
+revoke all on function public.norfold_notify_comment() from public, anon, authenticated;
+revoke all on function public.norfold_notify_status() from public, anon, authenticated;
 
-drop trigger if exists trg_findback_notify_reaction on public.reactions;
-create trigger trg_findback_notify_reaction
+drop trigger if exists trg_norfold_notify_reaction on public.reactions;
+create trigger trg_norfold_notify_reaction
   after insert on public.reactions
-  for each row execute function public.findback_notify_reaction();
+  for each row execute function public.norfold_notify_reaction();
 
-drop trigger if exists trg_findback_notify_comment on public.comments;
-create trigger trg_findback_notify_comment
+drop trigger if exists trg_norfold_notify_comment on public.comments;
+create trigger trg_norfold_notify_comment
   after insert on public.comments
-  for each row execute function public.findback_notify_comment();
+  for each row execute function public.norfold_notify_comment();
 
-drop trigger if exists trg_findback_notify_status on public.item_posts;
-create trigger trg_findback_notify_status
+drop trigger if exists trg_norfold_notify_status on public.item_posts;
+create trigger trg_norfold_notify_status
   after update of status on public.item_posts
-  for each row execute function public.findback_notify_status();
+  for each row execute function public.norfold_notify_status();
 
 -- ---------------------------------------------------------------------------
 -- Client RPCs: own inbox only (actor username + post title joined in).
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_list_notifications_client()
+create or replace function public.norfold_list_notifications_client()
 returns table (
   id text,
   type text,
@@ -295,7 +295,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_notification_count_client()
+create or replace function public.norfold_notification_count_client()
 returns integer
 language plpgsql
 security definer
@@ -315,7 +315,7 @@ begin
 end;
 $$;
 
-create or replace function public.findback_mark_notifications_read_client(p_ids text[] default null)
+create or replace function public.norfold_mark_notifications_read_client(p_ids text[] default null)
 returns integer
 language plpgsql
 security definer
@@ -338,18 +338,18 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_list_notifications_client() from public, anon;
-grant execute on function public.findback_list_notifications_client() to authenticated;
+revoke all on function public.norfold_list_notifications_client() from public, anon;
+grant execute on function public.norfold_list_notifications_client() to authenticated;
 
-revoke all on function public.findback_notification_count_client() from public, anon;
-grant execute on function public.findback_notification_count_client() to authenticated;
+revoke all on function public.norfold_notification_count_client() from public, anon;
+grant execute on function public.norfold_notification_count_client() to authenticated;
 
-revoke all on function public.findback_mark_notifications_read_client(text[]) from public, anon;
-grant execute on function public.findback_mark_notifications_read_client(text[]) to authenticated;
+revoke all on function public.norfold_mark_notifications_read_client(text[]) from public, anon;
+grant execute on function public.norfold_mark_notifications_read_client(text[]) to authenticated;
 
-comment on function public.findback_list_notifications_client()
-  is 'FindBack notification inbox (authenticated): caller-owned rows newest first with actor username + post title. Max 100.';
-comment on function public.findback_notification_count_client()
-  is 'FindBack unread notification count (authenticated): caller-owned rows with read = 0.';
-comment on function public.findback_mark_notifications_read_client(text[])
-  is 'FindBack mark notifications read (authenticated): caller-owned ids, or all when p_ids is null. Returns rows updated.';
+comment on function public.norfold_list_notifications_client()
+  is 'Norfold notification inbox (authenticated): caller-owned rows newest first with actor username + post title. Max 100.';
+comment on function public.norfold_notification_count_client()
+  is 'Norfold unread notification count (authenticated): caller-owned rows with read = 0.';
+comment on function public.norfold_mark_notifications_read_client(text[])
+  is 'Norfold mark notifications read (authenticated): caller-owned ids, or all when p_ids is null. Returns rows updated.';

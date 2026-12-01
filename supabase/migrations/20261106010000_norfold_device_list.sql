@@ -2,18 +2,18 @@
 -- Enrollment/key possession and all mutation fences remain unchanged.
 begin;
 
-create or replace function public.findback_devices(p_action text,p_args jsonb default '{}'::jsonb) returns jsonb
+create or replace function public.norfold_devices(p_action text,p_args jsonb default '{}'::jsonb) returns jsonb
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare u text:=auth.uid()::text; s uuid; target text:=p_args->>'deviceId'; label text:=btrim(p_args->>'name');
  r jsonb; cur text; ctx jsonb;
 begin
- perform public.findback_device_lock_internal(u,p_action<>'LIST'); s:=public.findback_device_session_internal();
+ perform public.norfold_device_lock_internal(u,p_action<>'LIST'); s:=public.norfold_device_session_internal();
  if p_args is null or jsonb_typeof(p_args)<>'object' then raise exception 'Invalid device action' using errcode='22023'; end if;
  if p_action='LIST' then
   if p_args<>'{}'::jsonb then raise exception 'Invalid device action' using errcode='22023'; end if;
   -- Admit an as-yet unenrolled session; never resurrect a removed/rebound one.
   -- This preserves account deletion, ended-session and revocation fences.
-  ctx:=public.findback_device_context_internal(u,s,null,true);
+  ctx:=public.norfold_device_context_internal(u,s,null,true);
   cur:=ctx->>'deviceId';
   select coalesce(jsonb_agg(jsonb_build_object('deviceId',device_id,'name',coalesce(device_name,'Device'),
    'platform',platform,'lastSeenAt',floor(extract(epoch from last_seen_at)*1000),
@@ -21,7 +21,7 @@ begin
    from public.chat_devices where user_id=u and revoked_at is null and public_key is not null;
   return r;
  elsif p_action in('RENAME','REVOKE') then
-  perform public.findback_device_context_internal(u,s,null);
+  perform public.norfold_device_context_internal(u,s,null);
   if target is null or not exists(select 1 from public.chat_devices where user_id=u and device_id=target and revoked_at is null)
    then raise exception 'Device unavailable' using errcode='42501'; end if;
   if p_action='RENAME' then

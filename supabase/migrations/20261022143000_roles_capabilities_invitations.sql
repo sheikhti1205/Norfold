@@ -1,4 +1,4 @@
--- FindBack — roles, the per-moderator capability matrix, email invitations and
+-- Norfold — roles, the per-moderator capability matrix, email invitations and
 -- the one-time admin claim.
 --
 -- WHY THIS FILE EXISTS.
@@ -12,7 +12,7 @@
 --
 --   D34  public.user_roles is the role source; USER is implicit. There is no
 --        role column on users, because that column would be client-writable.
---   D35  findback_has_role(p_role) is a definer, stable boolean predicate
+--   D35  norfold_has_role(p_role) is a definer, stable boolean predicate
 --        consulted by every privileged object. The role is NOT a JWT claim,
 --        so a revoked moderator loses power immediately.
 --   D36  The moderation objects are ungranted to anon/authenticated, have RLS
@@ -25,7 +25,7 @@
 --
 --   A2.1  user_role_capabilities is a sibling relation, not a JSON blob: the
 --         admin decides, per moderator, exactly what that moderator may do.
---   A2.2  ADMIN implies every capability; findback_can() is the ONE predicate
+--   A2.2  ADMIN implies every capability; norfold_can() is the ONE predicate
 --         so that no caller can forget a branch.
 --   A2.3  Assignment is by EMAIL: role_invitations holds the pending grant,
 --         an invitation is consumed when the person signs up, and a revoke
@@ -67,7 +67,7 @@ begin;
 -- ---------------------------------------------------------------------------
 
 -- The moderator-assignable capabilities (A2.1).
-create or replace function public.findback_capability_vocabulary()
+create or replace function public.norfold_capability_vocabulary()
 returns text[]
 language sql
 immutable
@@ -92,14 +92,14 @@ as $$
   ];
 $$;
 
-revoke all on function public.findback_capability_vocabulary() from public, anon;
-grant execute on function public.findback_capability_vocabulary() to authenticated;
+revoke all on function public.norfold_capability_vocabulary() from public, anon;
+grant execute on function public.norfold_capability_vocabulary() to authenticated;
 
-comment on function public.findback_capability_vocabulary() is
-  'FindBack capability vocabulary (read-only): the ten moderator-assignable capabilities plus the four admin-only ones (roles_manage, settings_manage, data_export, data_delete).';
+comment on function public.norfold_capability_vocabulary() is
+  'Norfold capability vocabulary (read-only): the ten moderator-assignable capabilities plus the four admin-only ones (roles_manage, settings_manage, data_export, data_delete).';
 
 -- The admin-only capabilities: never assignable to a moderator (A2.1).
-create or replace function public.findback_admin_capabilities()
+create or replace function public.norfold_admin_capabilities()
 returns text[]
 language sql
 immutable
@@ -109,11 +109,11 @@ as $$
   select array['roles_manage', 'settings_manage', 'data_export', 'data_delete'];
 $$;
 
-revoke all on function public.findback_admin_capabilities() from public, anon;
-grant execute on function public.findback_admin_capabilities() to authenticated;
+revoke all on function public.norfold_admin_capabilities() from public, anon;
+grant execute on function public.norfold_admin_capabilities() to authenticated;
 
-comment on function public.findback_admin_capabilities() is
-  'FindBack admin-only capabilities: roles_manage, settings_manage, data_export, data_delete. An ADMIN holds them implicitly; a moderator can never be granted one.';
+comment on function public.norfold_admin_capabilities() is
+  'Norfold admin-only capabilities: roles_manage, settings_manage, data_export, data_delete. An ADMIN holds them implicitly; a moderator can never be granted one.';
 
 -- ---------------------------------------------------------------------------
 -- 2. The role source (D34) and the capability matrix (A2.1).
@@ -227,7 +227,7 @@ revoke all on table public.admin_audit_log from public, anon, authenticated;
 -- 3. The audit writer (D37). Append-only: no UPDATE, no DELETE.
 -- ---------------------------------------------------------------------------
 
-create or replace function public.findback_write_audit(
+create or replace function public.norfold_write_audit(
   p_action text,
   p_target_type text,
   p_target_id text,
@@ -258,16 +258,16 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_write_audit(text, text, text, text, jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public.norfold_write_audit(text, text, text, text, jsonb, jsonb) from public, anon, authenticated;
 
-comment on function public.findback_write_audit(text, text, text, text, jsonb, jsonb) is
-  'FindBack audit writer (definer, internal): appends exactly one admin_audit_log row. The log is append-only — there is no UPDATE or DELETE path for any client role.';
+comment on function public.norfold_write_audit(text, text, text, text, jsonb, jsonb) is
+  'Norfold audit writer (definer, internal): appends exactly one admin_audit_log row. The log is append-only — there is no UPDATE or DELETE path for any client role.';
 
 -- ---------------------------------------------------------------------------
 -- 4. Consuming a pending invitation (A2.3).
 -- ---------------------------------------------------------------------------
 
-create or replace function public.findback_attach_pending_role(p_user_id text, p_email text default null)
+create or replace function public.norfold_attach_pending_role(p_user_id text, p_email text default null)
 returns void
 language plpgsql
 volatile
@@ -372,8 +372,8 @@ begin
       continue;
     end if;
     -- A moderator can never be handed an admin-only capability (A2.1).
-    if v_capability = any (public.findback_capability_vocabulary())
-       and (v_inv_role = 'ADMIN' or v_capability <> all (public.findback_admin_capabilities())) then
+    if v_capability = any (public.norfold_capability_vocabulary())
+       and (v_inv_role = 'ADMIN' or v_capability <> all (public.norfold_admin_capabilities())) then
       insert into public.user_role_capabilities (user_id, capability, granted_by, granted_at)
       values (p_user_id, v_capability, v_inv_by, v_now)
       on conflict (user_id, capability) do nothing;
@@ -384,7 +384,7 @@ begin
      set accepted_at = v_now
    where id = v_inv_id;
 
-  perform public.findback_write_audit(
+  perform public.norfold_write_audit(
     'INVITATION_ACCEPTED',
     'user_roles',
     p_user_id,
@@ -395,16 +395,16 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_attach_pending_role(text, text) from public, anon, authenticated;
+revoke all on function public.norfold_attach_pending_role(text, text) from public, anon, authenticated;
 
-comment on function public.findback_attach_pending_role(text, text) is
-  'FindBack invitation consumption (definer, internal): attaches a pending email invitation to the account and audits it. It is called from the CONFIRMED paths only — the e-mail confirmation and the verified profile row — so an unverified sign-up cannot burn an invitation. It is idempotent, and it leaves the invitation live while the profile row does not exist yet.';
+comment on function public.norfold_attach_pending_role(text, text) is
+  'Norfold invitation consumption (definer, internal): attaches a pending email invitation to the account and audits it. It is called from the CONFIRMED paths only — the e-mail confirmation and the verified profile row — so an unverified sign-up cannot burn an invitation. It is idempotent, and it leaves the invitation live while the profile row does not exist yet.';
 
 -- ---------------------------------------------------------------------------
 -- 5. The predicates (D35 + A2.2).
 -- ---------------------------------------------------------------------------
 
-create or replace function public.findback_has_role(p_role text)
+create or replace function public.norfold_has_role(p_role text)
 returns boolean
 language plpgsql
 stable
@@ -427,13 +427,13 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_has_role(text) from public, anon;
-grant execute on function public.findback_has_role(text) to authenticated;
+revoke all on function public.norfold_has_role(text) from public, anon;
+grant execute on function public.norfold_has_role(text) to authenticated;
 
-comment on function public.findback_has_role(text) is
-  'FindBack role predicate (definer, stable): true when the caller holds the named role. The role is read from the table on every call, so a revoke takes effect immediately — it is never a JWT claim.';
+comment on function public.norfold_has_role(text) is
+  'Norfold role predicate (definer, stable): true when the caller holds the named role. The role is read from the table on every call, so a revoke takes effect immediately — it is never a JWT claim.';
 
-create or replace function public.findback_can(p_capability text)
+create or replace function public.norfold_can(p_capability text)
 returns boolean
 language plpgsql
 stable
@@ -469,13 +469,13 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_can(text) from public, anon;
-grant execute on function public.findback_can(text) to authenticated;
+revoke all on function public.norfold_can(text) from public, anon;
+grant execute on function public.norfold_can(text) to authenticated;
 
-comment on function public.findback_can(text) is
-  'FindBack capability predicate (definer, stable): true for an ADMIN (every capability) or when the caller holds the named capability row. Revocation is immediate.';
+comment on function public.norfold_can(text) is
+  'Norfold capability predicate (definer, stable): true for an ADMIN (every capability) or when the caller holds the named capability row. Revocation is immediate.';
 
-create or replace function public.findback_my_role()
+create or replace function public.norfold_my_role()
 returns jsonb
 language plpgsql
 stable
@@ -515,7 +515,7 @@ begin
 
   if v_role = 'ADMIN' then
     -- A2.2: an admin holds everything, so the console shows the whole matrix.
-    v_caps := public.findback_capability_vocabulary();
+    v_caps := public.norfold_capability_vocabulary();
   end if;
 
   return jsonb_build_object(
@@ -526,17 +526,17 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_my_role() from public, anon;
-grant execute on function public.findback_my_role() to authenticated;
+revoke all on function public.norfold_my_role() from public, anon;
+grant execute on function public.norfold_my_role() to authenticated;
 
-comment on function public.findback_my_role() is
-  'FindBack role discovery (definer, stable): the caller''s role and capabilities, read from the server. An ADMIN is reported with the full capability vocabulary.';
+comment on function public.norfold_my_role() is
+  'Norfold role discovery (definer, stable): the caller''s role and capabilities, read from the server. An ADMIN is reported with the full capability vocabulary.';
 
 -- ---------------------------------------------------------------------------
 -- 6. The one-time admin claim (A2.4).
 -- ---------------------------------------------------------------------------
 
-create or replace function public.findback_bootstrap_admin()
+create or replace function public.norfold_bootstrap_admin()
 returns boolean
 language plpgsql
 volatile
@@ -613,7 +613,7 @@ begin
   values (v_uid, 'ADMIN', v_uid, v_now)
   on conflict (user_id, role) do nothing;
 
-  perform public.findback_write_audit(
+  perform public.norfold_write_audit(
     'BOOTSTRAP_ADMIN',
     'user_roles',
     v_uid,
@@ -626,11 +626,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_bootstrap_admin() from public, anon;
-grant execute on function public.findback_bootstrap_admin() to authenticated;
+revoke all on function public.norfold_bootstrap_admin() from public, anon;
+grant execute on function public.norfold_bootstrap_admin() to authenticated;
 
-comment on function public.findback_bootstrap_admin() is
-  'FindBack one-time admin claim (definer): the caller''s email must be in bootstrap_admins and NO active admin may exist. The claim is atomic and writes one audit row.';
+comment on function public.norfold_bootstrap_admin() is
+  'Norfold one-time admin claim (definer): the caller''s email must be in bootstrap_admins and NO active admin may exist. The claim is atomic and writes one audit row.';
 
 -- ---------------------------------------------------------------------------
 -- 7. The admin-only management RPCs (A2.3, A2.6).
@@ -639,7 +639,7 @@ comment on function public.findback_bootstrap_admin() is
 -- Assign a role by email. When the person already has an account the role is
 -- granted directly; otherwise a pending invitation is created for their next
 -- signup (A2.3).
-create or replace function public.findback_role_grant(
+create or replace function public.norfold_role_grant(
   p_email text,
   p_role text,
   p_capabilities text[] default '{}'
@@ -666,7 +666,7 @@ begin
   end if;
 
   -- roles_manage is admin-only (A2.1); an ADMIN passes by role (A2.2).
-  if not public.findback_can('roles_manage') then
+  if not public.norfold_can('roles_manage') then
     raise exception 'Only an admin may assign roles' using errcode = '42501';
   end if;
 
@@ -685,10 +685,10 @@ begin
     if v_capability is null then
       raise exception 'Unknown capability %', v_capability using errcode = '22023';
     end if;
-    if v_capability <> all (public.findback_capability_vocabulary()) then
+    if v_capability <> all (public.norfold_capability_vocabulary()) then
       raise exception 'Unknown capability %', v_capability using errcode = '22023';
     end if;
-    if p_role = 'MODERATOR' and v_capability = any (public.findback_admin_capabilities()) then
+    if p_role = 'MODERATOR' and v_capability = any (public.norfold_admin_capabilities()) then
       raise exception 'Capability % is admin-only and cannot be granted to a moderator', v_capability using errcode = '22023';
     end if;
   end loop;
@@ -702,7 +702,7 @@ begin
   -- proceed on the permission it held before waiting. Every statement after
   -- the lock takes a fresh READ COMMITTED snapshot, so this sees the
   -- committed revocation.
-  if not public.findback_can('roles_manage') then
+  if not public.norfold_can('roles_manage') then
     raise exception 'Only an admin may assign roles' using errcode = '42501';
   end if;
 
@@ -728,7 +728,7 @@ begin
     insert into public.role_invitations (email, role, capabilities, invited_by, invited_at)
     values (v_email, p_role, coalesce(p_capabilities, '{}'), v_uid, v_now);
 
-    perform public.findback_write_audit(
+    perform public.norfold_write_audit(
       'ROLE_INVITED',
       'role_invitations',
       v_email,
@@ -747,7 +747,7 @@ begin
      and r.accepted_at is null and r.revoked_at is null;
   get diagnostics v_invitation_count = row_count;
   if v_invitation_count > 0 then
-    perform public.findback_write_audit(
+    perform public.norfold_write_audit(
       'INVITATION_REVOKED', 'role_invitations', v_email,
       'Pending invitation superseded by a direct role assignment',
       jsonb_build_object('email', v_email, 'pending', true),
@@ -810,7 +810,7 @@ begin
     on conflict (user_id, capability) do nothing;
   end loop;
 
-  perform public.findback_write_audit(
+  perform public.norfold_write_audit(
     'ROLE_GRANTED',
     'user_roles',
     v_user_id,
@@ -823,14 +823,14 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_role_grant(text, text, text[]) from public, anon;
-grant execute on function public.findback_role_grant(text, text, text[]) to authenticated;
+revoke all on function public.norfold_role_grant(text, text, text[]) from public, anon;
+grant execute on function public.norfold_role_grant(text, text, text[]) to authenticated;
 
-comment on function public.findback_role_grant(text, text, text[]) is
-  'FindBack role grant (definer, admin-only): assigns a role and its capability set by EMAIL. An address with no account gets a pending invitation; an existing account is granted directly. Every grant writes one audit row.';
+comment on function public.norfold_role_grant(text, text, text[]) is
+  'Norfold role grant (definer, admin-only): assigns a role and its capability set by EMAIL. An address with no account gets a pending invitation; an existing account is granted directly. Every grant writes one audit row.';
 
 -- Replace a moderator's capability set (the admin's absolute control).
-create or replace function public.findback_role_set_capabilities(
+create or replace function public.norfold_role_set_capabilities(
   p_email text,
   p_capabilities text[]
 )
@@ -856,7 +856,7 @@ begin
     raise exception 'Not authenticated' using errcode = '28000';
   end if;
 
-  if not public.findback_can('roles_manage') then
+  if not public.norfold_can('roles_manage') then
     raise exception 'Only an admin may change capabilities' using errcode = '42501';
   end if;
 
@@ -869,7 +869,7 @@ begin
     if v_capability is null then
       raise exception 'Unknown capability %', v_capability using errcode = '22023';
     end if;
-    if v_capability <> all (public.findback_capability_vocabulary()) then
+    if v_capability <> all (public.norfold_capability_vocabulary()) then
       raise exception 'Unknown capability %', v_capability using errcode = '22023';
     end if;
   end loop;
@@ -878,7 +878,7 @@ begin
 
   -- Re-authorize UNDER the lock: a queued capability edit must not proceed on
   -- a permission that was revoked while it waited.
-  if not public.findback_can('roles_manage') then
+  if not public.norfold_can('roles_manage') then
     raise exception 'Only an admin may change capabilities' using errcode = '42501';
   end if;
 
@@ -929,7 +929,7 @@ begin
       if v_capability is null then
         raise exception 'Unknown capability %', v_capability using errcode = '22023';
       end if;
-      if v_capability = any (public.findback_admin_capabilities()) then
+      if v_capability = any (public.norfold_admin_capabilities()) then
         raise exception 'Capability % is admin-only and cannot be granted to a moderator', v_capability using errcode = '22023';
       end if;
     end loop;
@@ -951,7 +951,7 @@ begin
       on conflict (user_id, capability) do nothing;
     end loop;
 
-    perform public.findback_write_audit(
+    perform public.norfold_write_audit(
       'CAPABILITIES_CHANGED',
       'user_role_capabilities',
       v_user_id,
@@ -974,7 +974,7 @@ begin
     raise exception 'No moderator with that email address' using errcode = '42501';
   end if;
 
-  perform public.findback_write_audit(
+  perform public.norfold_write_audit(
     'INVITATION_CAPABILITIES_CHANGED',
     'role_invitations',
     v_email,
@@ -987,14 +987,14 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_role_set_capabilities(text, text[]) from public, anon;
-grant execute on function public.findback_role_set_capabilities(text, text[]) to authenticated;
+revoke all on function public.norfold_role_set_capabilities(text, text[]) from public, anon;
+grant execute on function public.norfold_role_set_capabilities(text, text[]) to authenticated;
 
-comment on function public.findback_role_set_capabilities(text, text[]) is
-  'FindBack capability set (definer, admin-only): replaces a moderator''s capabilities. A moderator can never hold an admin-only capability. Every change writes one audit row.';
+comment on function public.norfold_role_set_capabilities(text, text[]) is
+  'Norfold capability set (definer, admin-only): replaces a moderator''s capabilities. A moderator can never hold an admin-only capability. Every change writes one audit row.';
 
 -- Revoke a role or an invitation. The last active admin cannot be revoked.
-create or replace function public.findback_role_revoke(p_email text)
+create or replace function public.norfold_role_revoke(p_email text)
 returns jsonb
 language plpgsql
 volatile
@@ -1014,7 +1014,7 @@ begin
     raise exception 'Not authenticated' using errcode = '28000';
   end if;
 
-  if not public.findback_can('roles_manage') then
+  if not public.norfold_can('roles_manage') then
     raise exception 'Only an admin may revoke roles' using errcode = '42501';
   end if;
 
@@ -1031,7 +1031,7 @@ begin
   -- Re-authorize UNDER the lock: a revoke that waited must not use the
   -- permission it held before waiting. Without this, a queued revoke could
   -- strip another account's role after its own revocation had committed.
-  if not public.findback_can('roles_manage') then
+  if not public.norfold_can('roles_manage') then
     raise exception 'Only an admin may revoke roles' using errcode = '42501';
   end if;
 
@@ -1087,7 +1087,7 @@ begin
   end if;
 
   if v_role_count > 0 then
-    perform public.findback_write_audit(
+    perform public.norfold_write_audit(
     'ROLE_REVOKED',
     'user_roles',
     coalesce(v_user_id, v_email),
@@ -1097,7 +1097,7 @@ begin
   );
   end if;
   if v_invitation_count > 0 then
-    perform public.findback_write_audit(
+    perform public.norfold_write_audit(
       'INVITATION_REVOKED', 'role_invitations', v_email,
       'Pending invitation revoked',
       jsonb_build_object('email', v_email, 'pending', true),
@@ -1109,14 +1109,14 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_role_revoke(text) from public, anon;
-grant execute on function public.findback_role_revoke(text) to authenticated;
+revoke all on function public.norfold_role_revoke(text) from public, anon;
+grant execute on function public.norfold_role_revoke(text) to authenticated;
 
-comment on function public.findback_role_revoke(text) is
-  'FindBack role revoke (definer, admin-only): removes a role or cancels a pending invitation by email. The last active admin cannot be revoked. The change is immediate and audited.';
+comment on function public.norfold_role_revoke(text) is
+  'Norfold role revoke (definer, admin-only): removes a role or cancels a pending invitation by email. The last active admin cannot be revoked. The change is immediate and audited.';
 
 -- The team list (admin-only).
-create or replace function public.findback_role_assignments()
+create or replace function public.norfold_role_assignments()
 returns table (
   user_id text,
   username text,
@@ -1131,7 +1131,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if not public.findback_can('roles_manage') then
+  if not public.norfold_can('roles_manage') then
     raise exception 'Only an admin may read the role list' using errcode = '42501';
   end if;
 
@@ -1144,7 +1144,7 @@ begin
          -- instead of showing an empty set for the one account that can do
          -- the most.
          case
-           when r.role = 'ADMIN' then public.findback_capability_vocabulary()
+           when r.role = 'ADMIN' then public.norfold_capability_vocabulary()
            else coalesce((
              select array_agg(c.capability order by c.capability)
                from public.user_role_capabilities c
@@ -1158,14 +1158,14 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_role_assignments() from public, anon;
-grant execute on function public.findback_role_assignments() to authenticated;
+revoke all on function public.norfold_role_assignments() from public, anon;
+grant execute on function public.norfold_role_assignments() to authenticated;
 
-comment on function public.findback_role_assignments() is
-  'FindBack team list (definer, admin-only): every role assignment with its capability set. An ordinary caller is refused with 42501.';
+comment on function public.norfold_role_assignments() is
+  'Norfold team list (definer, admin-only): every role assignment with its capability set. An ordinary caller is refused with 42501.';
 
 -- The invitation list (admin-only).
-create or replace function public.findback_role_invitations()
+create or replace function public.norfold_role_invitations()
 returns table (
   id uuid,
   email text,
@@ -1181,7 +1181,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if not public.findback_can('roles_manage') then
+  if not public.norfold_can('roles_manage') then
     raise exception 'Only an admin may read the invitation list' using errcode = '42501';
   end if;
 
@@ -1192,14 +1192,14 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_role_invitations() from public, anon;
-grant execute on function public.findback_role_invitations() to authenticated;
+revoke all on function public.norfold_role_invitations() from public, anon;
+grant execute on function public.norfold_role_invitations() to authenticated;
 
-comment on function public.findback_role_invitations() is
-  'FindBack invitation list (definer, admin-only): pending, accepted and revoked email invitations.';
+comment on function public.norfold_role_invitations() is
+  'Norfold invitation list (definer, admin-only): pending, accepted and revoked email invitations.';
 
 -- The audit log (readable with the audit_read capability).
-create or replace function public.findback_audit_log(p_limit integer default 100)
+create or replace function public.norfold_audit_log(p_limit integer default 100)
 returns table (
   id text,
   actor_user_id text,
@@ -1217,7 +1217,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if not public.findback_can('audit_read') then
+  if not public.norfold_can('audit_read') then
     raise exception 'You may not read the audit log' using errcode = '42501';
   end if;
 
@@ -1230,11 +1230,11 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_audit_log(integer) from public, anon;
-grant execute on function public.findback_audit_log(integer) to authenticated;
+revoke all on function public.norfold_audit_log(integer) from public, anon;
+grant execute on function public.norfold_audit_log(integer) to authenticated;
 
-comment on function public.findback_audit_log(integer) is
-  'FindBack audit log (definer): readable with the audit_read capability, newest first. The log is append-only.';
+comment on function public.norfold_audit_log(integer) is
+  'Norfold audit log (definer): readable with the audit_read capability, newest first. The log is append-only.';
 
 -- ---------------------------------------------------------------------------
 -- 8. The confirmed paths consume a pending invitation (A2.3).
@@ -1260,7 +1260,7 @@ begin
   -- A social sign-in arrives already confirmed. The profile row does not
   -- exist yet, so the invitation stays live until it does.
   if new.email_confirmed_at is not null then
-    perform public.findback_attach_pending_role(new.id::text, coalesce(new.email, ''));
+    perform public.norfold_attach_pending_role(new.id::text, coalesce(new.email, ''));
   end if;
   return new;
 end;
@@ -1269,7 +1269,7 @@ $$;
 revoke all on function public.handle_role_invitation_on_auth_user_created() from public, anon, authenticated;
 
 comment on function public.handle_role_invitation_on_auth_user_created() is
-  'FindBack invitation trigger (definer, internal): consumes a pending invitation for an account that is created already confirmed (the social sign-in path). It does nothing for an unconfirmed sign-up.';
+  'Norfold invitation trigger (definer, internal): consumes a pending invitation for an account that is created already confirmed (the social sign-in path). It does nothing for an unconfirmed sign-up.';
 
 drop trigger if exists on_role_invitation_auth_user_created on auth.users;
 create trigger on_role_invitation_auth_user_created
@@ -1285,7 +1285,7 @@ as $$
 begin
   -- The moment the address becomes confirmed. Nothing happens before it.
   if old.email_confirmed_at is null and new.email_confirmed_at is not null then
-    perform public.findback_attach_pending_role(new.id::text, coalesce(new.email, ''));
+    perform public.norfold_attach_pending_role(new.id::text, coalesce(new.email, ''));
   end if;
   return new;
 end;
@@ -1294,7 +1294,7 @@ $$;
 revoke all on function public.handle_role_invitation_on_auth_user_confirmed() from public, anon, authenticated;
 
 comment on function public.handle_role_invitation_on_auth_user_confirmed() is
-  'FindBack invitation trigger (definer, internal): consumes a pending invitation the moment the e-mail address is confirmed. An unconfirmed sign-up never reaches it.';
+  'Norfold invitation trigger (definer, internal): consumes a pending invitation the moment the e-mail address is confirmed. An unconfirmed sign-up never reaches it.';
 
 drop trigger if exists on_role_invitation_auth_user_confirmed on auth.users;
 create trigger on_role_invitation_auth_user_confirmed
@@ -1311,7 +1311,7 @@ begin
   -- A verified profile row: the account's identity is settled, so a
   -- pending invitation for its address is consumed now.
   if new.email_verified = 1 then
-    perform public.findback_attach_pending_role(new.id::text, coalesce(new.email, ''));
+    perform public.norfold_attach_pending_role(new.id::text, coalesce(new.email, ''));
   end if;
   return new;
 end;
@@ -1320,7 +1320,7 @@ $$;
 revoke all on function public.handle_role_invitation_on_profile_created() from public, anon, authenticated;
 
 comment on function public.handle_role_invitation_on_profile_created() is
-  'FindBack invitation trigger (definer, internal): consumes a pending invitation when a VERIFIED profile row appears for the account. An unverified profile row never reaches it.';
+  'Norfold invitation trigger (definer, internal): consumes a pending invitation when a VERIFIED profile row appears for the account. An unverified profile row never reaches it.';
 
 drop trigger if exists on_role_invitation_profile_created on public.users;
 create trigger on_role_invitation_profile_created
@@ -1366,20 +1366,20 @@ begin
    limit 1;
 
   if v_user_id is not null and v_email_verified = 1 then
-    perform public.findback_attach_pending_role(v_user_id, 'sheikhti109@gmail.com');
+    perform public.norfold_attach_pending_role(v_user_id, 'sheikhti109@gmail.com');
   end if;
 end;
 $$;
 
 comment on table public.user_roles is
-  'FindBack roles (MC D34): the role source. USER is implicit; there is no role column on users.';
+  'Norfold roles (MC D34): the role source. USER is implicit; there is no role column on users.';
 comment on table public.user_role_capabilities is
-  'FindBack moderator capabilities (amendment A2.1): the per-moderator capability matrix. An ADMIN holds every capability implicitly.';
+  'Norfold moderator capabilities (amendment A2.1): the per-moderator capability matrix. An ADMIN holds every capability implicitly.';
 comment on table public.role_invitations is
-  'FindBack email invitations (amendment A2.3): a pending grant by email, consumed when the person signs up.';
+  'Norfold email invitations (amendment A2.3): a pending grant by email, consumed when the person signs up.';
 comment on table public.bootstrap_admins is
-  'FindBack admin bootstrap allowlist (amendment A2.4): the addresses allowed to make the one-time admin claim.';
+  'Norfold admin bootstrap allowlist (amendment A2.4): the addresses allowed to make the one-time admin claim.';
 comment on table public.admin_audit_log is
-  'FindBack moderation audit log (MC D37): append-only. One row per moderation or role action, with previous_state/new_state/reason.';
+  'Norfold moderation audit log (MC D37): append-only. One row per moderation or role action, with previous_state/new_state/reason.';
 
 commit;

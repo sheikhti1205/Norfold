@@ -1,10 +1,10 @@
--- FindBack — nested (threaded) comments.
+-- Norfold — nested (threaded) comments.
 --
 -- Adds a self-referential `parent_id` plus a denormalised `depth` so the client
 -- can render a bounded tree without recursive queries. Replies reuse the
 -- existing COMMENT notification type: the post owner already gets one, and the
 -- parent-comment author gets one too (deduplicated when they are the same
--- person). `findback_add_comment_client` gains an optional `p_parent_id`; the
+-- person). `norfold_add_comment_client` gains an optional `p_parent_id`; the
 -- old two-argument signature is dropped so PostgREST resolves a single function.
 
 alter table public.comments
@@ -19,9 +19,9 @@ create index if not exists idx_comments_parent
 -- ---------------------------------------------------------------------------
 -- List: include parent_id + depth so the client can build the tree.
 -- ---------------------------------------------------------------------------
-drop function if exists public.findback_list_comments_client(text);
+drop function if exists public.norfold_list_comments_client(text);
 
-create or replace function public.findback_list_comments_client(p_post_id text)
+create or replace function public.norfold_list_comments_client(p_post_id text)
 returns table (
   id text,
   post_id text,
@@ -57,15 +57,15 @@ as $$
   limit 500;
 $$;
 
-revoke all on function public.findback_list_comments_client(text) from public, anon;
-grant execute on function public.findback_list_comments_client(text) to authenticated;
+revoke all on function public.norfold_list_comments_client(text) from public, anon;
+grant execute on function public.norfold_list_comments_client(text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Add: optional parent, validated to be on the same report and within depth.
 -- ---------------------------------------------------------------------------
-drop function if exists public.findback_add_comment_client(text, text);
+drop function if exists public.norfold_add_comment_client(text, text);
 
-create or replace function public.findback_add_comment_client(
+create or replace function public.norfold_add_comment_client(
   p_post_id text,
   p_body text,
   p_parent_id text default null
@@ -140,14 +140,14 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_add_comment_client(text, text, text) from public, anon;
-grant execute on function public.findback_add_comment_client(text, text, text) to authenticated;
+revoke all on function public.norfold_add_comment_client(text, text, text) from public, anon;
+grant execute on function public.norfold_add_comment_client(text, text, text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Notifications: replies also notify the parent-comment author (COMMENT type),
 -- unless that author is the replier or the post owner (who is already notified).
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_notify_comment()
+create or replace function public.norfold_notify_comment()
 returns trigger
 language plpgsql
 security definer
@@ -166,7 +166,7 @@ begin
   where p.id = new.post_id;
 
   if v_owner is not null and v_owner <> new.user_id then
-    perform public.findback_insert_notification(
+    perform public.norfold_insert_notification(
       v_owner, new.user_id, 'COMMENT', new.post_id, new.id, new.body
     );
   end if;
@@ -178,7 +178,7 @@ begin
     if v_parent_author is not null
        and v_parent_author <> new.user_id
        and v_parent_author is distinct from v_owner then
-      perform public.findback_insert_notification(
+      perform public.norfold_insert_notification(
         v_parent_author, new.user_id, 'COMMENT', new.post_id, new.id, new.body
       );
     end if;
@@ -211,7 +211,7 @@ begin
     ) then
       continue;
     end if;
-    perform public.findback_insert_notification(
+    perform public.norfold_insert_notification(
       v_mentioned_id, new.user_id, 'MENTION', new.post_id, new.id, new.body
     );
   end loop;
@@ -220,12 +220,12 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_notify_comment() from public, anon, authenticated;
+revoke all on function public.norfold_notify_comment() from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Realtime: include parent_id + depth in the sanitized comment payload.
 -- ---------------------------------------------------------------------------
-create or replace function public.findback_broadcast_comment_change()
+create or replace function public.norfold_broadcast_comment_change()
 returns trigger
 language plpgsql
 security definer
@@ -278,4 +278,4 @@ begin
 end;
 $$;
 
-revoke all on function public.findback_broadcast_comment_change() from public, anon, authenticated;
+revoke all on function public.norfold_broadcast_comment_change() from public, anon, authenticated;

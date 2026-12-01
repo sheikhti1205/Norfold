@@ -1,4 +1,4 @@
--- FindBack — profile identity (post-v1 W1): editable display name / bio /
+-- Norfold — profile identity (post-v1 W1): editable display name / bio /
 -- location label, plus the public profile lookup extension.
 --
 -- ADDITIVE ONLY. The Supabase GitHub integration auto-applies migrations on
@@ -24,7 +24,7 @@ grant select (bio, location_label) on public.users to authenticated;
 -- 2. Self-service profile update RPC.
 --    SECURITY DEFINER because clients hold NO table UPDATE privilege (profile
 --    rows stay trigger/RPC-owned). Locked search_path; the caller is resolved
---    from the session via public.findback_uid(), never a parameter, so one
+--    from the session via public.norfold_uid(), never a parameter, so one
 --    account can never write another's profile. Blank input clears to NULL and
 --    every field is length-bounded server-side, mirroring the client.
 -- ---------------------------------------------------------------------------
@@ -39,7 +39,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid     text := public.findback_uid();
+  v_uid     text := public.norfold_uid();
   v_display text := nullif(btrim(coalesce(p_display_name, '')), '');
   v_bio     text := nullif(btrim(coalesce(p_bio, '')), '');
   v_loc     text := nullif(btrim(coalesce(p_location_label, '')), '');

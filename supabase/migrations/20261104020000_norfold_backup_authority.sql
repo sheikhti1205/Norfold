@@ -20,7 +20,7 @@ revoke all on public.chat_backup_keys from public,anon,authenticated,service_rol
 -- two devices enrolling at once still agree. ROTATE replaces both generation and
 -- key; because the generation is part of every object's AAD, older ciphertext
 -- becomes unreadable by design and the client rebuilds under the new key.
-create function public.findback_backup_key(p_action text,p_args jsonb default '{}'::jsonb) returns jsonb
+create function public.norfold_backup_key(p_action text,p_args jsonb default '{}'::jsonb) returns jsonb
 language plpgsql volatile security definer set search_path=public,pg_temp as $$
 declare u text:=auth.uid()::text; s uuid; r public.chat_backup_keys%rowtype;
 begin
@@ -28,9 +28,9 @@ begin
   raise exception 'Invalid backup action' using errcode='22023'; end if;
  -- Exclusive account lock: key creation/rotation is a write, and it orders
  -- against enrollment/rebind/revoke exactly like the device lane.
- perform public.findback_device_lock_internal(u,true);
- s:=public.findback_device_session_internal();
- perform public.findback_device_context_internal(u,s,null);
+ perform public.norfold_device_lock_internal(u,true);
+ s:=public.norfold_device_session_internal();
+ perform public.norfold_device_context_internal(u,s,null);
  if p_action='READ' then
   insert into public.chat_backup_keys(user_id,generation,key_hex)
   values(u,gen_random_uuid(),encode(extensions.gen_random_bytes(32),'hex'))
@@ -51,6 +51,6 @@ begin
   'createdAt',floor(extract(epoch from r.created_at)*1000));
 end $$;
 
-revoke all on function public.findback_backup_key(text,jsonb) from public,anon,authenticated,service_role;
-grant execute on function public.findback_backup_key(text,jsonb) to authenticated;
+revoke all on function public.norfold_backup_key(text,jsonb) from public,anon,authenticated,service_role;
+grant execute on function public.norfold_backup_key(text,jsonb) to authenticated;
 commit;
