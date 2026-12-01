@@ -8,7 +8,7 @@ test("FCM sync accepts only the dedicated sender and valid private key", async (
   const sender = {
     type: "service_account",
     project_id: "findback-mobile-app",
-    client_email: "norfold-push@findback-mobile-app.iam.gserviceaccount.com",
+    client_email: "findback-push@findback-mobile-app.iam.gserviceaccount.com",
     private_key: privateKey.export({ type: "pkcs8", format: "pem" }),
   };
   const input = {

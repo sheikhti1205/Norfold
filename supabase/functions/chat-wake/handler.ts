@@ -24,7 +24,7 @@
  *
  * Required function environment (set with `supabase secrets set`):
  * - `FIREBASE_SERVICE_ACCOUNT_JSON`, `FCM_PROJECT_ID` — the same dedicated
- *   `norfold-push` sender `push-dispatch` uses.
+ *   `findback-push` sender `push-dispatch` uses.
  * - `SUPABASE_URL`, `SUPABASE_SECRET_KEYS` — injected by the runtime.
  */
 // Edge deployments use inline npm specifiers, without a global import map.

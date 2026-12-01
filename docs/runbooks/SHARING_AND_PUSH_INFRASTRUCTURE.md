@@ -8,7 +8,7 @@
 - Supabase project: `nfjhpigbsyyoaaktfaev` (existing Auth, Data API, Realtime and Storage).
 - Firebase project: `findback-mobile-app`, number `847111479023`.
 - Android package: `com.norfold.app`.
-- Dedicated FCM sender: `norfold-push@findback-mobile-app.iam.gserviceaccount.com`,
+- Dedicated FCM sender: `findback-push@findback-mobile-app.iam.gserviceaccount.com`,
   with `roles/firebasecloudmessaging.admin`; FCM HTTP v1 enabled.
 
 ## External report contract

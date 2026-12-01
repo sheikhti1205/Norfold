@@ -13,7 +13,7 @@
  * (`SUPABASE_SERVICE_ROLE_KEY`) and never leaves this function.
  *
  * Required function environment (set with `supabase secrets set`):
- * - `FIREBASE_SERVICE_ACCOUNT_JSON` — dedicated `norfold-push` sender.
+ * - `FIREBASE_SERVICE_ACCOUNT_JSON` — dedicated `findback-push` sender.
  * - `FCM_PROJECT_ID`, `PUBLIC_SHARE_ORIGIN`, `PUSH_DISPATCH_SECRET`.
  * - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` — injected by the runtime.
  * - `WEB_PUSH_PUBLIC_KEY` / `WEB_PUSH_PRIVATE_KEY` / `WEB_PUSH_SUBJECT` —
