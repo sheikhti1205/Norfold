@@ -18,8 +18,6 @@ import {
   requestAccountDeletion,
   updatePassword,
   readHasAccountPassword,
-  sendAccountPasswordCode,
-  saveAccountPasswordWithCode,
   setAccountPassword,
 } from "./auth";
 import { isLikelySecretKey, SupabaseConfigError, validateSupabaseConfig } from "./supabaseClient";
@@ -83,19 +81,7 @@ const USER = {
   user_metadata: { phone: "01812345678" },
 };
 
-describe("password presence and setup", () => {
-  const SHARE_ORIGIN = "https://password-setup-test.example";
-  const session = { user: USER, access_token: "tok" };
-  beforeEach(() => {
-    vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", SHARE_ORIGIN);
-  });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-  const mockSession = (user: typeof USER = USER) => {
-    clientMock.auth.getSession.mockResolvedValue({ data: { session: { ...session, user } }, error: null });
-  };
-
+describe("password presence", () => {
   it("reads the authoritative boolean from the server", async () => {
     clientMock.rpc.mockResolvedValueOnce({ data: true, error: null });
     await expect(readHasAccountPassword()).resolves.toBe(true);
@@ -108,91 +94,15 @@ describe("password presence and setup", () => {
     clientMock.rpc.mockResolvedValueOnce({ data: null, error: null });
     await expect(readHasAccountPassword()).rejects.toMatchObject({ status: 502 });
   });
-
-  it("sends the code to the current account's email through the recovery mailbox", async () => {
-    mockSession();
-    clientMock.auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
-    await sendAccountPasswordCode(USER.id, USER.email);
-    expect(clientMock.auth.resetPasswordForEmail).toHaveBeenCalledWith(USER.email, { redirectTo: `${SHARE_ORIGIN}/recovery` });
-    expect(clientMock.auth.signInWithOtp).not.toHaveBeenCalled();
-  });
-
-  it("refuses to send a code after the account changed", async () => {
-    mockSession({ ...USER, id: "other" });
-    await expect(sendAccountPasswordCode(USER.id, USER.email)).rejects.toMatchObject({ status: 409 });
-    expect(clientMock.auth.resetPasswordForEmail).not.toHaveBeenCalled();
-  });
-
-  it("maps an email send limit honestly", async () => {
-    mockSession();
-    clientMock.auth.resetPasswordForEmail.mockResolvedValue({
-      data: {},
-      error: { code: "over_email_send_rate_limit", message: "rate limit", status: 429 },
-    });
-    await expect(sendAccountPasswordCode(USER.id, USER.email)).rejects.toMatchObject({
-      code: "EMAIL_SEND_LIMITED",
-      status: 429,
-    });
-  });
-
-  it("verifies the recovery code before writing the password", async () => {
-    mockSession();
-    clientMock.auth.verifyOtp.mockResolvedValue({ data: { user: USER, session }, error: null });
-    clientMock.auth.getUser.mockResolvedValue({ data: { user: USER }, error: null });
-    clientMock.auth.updateUser.mockResolvedValue({ data: { user: USER }, error: null });
-    await saveAccountPasswordWithCode({ accountId: USER.id, email: USER.email, password: "password123", code: "123456" });
-    expect(clientMock.auth.verifyOtp).toHaveBeenCalledWith({ email: USER.email, token: "123456", type: "recovery" });
-    expect(clientMock.auth.updateUser).toHaveBeenCalledWith({ password: "password123" });
-    expect(clientMock.auth.dispose).toHaveBeenCalled();
-  });
-
-  it("never writes a password when the code is wrong or expired", async () => {
-    mockSession();
-    clientMock.auth.verifyOtp.mockResolvedValue({
-      data: { user: null, session: null },
-      error: { code: "otp_expired", message: "Token has expired or is invalid", status: 400 },
-    });
-    await expect(saveAccountPasswordWithCode({ accountId: USER.id, email: USER.email, password: "password123", code: "123456" }))
-      .rejects.toThrow("Invalid or expired verification code");
-    expect(clientMock.auth.updateUser).not.toHaveBeenCalled();
-  });
-
-  it("never writes a password when the verified account does not match", async () => {
-    mockSession();
-    const other = { ...USER, id: "someone-else", email: "other@example.com" };
-    clientMock.auth.verifyOtp.mockResolvedValue({
-      data: { user: other, session: { ...session, user: other } },
-      error: null,
-    });
-    await expect(saveAccountPasswordWithCode({ accountId: USER.id, email: USER.email, password: "password123", code: "123456" }))
-      .rejects.toThrow("Invalid or expired verification code");
-    expect(clientMock.auth.updateUser).not.toHaveBeenCalled();
-  });
-
-  it("rejects a malformed code before calling the network", async () => {
-    await expect(saveAccountPasswordWithCode({ accountId: USER.id, email: USER.email, password: "password123", code: "12" }))
-      .rejects.toThrow("Invalid or expired verification code");
-    expect(clientMock.auth.verifyOtp).not.toHaveBeenCalled();
-  });
-
-  it("treats an existing matching password as an already-satisfied write", async () => {
-    mockSession();
-    clientMock.auth.verifyOtp.mockResolvedValue({ data: { user: USER, session }, error: null });
-    clientMock.auth.getUser.mockResolvedValue({ data: { user: USER }, error: null });
-    clientMock.auth.updateUser.mockResolvedValue({
-      data: { user: USER },
-      error: { code: "same_password", name: "AuthApiError", message: "New password should be different from the old password.", status: 422 },
-    });
-    await expect(saveAccountPasswordWithCode({ accountId: USER.id, email: USER.email, password: "password123", code: "123456" }))
-      .resolves.toBeUndefined();
-  });
 });
 
-describe("initial Google password", () => {
-  it("writes without an OTP only for the just-authenticated profile-completion path", async () => {
+describe("signed-in password write", () => {
+  it("writes the password on the app's own session, with no email code", async () => {
     clientMock.auth.updateUser.mockResolvedValue({ data: { user: USER }, error: null });
     await setAccountPassword("password123");
     expect(clientMock.auth.updateUser).toHaveBeenCalledWith({ password: "password123" });
+    expect(clientMock.auth.resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(clientMock.auth.verifyOtp).not.toHaveBeenCalled();
   });
 });
 

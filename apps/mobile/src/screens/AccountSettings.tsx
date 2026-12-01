@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { LogOut, Smartphone } from "lucide-react";
 import { useAuth } from "../auth";
-import { requestAccountDeletion, sendAccountPasswordCode, saveAccountPasswordWithCode } from "../services/auth";
+import { requestAccountDeletion, setAccountPassword } from "../services/auth";
 import { ApiError } from "../services/session";
 import type { TelegramAccountState } from "../hooks/useTelegramAccount";
 import { Button } from "../components/Button";
-import { useOtpCountdown } from "../components/auth/useOtpCountdown";
 import { TelegramSettings } from "../components/settings/TelegramSettings";
 import { Profile } from "./Profile";
 import {
@@ -19,20 +18,12 @@ import "./AccountSettings.css";
 
 /**
  * Password-flow copy: the auth service's ApiError messages are already
- * user-facing (wrong/expired code, send limits, account changed), so they are
- * shown as written instead of being flattened to a generic failure.
+ * user-facing (weak password, account changed), so they are shown as written
+ * instead of being flattened to a generic failure.
  */
 function passwordErrorCopy(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return friendlyError(error).message;
-}
-
-function passwordRetrySeconds(error: unknown): number {
-  if (error instanceof Error && "retryAfterSeconds" in error) {
-    const value = (error as { retryAfterSeconds?: unknown }).retryAfterSeconds;
-    if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
-  }
-  return 60;
 }
 
 export function AccountSettings() {
@@ -92,10 +83,6 @@ export function AccountSecuritySections() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSaved, setPasswordSaved] = useState(false);
   const [passwordConfirmationPending, setPasswordConfirmationPending] = useState(false);
-  const [passwordCodeSent, setPasswordCodeSent] = useState(false);
-  const [passwordCode, setPasswordCode] = useState("");
-  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
-  const { seconds: passwordResendIn, setSeconds: setPasswordResendIn } = useOtpCountdown();
   const [localCleanupDone, setLocalCleanupDone] = useState(false);
   const currentAccount = useRef(user?.id ?? null);
   currentAccount.current = user?.id ?? null;
@@ -211,24 +198,6 @@ export function AccountSecuritySections() {
     setDeleteError(null);
   }
 
-  async function sendPasswordCode() {
-    setPasswordBusy(true);
-    setPasswordError(null);
-    setPasswordMessage(null);
-    try {
-      await sendAccountPasswordCode(user!.id, user!.email);
-      setPasswordCodeSent(true);
-      setPasswordCode("");
-      setPasswordResendIn(30);
-      setPasswordMessage(`We sent a code to ${user!.email}. Enter it to confirm the password.`);
-    } catch (error) {
-      setPasswordError(passwordErrorCopy(error) || "Couldn’t send the code. Try again.");
-      if (error instanceof Error && /too many|several codes/i.test(error.message)) setPasswordResendIn(passwordRetrySeconds(error));
-    } finally {
-      setPasswordBusy(false);
-    }
-  }
-
   async function savePassword(event: FormEvent) {
     event.preventDefault();
     setPasswordError(null);
@@ -251,36 +220,21 @@ export function AccountSecuritySections() {
     }
     if (password.length < 8) { setPasswordError("Use at least 8 characters."); return; }
     if (password !== passwordConfirm) { setPasswordError("The two passwords do not match."); return; }
-    if (!passwordCodeSent) {
-      await sendPasswordCode();
-      return;
-    }
-    if (!/^\d{6,10}$/.test(passwordCode.trim())) {
-      setPasswordError("Enter the code from your email.");
-      return;
-    }
     setPasswordBusy(true);
     try {
-      await saveAccountPasswordWithCode({
-        accountId: user!.id,
-        email: user!.email,
-        password,
-        code: passwordCode.trim(),
-      });
+      // Signed-in write on the app's own session. No emailed code and no
+      // screen-owned recovery client, which would revoke this session.
+      await setAccountPassword(password);
       const confirmed = await refreshPasswordPresence().catch(() => false);
       if (!confirmed) {
         setPasswordConfirmationPending(true);
         setPasswordError("Your password was saved, but we couldn't verify it. Try again.");
         setPassword("");
         setPasswordConfirm("");
-        setPasswordCode("");
         return;
       }
       setPasswordSaved(true);
       setPasswordOpen(false);
-      setPasswordCodeSent(false);
-      setPasswordCode("");
-      setPasswordMessage(null);
       setPassword("");
       setPasswordConfirm("");
     } catch (error) {
@@ -300,9 +254,6 @@ export function AccountSecuritySections() {
           onClick={() => {
             setPasswordOpen(open => !open);
             setPasswordError(null);
-            setPasswordMessage(null);
-            setPasswordCodeSent(false);
-            setPasswordCode("");
           }}
         />
         {passwordOpen && (
@@ -332,37 +283,8 @@ export function AccountSecuritySections() {
               />
             </label>
             <p className="fb-account-hint">At least 8 characters.</p>
-            {passwordCodeSent && (
-              <>
-                <label htmlFor="fb-account-password-code">
-                  Email code
-                  <input
-                    id="fb-account-password-code"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={10}
-                    required
-                    value={passwordCode}
-                    onChange={event => setPasswordCode(event.target.value.replace(/\D/g, "").slice(0, 10))}
-                  />
-                </label>
-                <p className="fb-account-hint">Enter the code sent to {user.email}. It expires shortly.</p>
-              </>
-            )}
-            {passwordMessage && <p className="fb-account-hint" role="status">{passwordMessage}</p>}
             {passwordError && <p className="fb-account-error" role="alert">{passwordError}</p>}
-            <Button type="submit" loading={passwordBusy}>{passwordConfirmationPending ? "Try again" : passwordCodeSent ? "Verify and save" : "Send code"}</Button>
-            {passwordCodeSent && !passwordConfirmationPending && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={passwordBusy || passwordResendIn > 0}
-                onClick={() => void sendPasswordCode()}
-              >
-                {passwordResendIn > 0 ? `Resend in ${passwordResendIn}s` : "Resend code"}
-              </Button>
-            )}
+            <Button type="submit" loading={passwordBusy}>{passwordConfirmationPending ? "Try again" : hasPassword ? "Change password" : "Add password"}</Button>
           </form>
         )}
       </SettingsGroup>

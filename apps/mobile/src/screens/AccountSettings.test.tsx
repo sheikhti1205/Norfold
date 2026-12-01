@@ -4,13 +4,12 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PublicUser } from "@norfold/shared";
 
-const { mockLogout, mockFinishDeletion, mockUser, mockRequestDeletion, mockTelegramAccount, mockSendPasswordCode, mockSavePassword, mockHasPassword, mockRefreshPasswordPresence } = vi.hoisted(() => ({
+const { mockLogout, mockFinishDeletion, mockUser, mockRequestDeletion, mockTelegramAccount, mockSetPassword, mockHasPassword, mockRefreshPasswordPresence } = vi.hoisted(() => ({
   mockLogout: vi.fn(),
   mockFinishDeletion: vi.fn(),
   mockRequestDeletion: vi.fn(),
   mockTelegramAccount: vi.fn(),
-  mockSendPasswordCode: vi.fn(async (_accountId: string, _email: string) => undefined),
-  mockSavePassword: vi.fn(async (_input: { accountId: string; email: string; password: string; code: string }) => undefined),
+  mockSetPassword: vi.fn(async (_password: string) => undefined),
   mockUser: {
     value: null as PublicUser | null,
   },
@@ -32,8 +31,7 @@ vi.mock("../auth", () => ({
 
 vi.mock("../services/auth", () => ({
   requestAccountDeletion: (...args: unknown[]) => mockRequestDeletion(...args),
-  sendAccountPasswordCode: (...args: [string, string]) => mockSendPasswordCode(...args),
-  saveAccountPasswordWithCode: (input: { accountId: string; email: string; password: string; code: string }) => mockSavePassword(input),
+  setAccountPassword: (password: string) => mockSetPassword(password),
 }));
 
 vi.mock("../services/profile", () => ({
@@ -102,26 +100,33 @@ beforeEach(() => {
 });
 
 describe("AccountSettings", () => {
-  it("adds a sign-in password for an account created with Google after an emailed code", async () => {
+  it("adds a sign-in password for a Google account without any email code", async () => {
     mockHasPassword.value = false;
     renderAccount();
     fireEvent.click(screen.getByRole("button", { name: /sign-in password/i }));
+    // The reset-email step is gone: no code field and no "Send code" action,
+    // so this path can never request a password-reset email.
+    expect(screen.queryByLabelText("Email code")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send code" })).toBeNull();
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "password123" } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "password123" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
-    await waitFor(() => expect(mockSendPasswordCode).toHaveBeenCalledWith("u1", "tester@example.com"));
-    expect(mockSavePassword).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText("Email code"), { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Verify and save" }));
-    await waitFor(() => expect(mockSavePassword).toHaveBeenCalledWith({
-      accountId: "u1",
-      email: "tester@example.com",
-      password: "password123",
-      code: "123456",
-    }));
+    fireEvent.click(screen.getByRole("button", { name: "Add password" }));
+    await waitFor(() => expect(mockSetPassword).toHaveBeenCalledWith("password123"));
     await waitFor(() => expect(screen.queryByLabelText("New password")).toBeNull());
     expect(mockRefreshPasswordPresence).toHaveBeenCalled();
     expect(screen.getByText(/you can sign in with your email and this password/i)).toBeTruthy();
+  });
+
+  it("changes an existing password on the signed-in session, with no email code", async () => {
+    renderAccount();
+    fireEvent.click(screen.getByRole("button", { name: /sign-in password/i }));
+    expect(screen.queryByLabelText("Email code")).toBeNull();
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "password456" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "password456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    await waitFor(() => expect(mockSetPassword).toHaveBeenCalledWith("password456"));
+    expect(mockRefreshPasswordPresence).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByLabelText("New password")).toBeNull());
   });
 
   it("never tells an account that already has a password to choose one", () => {
@@ -149,50 +154,43 @@ describe("AccountSettings", () => {
     fireEvent.click(screen.getByRole("button", { name: /sign-in password/i }));
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "short" } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "short" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/at least 8/i);
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "password123" } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "password124" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/do not match/i);
-    expect(mockSendPasswordCode).not.toHaveBeenCalled();
-    expect(mockSavePassword).not.toHaveBeenCalled();
+    expect(mockSetPassword).not.toHaveBeenCalled();
   });
 
-  it("keeps the password unsaved when the emailed code is wrong or expired", async () => {
+  it("keeps the form open and shows the real error when the password write fails", async () => {
     mockHasPassword.value = false;
-    mockSavePassword.mockRejectedValue(new ApiError("Invalid or expired verification code", 400));
+    mockSetPassword.mockRejectedValue(new ApiError("Authentication failed. Please try again.", 400));
     renderAccount();
     fireEvent.click(screen.getByRole("button", { name: /sign-in password/i }));
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "password123" } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "password123" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
-    await screen.findByLabelText("Email code");
-    fireEvent.change(screen.getByLabelText("Email code"), { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Verify and save" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Invalid or expired verification code");
+    fireEvent.click(screen.getByRole("button", { name: "Add password" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Authentication failed. Please try again.");
     expect(screen.getByLabelText("New password")).toBeTruthy();
     expect(screen.queryByText(/you can sign in with your email and this password/i)).toBeNull();
-    expect(mockSavePassword).toHaveBeenCalledTimes(1);
+    expect(mockSetPassword).toHaveBeenCalledTimes(1);
   });
 
   it("does not claim confirmation when the server cannot verify the saved password", async () => {
     mockHasPassword.value = false;
-    mockSavePassword.mockResolvedValueOnce(undefined);
+    mockSetPassword.mockResolvedValueOnce(undefined);
     mockRefreshPasswordPresence.mockRejectedValueOnce(new Error("offline"));
     renderAccount();
     fireEvent.click(screen.getByRole("button", { name: /sign-in password/i }));
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "password123" } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "password123" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
-    await screen.findByLabelText("Email code");
-    fireEvent.change(screen.getByLabelText("Email code"), { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Verify and save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add password" }));
     expect(await screen.findByText(/saved.*couldn't verify/i)).toBeTruthy();
     expect(screen.queryByText(/you can sign in with your email and this password/i)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByText(/you can sign in with your email and this password/i)).toBeTruthy());
-    expect(mockSavePassword).toHaveBeenCalledTimes(1);
+    expect(mockSetPassword).toHaveBeenCalledTimes(1);
   });
 
   it("renders one profile heading with a back target of /settings", () => {

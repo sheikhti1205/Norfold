@@ -25,7 +25,6 @@ const DUPLICATE_ACCOUNT_MESSAGE = "An account with these details already exists.
 const RATE_LIMIT_MESSAGE = "Too many attempts. Please wait a moment and try again.";
 const EMAIL_SEND_LIMIT_MESSAGE = "You've asked for several codes. The most recent code still works. Try requesting another code later.";
 const INVALID_CODE_MESSAGE = "Invalid or expired verification code";
-const PASSWORD_CODE_PATTERN = /^\d{6,10}$/;
 
 export class EmailSendLimitedError extends ApiError {
   retryAfterSeconds?: number;
@@ -502,79 +501,16 @@ export async function updatePassword(password: string): Promise<void> {
 }
 
 /**
- * Give the signed-in account a password during Google profile completion.
- *
- * This runs immediately after Google authenticated the same account, so the
- * provider has just proved control of the address. The later, optional
- * "set a password" flows use an emailed code instead.
+ * Give the signed-in account a password (profile completion or account
+ * settings). The write runs on the app's own session, so the user stays signed
+ * in; it never routes through the emailed-code recovery client that would
+ * replace this session. Callers confirm the result with
+ * `readHasAccountPassword` rather than trusting the local call.
  */
 export async function setAccountPassword(password: string): Promise<void> {
   if (password.length < MIN_PASSWORD_LENGTH) throw new ApiError("Password must be at least 8 characters.", 400);
   const { error } = await getSupabase().auth.updateUser({ password });
   if (error && error.code !== "same_password") throw mapAuthError(error);
-}
-
-/** Read the signed-in account's email, refusing a different account. */
-async function passwordAccountEmail(accountId: string): Promise<string> {
-  const { data: { session } } = await getSupabase().auth.getSession();
-  const email = session?.user.email?.trim().toLowerCase();
-  if (!session || session.user.id !== accountId || !email) {
-    throw new ApiError("Your account changed. Try again from the current account.", 409);
-  }
-  return email;
-}
-
-/**
- * Send the email code that must precede a password save.
- *
- * This is the app's existing recovery mailbox: the Reset Password template is
- * code-only and owned by the template job, so the reader receives a code with
- * no link. The caller's current account is checked first so a stale screen
- * cannot send a code to the wrong address.
- */
-export async function sendAccountPasswordCode(accountId: string, email?: string): Promise<void> {
-  const address = (email ?? await passwordAccountEmail(accountId)).trim().toLowerCase();
-  const current = await passwordAccountEmail(accountId);
-  if (current !== address) {
-    throw new ApiError("Your account changed. Try again from the current account.", 409);
-  }
-  await requestPasswordReset(address);
-}
-
-/**
- * Verify the emailed code on a screen-owned recovery session, then write the
- * password through that same verified session.
- *
- * Verification is server-side and happens before the write (`verifyOtp` with
- * the recovery code); the write cannot run on an unverified session. The
- * screen-owned client never replaces or refreshes the app's own session, and a
- * successful write is still only a claim until `readHasAccountPassword` reads
- * the server's own record (the caller does that).
- */
-export async function saveAccountPasswordWithCode(input: {
-  accountId: string;
-  email: string;
-  password: string;
-  code: string;
-}): Promise<void> {
-  const { accountId, password } = input;
-  const email = input.email.trim().toLowerCase();
-  const code = input.code.trim();
-  if (password.length < MIN_PASSWORD_LENGTH) throw new ApiError("Password must be at least 8 characters.", 400);
-  if (!PASSWORD_CODE_PATTERN.test(code)) throw new ApiError(INVALID_CODE_MESSAGE, 400);
-  if (await passwordAccountEmail(accountId) !== email) {
-    throw new ApiError("Your account changed. Try again from the current account.", 409);
-  }
-  const recovery = createPasswordRecovery();
-  try {
-    await recovery.verify(email, code);
-    if (await passwordAccountEmail(accountId) !== email) {
-      throw new ApiError("Your account changed. Try again from the current account.", 409);
-    }
-    await recovery.updatePassword(password);
-  } finally {
-    await recovery.dispose();
-  }
 }
 
 /** Server-reported result of self-serve account deletion (FBA-036). */
