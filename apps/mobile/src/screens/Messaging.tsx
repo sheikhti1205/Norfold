@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { createPortal } from "react-dom";
 import { motion, type PanInfo } from "framer-motion";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
-import { Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, ExternalLink, FileText, Film, Flag, ImageOff, Images, Info, ListChecks, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftOpen, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
+import { Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, ExternalLink, FileText, Film, Flag, Forward, ImageOff, Images, Info, ListChecks, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftOpen, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
 import { Button, Dialog, DialogTrigger } from "react-aria-components";
 import { Capacitor } from "@capacitor/core";
 import type { PostItem } from "@norfold/shared";
@@ -23,7 +23,7 @@ import { isStandalonePreviewBody } from "../utils/chatPreviewBody";
 import { klipyMessageBody, klipyMessageKind, klipyMessageUrl } from "../services/klipy";
 import type { KlipyItem } from "../services/klipy";
 import {
-  chatFileBody, chatFileCaption, chatFilePreview, parseChatFileMarker, removeChatFile, uploadChatFile, validateChatFile,
+  chatFileBody, chatFileCaption, chatFilePreview, downloadChatFile, parseChatFileMarker, removeChatFile, uploadChatFile, validateChatFile,
   type ChatFileMeta,
 } from "../services/messaging/files";
 import { ChatFile, isDocumentChatFile } from "../components/ChatFile";
@@ -1760,7 +1760,6 @@ export function ThreadSession({
   onUnsentWorkChange?: (hasUnsent: boolean) => void;
 }) {
   const dock = surface === "dock";
-  const { user } = useAuth();
   // The panel is a narrow window on a wide display, so the utilities and the
   // third pane are decided by the thread's own box, never by the viewport.
   const pageRef = useRef<HTMLElement>(null);
@@ -2239,9 +2238,17 @@ export function ThreadSession({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sendStatus, setSendStatus] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"actions" | "search" | "media" | "location" | "end" | "delete" | "unsend" | "clear" | "review" | null>(null);
+  const [sheet, setSheet] = useState<"actions" | "search" | "media" | "location" | "end" | "delete" | "unsend" | "clear" | "review" | "forward" | null>(null);
   const [showJump, setShowJump] = useState(false);
   useLayoutEffect(() => { if (!locationAllowed) setSheet(previous => previous === "location" ? null : previous); }, [locationAllowed]);
+  // Forwarding offers the other conversations in the same snapshot. The open
+  // thread is never a destination: it is the source, and forwarding into it
+  // would be an invisible duplicate. Names and avatars come from the same
+  // identity cache the list uses, and are fetched only while the sheet is open.
+  const forwardTargets = useMemo(
+    () => chat.conversations.filter((entry) => entry.conversationId !== conversationId),
+    [chat.conversations, conversationId]);
+  const forwardLabels = useLabels(accountId, sheet === "forward" ? forwardTargets.map((entry) => entry.peerId) : []);
   const [messageQuery, setMessageQuery] = useState("");
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   // Two alternating keyframes restart the same transient ring when the same
@@ -3951,6 +3958,108 @@ export function ThreadSession({
     for (const entry of outbox) if (!map.has(entry.messageId)) map.set(entry.messageId, entry);
     return map;
   }, [outbox]);
+  /**
+   * Forward the chosen messages into one other conversation through the same
+   * send primitives the composer uses.
+   *
+   * Each message is a new message in the destination, never a copy of the
+   * source row: it gets a fresh id, no reply or report context (those ids belong
+   * to the source conversation and the send path validates them), and a new
+   * attachment record whose bytes are the originals. A chosen row whose local
+   * bytes or file object are gone is skipped instead of being sent as an empty
+   * or partial bubble, and one refusal never cancels its siblings. The rows that
+   * did not travel keep their selection so the honest result can be retried.
+   *
+   * Sends are awaited in transcript order, oldest first, so the destination
+   * reads like the source instead of a shuffled batch.
+   */
+  async function forwardSelected(destinationId: string, destinationPeerId: string) {
+    if (busy || selectedMessages.length === 0) return;
+    setBusy(true); setError(null);
+    let forwarded = 0;
+    const skipped: Array<{ id: string; reason: "unavailable" | "failed" }> = [];
+    for (const message of selectedMessages) {
+      // A row the server does not own, or one its author already unsent, has
+      // nothing this device may put in another conversation.
+      if (!message.server || message.unsentAt !== undefined) {
+        skipped.push({ id: message.id, reason: "unavailable" });
+        continue;
+      }
+      // A file body carries a Storage key owned by the original upload. Sending
+      // that key again would point another conversation at the first one's
+      // object, so the bytes are read back and uploaded under the destination.
+      const file = parseChatFileMarker(message.body);
+      if (file) {
+        const blob = await downloadChatFile(file.key).catch(() => null);
+        if (!blob) { skipped.push({ id: message.id, reason: "unavailable" }); continue; }
+        try {
+          const uploaded = await uploadChatFile(new File([blob], file.name, { type: file.mime }),
+            { userId: accountId, conversationId: destinationId });
+          await sendMessagingText(accountId, destinationId, destinationPeerId,
+            chatFileBody(uploaded, chatFileCaption(message.body)), undefined, undefined, crypto.randomUUID());
+          forwarded++;
+        } catch { skipped.push({ id: message.id, reason: "failed" }); }
+        continue;
+      }
+      if (message.messageType === "LOCATION") {
+        if (!message.location) { skipped.push({ id: message.id, reason: "unavailable" }); continue; }
+        try {
+          await sendMessagingLocation(accountId, destinationId, destinationPeerId, copyStaticLocation(message.location));
+          forwarded++;
+        } catch { skipped.push({ id: message.id, reason: "failed" }); }
+        continue;
+      }
+      if (message.messageType === "MEDIA" || message.messageType === "VOICE") {
+        const attachment = mediaByMessage.get(message.id);
+        if (!attachment) { skipped.push({ id: message.id, reason: "unavailable" }); continue; }
+        // The viewer may already hold the decoded bytes; the local store is the
+        // fallback. A null read means the bytes are gone, not that a retry will
+        // find them, so the row is skipped rather than sent as an empty photo.
+        let bytes = readyPhotos.current.get(attachment.id)?.bytes;
+        if (!bytes) { try { bytes = await readMessagingMedia(accountId, attachment.id) ?? undefined; } catch { bytes = undefined; } }
+        if (!bytes) { skipped.push({ id: message.id, reason: "unavailable" }); continue; }
+        const messageId = crypto.randomUUID();
+        const metadata: MediaMetadata = {
+          id: crypto.randomUUID(), messageId, direction: "OUT",
+          sha256: attachment.sha256, mime: attachment.mime, byteSize: attachment.byteSize,
+          width: attachment.width, height: attachment.height, durationMs: attachment.durationMs,
+          expiresAt: null,
+        };
+        try {
+          if (message.messageType === "VOICE") await sendMessagingVoice(accountId, destinationId, destinationPeerId, metadata, bytes);
+          else await sendMessagingMedia(accountId, destinationId, destinationPeerId, message.body, metadata, bytes);
+          forwarded++;
+        } catch { skipped.push({ id: message.id, reason: "failed" }); }
+        continue;
+      }
+      // Plain text, including a legacy row with no classification: an empty body
+      // is not a message and is never forwarded as one.
+      if (!message.body.trim()) { skipped.push({ id: message.id, reason: "unavailable" }); continue; }
+      try {
+        await sendMessagingText(accountId, destinationId, destinationPeerId, message.body,
+          undefined, undefined, crypto.randomUUID());
+        forwarded++;
+      } catch { skipped.push({ id: message.id, reason: "failed" }); }
+    }
+    if (!alive.current) return;
+    setBusy(false);
+    if (skipped.length === 0) {
+      // Nothing is left to choose, so the mode ends and the header control takes
+      // focus back, exactly as a clean delete does.
+      selectionReturnFocus.current = true;
+      setSelecting(false);
+      setSelectedMessageIds(new Set());
+      setSheet(null);
+      announce(`${forwarded} ${forwarded === 1 ? "message" : "messages"} forwarded.`);
+      return;
+    }
+    // Keep the sheet open and name both halves: the survivors are still chosen,
+    // and the reader can pick another conversation or retry the same one.
+    setSelectedMessageIds(new Set(skipped.map((entry) => entry.id)));
+    const reason = skipped.some((entry) => entry.reason === "unavailable")
+      ? "It is no longer saved on this device." : "The chat could not accept it.";
+    setError(`${forwarded} forwarded · ${skipped.length} ${skipped.length === 1 ? "message skipped" : "messages skipped"}. ${reason}`);
+  }
   const messagesById = useMemo(() => {
     const map = new Map<string, StoredHumanMessage>();
     for (const message of messages) if (!map.has(message.id)) map.set(message.id, message);
@@ -4178,6 +4287,10 @@ export function ThreadSession({
       <button ref={selectionCancel} type="button" className="fb-chat-icon" aria-label="Cancel selection"
         onClick={exitSelection} {...hoverLabel("Cancel selection")}><X size={20} aria-hidden="true" /></button>
       <p className="fb-chat-selectbar-count" role="status" aria-live="polite">{selectedCount} selected</p>
+      <button type="button" className="fb-chat-icon" aria-label="Forward selected messages"
+        disabled={busy || selectedCount === 0}
+        onClick={() => { setError(null); setSheet("forward"); }}
+        {...hoverLabel("Forward")}><Forward size={20} aria-hidden="true" /></button>
       <button ref={bulkDeleteButton} type="button" className="fb-chat-selectbar-delete"
         aria-label="Delete selected messages" disabled={busy || selectedCount === 0}
         onClick={() => { setError(null); setBulkTotal(selectedCount); setBulkConfirm(true); }}>Delete</button>
@@ -4395,7 +4508,7 @@ export function ThreadSession({
     <AdaptiveTaskSurface open={sheet !== null && sheet !== "location" && !confirming} onClose={() => setSheet(null)} busy={busy}
       width={sheet === "actions" || sheet === "search" ? "compact" : "standard"}
       bodyClassName={sheet === "actions" ? "fb-chat-info-scroll" : undefined}
-      title={sheet === "search" ? "Search chat" : sheet === "media" ? "Conversation media" : sheet === "review" ? "Review message" : "Conversation info"}>
+      title={sheet === "search" ? "Search chat" : sheet === "media" ? "Conversation media" : sheet === "review" ? "Review message" : sheet === "forward" ? "Forward messages" : "Conversation info"}>
       {sheet === "actions" ? conversationInfo : sheet === "search" ? <div className="fb-chat-search-task">
         <label className="fb-chat-search"><Search size={17} aria-hidden="true" /><input type="search" aria-label="Search saved messages" placeholder="Search messages" value={messageQuery} onChange={event => setMessageQuery(event.target.value)} /></label>
         <p role="status" className="fb-chat-secondary">{!searchTerm ? "Search the messages saved on this device." : `${searchMatches.length} ${searchMatches.length === 1 ? "message" : "messages"} found${searchMatches.length > 100 ? ". Showing the first 100." : ""}`}</p>
@@ -4411,6 +4524,19 @@ export function ThreadSession({
           <button type="button" disabled={busy || !selectedNeedsReview || !selectedMessage?.body.trim() || !canCompose} onClick={() => void reviewMessage("send")}>Send text only</button>
           <button type="button" disabled={busy || !selectedNeedsReview} onClick={() => void reviewMessage("delete")}>Delete for me</button>
         </div>
+      </div> : sheet === "forward" ? <div className="fb-chat-sheet">
+        {forwardTargets.length === 0 ? <p className="fb-chat-secondary">No other conversation to forward to.</p>
+          : forwardTargets.map((target) => {
+            const label = forwardLabels.get(target.peerId);
+            const targetName = label?.displayName || label?.username || "Member";
+            return <button key={target.conversationId} type="button" className="fb-chat-info-row"
+              disabled={busy} aria-label={`Forward to ${targetName}`}
+              onClick={() => void forwardSelected(target.conversationId, target.peerId)}>
+              <UserAvatar username={label?.displayName || label?.username} avatarUrl={label?.avatarUrl} size={36} />
+              <span dir="auto">{targetName}</span>
+              {target.cachedProjection?.mode === "REQUEST" && <span className="fb-chat-secondary">Request</span>}
+            </button>;
+          })}
       </div> : null}
       {error && <p className="fb-chat-error" role="alert">{error}</p>}
     </AdaptiveTaskSurface>
