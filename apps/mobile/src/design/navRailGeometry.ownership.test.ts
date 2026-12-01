@@ -22,7 +22,8 @@ import { describe, expect, it } from "vitest";
  * size as an AppBar screen title, because the owner rejected a name smaller
  * than the Chat title - and the name's reservation is 5rem: its measured
  * single-line box (about 77px) rounded up to the next quarter rem, so 20px
- * text scales the band with it.
+ * text scales the band with it. The name paints only from 900px up and reserves
+ * its band outside <main>, so no route header needs a compensation.
  * The phone drawer sits outside `.fb-rail-anchor`, so its full width and own
  * border are untouched. Rendered geometry remains the lead's deployed-browser
  * acceptance item.
@@ -221,15 +222,23 @@ describe("R19-4 inset navigation rail", () => {
     expect(appBarCss).toMatch(/\.fb-app-bar-title :is\(h1, h2\) \{[^}]*font-size: 1\.125rem;/);
   });
 
-  it("reserves only colliding headers and both chat split states", () => {
-    expect(outsideCss).toContain("--fb-reader-gutter: max(0px, (100vw - var(--fb-rail-collapsed) - 44rem) / 2);");
-    expect(outsideCss).toMatch(/main\[data-canvas="wide"\] \.fb-app-bar \{\s*padding-inline-start: max\(0\.75rem, 5rem\);/);
-    expect(outsideCss).toMatch(/\.fb-notification-header \{\s*padding-inline-start: max\(0\.75rem, calc\(5rem - var\(--fb-reader-gutter\)\)\);/);
-    expect(outsideCss).toMatch(/\.fb-saved-reports-header \{\s*padding-inline-start:/);
-    expect(outsideCss).toMatch(/\.fb-settings-sticky > button \{\s*margin-inline-start:/);
-    expect(outsideCss).toMatch(/\.fb-chat-rail-header \{\s*padding-block-start:/);
-    expect(outsideCss).toMatch(/\.fb-split-list:has\(> \.fb-chat-rail\) ~ \.fb-split-detail \.fb-chat-header \{\s*padding-inline-start: calc\(0\.6rem \+ max\(0px, 5rem - 64px\)\);/);
-    expect(outsideCss).toMatch(/\.fb-split-list\[hidden\] ~ \.fb-split-detail \.fb-chat-header \{\s*padding-inline-start: 5rem;/);
+  it("reserves one band beside the rail and paints the name only when it fits", () => {
+    // The name has a band of its own: <main> starts after the 64/72px column
+    // AND the 5rem wordmark, so no route header needs a compensating inset and
+    // no rail element can paint over the route.
+    expect(outsideCss).toMatch(/@media \(max-width: 899\.98px\) \{\s*\.fb-nav-outside-brand \{ display: none; \}/);
+    expect(outsideCss).toMatch(/@media \(min-width: 900px\) \{\s*\.fb-rail-anchor:has\(> \.fb-nav-rail\[data-pinned="false"\]\) \{\s*margin-inline-end: 5rem;/);
+    // Hover/focus widens the column by 132px; the shell cancels exactly that and
+    // keeps the band, so <main> never moves while the panel is open.
+    expect(navCss).toMatch(/margin-inline-end: calc\(5rem \+ var\(--fb-rail-collapsed\) - var\(--fb-rail-expanded\)\)/);
+    // The old per-route compensation would now double the band.
+    expect(outsideCss).not.toContain("--fb-reader-gutter");
+    expect(outsideCss).not.toMatch(/padding-inline-start: max\(0\.75rem, 5rem\)/);
+    expect(outsideCss).not.toMatch(/\.fb-notification-header/);
+    expect(outsideCss).not.toMatch(/\.fb-saved-reports-header/);
+    expect(outsideCss).not.toMatch(/\.fb-settings-sticky/);
+    expect(outsideCss).not.toMatch(/\.fb-chat-rail-header/);
+    expect(outsideCss).not.toMatch(/\.fb-chat-header \{\s*padding-inline-start/);
     expect(outsideCss).toMatch(/\.fb-nav-outside-brand \{[^}]*max-inline-size: calc\(5rem - 7px\);[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;/);
     expect(outsideCss).toMatch(/\.fb-nav-outside-brand \{[^}]*pointer-events: none;/);
     expect(outsideCss).not.toContain("--fb-outside-band");

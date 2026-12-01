@@ -8,10 +8,10 @@ import { CHAT_PANE } from "../components/panePreference";
  *
  * jsdom has no layout engine, so these assertions cannot measure a rounded
  * corner or a gutter. What they pin is the mechanism that decides who moves:
- * the inset stays scoped to Chat, the 64px avatar rail keeps its column budget
- * but takes the 4px its outer face was missing beside the shell's rail plus the
- * shared 8px foot, the details gap only exists with the open grid class, the
- * splitter sits inside one 8px surface gap, and the rail column beside it
+ * the inset stays scoped to Chat, a collapsed conversation list leaves the grid
+ * entirely (zero track, hidden pane, control in the detail header), the details
+ * gap only exists with the open grid class AND a pane wide enough to hold it,
+ * the splitter sits inside one 8px surface gap, and the rail column beside it
  * shares that same 8px band (4px frame + 4px pane inset). The expanded list,
  * the hidden list, non-chat splits and the phone layout keep their geometry,
  * and the shared Settings split, chat scroll ownership and content dividers are
@@ -109,8 +109,8 @@ describe("R19 chat surfaces stay chat-scoped", () => {
     expect(halfGap * 2 + DIVIDER_WIDTH).toBe(8);
     expect(splitGutters).toMatch(/\.fb-split-list:has\(> \.fb-chat-page:not\(\.fb-chat-rail\)\) \{\s*padding: 0 8px 8px;/);
     expect(splitGutters).toMatch(/\.fb-split-detail:has\(> \.fb-chat-workspace\),\s*\.fb-split-detail:has\(> \.fb-chat-empty\) \{\s*padding: 0 8px 8px;/);
-    // Only the state that renders the splitter changes; a collapsed 64px rail
-    // and a single pane keep the base 8px gutters.
+    // Only the state that renders the splitter changes; a single pane keeps
+    // the base 8px gutters.
     expect(splitGutters).not.toMatch(/\.fb-split-wide:has\(\.fb-chat-page\)(?!:has\(> \.fb-split-resize\))/);
     // Rail/list is the same 8px band, measured surface to surface: the column
     // paints a 4px frame and the pane beside it adds 4px, not another 8.
@@ -245,35 +245,23 @@ describe("R19 chat surfaces stay chat-scoped", () => {
     expect(splitCss).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.fb-split-view:has\(\.fb-chat-page\) > \.fb-split-resize::before \{ transition\s*:\s*none;/);
   });
 
-  it("keeps the collapsed rail's 64px budget and gives it the shared 8px band", () => {
+  it("collapses the list to nothing instead of leaving a 64px rail", () => {
+    // The stored preference keeps its 64px bound for the compact pane maths,
+    // but the wide split no longer renders a rail: a collapsed list is a zero
+    // track, an out-of-layout pane and no chrome of its own. The control that
+    // reverses it lives in the detail pane's header (`useSplitPane`).
     expect(CHAT_PANE.collapsedWidth).toBe(64);
-    // The expanded list keeps its inner inset; the rail page never takes it.
+    expect(splitViewSource).toMatch(/const listWidth = collapsed \? 0 :/);
+    expect(splitViewSource).toMatch(/collapsed\s*\?\s*"minmax\(0, 1fr\)"/);
+    expect(splitViewSource).toContain("hidden={listGone}");
+    expect(splitViewSource).toContain("useSplitPane");
+    // No rule sizes or insets a conversation rail column any more: the only
+    // list that takes a gutter is the list that is actually on screen.
+    const railRules = splitRules.filter(rule => rule.selectors.some(selector => selector.includes(".fb-chat-page.fb-chat-rail")));
+    expect(railRules).toHaveLength(0);
     const listInset = /\.fb-split-list:has\(> \.fb-chat-page:not\(\.fb-chat-rail\)\) \{([^}]*)\}/.exec(splitCss)?.[1] ?? "";
     expect(listInset).toContain("padding: 0 8px 8px;");
-    expect(splitCss).not.toMatch(/\.fb-chat-rail\s*\{[^}]*padding/);
-    // Beside the shell's column the rail's outer face takes only the 4px it was
-    // missing: the column's frame supplies the other 4px, so the band matches
-    // the thread's 8px gutter and the 8px foot ends both surfaces together.
-    const collapsed = bodiesFor(splitRules, ".fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) .fb-split-list:has(> .fb-chat-page.fb-chat-rail)");
-    expect(collapsed).toHaveLength(1);
-    const body = collapsed[0] ?? "";
-    expect(declared(body, "padding-inline-start", "4px")).toBe(true);
-    expect(declared(body, "padding-bottom", "8px")).toBe(true);
-    // The 64px column is the budget: the inset never rewrites it.
-    expect(body).not.toMatch(/(?:^|[;\s])(?:width|min-width|max-width)\s*:/);
-    const railFrame = Number(/\.fb-rail-anchor:has\(> \.fb-nav-rail\) \{[^}]*padding: 0 (\d+)px 8px;/.exec(navCss)?.[1] ?? "");
-    expect(railFrame + 4).toBe(8);
     expect(splitGutters).toMatch(/\.fb-split-detail:has\(> \.fb-chat-workspace\),\s*\.fb-split-detail:has\(> \.fb-chat-empty\) \{\s*padding: 0 8px 8px;/);
-    // Every split rule that addresses the collapsed rail is gated on the
-    // in-flow rail, so the phone drawer and non-shell routes keep their own
-    // geometry.
-    const railRules = splitRules.filter(rule => rule.selectors.some(selector => selector.includes(".fb-chat-page.fb-chat-rail")));
-    expect(railRules.length).toBeGreaterThan(0);
-    for (const rule of railRules) {
-      for (const selector of rule.selectors.filter(text => text.includes(".fb-chat-page.fb-chat-rail"))) {
-        expect(selector).toContain(".fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail)");
-      }
-    }
   });
 
   it("keeps the selector and declaration helpers honest", () => {

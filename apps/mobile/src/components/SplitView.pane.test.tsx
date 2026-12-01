@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { SplitView } from "./SplitView";
+import { SplitView, useSplitPane } from "./SplitView";
 import { CHAT_PANE } from "./panePreference";
 
 const PANE = { ...CHAT_PANE, label: "Resize conversation list" };
@@ -11,12 +11,26 @@ function setWidth(value: number) {
   Object.defineProperty(window, "innerWidth", { configurable: true, value });
 }
 
-function renderSplit() {
-  render(<SplitView selected={false} pane={PANE}
+/** The chat panel header's control: the list paints nothing when collapsed, so
+ *  the only way back lives beside the detail. */
+function PaneControl() {
+  const pane = useSplitPane();
+  if (!pane) return null;
+  return <button type="button" onClick={pane.toggle}>
+    {pane.collapsed ? "Show conversation list" : "Hide conversation list"}
+  </button>;
+}
+
+function renderSplit(selected = false) {
+  render(<SplitView selected={selected} pane={PANE}
     list={(pane) => <button type="button" onClick={pane.toggle}>
       {pane.collapsed ? "Expand list" : "Collapse list"}
     </button>}
-    detail={<p role="main">Thread</p>} />);
+    detail={<><PaneControl /><p role="main">Thread</p></>} />);
+}
+
+function listPane() {
+  return document.querySelector<HTMLElement>(".fb-split-list");
 }
 
 function stored() {
@@ -113,28 +127,45 @@ describe("the resizable conversation pane", () => {
     expect(stored()).toBeNull();
   });
 
-  it("collapses to the rail and comes back at the width the user chose", () => {
-    renderSplit();
+  it("collapses the list to nothing and restores it from the detail header", () => {
+    renderSplit(true);
     const divider = screen.getByRole("separator", { name: "Resize conversation list" });
     divider.focus();
     fireEvent.keyDown(divider, { key: "ArrowRight" });
     fireEvent.keyDown(divider, { key: "Enter" });
 
-    expect(screen.getByRole("button", { name: "Expand list" })).toBeTruthy();
+    const restore = screen.getByRole("button", { name: "Show conversation list" });
+    const list = listPane()!;
+    // Gone, not narrow: no track, no pane, and the control names the list.
+    expect(list.hidden).toBe(true);
+    expect(document.querySelector<HTMLElement>(".fb-split-view")!.style.gridTemplateColumns).toBe("minmax(0, 1fr)");
+    expect(restore.getAttribute("aria-controls")).toBe(list.id);
+    expect(restore.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("separator")).toBeNull();
     expect(stored()).toEqual({ width: 336, collapsed: true });
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand list" }));
+    fireEvent.click(restore);
     expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("336");
+    expect(list.hidden).toBe(false);
+    expect(screen.getByRole("button", { name: "Hide conversation list" }).getAttribute("aria-expanded")).toBe("true");
     expect(stored()).toEqual({ width: 336, collapsed: false });
   });
 
   it("restores a remembered collapse on the next visit", () => {
     globalThis.localStorage.setItem(PANE.storageKey, JSON.stringify({ width: 300, collapsed: true }));
-    renderSplit();
-    expect(screen.getByRole("button", { name: "Expand list" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Expand list" }));
+    renderSplit(true);
+    expect(listPane()!.hidden).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Show conversation list" }));
     expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("300");
+  });
+
+  it("keeps the list when a remembered collapse has no detail to restore it from", () => {
+    globalThis.localStorage.setItem(PANE.storageKey, JSON.stringify({ width: 300, collapsed: true }));
+    renderSplit(false);
+    // With nothing selected the list is the screen; collapsing it would leave
+    // no control on screen to bring it back.
+    expect(listPane()!.hidden).toBe(false);
+    expect(screen.queryByRole("button", { name: "Show conversation list" })).toBeNull();
   });
 
   it("stays a single phone pane with no splitter or rail", () => {

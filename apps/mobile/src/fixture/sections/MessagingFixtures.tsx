@@ -5,7 +5,6 @@ import { PeerChatComposer } from "../../components/PeerChatComposer";
 import { ALL_VARIANTS, FixtureFrame, FixtureSection, type FixtureVariant } from "../FixtureSection";
 import "../../screens/Messaging.css";
 import { VoiceMessagePlayer, VoiceRecordingPanel } from "../../components/VoiceNote";
-import { UserAvatar } from "../../components/UserAvatar";
 
 /** Synthetic fixture data only; production always measures the audio. */
 const FIXTURE_PEAKS = [0.18, 0.42, 0.71, 0.88, 0.63, 0.35, 0.22, 0.51, 0.94, 0.72,
@@ -70,8 +69,8 @@ function Thread({ variant }: { variant: FixtureVariant }) {
           </Bubble>
           <li className="fb-chat-line fb-chat-line-own">
             <div className="fb-chat-message fb-chat-message-own fb-chat-message-voice">
-              <VoiceMessagePlayer peaks={FIXTURE_PEAKS} playing={false} ready durationMs={8_000} positionMs={0}
-                avatar={<UserAvatar username="Alex" size={40} />} rate={1} onRate={() => undefined} onToggle={() => undefined} />
+              <VoiceMessagePlayer peaks={FIXTURE_PEAKS} playing={false} state="ready" durationMs={8_000} positionMs={0}
+                rate={1} onRate={() => undefined} onToggle={() => undefined} />
               <span className="fb-chat-message-status">12:44 AM ✓</span>
             </div>
           </li>

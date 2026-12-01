@@ -9,8 +9,17 @@
   height:100%; min-height:0; min-width:0;
   transition:grid-template-columns .26s cubic-bezier(.2,.7,.2,1), column-gap .26s cubic-bezier(.2,.7,.2,1);
 }
-.fb-chat-workspace-details {
-  grid-template-columns:minmax(0,1fr) var(--fb-details-w, 320px);
+/* The pane the workspace sits in is the only honest measure of whether a third
+   column fits: the conversation list and the navigation rail already took their
+   share, so the viewport width promises nothing. It is a query container for
+   chat only, and the open grid below repeats ChatDetailsLayout's own gate
+   (`max(760px, 47.5rem)`), so an in-flow column can never be laid out past the
+   pane and off the viewport (owner 2026-12-01: measured at x=883 in an 873px
+   viewport). A workspace that cannot hold both columns keeps the zero track,
+   the unpainted aside and no focusable divider, so the details stay collapsed
+   and the header's compact sheet owns them. */
+.fb-split-detail:has(> .fb-chat-workspace) {
+  container-type:inline-size;
 }
 .fb-chat-workspace-dragging { transition:none; user-select:none; }
 
@@ -19,21 +28,26 @@
   scrollbar-width:thin; scrollbar-color:var(--fb-outline) transparent;
   padding:.75rem 1rem;
   background:var(--fb-surface); color:var(--fb-on-surface);
-  opacity:0; transform:translateX(6px);
+  opacity:0; transform:translateX(6px); pointer-events:none;
   transition:opacity .16s ease, transform .22s cubic-bezier(.2,.7,.2,1);
 }
-.fb-chat-workspace-details .fb-chat-details { opacity:1; transform:none; }
 .fb-chat-workspace-dragging .fb-chat-details { transition:none; }
 /* R19-3: the open details panel is a second nested surface. The old hairline
    becomes an 8px frame gap plus the same 20px corner as the other chat panels.
-   The gap is scoped to the open grid class: the collapsed grid has a 0px detail
-   track, so it cannot shave 8px out of the conversation. */
+   The gap and the track are scoped to the open grid class AND the container
+   that can hold them: the collapsed grid has a 0px detail track, so it cannot
+   shave 8px out of the conversation. */
 @media (min-width: 600px) {
-  .fb-chat-workspace-details { column-gap: 8px; }
+  @container (min-width: 760px) and (min-width: 47.5rem) {
+    .fb-chat-workspace-details { column-gap: 8px; grid-template-columns:minmax(0,1fr) var(--fb-details-w, 320px); }
+    .fb-chat-workspace-details .fb-chat-details { opacity:1; transform:none; pointer-events:auto; }
+    .fb-chat-workspace-details > .fb-chat-details-resize { display:block; }
+  }
   .fb-chat-details { border-radius: 20px; }
 }
 
 .fb-chat-details-resize {
+  display:none;
   position:absolute; top:0; bottom:0; right:calc(var(--fb-details-w, 320px) + .5px);
   width:7px; z-index:6; cursor:col-resize; touch-action:none;
   background:transparent; border:0;
@@ -58,7 +72,6 @@
   width:5px; height:32px; background:var(--fb-primary);
   box-shadow:0 0 0 2px var(--fb-focus);
 }
-.fb-chat-workspace:not(.fb-chat-workspace-details) .fb-chat-details-resize { display:none; }
 
 @media (prefers-reduced-motion: reduce) {
   .fb-chat-workspace,

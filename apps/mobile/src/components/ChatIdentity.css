@@ -1,0 +1,30 @@
+/* The chat header's identity block.
+ *
+ * One row at compact widths. The owner measured 873x393 (landscape phone,
+ * dpr 2.75): the avatar, the name and "Friends" stacked into a 72px header,
+ * 18% of the viewport, with the relationship line dropping under the avatar
+ * column. Below 900px the heading is a flex row, so the relationship line sits
+ * inline after the name, in the same secondary colour, and the name keeps its
+ * single-line ellipsis. The bar's own 6.4px block padding was what pushed the
+ * row past the ceiling: the 48px controls set the height, so 2px of padding
+ * gives 52px, inside the 56px bound, and every 48px target is untouched.
+ *
+ * At >900px nothing here applies: the page heading keeps the two-line
+ * presentation it was authored with, and the dock keeps its own stacked copy
+ * and 60px bar.
+ *
+ * The conversation-list control is a sibling of the heading (the chat panel
+ * header owns it, because a collapsed list paints nothing). This file only
+ * guarantees the heading can shrink beside it.
+ */
+@media (max-width: 900px) {
+  .fb-chat-page:not([data-surface="dock"]) .fb-chat-header:has(> .fb-chat-heading) { padding-block: .125rem; }
+  .fb-chat-page:not([data-surface="dock"]) .fb-chat-heading {
+    display: flex; align-items: center; gap: .4rem; min-width: 0;
+  }
+  .fb-chat-page:not([data-surface="dock"]) .fb-chat-heading > h1 { min-width: 0; flex: 0 1 auto; }
+  .fb-chat-page:not([data-surface="dock"]) .fb-chat-heading > p.fb-chat-secondary {
+    flex: 0 1 auto; min-width: 0; margin: 0; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+}

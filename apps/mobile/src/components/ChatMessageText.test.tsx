@@ -105,6 +105,21 @@ describe("ChatMessageText", () => {
     expect(fetchMock.mock.calls.some(([input]) => fetchHost(input) === "example.com")).toBe(false);
   });
 
+  it("mounts one card for this product's own link and still hides the raw URL", () => {
+    const link = "https://findbackapp.social/chats";
+    const body = `Open ${link} now`;
+    const { container } = render(frame(<ChatMessageText body={body} renderReportPreview={() => null} />));
+
+    // `/chats` is not a report link: it is an ordinary previewable destination,
+    // including when it points at this product's own origin.
+    expect(container.querySelector("p")?.textContent).toBe("Open now");
+    expect(screen.queryByText(link)).toBeNull();
+    const cards = container.querySelectorAll(".fb-chat-message-previews > .fb-linkp");
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.querySelector("a.fb-linkp-link")?.getAttribute("href")).toBe(link);
+    expect(cards[0]?.querySelector("a.fb-linkp-link")?.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
   it("renders one card for a repeated generic destination and hides every raw copy", () => {
     // Two spellings that normalize to the same destination own one card.
     const link = "https://example.com/a?x=1";
