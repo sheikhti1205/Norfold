@@ -4,9 +4,13 @@
  * Single owner for the appearance controls (now rendered by the Settings →
  * Appearance screen; the legacy AppearancePanel was removed):
  * accent color, text scale (root font size), reduce-motion user override,
- * navigation layout, and the high-quality-photo flag. Everything applies to
- * `document.documentElement` and persists to localStorage immediately — there
- * is no Save step.
+ * navigation layout, the high-quality-photo flag, and the immersive-mode
+ * choice. Everything applies to `document.documentElement` and persists to
+ * localStorage immediately — there is no Save step. The native window mode is
+ * owned by `NorfoldSystemBars`; this module keeps the Appearance switch value
+ * in sync and pushes the resolved theme (the `dark` class) to the native bar
+ * icons through a single boot-time observer, so theme changes never need a
+ * Settings visit.
  *
  * Layering notes:
  * - The OS reduced-motion preference stays the base signal. `reduceMotion`
@@ -36,6 +40,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ACCENT_OPTIONS, DEFAULT_ACCENT, COLOR_SYSTEM, colorTokensFor, accentTokensFor, type AccentId } from "./design/colorSystem";
 import { getSystemColorsSnapshot, subscribeSystemColors, systemColorsSupported } from "./services/systemColors";
+import { syncAppearance } from "./services/systemBars";
 export { ACCENT_OPTIONS, accentTokensFor, type AccentId, type AccentOption } from "./design/colorSystem";
 
 export const APPEARANCE_STORAGE_KEY = "norfold.appearance.v1";
@@ -145,6 +150,8 @@ export interface AppearanceSettings {
   textScale: TextScaleId;
   reduceMotion: ReduceMotionOverride;
   highQualityPhoto: boolean;
+  /** Hide the Android system bars; native persistence is the boot authority. */
+  immersive: boolean;
   navLayout: NavLayout;
   /** Device-local acknowledgement, never an account preference. */
   navLayoutChosen: boolean;
@@ -195,6 +202,8 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   textScale: "standard",
   reduceMotion: "system",
   highQualityPhoto: false,
+  // Existing installs have always hidden the bars, so the default is on.
+  immersive: true,
   navLayout: "auto",
   navLayoutChosen: false,
   reactionAppearance: "adaptive",
@@ -256,6 +265,8 @@ export function migrateAppearance(value: unknown): AppearanceSettings {
     textScale: isTextScaleId(parsed.textScale) ? parsed.textScale : DEFAULT_APPEARANCE.textScale,
     reduceMotion: isReduceMotionOverride(parsed.reduceMotion) ? parsed.reduceMotion : DEFAULT_APPEARANCE.reduceMotion,
     highQualityPhoto: typeof parsed.highQualityPhoto === "boolean" ? parsed.highQualityPhoto : DEFAULT_APPEARANCE.highQualityPhoto,
+    // Old stored objects have no key and must keep today's hidden bars.
+    immersive: typeof parsed.immersive === "boolean" ? parsed.immersive : DEFAULT_APPEARANCE.immersive,
     navLayout,
     navLayoutChosen,
     // Absent means a pre-existing device, which has been seeing the colorful
@@ -368,6 +379,45 @@ export function applyAppearance(settings: AppearanceSettings): void {
   root.dataset.reactionAppearance = settings.reactionAppearance;
   root.classList.toggle("fb-reduce-motion", resolveReduceMotion(settings.reduceMotion));
 }
+
+/**
+ * Push the resolved theme to the native system-bar icons and keep it in sync.
+ *
+ * `documentElement.dark` is the app's own resolution (it covers dark and true
+ * black), not the OS theme, so a light override on a dark device still asks for
+ * dark icons. This module owns documentElement writes and loads at boot, so the
+ * observer is installed once here; every later `applyTheme` class change updates
+ * the bars without a Settings visit. The first push is queued as a microtask:
+ * `theme.tsx` applies the persisted theme after its dependencies evaluate, so a
+ * synchronous read would see the pre-bootstrap class. The observer stands down
+ * until that push owns the initial value, which keeps startup to exactly one
+ * native call while still catching the bootstrap class mutation.
+ */
+let systemBarAppearanceSyncStarted = false;
+let lastDarkBackground: boolean | null = null;
+
+export function startSystemBarAppearanceSync(): void {
+  if (systemBarAppearanceSyncStarted) return;
+  if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+  systemBarAppearanceSyncStarted = true;
+  const root = document.documentElement;
+  const push = (darkBackground: boolean) => {
+    lastDarkBackground = darkBackground;
+    void syncAppearance(darkBackground);
+  };
+  const pushCurrent = () => {
+    if (lastDarkBackground === null) push(root.classList.contains("dark"));
+  };
+  if (typeof queueMicrotask === "function") queueMicrotask(pushCurrent);
+  else void Promise.resolve().then(pushCurrent);
+  const observer = new MutationObserver(() => {
+    if (lastDarkBackground === null) return;
+    const darkBackground = root.classList.contains("dark");
+    if (darkBackground !== lastDarkBackground) push(darkBackground);
+  });
+  observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+}
+startSystemBarAppearanceSync();
 
 /** Serialize canonical values once. Runtime classes are resolved ONLY by theme. */
 export function colorSystemCss(): string {

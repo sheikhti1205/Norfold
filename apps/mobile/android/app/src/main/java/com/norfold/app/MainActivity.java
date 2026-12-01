@@ -16,6 +16,7 @@ import com.norfold.app.media.NorfoldMediaPlugin;
 import com.norfold.app.file.NorfoldFileExportPlugin;
 import com.norfold.app.messaging.NorfoldMessagingSqlitePlugin;
 import com.norfold.app.messaging.NorfoldDeviceIdentityPlugin;
+import com.norfold.app.share.NorfoldShareTargetPlugin;
 import com.norfold.app.push.ChatPushState;
 import android.content.Intent;
 import android.view.View;
@@ -55,18 +56,31 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NorfoldFileExportPlugin.class);
         registerPlugin(NorfoldMessagingSqlitePlugin.class);
         registerPlugin(NorfoldDeviceIdentityPlugin.class);
+        registerPlugin(NorfoldShareTargetPlugin.class);
         registerPlugin(SystemColorsPlugin.class);
+        registerPlugin(NorfoldSystemBarsPlugin.class);
         registerPlugin(DataEpochPlugin.class);
         // Read-only IME state for the editor rail: the adjusting window reports
         // equal layout and visual heights with the keyboard up, so JS cannot
         // detect it. This plugin only reads WindowInsetsCompat; it installs no
         // insets listener of its own.
         registerPlugin(ImeInsetsPlugin.class);
+        // Apply the stored system-bar choice before BridgeActivity lays out
+        // content so the first frame already has the right window mode.
+        applySystemBars();
         super.onCreate(savedInstanceState);
-        // Draw under both bars and hide them. A swipe from an edge reveals
-        // them transiently; they never pin. Re-applied after focus and IME
-        // changes because a dialog or the keyboard can restore them.
-        applyImmersiveMode();
+        // A cold start from the share sheet carried the payload in the launch
+        // intent. The plugin is registered above and the bridge now exists, so
+        // the transient read grant can be copied while the activity is alive.
+        if (captureShareIntent(getIntent())) {
+            setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN));
+        }
+        // Re-apply after BridgeActivity replaced the content view. Immersive
+        // mode draws under both bars and hides them behind a transient swipe;
+        // the non-immersive mode lets the system lay the WebView out between
+        // the bars. Re-applied after focus and IME changes because a dialog or
+        // the keyboard can restore them.
+        applySystemBars();
         observeImeForReapply();
         if (savedInstanceState != null && savedInstanceState.getBundle("norfoldMediaRequest") != null) {
             mediaPlugin().restoreMediaRequestState(savedInstanceState.getBundle("norfoldMediaRequest"));
@@ -88,6 +102,12 @@ public class MainActivity extends BridgeActivity {
         boolean chat = ChatPushState.ACTION_TAP.equals(intent.getAction());
         boolean captured = captureChatIntent(intent);
         Intent safe = chat ? new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN) : intent;
+        // A share handed to the running singleTask activity arrives here. Copy
+        // it while the sender's transient URI grant is still valid, then keep
+        // the activity's intent truthful for any later re-entry.
+        if (!chat && captureShareIntent(intent)) {
+            safe = new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN);
+        }
         setIntent(safe);
         super.onNewIntent(safe);
         if (captured && getBridge() != null && getBridge().getPlugin("NorfoldNotifications") != null) {
@@ -102,6 +122,27 @@ public class MainActivity extends BridgeActivity {
         // Capacitor push-action paths. Only our private pending record is used.
         setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN));
         return captured;
+    }
+
+    /**
+     * Hands a share-sheet Intent to the share plugin while the sender's
+     * transient read grant is still live. Returns true when the payload was
+     * queued for intake; the caller then replaces the launch Intent with a
+     * plain MAIN Intent so a configuration change cannot replay the same files.
+     *
+     * <p>Nothing here interprets the share: names, types, caps and refusals
+     * belong to the plugin and its pure policy. A failure to reach the plugin
+     * stages nothing rather than half-reading a grant.
+     */
+    private boolean captureShareIntent(Intent intent) {
+        if (intent == null || getBridge() == null) return false;
+        if (getBridge().getPlugin("NorfoldShareTarget") == null) return false;
+        try {
+            return ((NorfoldShareTargetPlugin) getBridge().getPlugin("NorfoldShareTarget").getInstance())
+                    .capture(intent);
+        } catch (RuntimeException refused) {
+            return false;
+        }
     }
     /**
      * Foreground loss withdraws keyboard insertion immediately, before the
@@ -130,7 +171,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) applyImmersiveMode();
+        if (hasFocus) applySystemBars();
     }
     @Override
     public void onDestroy() {
@@ -142,20 +183,51 @@ public class MainActivity extends BridgeActivity {
         immersiveReapply = null;
         super.onDestroy();
     }
+    /** The SystemBars plugin saved a new choice: apply it on the UI thread. */
+    void reapplySystemBars() {
+        if (isFinishing() || isDestroyed()) return;
+        runOnUiThread(this::applySystemBars);
+    }
     /**
-     * Edge-to-edge with both system bars hidden. The transient behaviour is
-     * what makes an edge swipe a short reveal rather than a pin, and it is why
-     * this helper is safe to call repeatedly: hiding an already-hidden bar is a
-     * no-op.
+     * One owner for the window mode and the bar-icon appearance, read from the
+     * native preference each time.
+     *
+     * Immersive: draw under both bars and hide them. The transient behaviour is
+     * what makes an edge swipe a short reveal rather than a pin, and hiding an
+     * already-hidden bar is a no-op, so this is safe to call repeatedly.
+     *
+     * Not immersive: show both bars with the default (pinning) behaviour. Up to
+     * Android 14 the decor-fit flag asks the system to lay the WebView out
+     * between the bars. On Android 15 with targetSdk 35 that flag is ignored and
+     * the page still draws edge-to-edge, so the CSS `env(safe-area-inset-*)`
+     * values are what keeps content clear there. Neither mode adds native
+     * padding, so CSS remains the sole inset provider and the two modes can
+     * never double-inset.
+     *
+     * Icon appearance follows the resolved app theme in both modes: on a light
+     * surface Android's default white icons would be invisible, and on Android
+     * 15+ the bar background is the app surface because the decor fit is
+     * ignored. Applying it while the bars are hidden is harmless and is correct
+     * the instant they are shown or transiently revealed. The value is stored
+     * natively, so the first frame is correct before JS runs.
      */
-    private void applyImmersiveMode() {
+    private void applySystemBars() {
         Window window = getWindow();
-        WindowCompat.setDecorFitsSystemWindows(window, false);
         WindowInsetsControllerCompat controller =
                 WindowCompat.getInsetsController(window, window.getDecorView());
-        controller.setSystemBarsBehavior(
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        controller.hide(WindowInsetsCompat.Type.systemBars());
+        boolean darkBackground = NorfoldSystemBarsPlugin.readDarkBackground(this);
+        controller.setAppearanceLightStatusBars(!darkBackground);
+        controller.setAppearanceLightNavigationBars(!darkBackground);
+        if (NorfoldSystemBarsPlugin.readImmersive(this)) {
+            WindowCompat.setDecorFitsSystemWindows(window, false);
+            controller.setSystemBarsBehavior(
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsetsCompat.Type.systemBars());
+        } else {
+            WindowCompat.setDecorFitsSystemWindows(window, true);
+            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT);
+            controller.show(WindowInsetsCompat.Type.systemBars());
+        }
     }
     /**
      * Some devices restore the navigation bar when the keyboard closes. A
@@ -171,7 +243,7 @@ public class MainActivity extends BridgeActivity {
             WindowInsetsCompat current = ViewCompat.getRootWindowInsets(immersiveDecor);
             if (current == null) return;
             boolean visible = current.isVisible(WindowInsetsCompat.Type.ime());
-            if (lastImeVisible && !visible) applyImmersiveMode();
+            if (lastImeVisible && !visible) applySystemBars();
             lastImeVisible = visible;
         };
         immersiveDecor.getViewTreeObserver().addOnGlobalLayoutListener(immersiveReapply);

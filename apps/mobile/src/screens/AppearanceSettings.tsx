@@ -1,5 +1,7 @@
+import { useEffect } from "react";
 import { BadgeCheck, MapPin, MessageCircle, Search, Share2 } from "lucide-react";
 import { ACCENT_OPTIONS, REACTION_APPEARANCE_OPTIONS, useAppearance, useSystemColorsSupported } from "../appearance";
+import { isImmersiveSupported, readImmersive, writeImmersive } from "../services/systemBars";
 import { ReactionGlyph } from "../components/ReactionGlyph";
 import { useTheme, type Theme } from "../theme";
 import {
@@ -43,6 +45,20 @@ export function AppearanceSettings() {
   const reactionLabel = REACTION_APPEARANCE_OPTIONS.find(option => option.value === settings.reactionAppearance)?.label ?? "Adaptive";
   const navigationLabel = settings.navLayout === "auto" ? "Automatic" : settings.navLayout === "rail" ? "Side rail" : "Bottom bar";
 
+  // Native set the window mode before the first frame, so its stored value is
+  // authoritative at boot. Reconcile a stale localStorage copy to it; on the
+  // web the bridge is absent and the stored value stays as-is.
+  useEffect(() => {
+    if (!isImmersiveSupported()) return;
+    let live = true;
+    void readImmersive().then((native) => {
+      if (live && native !== null) update({ immersive: native });
+    });
+    return () => {
+      live = false;
+    };
+  }, [update]);
+
   return (
     <SettingsPage
       title="Personalization"
@@ -79,6 +95,18 @@ export function AppearanceSettings() {
           />
         </SettingsGroup>
       )}
+
+      <SettingsGroup title="Display">
+        <PreferenceSwitchRow
+          title="Immersive mode"
+          description="Hide the status and navigation bars so content fills the screen. Turn off to keep the system bars visible."
+          checked={settings.immersive}
+          onChange={(immersive) => {
+            update({ immersive });
+            void writeImmersive(immersive);
+          }}
+        />
+      </SettingsGroup>
 
       <SettingsGroup
         title="Accent"

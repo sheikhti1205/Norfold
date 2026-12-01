@@ -1,5 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// The theme -> native bar-icon push is a module-level boot side effect. Mock the
+// bridge so this suite can assert the observer contract without Capacitor.
+const nativeBars = vi.hoisted(() => ({
+  syncAppearance: vi.fn(async (_darkBackground: boolean) => true),
+}));
+vi.mock("./services/systemBars", () => ({
+  syncAppearance: nativeBars.syncAppearance,
+}));
+
 import {
   ACCENT_OPTIONS,
   ACCENT_OWNED_CSS_VARS,
@@ -20,12 +30,41 @@ import {
   type AppearanceSettings,
 } from "./appearance";
 
+/** Let queued microtasks (the startup push and MutationObserver) run. */
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 afterEach(() => {
   localStorage.clear();
   document.documentElement.removeAttribute("style");
   document.documentElement.classList.remove("fb-reduce-motion");
+  document.documentElement.classList.remove("dark");
   delete document.documentElement.dataset.reduceMotionOverride;
   delete document.documentElement.dataset.reactionAppearance;
+});
+
+describe("system bar appearance sync", () => {
+  it("pushes the resolved theme to the native bars once at startup", async () => {
+    await flush();
+    expect(nativeBars.syncAppearance).toHaveBeenCalledTimes(1);
+    expect(nativeBars.syncAppearance).toHaveBeenCalledWith(false);
+  });
+
+  it("pushes a dark class change as true and a light change as false, once each", async () => {
+    await flush();
+    nativeBars.syncAppearance.mockClear();
+    const root = document.documentElement;
+
+    root.classList.add("dark");
+    await flush();
+    expect(nativeBars.syncAppearance).toHaveBeenCalledTimes(1);
+    expect(nativeBars.syncAppearance).toHaveBeenCalledWith(true);
+
+    nativeBars.syncAppearance.mockClear();
+    root.classList.remove("dark");
+    await flush();
+    expect(nativeBars.syncAppearance).toHaveBeenCalledTimes(1);
+    expect(nativeBars.syncAppearance).toHaveBeenCalledWith(false);
+  });
 });
 
 describe("appearance settings module (AI-011 Quick Appearance)", () => {
@@ -36,6 +75,7 @@ describe("appearance settings module (AI-011 Quick Appearance)", () => {
       textScale: "standard",
       reduceMotion: "system",
       highQualityPhoto: false,
+      immersive: true,
       navLayout: "auto",
       navLayoutChosen: false,
       reactionAppearance: "adaptive",
@@ -46,6 +86,22 @@ describe("appearance settings module (AI-011 Quick Appearance)", () => {
 
   it("loads defaults when nothing is persisted", () => {
     expect(loadAppearance()).toEqual(DEFAULT_APPEARANCE);
+  });
+
+  it("defaults immersive mode on and persists an explicit off across a fresh read", () => {
+    expect(DEFAULT_APPEARANCE.immersive).toBe(true);
+    expect(loadAppearance().immersive).toBe(true);
+
+    saveAppearance({ ...DEFAULT_APPEARANCE, immersive: false });
+    expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY)!).immersive).toBe(false);
+    expect(loadAppearance().immersive).toBe(false);
+  });
+
+  it("resolves a legacy stored object without immersive to on", () => {
+    const legacy: Partial<AppearanceSettings> = { ...DEFAULT_APPEARANCE };
+    delete legacy.immersive;
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(legacy));
+    expect(loadAppearance().immersive).toBe(true);
   });
 
   it("falls back to defaults on corrupt or partial payloads", () => {
@@ -111,6 +167,7 @@ describe("appearance settings module (AI-011 Quick Appearance)", () => {
         textScale: "large",
         reduceMotion: "reduce",
         highQualityPhoto: true,
+        immersive: false,
         navLayout: "rail",
         navLayoutChosen: true,
         reactionAppearance: "monochrome",
@@ -164,6 +221,7 @@ describe("appearance settings module (AI-011 Quick Appearance)", () => {
       textScale: "large",
       reduceMotion: "reduce",
       highQualityPhoto: false,
+      immersive: true,
       navLayout: "bottom",
       navLayoutChosen: false,
       reactionAppearance: "adaptive",

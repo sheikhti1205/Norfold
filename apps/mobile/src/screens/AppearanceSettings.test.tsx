@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,9 +10,19 @@ vi.mock("../auth", () => ({
   useAuth: () => ({ user: { id: "test-reader" }, booting: false, bootError: null }),
 }));
 
+// The native system-bars bridge belongs to the Android build; these tests own
+// its answers so the switch and boot reconciliation can be exercised on jsdom.
+vi.mock("../services/systemBars", () => ({
+  isImmersiveSupported: vi.fn(() => true),
+  readImmersive: vi.fn(async () => null),
+  writeImmersive: vi.fn(async (enabled: boolean) => enabled),
+  syncAppearance: vi.fn(async (darkBackground: boolean) => darkBackground),
+}));
+
 import { AppearanceSettings } from "./AppearanceSettings";
 import { ThemeProvider } from "../theme";
 import { APPEARANCE_STORAGE_KEY } from "../appearance";
+import { isImmersiveSupported, readImmersive, writeImmersive } from "../services/systemBars";
 
 function renderScreen() {
   return render(
@@ -26,10 +36,14 @@ function renderScreen() {
 
 beforeEach(() => {
   localStorage.clear();
+  vi.mocked(isImmersiveSupported).mockReturnValue(true);
+  vi.mocked(readImmersive).mockResolvedValue(null);
+  vi.mocked(writeImmersive).mockResolvedValue(true);
 });
 
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   localStorage.clear();
   const root = document.documentElement;
   root.removeAttribute("style");
@@ -186,5 +200,45 @@ describe("AppearanceSettings", () => {
     localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ navLayout: "rail" }));
     renderScreen();
     expect((screen.getByRole("radio", { name: /^Side rail/ }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("renders the immersive switch from the stored value and explains it", () => {
+    renderScreen();
+    expect(screen.getByRole("switch", { name: /Immersive mode/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/hide the status and navigation bars so content fills the screen/i)).toBeTruthy();
+
+    cleanup();
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ immersive: false }));
+    renderScreen();
+    expect(screen.getByRole("switch", { name: /Immersive mode/ }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("persists the immersive toggle immediately and calls the bridge with the same boolean", () => {
+    renderScreen();
+    act(() => { screen.getByRole("switch", { name: /Immersive mode/ }).click(); });
+
+    expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}").immersive).toBe(false);
+    expect(writeImmersive).toHaveBeenCalledWith(false);
+    expect(screen.getByRole("switch", { name: /Immersive mode/ }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("takes the native value as the boot authority over stale local storage", async () => {
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ immersive: true }));
+    vi.mocked(readImmersive).mockResolvedValue(false);
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByRole("switch", { name: /Immersive mode/ }).getAttribute("aria-checked")).toBe("false");
+    });
+    expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}").immersive).toBe(false);
+  });
+
+  it("skips the native read and keeps the stored value when the bridge is absent", () => {
+    vi.mocked(isImmersiveSupported).mockReturnValue(false);
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ immersive: false }));
+    renderScreen();
+
+    expect(readImmersive).not.toHaveBeenCalled();
+    expect(screen.getByRole("switch", { name: /Immersive mode/ }).getAttribute("aria-checked")).toBe("false");
   });
 });
