@@ -1156,6 +1156,37 @@ const NON_FUNCTION_DYNAMIC_DDL = new Set([
   "0ebb955c9e5946c1abe3dfdfa75a53b8c3acc2444a19c1e0e01014cb21d5623f",
   "8c0adb35fd6f6172310794dc823d7b96cc8945cfcf94cea9e8b134a2cbd2b327",
   "f366f0ac34db192a66fdf7fcb9726ebf2b8e3989d2c6acd0d3cda76f7e801493",
+  // Brand rename Part B (20261201000100_norfold_bucket_rename.sql), pinned to
+  // that file as committed at 9458fc31. These seven belong to the non-function
+  // dynamic DDL class, not reviewed R4 ACL: no block executes GRANT or REVOKE,
+  // and none touches a function's privileges — the one function-facing block
+  // re-issues definitions only. The file's only privilege statement is
+  // `revoke all on function public.norfold_brand_rename_bucket_text(text)`, a
+  // STATIC statement outside any `execute` on the helper it creates and drops
+  // again, so the static ACL model already sees it. What each block executes:
+  //   ae38de07… B2: CREATE OR REPLACE FUNCTION through `execute v_new`, driven
+  //              by pg_get_functiondef, so OID, owner, ACL and proconfig survive;
+  //   59edcd12… B3: `drop policy` then `create policy` on public, storage and
+  //              realtime tables, rebuilt from pg_policies with cmd, permissive,
+  //              roles and both clauses copied;
+  //   7253f81c… B4: `update` of the public text columns that hold a bucket id;
+  //   33659c3d… B4: `alter table … alter column … set default`;
+  //   d8feeb1c… B4: `alter table … drop constraint` then `add constraint` for
+  //              CHECKs, re-added from pg_get_constraintdef;
+  //   587ee181… B5: `set constraints all deferred|immediate` and `update` of
+  //              storage.objects.bucket_id then storage.buckets.id/name; the
+  //              foreign key is never dropped or re-created;
+  //   78945473… B7: the closing assertion — one `select count(*) from cron.job`
+  //              readback behind `to_regclass`, plus a static catalogue CTE.
+  // B0 is not listed: it executes no dynamic SQL. Editing any of these blocks
+  // changes its hash and the gate refuses until it is re-pinned here.
+  "ae38de07a07df0d2bfaa39f0c2280878390dcf95367c630c865f2eee0e11b874",
+  "59edcd128ee72e491c612be405eb86b16eec0a6f031795edc0818beb35747ddb",
+  "7253f81c432bd617ee2083dbaa292107a1cbe1dd460145f54035d5279bcf30f6",
+  "33659c3dff5464565a9e786009800ff7b03f44c48e6867b0e7ef8773b9d4af25",
+  "d8feeb1cb33b23c3f6405f1ecf7050da0790ac74ba19092c4ee18882db618043",
+  "587ee1815bb5042d23a832cfb0f8b34b6d2c098dfdcf7027c56e3d12b263e687",
+  "789454743738c5f681d1e11e1a758c8180d570c34a474add453064e47e46a240",
 ]);
 
 // Immutable applied admission loop: expand all eight concrete declarations and
