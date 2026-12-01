@@ -976,11 +976,22 @@ begin
        and n.nspname !~ '^pg_'
        and strpos(p.proname, 'findback') > 0
     union all
+    -- pg_get_functiondef decompiles functions only; on an aggregate it raises
+    -- `"array_agg" is an aggregate function`. The schema test is a join qual, so
+    -- when the plan cannot drive from a norfold_reset namespace (a fresh chain
+    -- has none) it evaluates this arm's predicate on the pg_proc scan and reaches
+    -- pg_catalog aggregates. The kind test is therefore inside a CASE, not a
+    -- sibling AND: a CASE evaluates only the branch it selects, so no ordering
+    -- choice can reach the decompiler with a non-function. A3 rewrites exactly
+    -- these bodies and also takes plain functions only.
     select 'norfold_reset function body', n.nspname || '.' || p.proname
       from pg_proc p
       join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'norfold_reset'
-       and pg_get_functiondef(p.oid) ~ '\mfindback_'
+       and case when p.prokind = 'f'
+                then pg_get_functiondef(p.oid) ~ '\mfindback_'
+                else false
+           end
   )
   select string_agg(kind || ': ' || object_name, E'\n' order by kind, object_name)
     into v_findings
