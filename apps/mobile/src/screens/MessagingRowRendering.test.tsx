@@ -266,11 +266,11 @@ it("ends a missing attachment's wait on its own clock, with no new message objec
   };
   m.messages = [...m.messages, missing];
   await open(TOTAL + 1);
-  expect(screen.getByText(/Photo not received yet/)).toBeTruthy();
+  expect(screen.getByText(/Photo loading/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
   const before = paints.bodies.length;
   // No publish, no revision bump and the same message object: only the row's
-  // own timer can move it from "not received yet" to an explicit retry.
+  // own timer can move it from the loading state to an explicit retry.
   await waitFor(() => expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy(), { timeout: 3_000 });
   expect(screen.getByText(/Photo unavailable/)).toBeTruthy();
   expect(m.messages.at(-1)).toBe(missing);

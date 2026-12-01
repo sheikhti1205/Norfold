@@ -311,12 +311,14 @@ function attachmentGraceDue(message: StoredHumanMessage): number | null {
 function missingAttachmentCopy(message: StoredHumanMessage, stale: boolean): string {
   if (message.messageType !== "MEDIA" && message.messageType !== "VOICE") return "Message unavailable";
   const voice = message.messageType === "VOICE";
-  // The row is waiting for its attachment *record*, not for bytes: that is a
-  // different fact from ChatPhoto's in-flight read, so it must not borrow the
-  // same "loading…" string. Equal words once made the stuck-vs-waiting defect
-  // unreadable in the UI.
-  if (voice) return stale ? "Voice message unavailable" : "Voice message not received yet";
-  return stale ? "Photo unavailable" : "Photo not received yet";
+  // `attachmentGraceDue` is the only evidence that the record is still on its
+  // way: a creation time inside the arrival window. There the frame is a
+  // loading state, so a photo that has merely not synced yet never reads as an
+  // absent one on its first paint. Past the window — or with no creation time
+  // to measure from — the wait is over and the row states only the fact.
+  const loading = !stale && attachmentGraceDue(message) !== null;
+  if (voice) return stale ? "Voice message unavailable" : loading ? "Voice message loading…" : "Voice message not received yet";
+  return stale ? "Photo unavailable" : loading ? "Photo loading…" : "Photo not received yet";
 }
 
 /**
