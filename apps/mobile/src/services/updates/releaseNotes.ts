@@ -30,7 +30,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
-    versionName: "0.18.0",
+    versionName: "0.17.1",
     about:
       "This release updates one of the tools the project uses while it is built. Nothing you see or do in the app changes.",
     changes: [
