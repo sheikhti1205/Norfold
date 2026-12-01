@@ -45,8 +45,23 @@ export const MAX_REASON_LENGTH = 500;
 export const MAX_BODY_BYTES = 4096;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-/** C0 controls except tab/LF/CR, plus DEL. Newlines are allowed in a reason. */
-const CONTROL_PATTERN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+
+/**
+ * The characters an address and a reason may not contain: C0 controls other
+ * than tab, LF and CR, plus DEL. Tabs and newlines stay allowed in a reason so
+ * a person can write more than one line. Walking code points states that set
+ * exactly, without encoding it as a regex character class.
+ */
+function hasControlCharacter(value: string): boolean {
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code <= 0x08) return true;
+    if (code === 0x0b || code === 0x0c) return true;
+    if (code >= 0x0e && code <= 0x1f) return true;
+    if (code === 0x7f) return true;
+  }
+  return false;
+}
 
 export interface DeletionRequestReceipt {
   error: { message?: unknown } | null;
@@ -70,7 +85,7 @@ export function normalizeDeletionRequestEmail(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const email = value.trim().toLowerCase();
   if (email.length < 3 || email.length > MAX_EMAIL_LENGTH) return null;
-  if (/\s/.test(email) || CONTROL_PATTERN.test(email)) return null;
+  if (/\s/.test(email) || hasControlCharacter(email)) return null;
   if (!EMAIL_PATTERN.test(email)) return null;
   return email;
 }
@@ -83,7 +98,7 @@ export function normalizeDeletionRequestReason(value: unknown): NormalizedReason
   if (value === undefined || value === null) return { ok: true, reason: null };
   if (typeof value !== "string") return { ok: false, reason: null };
   const reason = value.trim();
-  if (reason.length > MAX_REASON_LENGTH || CONTROL_PATTERN.test(reason)) {
+  if (reason.length > MAX_REASON_LENGTH || hasControlCharacter(reason)) {
     return { ok: false, reason: null };
   }
   return { ok: true, reason: reason.length === 0 ? null : reason };

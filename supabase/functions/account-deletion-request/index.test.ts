@@ -140,7 +140,7 @@ Deno.test("refuses a missing, non-string or malformed email", async () => {
 
 Deno.test("refuses an unusable optional reason", async () => {
   const { store, calls } = fakeStore();
-  for (const reason of [42, "x".repeat(MAX_REASON_LENGTH + 1), "bad\u0007reason"]) {
+  for (const reason of [42, "x".repeat(MAX_REASON_LENGTH + 1), "bad\u0007reason", "bad\u007freason"]) {
     const response = await handleDeletionRequest(
       jsonRequest({ email: "person@example.com", reason }),
       store,
@@ -148,6 +148,20 @@ Deno.test("refuses an unusable optional reason", async () => {
     assertEquals(response.status, 422);
   }
   assertEquals(calls.length, 0);
+});
+
+Deno.test("accepts tab, LF and CR in a reason", async () => {
+  // The rejected set is C0 minus tab/LF/CR plus DEL: a multi-line reason is
+  // still a valid reason, and the text reaches the store unchanged.
+  const { store, calls } = fakeStore();
+  const reason = "Line one\tTabbed\nLine two\rEnd";
+  const response = await handleDeletionRequest(
+    jsonRequest({ email: "person@example.com", reason }),
+    store,
+  );
+
+  assertEquals(response.status, 202);
+  assertEquals(calls, [{ email: "person@example.com", reason }]);
 });
 
 Deno.test("normalises the address and reason before the single write", async () => {
