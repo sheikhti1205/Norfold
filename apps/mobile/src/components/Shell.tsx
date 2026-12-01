@@ -451,6 +451,7 @@ export function Shell() {
     <TabTapProvider>
       <div
         data-global-search={searchOpen ? "true" : undefined}
+        data-settings-open={compactSettings ? "true" : undefined}
         style={{ "--fb-chat-dock-bottom": dockBottom } as CSSProperties}
         className={`fb-app-viewport flex w-full bg-surface text-on-surface ${
           inlineRail ? "flex-row" : `mx-auto flex-col ${column}`

@@ -89,6 +89,25 @@ describe("settings window geometry", () => {
     expect(declaration(window!.body, "max-height")).toBe("none");
   });
 
+  it("keeps the compact scroll panes clear of the rounded foot", () => {
+    for (const selector of [
+      ".fb-settings-window-body .fb-split-list",
+      ".fb-settings-window-body .fb-split-detail",
+    ]) {
+      const rule = compactRule(selector);
+      expect(rule, selector).toBeTruthy();
+      expect(declaration(rule!.body, "padding-block-end")).toBe("12px");
+    }
+    // A page that scrolls itself keeps its own 1.5rem foot plus the clearance.
+    const page = compactRule(".fb-settings-window-body > .fb-settings-page");
+    expect(page).toBeTruthy();
+    expect(declaration(page!.body, "padding-bottom")).toBe("calc(1.5rem + 12px)");
+    // The clearance is the fix, not a fade: a mask would dissolve the last row
+    // at the end of the scroll instead of keeping its box clear.
+    expect(compactRules.some(rule => declaration(rule.body, "mask-image") !== null)).toBe(false);
+    expect(compactRules.some(rule => declaration(rule.body, "-webkit-mask-image") !== null)).toBe(false);
+  });
+
   it("dims the page with an in-content scrim, not a fixed backdrop", () => {
     const scrim = compactRule(".fb-settings-scrim");
     expect(scrim).toBeTruthy();

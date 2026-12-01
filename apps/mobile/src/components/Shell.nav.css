@@ -29,9 +29,29 @@
 .fb-nav-pill {
   display: flex; flex: 1 1 0; min-width: 0; align-items: stretch;
   padding: 4px; border-radius: 999px;
-  background: var(--fb-surface-container-low);
-  border: 1px solid var(--fb-outline-variant);
-  box-shadow: var(--shadow-md);
+  /* The bar is the navigation, not a second surface over the page (owner
+     2026-12-01): no plate, border or shadow. The selected row keeps its own
+     filled highlight below, so the current destination is still unmistakable. */
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+/* The compact settings window dims the page inside <main> only, because the bar
+   is an in-flow sibling and stays live. Without this the bar's band would stay
+   at full surface brightness and read as a second bar under the card. Paint the
+   same scrim across that band and through the viewport's safe-area padding, so
+   one dim reaches the screen edge; the controls paint above it and stay usable.
+   Unselected rows move to the full on-surface ink: the medium variant ink does
+   not hold 4.5:1 on the dimmed composite in light mode. */
+.fb-app-viewport[data-settings-open] .fb-nav-slot { position: relative; }
+.fb-app-viewport[data-settings-open] .fb-nav-slot::before {
+  content: ""; position: absolute; z-index: 0; pointer-events: none;
+  inset: 0 0 calc(-1 * var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))) 0;
+  background: color-mix(in srgb, var(--scrim) 62%, transparent);
+}
+.fb-app-viewport[data-settings-open] .fb-nav-row { position: relative; z-index: 1; }
+.fb-app-viewport[data-settings-open] .fb-nav-slot .fb-nav-link:not(.fb-nav-link-active) {
+  color: var(--fb-on-surface);
 }
 .fb-nav-link {
   position: relative; display: flex; flex: 1 1 0; min-width: 48px;

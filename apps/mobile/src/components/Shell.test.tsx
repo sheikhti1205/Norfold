@@ -1208,6 +1208,10 @@ describe("Shell adaptive navigation", () => {
     expect(host.hasAttribute("inert")).toBe(true);
     expect(host.getAttribute("aria-hidden")).toBe("true");
     expect(main.className).toContain("overflow-hidden");
+    // The viewport carries the state the CSS uses to dim the bar's in-flow
+    // band, so the card's scrim does not stop above it as a bright strip.
+    const viewport = main.closest(".fb-app-viewport") as HTMLElement;
+    expect(viewport.getAttribute("data-settings-open")).toBe("true");
 
     // The bar's Settings entry toggles: it closes instead of remounting a fresh
     // window under the reader.
@@ -1215,6 +1219,7 @@ describe("Shell adaptive navigation", () => {
     await waitFor(() => expect(screen.queryByTestId("settings-window")).toBeNull());
     expect(host.hasAttribute("inert")).toBe(false);
     expect(main.className).toContain("overflow-y-auto");
+    expect(viewport.hasAttribute("data-settings-open")).toBe(false);
     expect(screen.getByText("My Reports screen")).toBeTruthy();
   });
 

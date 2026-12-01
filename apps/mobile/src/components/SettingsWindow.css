@@ -171,4 +171,17 @@
   .fb-settings-window-head[data-searching] .fb-settings-window-actions { flex: 1 1 auto; min-width: 0; }
   .fb-settings-window-search { flex: 1 1 auto; width: auto; min-width: 0; }
   .fb-settings-window-searchpanel { width: calc(100vw - 72px); }
+  /* At the foot of the card a row must not be cut by the rounded border: the
+     scrolling panes keep a foot inset, so the last row clears the edge once the
+     list is scrolled to its end. No mask here: a fade would render that last row
+     partly dissolved, which is the same complaint in softer form. */
+  .fb-settings-window-body .fb-split-list,
+  .fb-settings-window-body .fb-split-detail {
+    padding-block-end: 12px;
+  }
+  /* A page mounted directly in the body owns the scroll (Profile, Profile
+     edit); its existing 1.5rem foot gains the same clearance. */
+  .fb-settings-window-body > .fb-settings-page {
+    padding-bottom: calc(1.5rem + 12px);
+  }
 }
