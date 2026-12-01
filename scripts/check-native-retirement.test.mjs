@@ -184,6 +184,8 @@ test("immersive mode is re-applied after focus and IME changes, scoped to MainAc
   assert.match(flat, /if \(lastImeVisible && !visible\) applyImmersiveMode\(\);/);
   // The listener is removed with the activity, like ImeInsetsPlugin's.
   assert.match(source, /removeOnGlobalLayoutListener\(immersiveReapply\)/);
+  // BridgeActivity widens onDestroy to public; a narrower override fails javac.
+  assert.match(source, /public void onDestroy\(\)/);
   // A separate activity keeps its own window policy.
   const map = read(native + "java/com/norfold/app/map/NorfoldMapActivity.kt");
   assert.doesNotMatch(map, /BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE/);

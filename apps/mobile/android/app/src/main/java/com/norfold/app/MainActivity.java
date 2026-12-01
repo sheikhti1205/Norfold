@@ -133,7 +133,7 @@ public class MainActivity extends BridgeActivity {
         if (hasFocus) applyImmersiveMode();
     }
     @Override
-    protected void onDestroy() {
+    public void onDestroy() {
         if (immersiveDecor != null && immersiveReapply != null) {
             ViewTreeObserver observer = immersiveDecor.getViewTreeObserver();
             if (observer.isAlive()) observer.removeOnGlobalLayoutListener(immersiveReapply);
