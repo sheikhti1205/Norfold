@@ -80,18 +80,74 @@
 .fb-comment-composer .fb-composer-actions { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .fb-peer-composer-row .fb-peer-field { min-width: 72px; }
 
-/* The docked pane: the caller measures the band, this only caps it so a short
-   phone keeps the conversation above the composer. */
+/* The docked pane: the composer shell places it under the row, and it owns its
+   own height — a remembered height for this account and this screen, the
+   measured band, or the default — always clamped between three full rows and
+   55% of the viewport (`ComposerDock`). Nothing here sizes it from `vh`. */
 .fb-composer-pane {
+  position: relative;
   width: 100%;
   min-height: 0;
-  max-height: 45vh;
   overflow: hidden;
+  /* A restored height eases in; a drag writes the height on every frame and
+     turns this off, so the handle never lags the finger. */
+  transition: height 180ms cubic-bezier(.2, 0, 0, 1);
+}
+.fb-composer-pane[data-resizing="true"] { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .fb-composer-pane { transition: none; }
 }
 .fb-composer-pane .fb-expression-dock {
-  height: 100%;
   min-height: 0;
+  /* The pane's height is definite, so the palette fills exactly it. */
+  height: 100%;
+  max-height: none;
   border-radius: 0;
+}
+
+/* The resize handle is the pane's top edge: a 4px grip inside a 16px strip
+   painted over the panel, so it consumes no layout height. Only the centred
+   grip takes pointer events, so the top of the grid and the search overlay
+   above it still accept taps. */
+.fb-composer-resize {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  height: 16px;
+  pointer-events: none;
+  color: var(--fb-on-surface-variant);
+}
+.fb-composer-resize-grip {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: 72px;
+  height: 16px;
+  padding-top: 4px;
+  border-radius: 999px;
+  pointer-events: auto;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.fb-composer-resize-grip::before {
+  content: "";
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: .55;
+}
+.fb-composer-resize:hover .fb-composer-resize-grip::before,
+.fb-composer-resize:focus-visible .fb-composer-resize-grip::before { opacity: 1; }
+.fb-composer-resize:focus-visible { outline: none; }
+.fb-composer-resize:focus-visible .fb-composer-resize-grip {
+  outline: 2px solid var(--fb-focus);
+  outline-offset: 1px;
 }
 
 /* Below these widths the rows already keep the field on its own line
