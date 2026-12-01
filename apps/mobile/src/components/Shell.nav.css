@@ -181,6 +181,11 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
   .fb-rail-anchor:has(> .fb-nav-rail) {
     width: var(--fb-rail-collapsed);
     padding: 0 4px 8px;
+    /* The column is exactly the viewport minus its own 8px foot. Stretch alone
+       followed the flex line's cross size, so a composer or an attachment strip
+       that grew the line pushed the rail's foot account control past the
+       viewport edge (owner 2026-12-01). */
+    height: 100%;
     background: var(--fb-surface-container);
     /* The column carries the rail's old stacking: while the hover/focus
        overlay is 132px wider than the space it takes, its frame and shadow
@@ -202,6 +207,11 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
   }
   .fb-rail-anchor > .fb-nav-rail {
     width: 100%;
+    /* The surface is the column's content box in both axes: the 8px foot stays
+       a frame and the rail's own list scrolls inside it, so the account control
+       at its foot is always on screen. */
+    height: 100%;
+    min-height: 0;
     border: 0;
     border-radius: 20px;
   }
@@ -580,3 +590,15 @@ html.fb-reduce-motion .fb-nav-drawer-trigger[data-pinned="true"] { animation: no
 }
 .fb-nav-drawer-close:hover { background: var(--fb-surface-container); }
 .fb-nav-drawer-close:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
+
+/* The outside name reserves a 5rem band beside the column (navOutsideBrand.css),
+   so the hover/focus overlay has to cancel its 132px of extra width AND keep
+   that band: 196 - 52 = 144 = the 64px column + 5rem, and <main> never moves
+   while the panel is open. Below 900px no name is painted, so the plain
+   cancellation above stays exactly as it was. */
+@media (min-width: 900px) {
+  .fb-rail-anchor:has(> .fb-nav-rail[data-pinned="false"][data-hover-expanded="true"]),
+  .fb-rail-anchor:has(> .fb-nav-rail[data-pinned="false"] :focus-visible) {
+    margin-inline-end: calc(5rem + var(--fb-rail-collapsed) - var(--fb-rail-expanded));
+  }
+}

@@ -29,36 +29,29 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Reserve only the leading part of headers which can meet the wordmark.
-   Readable pages may already have a centred gutter; do not move them twice. */
-.fb-app-viewport:has(.fb-rail-anchor .fb-nav-rail[data-pinned="false"]) {
-  --fb-reader-gutter: max(0px, (100vw - var(--fb-rail-collapsed) - 44rem) / 2);
+/* The name is painted only where the shell can give it a band of its own.
+   Below 900px the rail's own mark is the brand: a 64px column has no room for
+   a 77px wordmark, and borrowing it from the route is what put the name on top
+   of the chat panel (owner 2026-12-01). */
+@media (max-width: 899.98px) {
+  .fb-nav-outside-brand { display: none; }
 }
-.fb-app-viewport:has(.fb-rail-anchor .fb-nav-rail[data-pinned="false"]) > main[data-canvas="wide"] .fb-app-bar {
-  padding-inline-start: max(0.75rem, 5rem);
+/* The reservation belongs to the shell, not to a route header: <main> starts
+   after the rail AND the 5rem the name occupies, so no rail element can ever
+   overlap the route. 5rem is the name's measured single-line box (about 77px)
+   rounded up to the next quarter rem, so a 20px root scales the band with it.
+   The column keeps its 64/72px budget; the band is added beside it, never
+   inside it, and the name is positioned from the column's own edge. The
+   hover/focus overlay keeps the same band in Shell.nav.css, so <main> never
+   moves while the panel is open. */
+@media (min-width: 900px) {
+  .fb-rail-anchor:has(> .fb-nav-rail[data-pinned="false"]) {
+    margin-inline-end: 5rem;
+  }
 }
-.fb-app-viewport:has(.fb-rail-anchor .fb-nav-rail[data-pinned="false"]) > main[data-canvas="readable"] .fb-app-bar,
-.fb-app-viewport:has(.fb-rail-anchor .fb-nav-rail[data-pinned="false"]) > main[data-canvas="readable"] .fb-notification-header {
-  padding-inline-start: max(0.75rem, calc(5rem - var(--fb-reader-gutter)));
-}
-.fb-app-viewport:has(.fb-rail-anchor .fb-nav-rail[data-pinned="false"]) > main[data-canvas="readable"] .fb-saved-reports-header {
-  padding-inline-start: max(1rem, calc(5rem - var(--fb-reader-gutter)));
-}
-.fb-app-viewport:has(.fb-rail-anchor .fb-nav-rail[data-pinned="false"]) > main[data-canvas="readable"] .fb-settings-sticky > button {
-  margin-inline-start: max(-0.5rem, calc(5rem - var(--fb-reader-gutter)));
-}
-/* The collapsed conversation list is too narrow for a leading inset. Move
-   its control down, and clear the portion of the name extending into the
-   neighbouring detail header. The one-pane thread needs the full inset. */
-.fb-app-viewport:has(.fb-rail-anchor .fb-nav-rail[data-pinned="false"]) .fb-chat-rail-header {
-  padding-block-start: calc(var(--fb-rail-head-center) + 1rem);
-}
-.fb-app-viewport:has(.fb-rail-anchor .fb-nav-rail[data-pinned="false"]) .fb-split-list:has(> .fb-chat-rail) ~ .fb-split-detail .fb-chat-header {
-  padding-inline-start: calc(0.6rem + max(0px, 5rem - 64px));
-}
-.fb-app-viewport:has(.fb-rail-anchor .fb-nav-rail[data-pinned="false"]) .fb-split-list[hidden] ~ .fb-split-detail .fb-chat-header {
-  padding-inline-start: 5rem;
-}
+/* Home's search field occupies the band itself; the name yields rather than
+   painting over the field. The band stays reserved, so opening the field never
+   reflows the page. */
 .fb-app-viewport:has(.fb-home-search-field) .fb-nav-outside-brand {
   display: none;
 }
