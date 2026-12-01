@@ -3,7 +3,7 @@ import {
   Download, Film, Images, LoaderCircle, Music, Pause, Play,
 } from "lucide-react";
 import { chatFileExtension, downloadChatFile, type ChatFileMeta } from "../services/messaging/files";
-import { saveChatFile, viewChatFile } from "../services/chatFileExport";
+import { saveChatFile, saveChatMedia, viewChatFile, type ChatFileExportSaveResult } from "../services/chatFileExport";
 import { probeDimensions, readExifOrientation, sniffImage } from "../services/media/importImage";
 import { formatTime, useMediaEngine } from "./media/VideoPlayer";
 import { useVideoPlayer } from "./media/VideoPlayerProvider";
@@ -13,14 +13,6 @@ function humanSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
-}
-
-function triggerDownload(url: string, name: string) {
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name;
-  anchor.rel = "noreferrer";
-  anchor.click();
 }
 
 /** Sniffed raster formats the private viewer may render. SVG/HTML never join. */
@@ -73,6 +65,8 @@ function ChatImageFile({ meta }: { meta: ChatFileMeta }) {
   // View and Download, and revoked by hide() or unmount so nothing leaks.
   const cacheRef = useRef<{ blob: Blob; url: string } | null>(null);
   const busy = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState<DocumentNotice | null>(null);
 
   useEffect(() => {
     // StrictMode runs setup → cleanup → setup on the same instance, so the
@@ -151,13 +145,41 @@ function ChatImageFile({ meta }: { meta: ChatFileMeta }) {
   async function download() {
     if (busy.current) return;
     busy.current = true;
+    setPending(true);
+    setNotice(null);
+    let blobMissing = false;
     try {
-      const cache = await ensureCache();
-      if (!cache || !alive.current) return;
-      triggerDownload(cache.url, meta.name);
-      setState((current) => (current === "loading" ? "idle" : current));
+      const result = await saveChatMedia(meta, {
+        // Android never calls this: the bridge streams the signed Storage URL,
+        // so saving does not fetch the picture a second time. The web save
+        // reuses the preview's one URL, or fetches its own if none exists.
+        objectUrl: async () => {
+          const cache = await ensureCache();
+          if (!cache) {
+            blobMissing = true;
+            return null;
+          }
+          return cache.url;
+        },
+      });
+      if (!alive.current) return;
+      setNotice(mediaSaveNotice(result));
+    } catch (error) {
+      // `ensureCache` already painted the row's own missing/unsupported line; a
+      // second notice would just repeat it.
+      if (!alive.current || blobMissing) return;
+      const code = readExportFailureCode(error);
+      if (code === "CANCELLED") return;
+      setNotice({
+        tone: code !== null && EXPORT_LIMITATION_CODES.has(code) ? "status" : "error",
+        text: documentActionError("save", code),
+      });
     } finally {
       busy.current = false;
+      if (alive.current) {
+        setState((current) => (current === "loading" ? "idle" : current));
+        setPending(false);
+      }
     }
   }
 
@@ -180,7 +202,8 @@ function ChatImageFile({ meta }: { meta: ChatFileMeta }) {
               : view ? "Hide" : "View"}
           </button>
           <button type="button" className="fb-chat-image-download" onClick={() => void download()}
-            aria-label={`Download ${meta.name}`} disabled={state === "loading"}>
+            aria-label={`Download ${meta.name}`} aria-busy={pending}
+            disabled={state === "loading" || pending}>
             <Download size={18} aria-hidden="true" />
           </button>
         </span>
@@ -190,6 +213,7 @@ function ChatImageFile({ meta }: { meta: ChatFileMeta }) {
           <img src={view.url} alt={meta.name} />
         </div>
       )}
+      {notice && <p role="status" className="fb-chat-document-notice" data-tone={notice.tone}>{notice.text}</p>}
       {state === "unsupported" && (
         <p role="status" className="fb-chat-file-error">This image can&apos;t be previewed here. Download it instead.</p>
       )}
@@ -237,11 +261,28 @@ function documentActionError(action: DocumentAction, code: string | null): strin
   if (code === "UNSUPPORTED_VIEW") {
     return "Your browser can’t view this file. Save it and open it with a compatible app.";
   }
+  if (code === "INSUFFICIENT_STORAGE") return "There isn't enough free space to save that file.";
   if (code === "NOT_FOUND") return "That file is no longer available.";
   if (code === "BUSY") return "Another file action is still running. Try again in a moment.";
   return action === "view"
     ? "That file couldn’t be opened. Try again."
     : "That file couldn’t be saved. Try again.";
+}
+
+/**
+ * The notice a completed media save owes the reader. A native save says where
+ * it landed; a browser download says only that the browser started one; a
+ * cancellation says nothing. Media never gets a silent success.
+ */
+function mediaSaveNotice(result: ChatFileExportSaveResult): DocumentNotice | null {
+  if (result.status === "saved") {
+    return {
+      tone: "status",
+      text: result.location === "downloads" ? "Saved to Downloads." : "Saved.",
+    };
+  }
+  if (result.status === "download-started") return { tone: "status", text: "Download started." };
+  return null;
 }
 
 /** A PDF is labelled PDF; other documents use their own extension, never a guess. */
@@ -384,6 +425,9 @@ function ChatVideo({ meta, tile = false }: { meta: ChatFileMeta; tile?: boolean 
   const statusRef = useRef<"idle" | "loading" | "ready" | "error">("idle");
   const aliveRef = useRef(true);
   const [status, setStatus] = useState(statusRef.current);
+  const saveBusy = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<DocumentNotice | null>(null);
 
   const mine = player.video?.id === id;
   const inlineHere = mine && player.mode === "inline";
@@ -440,8 +484,44 @@ function ChatVideo({ meta, tile = false }: { meta: ChatFileMeta; tile?: boolean 
     setStatus(next);
   }
 
+  /**
+   * One save at a time for this row and the player it hands the source to. The
+   * row never fetches the blob to save it: Android streams the signed Storage
+   * URL through the bridge, and the web service fetches its own copy when this
+   * row has none.
+   */
+  async function save(): Promise<DocumentNotice | null> {
+    if (saveBusy.current) return null;
+    saveBusy.current = true;
+    setSaving(true);
+    setNotice(null);
+    try {
+      const result = await saveChatMedia(meta);
+      const next = mediaSaveNotice(result);
+      if (aliveRef.current) setNotice(next);
+      return next;
+    } catch (error) {
+      const code = readExportFailureCode(error);
+      if (code === "CANCELLED") return null;
+      const next: DocumentNotice = {
+        tone: code !== null && EXPORT_LIMITATION_CODES.has(code) ? "status" : "error",
+        text: documentActionError("save", code),
+      };
+      if (aliveRef.current) setNotice(next);
+      return next;
+    } finally {
+      saveBusy.current = false;
+      if (aliveRef.current) setSaving(false);
+    }
+  }
+
   function launch(src: string) {
-    const source = { id, src, name: meta.name, revokeOnClose: true };
+    const source = {
+      id, src, name: meta.name, revokeOnClose: true,
+      // The player only knows a blob URL; saving must still go through this
+      // row's metadata so Android uses the native bridge, not a blob anchor.
+      onSave: () => save(),
+    };
     // A tile has no inline frame, so it asks the one app-wide player for the
     // expanded presentation directly. The inline row keeps re-homing into its
     // own slot exactly as before.
@@ -483,7 +563,16 @@ function ChatVideo({ meta, tile = false }: { meta: ChatFileMeta; tile?: boolean 
         </span>
         <span className="fb-chat-video-tile-name">{meta.name}</span>
       </button>
-      {status === "error" && <p role="status" className="fb-chat-video-tile-error">That file is no longer available.</p>}
+      {!mine && <button type="button" className="fb-vp-icon"
+        style={{ position: "absolute", top: 4, right: 4, zIndex: 1, color: "#fff", background: "rgb(0 0 0 / 55%)" }}
+        onClick={() => void save()} aria-label={`Download ${meta.name}`} aria-busy={saving}
+        disabled={saving || status === "loading"}>
+        {saving ? <LoaderCircle className="fb-chat-video-spin" size={18} aria-hidden="true" />
+          : <Download size={18} aria-hidden="true" />}
+      </button>}
+      {(notice || status === "error") && <p role="status" className="fb-chat-video-tile-error">
+        {notice ? notice.text : "That file is no longer available."}
+      </p>}
     </div>;
   }
 
@@ -504,11 +593,20 @@ function ChatVideo({ meta, tile = false }: { meta: ChatFileMeta; tile?: boolean 
         </span>
       </button>}
     </div>
+    {!mine && <div className="fb-chat-video-meta">
+      <button type="button" className="fb-chat-audio-save"
+        onClick={() => void save()} aria-label={`Download ${meta.name}`} aria-busy={saving}
+        disabled={saving || status === "loading"}>
+        {saving ? <LoaderCircle className="fb-chat-video-spin" size={16} aria-hidden="true" />
+          : <Download size={16} aria-hidden="true" />}
+      </button>
+    </div>}
     {inlineHere && <div className="fb-chat-video-meta">
       <Film size={14} aria-hidden="true" />
       <span className="fb-chat-video-name" title={meta.name}>{meta.name}</span>
       <span className="fb-chat-video-size">{humanSize(meta.byteSize)}</span>
     </div>}
+    {notice && <p role="status" className="fb-chat-document-notice" data-tone={notice.tone}>{notice.text}</p>}
     {status === "error" && <p role="status" className="fb-chat-file-error">That file is no longer available.</p>}
   </div>;
 }
@@ -527,6 +625,9 @@ function ChatAudio({ meta }: { meta: ChatFileMeta }) {
   const srcRef = useRef<string | null>(null);
   const aliveRef = useRef(true);
   const autoplayRef = useRef(false);
+  const saveBusy = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<DocumentNotice | null>(null);
 
   useEffect(() => {
     // StrictMode's setup → cleanup → setup must re-arm liveness; otherwise the
@@ -574,8 +675,41 @@ function ChatAudio({ meta }: { meta: ChatFileMeta }) {
   }
 
   async function save() {
-    const url = src ?? await ensureSource();
-    if (url) triggerDownload(url, meta.name);
+    if (saveBusy.current) return;
+    saveBusy.current = true;
+    setSaving(true);
+    setNotice(null);
+    let blobMissing = false;
+    try {
+      const result = await saveChatMedia(meta, {
+        // Android never calls this: the bridge streams the signed URL. On the
+        // web the inline playback blob is reused, or fetched if never played.
+        objectUrl: async () => {
+          if (srcRef.current) return srcRef.current;
+          const url = await ensureSource();
+          if (!url) {
+            blobMissing = true;
+            return null;
+          }
+          return url;
+        },
+      });
+      if (!aliveRef.current) return;
+      setNotice(mediaSaveNotice(result));
+    } catch (error) {
+      // `ensureSource` already painted the row's own error line; a second
+      // notice would just repeat it.
+      if (!aliveRef.current || blobMissing) return;
+      const code = readExportFailureCode(error);
+      if (code === "CANCELLED") return;
+      setNotice({
+        tone: code !== null && EXPORT_LIMITATION_CODES.has(code) ? "status" : "error",
+        text: documentActionError("save", code),
+      });
+    } finally {
+      saveBusy.current = false;
+      if (aliveRef.current) setSaving(false);
+    }
   }
 
   const played = duration > 0 ? Math.min(100, (time / duration) * 100) : 0;
@@ -609,7 +743,11 @@ function ChatAudio({ meta }: { meta: ChatFileMeta }) {
       <span className="fb-chat-audio-time" aria-hidden="true">{formatTime(time)} / {formatTime(duration)}</span>
     </span>
     <button type="button" className="fb-chat-audio-save" onClick={() => void save()}
-      aria-label={`Download ${meta.name}`}><Download size={16} aria-hidden="true" /></button>
+      aria-label={`Download ${meta.name}`} aria-busy={saving} disabled={saving}>
+      {saving ? <LoaderCircle className="fb-chat-video-spin" size={16} aria-hidden="true" />
+        : <Download size={16} aria-hidden="true" />}
+    </button>
+    {notice && <p role="status" className="fb-chat-document-notice" data-tone={notice.tone}>{notice.text}</p>}
     {error && <p role="status" className="fb-chat-file-error">That file is no longer available.</p>}
     {failed && !error && <p role="status" className="fb-chat-file-error">This audio can&apos;t play here. Download it instead.</p>}
   </div>;

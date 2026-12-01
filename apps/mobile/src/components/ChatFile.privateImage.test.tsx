@@ -260,6 +260,18 @@ it("downloads on the first press without opening a preview", async () => {
   expect(m.revoke).toHaveBeenCalledWith("blob:private");
 });
 
+it("fetches once for two rapid download presses", async () => {
+  m.download.mockResolvedValue(new Blob([gif()], { type: "image/gif" }));
+  render(<ChatFile meta={meta()} />);
+
+  const save = screen.getByRole("button", { name: "Download sticker.gif" });
+  fireEvent.click(save);
+  fireEvent.click(save);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(m.download).toHaveBeenCalledTimes(1);
+  expect(m.create).toHaveBeenCalledTimes(1);
+});
+
 /** The declarations of one rule, without its neighbours. */
 function rule(selector: string): string {
   const start = chatCss.indexOf(`${selector} {`);

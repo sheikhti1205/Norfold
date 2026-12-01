@@ -52,12 +52,15 @@
 
 /* A document is not a second card inside the bubble: the bubble already
    groups the message, so this row paints no fill, border or radius of its own.
-   The visible surface is the filename, its type/size and two plain actions
-   joined by one functional hairline, matching the reference without
-   the unrequested white preview. */
+   The visible surface is one line — filename and type/size beside two compact
+   inline actions. There is no full-width rule between them and no second
+   surface: the old `1fr 1fr` strip with a hairline read as a card inside the
+   card, and cost a whole extra row of height. */
 .fb-chat-document {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
   /* A plain length survives the max-content surface measurement. The
      percentage is only the narrow-pane guard, so a 320px phone never widens
      the bubble and a 320px cap still holds on a wide window. */
@@ -72,6 +75,7 @@
 }
 .fb-chat-document-copy {
   display: flex;
+  flex: 1 1 8rem;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
@@ -101,19 +105,21 @@
   .fb-chat-document-name { padding-inline-end: 1.25rem; }
 }
 .fb-chat-document-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  margin-top: 6px;
-  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
 }
 .fb-chat-document-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-width: 0;
+  flex: none;
+  min-width: 48px;
   min-height: 48px;
-  padding: 0 6px;
+  padding: 0 10px;
   border-radius: 8px;
   background: transparent;
   font-size: 0.8125rem;
@@ -122,15 +128,13 @@
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.fb-chat-document-action + .fb-chat-document-action {
-  border-inline-start: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-}
 .fb-chat-document-action:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
 .fb-chat-document-action:disabled { opacity: 0.62; cursor: progress; }
 .fb-chat-document-action:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: -2px; }
 .fb-chat-document-notice {
   display: block;
-  margin: 4px 0 0;
+  flex-basis: 100%;
+  margin: 2px 0 0;
   font-size: 0.75rem;
   color: inherit;
   opacity: 0.85;

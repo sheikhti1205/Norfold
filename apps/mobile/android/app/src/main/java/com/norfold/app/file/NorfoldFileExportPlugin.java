@@ -67,6 +67,12 @@ import javax.net.ssl.SSLException;
  * network copy is a plain GET with redirects disabled, no cookies, no bearer
  * header, a fixed 60 s wall clock and an exact byte count.
  *
+ * <p>Conversation photos never use that lane: {@code norfold-chat-media} denies
+ * client signed URLs, and the viewer already holds the decrypted bytes. The
+ * photo methods therefore accept bounded base64 chunks, write them to this
+ * plugin's cache, and publish the completed file through the same Downloads
+ * rules. No photo byte is ever fetched, logged or named by a URL.
+ *
  * <p>Downloads: API 29+ inserts a pending MediaStore row and publishes it only
  * after the copy is complete; API 24-28 asks for WRITE_EXTERNAL_STORAGE at the
  * moment of Save and otherwise reserves the final public file with
@@ -98,6 +104,7 @@ public final class NorfoldFileExportPlugin extends Plugin {
 
     private static final String CACHE_STAGING_DIR = "norfold-file-export";
     private static final String CACHE_VIEW_DIR = "norfold-chat-view";
+    private static final String CACHE_PHOTO_DIR = "norfold-photo-save";
     private static final String FILE_PROVIDER_SUFFIX = ".fileprovider";
     private static final long STALE_STAGING_MS = 60L * 60L * 1000L;
 
@@ -151,6 +158,7 @@ public final class NorfoldFileExportPlugin extends Plugin {
     private final ConcurrentHashMap<String, Op> active = new ConcurrentHashMap<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile ExecutorService worker;
+    private volatile PhotoSaveStore photoStore;
 
     @Override
     public void load() {
@@ -162,6 +170,7 @@ public final class NorfoldFileExportPlugin extends Plugin {
                 return thread;
             }
         });
+        photoStore = new PhotoSaveStore(photoRoot());
         // Cache is owned by this plugin for the process lifetime: hold recent
         // viewer files for a day, then spend the 50 MiB budget on the oldest
         // eligible entries only. Pruning runs on the plugin's own worker so a
@@ -170,6 +179,13 @@ public final class NorfoldFileExportPlugin extends Plugin {
             worker.execute(new Runnable() {
                 @Override
                 public void run() {
+                    // A photo save that died with the process leaves only a
+                    // cache temp; anything older than a day is not resumable.
+                    try {
+                        PhotoSaveStore.sweep(photoRoot(), System.currentTimeMillis());
+                    } catch (RuntimeException ignored) {
+                        // A cache that cannot be inspected is not swept now.
+                    }
                     try {
                         ChatFileExportPolicy.planViewCache(
                             viewRoot(),
@@ -313,6 +329,11 @@ public final class NorfoldFileExportPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        PhotoSaveStore store = photoStore;
+        if (store != null) {
+            store.cancelAll();
+            photoStore = null;
+        }
         for (Op op : active.values()) {
             op.cancelled.set(true);
             HttpsURLConnection connection = op.connection;
@@ -331,6 +352,366 @@ public final class NorfoldFileExportPlugin extends Plugin {
         worker = null;
         if (executor != null) executor.shutdownNow();
         super.handleOnDestroy();
+    }
+
+    // --- Conversation photo: viewer-held bytes ------------------------------
+
+    /**
+     * Open a bounded photo write. The bytes are already in the WebView, so this
+     * lane never reads a URL and never touches the network. Name/MIME/size are
+     * re-validated by {@link PhotoSaveStore} with the same policy class a
+     * chat-file export uses, and the 20 MiB ceiling is the same one.
+     */
+    @PluginMethod
+    public void beginPhotoSave(PluginCall call) {
+        PhotoSaveStore store = photoStore;
+        if (store == null) {
+            reject(call, ChatFileExportPolicy.CODE_CANCELLED);
+            return;
+        }
+        long byteSize = readByteSize(call);
+        File root = photoRoot();
+        try {
+            if (ChatFileExportPolicy.isAllowedByteSize(byteSize)) {
+                if (!root.isDirectory() && !root.mkdirs()) {
+                    throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+                }
+                ensureFreeBytes(root, byteSize);
+            }
+            String handle = store.begin(
+                call.getString("requestId"),
+                call.getString("name"),
+                call.getString("mime"),
+                byteSize
+            );
+            JSObject out = new JSObject();
+            out.put("handle", handle);
+            call.resolve(out);
+        } catch (ExportFailure failure) {
+            call.reject(failure.message, failure.code);
+        } catch (PhotoSaveStore.Refused refused) {
+            call.reject(refused.getMessage(), refused.code);
+        }
+    }
+
+    /**
+     * Append one base64 chunk (≤512 KiB decoded). The returned {@code written}
+     * is the running total, so the JS side can fence every chunk.
+     */
+    @PluginMethod
+    public void appendPhotoChunk(PluginCall call) {
+        PhotoSaveStore store = photoStore;
+        if (store == null) {
+            reject(call, ChatFileExportPolicy.CODE_CANCELLED);
+            return;
+        }
+        try {
+            long written = store.append(call.getString("handle"), call.getString("base64"));
+            JSObject out = new JSObject();
+            out.put("written", written);
+            call.resolve(out);
+        } catch (PhotoSaveStore.Refused refused) {
+            call.reject(refused.getMessage(), refused.code);
+        }
+    }
+
+    /**
+     * Close the handle and publish the completed photo. On API 29+ the pending
+     * MediaStore row is inserted inside the publication step, after the exact
+     * byte count is confirmed; API 24-28 copies into public Downloads and asks
+     * for the storage permission first.
+     */
+    @PluginMethod
+    public void finishPhotoSave(PluginCall call) {
+        PhotoSaveStore store = photoStore;
+        ExecutorService executor = worker;
+        if (store == null || executor == null) {
+            reject(call, ChatFileExportPolicy.CODE_CANCELLED);
+            return;
+        }
+        // API 24-28 publish into public Downloads, the same permission the
+        // chat-file save asks for. The handle stays open while the dialog is up;
+        // a refusal reaches the JS catch, which cancels it.
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            PermissionState state = getPermissionState(STORAGE_ALIAS);
+            if (state == PermissionState.GRANTED) {
+                enqueueFinishPhoto(call, call.getString("handle"));
+                return;
+            }
+            if (state == null) {
+                reject(call, ChatFileExportPolicy.CODE_PERMISSION_DENIED);
+                return;
+            }
+            requestPermissionForAlias(STORAGE_ALIAS, call, "onPhotoStoragePermission");
+            return;
+        }
+        enqueueFinishPhoto(call, call.getString("handle"));
+    }
+
+    @PermissionCallback
+    private void onPhotoStoragePermission(PluginCall call) {
+        if (call == null) return;
+        if (getPermissionState(STORAGE_ALIAS) != PermissionState.GRANTED) {
+            reject(call, ChatFileExportPolicy.CODE_PERMISSION_DENIED);
+            return;
+        }
+        enqueueFinishPhoto(call, call.getString("handle"));
+    }
+
+    /**
+     * Runs the close-and-publish step on the plugin's worker: it can move 20 MiB
+     * into Downloads, and a pending MediaStore row is inserted only after
+     * {@link PhotoSaveStore#finish} has confirmed the exact byte count, so an
+     * abandoned save never leaves an invisible pending entry.
+     */
+    private void enqueueFinishPhoto(PluginCall call, final String handle) {
+        PhotoSaveStore store = photoStore;
+        ExecutorService executor = worker;
+        if (store == null || executor == null) {
+            reject(call, ChatFileExportPolicy.CODE_CANCELLED);
+            return;
+        }
+        try {
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    PhotoSaveStore.Finished finished;
+                    try {
+                        finished = store.finish(handle);
+                    } catch (PhotoSaveStore.Refused refused) {
+                        call.reject(refused.getMessage(), refused.code);
+                        return;
+                    }
+                    try {
+                        publishPhoto(call, finished);
+                    } finally {
+                        store.discard(finished);
+                    }
+                }
+            });
+        } catch (RejectedExecutionException refused) {
+            reject(call, ChatFileExportPolicy.CODE_CANCELLED);
+        }
+    }
+
+    /**
+     * Cancel by handle. This never queues behind the worker: a sign-out must
+     * stop a large copy immediately, so the flag and the temp deletion happen on
+     * the calling thread.
+     */
+    @PluginMethod
+    public void cancelPhotoSave(PluginCall call) {
+        PhotoSaveStore store = photoStore;
+        String handle = call.getString("handle");
+        boolean cancelled = store != null && handle != null && store.cancel(handle);
+        JSObject out = new JSObject();
+        out.put("cancelled", cancelled);
+        call.resolve(out);
+    }
+
+    private void publishPhoto(PluginCall call, PhotoSaveStore.Finished finished) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            publishPhotoToMediaStore(call, finished);
+        } else {
+            publishPhotoToDownloads(call, finished);
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private void publishPhotoToMediaStore(PluginCall call, PhotoSaveStore.Finished finished) {
+        ContentResolver resolver = getContext().getContentResolver();
+        Uri pending = null;
+        boolean published = false;
+        try {
+            if (finished.isCancelled()) throw ExportFailure.of(ChatFileExportPolicy.CODE_CANCELLED);
+
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, finished.name);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, finished.mime);
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            pending = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (pending == null) throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+
+            OutputStream output = resolver.openOutputStream(pending, "w");
+            if (output == null) throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+            try {
+                long copied = copyPhoto(finished, output);
+                output.flush();
+                if (copied != finished.byteSize) {
+                    throw ExportFailure.of(ChatFileExportPolicy.CODE_SIZE_MISMATCH);
+                }
+            } finally {
+                closeQuietly(output);
+            }
+            if (finished.isCancelled()) throw ExportFailure.of(ChatFileExportPolicy.CODE_CANCELLED);
+
+            ContentValues complete = new ContentValues();
+            complete.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            if (resolver.update(pending, complete, null, null) != 1) {
+                throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+            }
+            published = true;
+
+            String actual = queryDisplayName(resolver, pending);
+            JSObject out = new JSObject();
+            out.put("saved", true);
+            out.put("name", actual == null || actual.isEmpty() ? finished.name : actual);
+            call.resolve(out);
+        } catch (ExportFailure failure) {
+            if (pending != null && !published) deleteUriQuietly(resolver, pending);
+            call.reject(failure.message, failure.code);
+        } catch (IOException refused) {
+            if (pending != null && !published) deleteUriQuietly(resolver, pending);
+            reject(call, ChatFileExportPolicy.CODE_INVALID_REQUEST);
+        } catch (RuntimeException refused) {
+            if (pending != null && !published) deleteUriQuietly(resolver, pending);
+            reject(call, ChatFileExportPolicy.CODE_INVALID_REQUEST);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void publishPhotoToDownloads(PluginCall call, PhotoSaveStore.Finished finished) {
+        File target = null;
+        java.io.FileDescriptor fd = null;
+        boolean complete = false;
+        try {
+            if (finished.isCancelled()) throw ExportFailure.of(ChatFileExportPolicy.CODE_CANCELLED);
+            File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (!downloads.isDirectory() && !downloads.mkdirs()) {
+                throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+            }
+            ensureFreeBytes(downloads, finished.byteSize);
+
+            for (int attempt = 0; attempt < ChatFileExportPolicy.MAX_COLLISION_ATTEMPTS; attempt++) {
+                String candidate = ChatFileExportPolicy.collisionName(finished.name, attempt);
+                if (candidate.indexOf('/') >= 0 || candidate.indexOf('\\') >= 0) {
+                    throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+                }
+                File file = new File(downloads, candidate);
+                try {
+                    fd = Os.open(
+                        file.getAbsolutePath(),
+                        OsConstants.O_WRONLY | OsConstants.O_CREAT | OsConstants.O_EXCL,
+                        0644
+                    );
+                    target = file;
+                    break;
+                } catch (ErrnoException refused) {
+                    if (refused.errno == OsConstants.EEXIST) continue;
+                    throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+                }
+            }
+            if (target == null || fd == null) {
+                throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+            }
+
+            InputStream input = new FileInputStream(finished.file);
+            try {
+                byte[] buffer = new byte[BUFFER_SIZE];
+                long copied = 0L;
+                int zeroReads = 0;
+                while (true) {
+                    if (finished.isCancelled()) throw ExportFailure.of(ChatFileExportPolicy.CODE_CANCELLED);
+                    int read = input.read(buffer);
+                    if (read < 0) break;
+                    if (read == 0) {
+                        if (++zeroReads > MAX_CONSECUTIVE_ZERO_READS) {
+                            throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+                        }
+                        continue;
+                    }
+                    zeroReads = 0;
+                    copied += read;
+                    if (copied > finished.byteSize) {
+                        throw ExportFailure.of(ChatFileExportPolicy.CODE_SIZE_MISMATCH);
+                    }
+                    writeFully(fd, buffer, read);
+                }
+                if (copied != finished.byteSize) {
+                    throw ExportFailure.of(ChatFileExportPolicy.CODE_SIZE_MISMATCH);
+                }
+            } finally {
+                closeQuietly(input);
+            }
+            if (finished.isCancelled()) throw ExportFailure.of(ChatFileExportPolicy.CODE_CANCELLED);
+            try {
+                Os.fsync(fd);
+            } catch (ErrnoException refused) {
+                throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+            }
+            try {
+                Os.close(fd);
+            } catch (ErrnoException refused) {
+                throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+            }
+            fd = null;
+            if (finished.isCancelled()) throw ExportFailure.of(ChatFileExportPolicy.CODE_CANCELLED);
+            complete = true;
+        } catch (ExportFailure failure) {
+            if (!complete && target != null) target.delete();
+            call.reject(failure.message, failure.code);
+            return;
+        } catch (IOException refused) {
+            if (!complete && target != null) target.delete();
+            reject(call, ChatFileExportPolicy.CODE_INVALID_REQUEST);
+            return;
+        } finally {
+            if (fd != null) {
+                try {
+                    Os.close(fd);
+                } catch (ErrnoException ignored) {
+                    // Nothing else can be done with a descriptor that failed.
+                }
+            }
+            if (!complete && target != null) target.delete();
+        }
+
+        try {
+            MediaScannerConnection.scanFile(
+                getContext(),
+                new String[] { target.getAbsolutePath() },
+                new String[] { finished.mime },
+                null
+            );
+        } catch (RuntimeException ignored) {
+            // The system will index the file on its own schedule.
+        }
+        JSObject out = new JSObject();
+        out.put("saved", true);
+        out.put("name", target.getName());
+        call.resolve(out);
+    }
+
+    /** Copies the finished temp into the platform stream, fence per buffer. */
+    private long copyPhoto(PhotoSaveStore.Finished finished, OutputStream output)
+        throws ExportFailure, IOException {
+        InputStream input = new FileInputStream(finished.file);
+        try {
+            byte[] buffer = new byte[BUFFER_SIZE];
+            long total = 0L;
+            int zeroReads = 0;
+            while (true) {
+                if (finished.isCancelled()) throw ExportFailure.of(ChatFileExportPolicy.CODE_CANCELLED);
+                int read = input.read(buffer);
+                if (read < 0) break;
+                if (read == 0) {
+                    if (++zeroReads > MAX_CONSECUTIVE_ZERO_READS) {
+                        throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+                    }
+                    continue;
+                }
+                zeroReads = 0;
+                total += read;
+                if (total > finished.byteSize) {
+                    throw ExportFailure.of(ChatFileExportPolicy.CODE_SIZE_MISMATCH);
+                }
+                output.write(buffer, 0, read);
+            }
+            return total;
+        } finally {
+            closeQuietly(input);
+        }
     }
 
     // --- request validation ------------------------------------------------
@@ -930,6 +1311,10 @@ public final class NorfoldFileExportPlugin extends Plugin {
         return new File(getContext().getCacheDir(), CACHE_VIEW_DIR);
     }
 
+    private File photoRoot() {
+        return new File(getContext().getCacheDir(), CACHE_PHOTO_DIR);
+    }
+
     private Set<String> activeViewIds() {
         Set<String> ids = new HashSet<>();
         for (Op op : active.values()) {
@@ -961,6 +1346,15 @@ public final class NorfoldFileExportPlugin extends Plugin {
             file.delete();
         } catch (RuntimeException ignored) {
             // Best effort cleanup of bytes this operation created.
+        }
+    }
+
+    private static void closeQuietly(java.io.Closeable stream) {
+        if (stream == null) return;
+        try {
+            stream.close();
+        } catch (IOException ignored) {
+            // The caller already has the byte count that decides the outcome.
         }
     }
 

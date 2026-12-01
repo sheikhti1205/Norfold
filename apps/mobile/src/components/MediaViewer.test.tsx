@@ -3,6 +3,7 @@ import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MediaViewer, type MediaViewerItem } from "./MediaViewer";
+import { SAVE_FAILED_MESSAGE } from "../services/exportCopy";
 import { consumeBackIntercept } from "./backNavigation";
 
 const { sdk } = vi.hoisted(() => ({ sdk: {
@@ -148,5 +149,73 @@ describe("MediaViewer boundary", () => {
     expect(within(thumbnails).queryByText("Photo unavailable")).toBeNull();
     expect(thumbnails.querySelector("button button")).toBeNull();
     expect(within(thumbnails).getByRole("button", { name: "1 of 2" })).toBeTruthy();
+  });
+});
+
+describe("MediaViewer save hook", () => {
+  it("shows no save control when an item has no save path", async () => {
+    render(<MediaViewer items={items} index={0} onClose={() => {}} />);
+    await screen.findByRole("dialog", { name: "Photo viewer" });
+    // The rest of the toolbar is untouched; there is no dead Download button.
+    expect(screen.queryByRole("button", { name: /^Download / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Saving / })).toBeNull();
+    expect(screen.getByText("Photo 1 of 2")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Close photo viewer" })).toBeTruthy();
+  });
+
+  it("names the photo it saves and turns two rapid presses into one", async () => {
+    let finish!: () => void;
+    const onSave = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    render(<MediaViewer onClose={() => {}} index={0} items={[
+      { id: "receipt", src: "https://example.test/receipt.jpg", alt: "Receipt photo", onSave },
+    ]} />);
+
+    const button = await screen.findByRole("button", { name: "Download Receipt photo" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    // One press is one save; the second press is refused while the first runs.
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const busy = await screen.findByRole("button", { name: "Saving Receipt photo" });
+    expect(busy).toHaveProperty("disabled", true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+
+    await act(async () => { finish(); });
+    await waitFor(() => expect(
+      screen.getByRole("button", { name: "Download Receipt photo" }),
+    ).toHaveProperty("disabled", false));
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the one fixed line when a save is refused, never the raw error", async () => {
+    const onSave = vi.fn().mockRejectedValue(new Error("storage/denied: token=scoped"));
+    render(<MediaViewer onClose={() => {}} index={0} items={[
+      { id: "denied", src: "https://example.test/denied.jpg", alt: "Denied photo", onSave },
+    ]} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Download Denied photo" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(SAVE_FAILED_MESSAGE);
+    expect(screen.getByRole("dialog").textContent).not.toContain("storage/denied");
+    expect(screen.getByRole("dialog").textContent).not.toContain("token=");
+  });
+
+  it("does not carry a refused notice onto the next photo", async () => {
+    const onSave = vi.fn().mockRejectedValue(new Error("nope"));
+    const two: MediaViewerItem[] = [
+      { id: "first", src: "https://example.test/first.jpg", alt: "First photo", onSave },
+      { id: "second", src: "https://example.test/second.jpg", alt: "Second photo" },
+    ];
+    render(<MediaViewer items={two} index={0} onClose={() => {}} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Download First photo" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next photo" }));
+    await waitFor(() => expect(screen.getByText("Photo 2 of 2")).toBeTruthy());
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    // The second photo has no hook, so it also has no save control.
+    expect(screen.queryByRole("button", { name: /^Download / })).toBeNull();
   });
 });

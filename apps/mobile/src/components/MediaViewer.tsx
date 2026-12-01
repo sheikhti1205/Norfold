@@ -3,10 +3,11 @@ import Lightbox, { createModule, MODULE_NO_SCROLL, useController, useLightboxSta
 import { FocusScope } from "react-aria/FocusScope";
 import Zoom from "yet-another-react-lightbox/plugins/zoom";
 import Fullscreen from "yet-another-react-lightbox/plugins/fullscreen";
-import { ImageOff, RotateCcw } from "lucide-react";
+import { Download, ImageOff, LoaderCircle, RotateCcw } from "lucide-react";
 import { OverlayStackBridge, useOverlayDepth } from "./overlayFoundation";
 import { ViewerFilmstrip } from "./ViewerFilmstrip";
 import { isPrivateMediaKey, peekMediaUrl, privateCommentMediaKey, resolveMediaUrl } from "../services/media/privateMedia";
+import { SAVE_FAILED_MESSAGE } from "../services/exportCopy";
 import { getSupabase } from "../services/supabaseClient";
 import { useShouldReduceMotion } from "./uiMotion";
 import "yet-another-react-lightbox/styles.css";
@@ -20,6 +21,8 @@ export interface MediaViewerItem {
   height?: number | null;
   alt: string;
   title?: string | null;
+  /** Save this item. The Download control exists only when this is supplied. */
+  onSave?: () => Promise<void> | void;
 }
 
 export interface MediaViewerProps {
@@ -32,7 +35,11 @@ export interface MediaViewerProps {
 /** The engine's `SlideImage` has no thumbnail field of its own (the removed
  * Thumbnails plugin declared one). The viewer's slides carry the grid's thumb
  * so the filmstrip can paint it instead of the full-size photo. */
-export type MediaViewerSlide = SlideImage & { thumbnail?: string };
+export type MediaViewerSlide = SlideImage & {
+  thumbnail?: string;
+  /** Carried from the item so the toolbar can save the slide on screen. */
+  onSave?: () => Promise<void> | void;
+};
 
 // Reuse React Aria's scope tree for containment and restoration, inside the
 // portal around the full viewport (including Fullscreen).
@@ -63,6 +70,47 @@ function UnavailablePhoto() {
 function PhotoCounter() {
   const { currentIndex, slides } = useLightboxState();
   return <span className="fb-viewer-counter" role="status">Photo {currentIndex + 1} of {slides.length}</span>;
+}
+
+/**
+ * Save the photo on screen. The control is rendered only when the caller gave
+ * that item a save hook, so a surface with no save path shows no dead button.
+ * Two rapid presses are one save, and a refusal shows the one fixed line every
+ * export surface uses.
+ */
+function SavePhotoButton() {
+  const { currentIndex, slides } = useLightboxState();
+  const slide = slides[currentIndex] as MediaViewerSlide | undefined;
+  const onSave = slide?.onSave;
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const running = useRef(false);
+  const name = (slide?.alt ?? "").trim() || slide?.title?.trim() || "photo";
+  // A notice belongs to the photo it was produced for, never to the next one.
+  useEffect(() => { setFailed(false); }, [currentIndex]);
+  if (!onSave) return null;
+  const press = () => {
+    if (running.current) return;
+    running.current = true;
+    setSaving(true);
+    setFailed(false);
+    void Promise.resolve()
+      .then(() => onSave())
+      .then(() => undefined, () => setFailed(true))
+      .finally(() => { running.current = false; setSaving(false); });
+  };
+  return <span className="fb-viewer-save-group" data-viewer-keep>
+    <button type="button" className="yarl__button fb-viewer-save"
+      aria-busy={saving || undefined}
+      aria-label={saving ? `Saving ${name}` : `Download ${name}`}
+      disabled={saving}
+      onClick={(event) => { event.stopPropagation(); press(); }}>
+      {saving
+        ? <LoaderCircle className="fb-viewer-save-spin" size={24} aria-hidden="true" />
+        : <Download size={24} aria-hidden="true" />}
+    </button>
+    {failed && <span className="fb-viewer-save-error" role="alert" data-viewer-keep>{SAVE_FAILED_MESSAGE}</span>}
+  </span>;
 }
 
 /** One inspection owner. YARL owns focus entry, inert siblings, scroll lock and
@@ -113,6 +161,7 @@ function OpenMediaViewer({ items, index, onIndexChange, onClose }: MediaViewerPr
     thumbnail: item.thumbnailSrc ?? undefined,
     width: item.width && item.width > 0 ? item.width : undefined,
     height: item.height && item.height > 0 ? item.height : undefined,
+    onSave: item.onSave,
   })), [items, signedSrcs]);
   return <Lightbox open close={onClose} slides={slides} index={index}
     plugins={plugins}
@@ -139,7 +188,7 @@ function OpenMediaViewer({ items, index, onIndexChange, onClose }: MediaViewerPr
     controller={{ closeOnEscape: false, closeOnPullDown: false, closeOnPullUp: false, closeOnBackdropClick: false }}
     animation={{ fade: reduced ? 0 : 180, swipe: reduced ? 0 : 250, zoom: reduced ? 0 : 180 }}
     zoom={{ ref: zoom, scrollToZoom: false, maxZoomPixelRatio: 2 }}
-    toolbar={{ buttons: [<PhotoCounter key="counter" />, "zoom", <button key="fit" type="button" className="yarl__button fb-viewer-fit" title="Fit photo" aria-label="Fit photo" onClick={() => zoom.current?.changeZoom(1)}><RotateCcw size={24} aria-hidden="true" /></button>, "fullscreen", "close"] }}
+    toolbar={{ buttons: [<PhotoCounter key="counter" />, "zoom", <button key="fit" type="button" className="yarl__button fb-viewer-fit" title="Fit photo" aria-label="Fit photo" onClick={() => zoom.current?.changeZoom(1)}><RotateCcw size={24} aria-hidden="true" /></button>, <SavePhotoButton key="save" />, "fullscreen", "close"] }}
     on={{ view: ({ index: next }) => { onIndexChange?.(next); }, click: () => setChromeHidden((hidden) => !hidden) }}
     render={{
       controls: () => <><OverlayStackBridge onClose={onClose} /><ViewerFilmstrip /></>,

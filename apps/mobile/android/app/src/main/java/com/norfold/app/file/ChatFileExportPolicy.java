@@ -35,8 +35,10 @@ import java.util.regex.Pattern;
  * {@code norfold-chat-files/files/<uploader-uuid>/<conversation-uuid>/
  * <file-uuid>-<safeName>}. Only a short-lived signed URL for exactly that
  * object is allowed; no other Storage path, bucket, host or query shape is.
- * The refusal sets below are a verbatim copy of the web lists, and the JVM
- * test compares them against {@code files.ts} whenever that file is readable.
+ * Conversation photos never travel this way: the bridge's photo lane writes the
+ * bytes the viewer already holds ({@link PhotoSaveStore}). The refusal sets
+ * below are a verbatim copy of the web lists, and the JVM test compares them
+ * against {@code files.ts} whenever that file is readable.
  */
 public final class ChatFileExportPolicy {
 
@@ -272,27 +274,62 @@ public final class ChatFileExportPolicy {
      * decode is accepted.
      */
     public static boolean isAllowedSignedUrl(String url, String originHost) {
-        if (url == null || originHost == null) return false;
-        if (url.length() < 1 || url.length() > MAX_URL_LENGTH) return false;
+        SignedUrlParts parts = parseSignedUrl(url, originHost);
+        if (parts == null) return false;
+        String[] decoded = parts.segments;
+        if (decoded.length != 10) return false;
+        if (!"".equals(decoded[0])) return false;
+        if (!"storage".equals(decoded[1])) return false;
+        if (!"v1".equals(decoded[2])) return false;
+        if (!"object".equals(decoded[3])) return false;
+        if (!"sign".equals(decoded[4])) return false;
+        if (!BUCKET.equals(decoded[5])) return false;
+        if (!"files".equals(decoded[6])) return false;
+        if (!isUuid(decoded[7])) return false;
+        if (!isUuid(decoded[8])) return false;
+        if (!isUuidFileName(decoded[9])) return false;
+        return isAllowedTokenQuery(parts.rawQuery);
+    }
+
+    /** One signed Storage URL: decoded path segments plus its raw query. */
+    private static final class SignedUrlParts {
+        final String[] segments;
+        final String rawQuery;
+
+        SignedUrlParts(String[] segments, String rawQuery) {
+            this.segments = segments;
+            this.rawQuery = rawQuery;
+        }
+    }
+
+    /**
+     * The guards every signed-URL gate shares. Returns {@code null} when any of
+     * them refuses: absolute https, a non-opaque URI, the exact compiled origin
+     * host, port 443 (or none), no credentials, no fragment, a bounded length, no
+     * control characters, and a rooted path whose non-empty segments each decode
+     * exactly once through {@link #decodeSegment}.
+     */
+    private static SignedUrlParts parseSignedUrl(String url, String originHost) {
+        if (url == null || originHost == null) return null;
+        if (url.length() < 1 || url.length() > MAX_URL_LENGTH) return null;
         for (int i = 0; i < url.length(); i++) {
             char c = url.charAt(i);
-            if (c <= 0x20 || c == 0x7f) return false;
+            if (c <= 0x20 || c == 0x7f) return null;
         }
         try {
             URI uri = new URI(encodeNonAscii(url));
-            if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
-            if (uri.isOpaque()) return false;
-            if (uri.getRawUserInfo() != null) return false;
-            if (uri.getRawFragment() != null) return false;
+            if (!"https".equalsIgnoreCase(uri.getScheme())) return null;
+            if (uri.isOpaque()) return null;
+            if (uri.getRawUserInfo() != null) return null;
+            if (uri.getRawFragment() != null) return null;
             int port = uri.getPort();
-            if (port != -1 && port != 443) return false;
+            if (port != -1 && port != 443) return null;
             String host = uri.getHost();
-            if (host == null || !host.equalsIgnoreCase(originHost)) return false;
+            if (host == null || !host.equalsIgnoreCase(originHost)) return null;
 
             String rawPath = uri.getRawPath();
-            if (rawPath == null || rawPath.isEmpty() || rawPath.charAt(0) != '/') return false;
+            if (rawPath == null || rawPath.isEmpty() || rawPath.charAt(0) != '/') return null;
             String[] segments = rawPath.split("/", -1);
-            if (segments.length != 10) return false;
             String[] decoded = new String[segments.length];
             for (int i = 0; i < segments.length; i++) {
                 if (i == 0 && segments[i].isEmpty()) {
@@ -300,24 +337,12 @@ public final class ChatFileExportPolicy {
                     continue;
                 }
                 String segment = decodeSegment(segments[i]);
-                if (segment == null) return false;
+                if (segment == null) return null;
                 decoded[i] = segment;
             }
-            if (!"".equals(decoded[0])) return false;
-            if (!"storage".equals(decoded[1])) return false;
-            if (!"v1".equals(decoded[2])) return false;
-            if (!"object".equals(decoded[3])) return false;
-            if (!"sign".equals(decoded[4])) return false;
-            if (!BUCKET.equals(decoded[5])) return false;
-            if (!"files".equals(decoded[6])) return false;
-            if (!isUuid(decoded[7])) return false;
-            if (!isUuid(decoded[8])) return false;
-            if (!isUuidFileName(decoded[9])) return false;
-
-            String rawQuery = uri.getRawQuery();
-            return isAllowedTokenQuery(rawQuery);
+            return new SignedUrlParts(decoded, uri.getRawQuery());
         } catch (Exception refused) {
-            return false;
+            return null;
         }
     }
 

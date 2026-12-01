@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { StrictMode, useState } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatFile } from "./ChatFile";
 import { VideoPlayerProvider, useVideoPlayer, type VideoPlayerApi } from "./media/VideoPlayerProvider";
@@ -11,11 +11,17 @@ const m = vi.hoisted(() => ({
   download: vi.fn(),
   create: vi.fn(() => "blob:chat-video"),
   revoke: vi.fn(),
+  saveMedia: vi.fn(),
 }));
 
 vi.mock("../services/messaging/files", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/messaging/files")>()),
   downloadChatFile: m.download,
+}));
+vi.mock("../services/chatFileExport", () => ({
+  saveChatMedia: m.saveMedia,
+  saveChatFile: vi.fn(),
+  viewChatFile: vi.fn(),
 }));
 
 const video: ChatFileMeta = {
@@ -45,6 +51,8 @@ beforeEach(() => {
   m.download.mockReset();
   m.create.mockClear();
   m.revoke.mockClear();
+  m.saveMedia.mockReset();
+  m.saveMedia.mockResolvedValue({ status: "saved", location: "downloads" });
   (URL as unknown as Record<string, unknown>).createObjectURL = m.create;
   (URL as unknown as Record<string, unknown>).revokeObjectURL = m.revoke;
   playSpy = vi.fn(function (this: HTMLMediaElement) {
@@ -536,6 +544,78 @@ it("still starts audio under StrictMode's setup, cleanup and setup", async () =>
   await waitFor(() => expect(document.querySelector("audio")?.getAttribute("src")).toBe("blob:chat-video"));
   expect(playSpy).toHaveBeenCalled();
   expect(m.create).toHaveBeenCalledTimes(1);
+});
+
+describe("row download actions", () => {
+  it("gives the idle row a Download that saves through the service and fetches no blob", async () => {
+    renderVideo();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download clip.mp4" }));
+    await waitFor(() => expect(m.saveMedia).toHaveBeenCalledTimes(1));
+
+    expect(m.saveMedia).toHaveBeenCalledExactlyOnceWith(video);
+    expect(m.download).not.toHaveBeenCalled();
+    expect(m.create).not.toHaveBeenCalled();
+    expect(await screen.findByText("Saved to Downloads.")).toBeTruthy();
+    expect(document.querySelector("video")).toBeNull();
+  });
+
+  it("gives the album tile its own Download without opening the player", async () => {
+    render(<VideoPlayerProvider><ChatFile meta={video} tile /></VideoPlayerProvider>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Download clip.mp4" }));
+    await waitFor(() => expect(m.saveMedia).toHaveBeenCalledTimes(1));
+
+    expect(m.saveMedia).toHaveBeenCalledExactlyOnceWith(video);
+    expect(m.download).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector("video")).toBeNull();
+  });
+
+  it("hands the expanded player's Download to the row's save, not the blob anchor", async () => {
+    m.download.mockResolvedValue(new Blob(["x"], { type: "video/mp4" }));
+    renderVideo();
+
+    fireEvent.click(screen.getByRole("button", { name: "Play clip.mp4" }));
+    await screen.findByRole("group", { name: "Video player: clip.mp4" });
+    fireEvent.click(screen.getByRole("button", { name: "Expand video" }));
+    const dialog = await screen.findByRole("dialog", { name: "Video: clip.mp4" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Download clip.mp4" }));
+    await waitFor(() => expect(m.saveMedia).toHaveBeenCalledTimes(1));
+
+    // The row's own control steps aside while the player owns the file, so the
+    // one accessible Download in the document is the overlay's.
+    expect(screen.getAllByRole("button", { name: "Download clip.mp4" })).toHaveLength(1);
+    expect(dialog.contains(screen.getByRole("button", { name: "Download clip.mp4" }))).toBe(true);
+    expect(m.saveMedia).toHaveBeenCalledExactlyOnceWith(video);
+    expect(await within(dialog).findByText("Saved to Downloads.")).toBeTruthy();
+  });
+
+  it("shows the fixed storage copy when the save refuses", async () => {
+    m.saveMedia.mockRejectedValueOnce(Object.assign(new Error("full"), { code: "INSUFFICIENT_STORAGE" }));
+    renderVideo();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download clip.mp4" }));
+    expect(await screen.findByText("There isn't enough free space to save that file.")).toBeTruthy();
+    expect(screen.queryAllByText(/^Saved/)).toHaveLength(0);
+  });
+
+  it("saves once for two rapid presses", async () => {
+    let finish!: (value: { status: "saved" }) => void;
+    m.saveMedia.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    renderVideo();
+
+    const save = screen.getByRole("button", { name: "Download clip.mp4" }) as HTMLButtonElement;
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await waitFor(() => expect(m.saveMedia).toHaveBeenCalledTimes(1));
+    expect(save.disabled).toBe(true);
+
+    await act(async () => { finish({ status: "saved" }); });
+    await waitFor(() => expect(save.disabled).toBe(false));
+    expect(m.saveMedia).toHaveBeenCalledTimes(1);
+  });
 });
 
 /**

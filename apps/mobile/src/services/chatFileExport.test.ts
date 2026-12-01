@@ -15,6 +15,7 @@ const m = vi.hoisted(() => ({
   download: vi.fn(),
   createObjectURL: vi.fn(),
   revokeObjectURL: vi.fn(),
+  signPhoto: vi.fn(),
 }));
 
 vi.mock("@capacitor/core", () => ({
@@ -37,8 +38,15 @@ vi.mock("./messaging/files", async (importOriginal) => ({
   downloadChatFile: m.download,
 }));
 
-import { ChatFileExportError, saveChatFile, viewChatFile } from "./chatFileExport";
-import type { ChatFileMeta } from "./messaging/files";
+import {
+  ChatFileExportError,
+  saveChatFile,
+  saveChatMedia,
+  saveChatPhoto,
+  viewChatFile,
+  type ChatPhotoAttachment,
+} from "./chatFileExport";
+import { isSignableChatFileKey, type ChatFileMeta } from "./messaging/files";
 
 const SIGN_KEY = "files/11111111-1111-4111-8111-111111111111/"
   + "22222222-2222-4222-8222-222222222222/"
@@ -49,6 +57,22 @@ const SIGNED_URL = "https://project.supabase.co/storage/v1/object/sign/"
   + "33333333-3333-4333-8333-333333333333-report.pdf?token=scoped";
 const PDF_BYTES = "%PDF-1.7";
 const TEXT_BYTES = "a,b\n1,2";
+
+const PHOTO_ID = "44444444-4444-4444-8444-444444444444";
+const PHOTO_NAME = `norfold-photo-${PHOTO_ID}.jpg`;
+const PHOTO_SIZE = 2_048;
+const photoAttachment: ChatPhotoAttachment = {
+  id: PHOTO_ID,
+  mime: "image/jpeg",
+  byteSize: PHOTO_SIZE,
+};
+
+function photoBytes(size: number): Uint8Array {
+  const bytes = new Uint8Array(size);
+  for (let index = 0; index < size; index += 1) bytes[index] = index % 251;
+  return bytes;
+}
+const PHOTO_BYTES = photoBytes(PHOTO_SIZE);
 
 const pdfMeta: ChatFileMeta = {
   key: SIGN_KEY,
@@ -64,11 +88,36 @@ const textMeta: ChatFileMeta = {
   byteSize: TEXT_BYTES.length,
   kind: "document",
 };
+const imageMeta: ChatFileMeta = {
+  key: SIGN_KEY,
+  name: "sticker.gif",
+  mime: "image/gif",
+  byteSize: 32,
+  kind: "document",
+};
+const audioMeta: ChatFileMeta = {
+  key: SIGN_KEY,
+  name: "voice.m4a",
+  mime: "audio/mp4",
+  byteSize: 512,
+  kind: "audio",
+};
+const videoMeta: ChatFileMeta = {
+  key: SIGN_KEY,
+  name: "clip.mp4",
+  mime: "video/mp4",
+  byteSize: 2_400_000,
+  kind: "video",
+};
 
 const bridge = {
   saveToDownloads: vi.fn(),
   openDocument: vi.fn(),
   cancelExport: vi.fn(),
+  beginPhotoSave: vi.fn(),
+  appendPhotoChunk: vi.fn(),
+  finishPhotoSave: vi.fn(),
+  cancelPhotoSave: vi.fn(),
 };
 
 const openMock = vi.fn();
@@ -125,10 +174,16 @@ beforeEach(() => {
   m.createObjectURL.mockReset();
   m.createObjectURL.mockReturnValue("blob:download");
   m.revokeObjectURL.mockReset();
+  m.signPhoto.mockReset();
   bridge.saveToDownloads.mockReset();
   bridge.openDocument.mockReset();
   bridge.cancelExport.mockReset();
   bridge.cancelExport.mockResolvedValue({ cancelled: true });
+  bridge.beginPhotoSave.mockReset();
+  bridge.appendPhotoChunk.mockReset();
+  bridge.finishPhotoSave.mockReset();
+  bridge.cancelPhotoSave.mockReset();
+  bridge.cancelPhotoSave.mockResolvedValue({ cancelled: true });
   openMock.mockReset();
   openMock.mockReturnValue(viewerStub());
   Object.defineProperty(window, "open", { configurable: true, writable: true, value: openMock });
@@ -558,6 +613,323 @@ describe("android bridge", () => {
     expect(bridge.saveToDownloads).toHaveBeenCalledTimes(1);
 
     finish({ saved: true });
+    await expect(first).resolves.toEqual({ status: "saved", location: "downloads" });
+  });
+});
+
+describe("saveChatMedia: one platform-chosen save path", () => {
+  function androidPlatform(): void {
+    m.isNative = true;
+    m.platform = "android";
+    m.pluginAvailable = true;
+    m.registerPlugin.mockReturnValue(bridge);
+  }
+
+  it.each([
+    ["an image", imageMeta, "sticker.gif", "image/gif"],
+    ["audio", audioMeta, "voice.m4a", "audio/mp4"],
+    ["a video", videoMeta, "clip.mp4", "video/mp4"],
+  ] as const)("saves %s through the native bridge without resolving the blob", async (_label, meta, name, mime) => {
+    androidPlatform();
+    bridge.saveToDownloads.mockResolvedValue({ saved: true, name });
+    const objectUrl = vi.fn(() => "blob:preview");
+
+    await expect(saveChatMedia(meta, { objectUrl })).resolves.toEqual({
+      status: "saved",
+      location: "downloads",
+    });
+
+    // The row's own blob is never touched: no fetch, no new object URL, no
+    // anchor. The bridge streams the signed Storage URL itself.
+    expect(objectUrl).not.toHaveBeenCalled();
+    expect(m.download).not.toHaveBeenCalled();
+    expect(m.createObjectURL).not.toHaveBeenCalled();
+    expect(clicked).toBeNull();
+
+    const request = bridge.saveToDownloads.mock.calls[0]![0] as {
+      url: string; name: string; mime: string; byteSize: number;
+    };
+    expect(request).toMatchObject({ url: SIGNED_URL, name, mime, byteSize: meta.byteSize });
+    expect(m.signed).toHaveBeenCalledExactlyOnceWith(meta.key, 60);
+  });
+
+  it("uses the ordinary anchor on the web and never the bridge", async () => {
+    await expect(saveChatMedia(imageMeta, { objectUrl: "blob:preview" }))
+      .resolves.toEqual({ status: "download-started" });
+
+    expect(clicked!.download).toBe("sticker.gif");
+    expect(clicked!.href).toBe("blob:preview");
+    expect(bridge.saveToDownloads).not.toHaveBeenCalled();
+    expect(m.signed).not.toHaveBeenCalled();
+    // The row's preview URL stays the row's to revoke; this path never makes a
+    // second object URL and never releases the caller's.
+    expect(m.download).not.toHaveBeenCalled();
+    expect(m.createObjectURL).not.toHaveBeenCalled();
+    expect(m.revokeObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("falls back to its own authenticated fetch when the row has no blob yet", async () => {
+    m.download.mockResolvedValue(blobOf("GIF89a", "image/gif"));
+
+    await expect(saveChatMedia({ ...imageMeta, byteSize: 6 }))
+      .resolves.toEqual({ status: "download-started" });
+
+    expect(m.download).toHaveBeenCalledExactlyOnceWith(SIGN_KEY);
+    expect(m.createObjectURL).toHaveBeenCalledTimes(1);
+    expect(clicked!.download).toBe("sticker.gif");
+    expect(bridge.saveToDownloads).not.toHaveBeenCalled();
+  });
+
+  it("treats a missing web blob as a gone file, not a silent success", async () => {
+    await expect(saveChatMedia(imageMeta, { objectUrl: () => null })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "That file is no longer available.",
+    });
+    expect(clicked).toBeNull();
+  });
+
+  it("refuses any non-blob URL instead of handing it to an anchor", async () => {
+    await expect(saveChatMedia(imageMeta, { objectUrl: SIGNED_URL })).rejects.toMatchObject({
+      code: "INVALID_REQUEST",
+    });
+    expect(clicked).toBeNull();
+    expect(bridge.saveToDownloads).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a full-disk refusal with the fixed storage copy and no save", async () => {
+    androidPlatform();
+    bridge.saveToDownloads.mockRejectedValue({ code: "INSUFFICIENT_STORAGE", message: "full /data/..." });
+
+    const error = await saveChatMedia(videoMeta).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ChatFileExportError);
+    expect(error).toMatchObject({
+      code: "INSUFFICIENT_STORAGE",
+      message: "There isn't enough free space to save that file.",
+    });
+    expect(clicked).toBeNull();
+    expect(m.download).not.toHaveBeenCalled();
+  });
+
+  it("allows only one media save per account at a time", async () => {
+    androidPlatform();
+    let finish!: (value: { saved: boolean }) => void;
+    bridge.saveToDownloads.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const first = saveChatMedia(videoMeta);
+    await flush();
+
+    // A second press while the first is settling is told, not ignored silently.
+    await expect(saveChatMedia(videoMeta)).rejects.toMatchObject({ code: "BUSY" });
+    expect(bridge.saveToDownloads).toHaveBeenCalledTimes(1);
+
+    finish({ saved: true });
+    await expect(first).resolves.toEqual({ status: "saved", location: "downloads" });
+  });
+
+  it.each([
+    ["photos.zip", "photos.zip", "application/zip"],
+    ["portrait.heic", "portrait.heic", "image/heic"],
+    ["report.docx", "report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["blob.psd", "blob.psd", "application/octet-stream"],
+  ] as const)("still saves %s declared as octet-stream", async (name, expectedName, expectedMime) => {
+    androidPlatform();
+    bridge.saveToDownloads.mockResolvedValue({ saved: true });
+
+    const meta: ChatFileMeta = { ...imageMeta, name, mime: "application/octet-stream", kind: "file" };
+    await expect(saveChatMedia(meta)).resolves.toEqual({ status: "saved", location: "downloads" });
+
+    // Only the copy's type changes; the bytes are always saved.
+    expect(bridge.saveToDownloads.mock.calls[0]![0]).toMatchObject({
+      name: expectedName,
+      mime: expectedMime,
+      byteSize: imageMeta.byteSize,
+    });
+  });
+});
+
+describe("saveChatPhoto: the viewer-held-bytes lane", () => {
+  const CHUNK = 512 * 1024;
+
+  function androidPlatform(): void {
+    m.isNative = true;
+    m.platform = "android";
+    m.pluginAvailable = true;
+    m.registerPlugin.mockReturnValue(bridge);
+  }
+
+  it("writes the viewer's bytes in ≤512 KiB chunks, then finishes the handle", async () => {
+    androidPlatform();
+    const decoded: number[] = [];
+    bridge.beginPhotoSave.mockResolvedValue({ handle: "handle-1" });
+    bridge.appendPhotoChunk.mockImplementation((request: { base64: string }) => {
+      const size = atob(request.base64).length;
+      decoded.push(size);
+      return Promise.resolve({ written: decoded.reduce((sum, value) => sum + value, 0) });
+    });
+    bridge.finishPhotoSave.mockResolvedValue({ saved: true, name: PHOTO_NAME });
+
+    // Two full chunks and a remainder: three appends, none above the cap.
+    const size = CHUNK * 2 + 100;
+    const attachment: ChatPhotoAttachment = { id: PHOTO_ID, mime: "image/jpeg", byteSize: size };
+    const bytes = photoBytes(size);
+
+    await expect(saveChatPhoto(attachment, { bytes })).resolves.toEqual({
+      status: "saved",
+      location: "downloads",
+    });
+
+    expect(bridge.beginPhotoSave).toHaveBeenCalledWith({
+      requestId: expect.any(String),
+      name: PHOTO_NAME,
+      mime: "image/jpeg",
+      byteSize: size,
+    });
+    expect(bridge.appendPhotoChunk).toHaveBeenCalledTimes(3);
+    expect(decoded).toEqual([CHUNK, CHUNK, 100]);
+    for (const value of decoded) expect(value).toBeLessThanOrEqual(CHUNK);
+    expect(bridge.finishPhotoSave).toHaveBeenCalledExactlyOnceWith({ handle: "handle-1" });
+    // No URL was signed and no object URL was created: the mock exposes no
+    // storage API at all, so a resolve proves the network lane was never used.
+    expect(m.signPhoto).not.toHaveBeenCalled();
+    expect(m.createObjectURL).not.toHaveBeenCalled();
+    expect(clicked).toBeNull();
+    expect(bridge.saveToDownloads).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the viewer's bytes do not match the declared size", async () => {
+    androidPlatform();
+
+    await expect(saveChatPhoto(photoAttachment, { bytes: photoBytes(PHOTO_SIZE - 1) }))
+      .rejects.toMatchObject({
+        code: "SIZE_MISMATCH",
+        message: "That file could not be exported intact. Try again.",
+      });
+    expect(bridge.beginPhotoSave).not.toHaveBeenCalled();
+    expect(m.signPhoto).not.toHaveBeenCalled();
+  });
+
+  it("refuses on Android when no bytes were supplied, without signing", async () => {
+    androidPlatform();
+
+    await expect(saveChatPhoto(photoAttachment)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    expect(bridge.beginPhotoSave).not.toHaveBeenCalled();
+    expect(m.signPhoto).not.toHaveBeenCalled();
+    expect(clicked).toBeNull();
+  });
+
+  it("surfaces SIZE_MISMATCH and cancels when a chunk lands out of order", async () => {
+    androidPlatform();
+    bridge.beginPhotoSave.mockResolvedValue({ handle: "handle-2" });
+    bridge.appendPhotoChunk.mockResolvedValue({ written: PHOTO_SIZE - 1 });
+
+    await expect(saveChatPhoto(photoAttachment, { bytes: PHOTO_BYTES })).rejects.toMatchObject({
+      code: "SIZE_MISMATCH",
+      message: "That file could not be exported intact. Try again.",
+    });
+    expect(bridge.finishPhotoSave).not.toHaveBeenCalled();
+    expect(bridge.cancelPhotoSave).toHaveBeenCalledExactlyOnceWith({ handle: "handle-2" });
+    expect(m.signPhoto).not.toHaveBeenCalled();
+  });
+
+  it("cancels the open handle when the account signs out mid-save", async () => {
+    androidPlatform();
+    bridge.beginPhotoSave.mockResolvedValue({ handle: "handle-3" });
+    let release!: (value: { written: number }) => void;
+    let started!: () => void;
+    const reachedAppend = new Promise<void>((resolve) => { started = resolve; });
+    bridge.appendPhotoChunk.mockImplementation(() => new Promise((resolve) => {
+      release = resolve;
+      started();
+    }));
+
+    const pending = saveChatPhoto(photoAttachment, { bytes: PHOTO_BYTES });
+    await reachedAppend;
+    fireAuth("SIGNED_OUT", null);
+    release({ written: PHOTO_SIZE });
+
+    await expect(pending).resolves.toEqual({ status: "cancelled" });
+    expect(bridge.cancelPhotoSave).toHaveBeenCalledExactlyOnceWith({ handle: "handle-3" });
+    expect(bridge.finishPhotoSave).not.toHaveBeenCalled();
+    expect(clicked).toBeNull();
+  });
+
+  it("cancels a handle that arrives after the account already signed out", async () => {
+    androidPlatform();
+    let open!: (value: { handle: string }) => void;
+    let begun!: () => void;
+    const reachedBegin = new Promise<void>((resolve) => { begun = resolve; });
+    bridge.beginPhotoSave.mockImplementation(() => new Promise((resolve) => {
+      open = resolve;
+      begun();
+    }));
+
+    const pending = saveChatPhoto(photoAttachment, { bytes: PHOTO_BYTES });
+    await reachedBegin;
+    fireAuth("SIGNED_OUT", null);
+    open({ handle: "handle-5" });
+
+    await expect(pending).resolves.toEqual({ status: "cancelled" });
+    expect(bridge.cancelPhotoSave).toHaveBeenCalledExactlyOnceWith({ handle: "handle-5" });
+    expect(bridge.appendPhotoChunk).not.toHaveBeenCalled();
+    expect(bridge.finishPhotoSave).not.toHaveBeenCalled();
+  });
+
+  it("uses the ordinary anchor on the web and never touches the bridge", async () => {
+    await expect(saveChatPhoto(photoAttachment, { objectUrl: "blob:preview" }))
+      .resolves.toEqual({ status: "download-started" });
+
+    expect(clicked!.download).toBe(PHOTO_NAME);
+    expect(clicked!.href).toBe("blob:preview");
+    expect(bridge.beginPhotoSave).not.toHaveBeenCalled();
+    expect(bridge.saveToDownloads).not.toHaveBeenCalled();
+    expect(m.signPhoto).not.toHaveBeenCalled();
+    expect(m.download).not.toHaveBeenCalled();
+    expect(m.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("keeps the 20 MB ceiling and refuses a non-photo row before the bridge", async () => {
+    androidPlatform();
+    await expect(saveChatPhoto({ ...photoAttachment, byteSize: 20 * 1024 * 1024 + 1 },
+      { bytes: photoBytes(PHOTO_SIZE) }))
+      .rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    await expect(saveChatPhoto({ ...photoAttachment, byteSize: 0 }))
+      .rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    await expect(saveChatPhoto({ ...photoAttachment, mime: "text/html" }))
+      .rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    await expect(saveChatPhoto({ ...photoAttachment, id: "attachments/" + PHOTO_ID }))
+      .rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    expect(bridge.beginPhotoSave).not.toHaveBeenCalled();
+    expect(m.signPhoto).not.toHaveBeenCalled();
+  });
+
+  it("still refuses a forged attachments/ chat-file marker", async () => {
+    // The chat-file guard is unchanged: `attachments/...` is a media key.
+    await expect(saveChatFile({ ...pdfMeta, key: "attachments/other/file.pdf" }))
+      .rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    expect(isSignableChatFileKey("attachments/other/file.pdf")).toBe(false);
+    expect(isSignableChatFileKey("attachments/other")).toBe(false);
+    expect(m.download).not.toHaveBeenCalled();
+    expect(bridge.saveToDownloads).not.toHaveBeenCalled();
+  });
+
+  it("allows only one photo save per account at a time", async () => {
+    androidPlatform();
+    let open!: (value: { handle: string }) => void;
+    let begun!: () => void;
+    const reachedBegin = new Promise<void>((resolve) => { begun = resolve; });
+    bridge.beginPhotoSave.mockImplementation(() => new Promise((resolve) => {
+      open = resolve;
+      begun();
+    }));
+    const first = saveChatPhoto(photoAttachment, { bytes: PHOTO_BYTES });
+    await reachedBegin;
+
+    await expect(saveChatPhoto(photoAttachment, { bytes: PHOTO_BYTES }))
+      .rejects.toMatchObject({ code: "BUSY" });
+    expect(bridge.beginPhotoSave).toHaveBeenCalledTimes(1);
+
+    open({ handle: "handle-4" });
+    bridge.appendPhotoChunk.mockResolvedValue({ written: PHOTO_SIZE });
+    bridge.finishPhotoSave.mockResolvedValue({ saved: true });
     await expect(first).resolves.toEqual({ status: "saved", location: "downloads" });
   });
 });

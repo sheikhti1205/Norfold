@@ -8,6 +8,7 @@ import type { ChatFileMeta } from "../services/messaging/files";
 const m = vi.hoisted(() => ({
   view: vi.fn(),
   save: vi.fn(),
+  saveMedia: vi.fn(),
   download: vi.fn(),
   create: vi.fn(),
   revoke: vi.fn(),
@@ -16,6 +17,7 @@ const m = vi.hoisted(() => ({
 vi.mock("../services/chatFileExport", () => ({
   viewChatFile: m.view,
   saveChatFile: m.save,
+  saveChatMedia: m.saveMedia,
 }));
 vi.mock("../services/messaging/files", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/messaging/files")>()),
@@ -54,6 +56,7 @@ const audio: ChatFileMeta = {
 beforeEach(() => {
   m.view.mockReset();
   m.save.mockReset();
+  m.saveMedia.mockReset();
   m.download.mockReset();
   m.create.mockReset().mockReturnValue("blob:document");
   m.revoke.mockReset();
@@ -292,6 +295,15 @@ describe("busy and failure handling", () => {
     expect(await screen.findByText("That file is no longer available.")).toBeTruthy();
   });
 
+  it("names a full disk with the storage copy instead of a generic failure", async () => {
+    m.save.mockRejectedValueOnce(serviceError("INSUFFICIENT_STORAGE"));
+    renderDocument();
+
+    fireEvent.click(button("Save Q3 report.pdf"));
+    expect(await screen.findByText("There isn't enough free space to save that file.")).toBeTruthy();
+    expect(screen.queryAllByText(/^Saved/)).toHaveLength(0);
+  });
+
   it("surfaces a busy refusal from a competing file action instead of silence", async () => {
     m.save.mockRejectedValueOnce(serviceError("BUSY"));
     renderDocument();
@@ -412,18 +424,28 @@ describe("document surface declarations", () => {
     expect(fileRow).toContain("padding: 10px 12px;");
   });
 
-  it("wraps a long filename and gives both actions equal 48px targets", () => {
+  it("wraps a long filename and keeps both actions inline in one compact row", () => {
     const name = rule(".fb-chat-document-name");
     expect(name).toContain("overflow-wrap: anywhere;");
     expect(name).toContain("word-break: normal;");
     expect(name).not.toContain("white-space: nowrap;");
     expect(name).not.toContain("text-overflow: ellipsis;");
 
+    // The copy and the two actions share one row. A column card with two equal
+    // full-width cells and a rule between them read as a second surface inside
+    // the bubble and cost a second line of height.
+    const row = rule(".fb-chat-document");
+    expect(row).toContain("flex-wrap: wrap;");
+    expect(row).toContain("align-items: center;");
+    expect(row).not.toContain("flex-direction: column;");
+
     const actions = rule(".fb-chat-document-actions");
-    expect(actions).toContain("grid-template-columns: 1fr 1fr;");
-    expect(actions).toContain("border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);");
+    expect(actions).toContain("display: flex;");
+    expect(actions).not.toContain("grid-template-columns");
+    expect(actions).not.toContain("border-top");
 
     const action = rule(".fb-chat-document-action");
+    expect(action).toContain("min-width: 48px;");
     expect(action).toContain("min-height: 48px;");
     expect(action).toContain("background: transparent;");
   });

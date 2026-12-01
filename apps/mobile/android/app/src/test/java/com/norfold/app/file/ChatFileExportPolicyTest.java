@@ -192,6 +192,24 @@ public class ChatFileExportPolicyTest {
             signedUrl(longSegment + ".pdf"), ORIGIN));
     }
 
+    // --- chat-file decision after the media lane removal -------------------
+
+    private static final String ATTACHMENT_ID = "44444444-4444-4444-8444-444444444444";
+
+    @Test
+    public void stillAcceptsTheSignedChatFileAndRefusesEveryMediaKey() {
+        // The chat-file decision is unchanged: the one signed chat object is
+        // still accepted, with the same origin, path and token rules.
+        assertTrue(ChatFileExportPolicy.isAllowedSignedUrl(signedUrl("Report.pdf"), ORIGIN));
+        assertTrue(ChatFileExportPolicy.isAllowedSignedUrl(signedUrl("Report%20final.pdf"), ORIGIN));
+        // The exact-object media gate is gone with the signed-URL photo lane.
+        // Photographs now travel as bytes, so no media URL is accepted here.
+        assertFalse(ChatFileExportPolicy.isAllowedSignedUrl(
+            "https://" + ORIGIN + "/storage/v1/object/sign/norfold-chat-media/attachments/"
+                + ATTACHMENT_ID + "?token=" + TOKEN, ORIGIN));
+        assertEquals("norfold-chat-files", ChatFileExportPolicy.BUCKET);
+    }
+
     // --- request fields ----------------------------------------------------
 
     @Test
