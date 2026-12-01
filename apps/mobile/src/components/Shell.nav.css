@@ -213,6 +213,38 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
     margin-inline-end: 0;
     box-shadow: none;
   }
+  /* R19-6 (owner 2026-11-29): the route column beside the rail is the same
+     kind of surface as the rail card, not a raw square edge on the page tone.
+     The rail is a `--fb-surface` card with the panes' 20px corner, seated in
+     its square grey anchor with a 4px inline frame and an 8px foot; the column
+     next to it took none of that, so the pair read as one card and one sliver
+     of page. The column now takes the identical ingredients from the same
+     sources - the surface token the rail paints, the rail's own 20px corner,
+     the `--shadow-md` the rail paints when it lifts, and the same inline/foot
+     frame - and nothing else. No page or anchor colour moves: both faces stay
+     `--fb-surface`, and the shadow is what draws the edge between them.
+
+     `margin`, never `padding`: <main> is the route's scroll container and the
+     box `useContentWidth` measures through `clientWidth`, so its content box
+     keeps exactly the width it had and no screen's column maths changes. The
+     foot inset is on the base rule; the inline inset belongs to the wide
+     canvas only, because a readable page is centred by its own `mx-auto` and
+     an inline margin here would replace that centring instead of narrowing
+     it. No top inset: the rail head has none, and its 32px centre
+     (`--fb-rail-head-center`) aligns with every route header.
+
+     Scoped on `.fb-rail-anchor > .fb-nav-rail`, exactly like every rail rule
+     beside it: a phone's bottom bar never renders that pair, so the portrait
+     column stays full-bleed. */
+  .fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) > main {
+    background: var(--fb-surface);
+    border-radius: 20px;
+    box-shadow: var(--shadow-md);
+    margin-block-end: 8px;
+  }
+  .fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) > main[data-canvas="wide"] {
+    margin-inline-end: 4px;
+  }
 }
 /* R19-5 (owner 2026-11-19): the inset rail takes the same superellipse the
    avatars use (avatarShape.css), not a plain 20px arc. `corner-shape` is the
