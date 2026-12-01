@@ -30,6 +30,24 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.17.0",
+    about:
+      "This release is about getting in and staying in touch: sign-up and sign-in finish in one step, chat keeps both people in time, and an Android phone gives the whole screen to the page.",
+    changes: [
+      "Creating an account saves the password you chose once and keeps you signed in, and the confirmation link in the email lands back in the app with you signed in.",
+      "Changing your password in Settings saves straight to the account, with no reset email and no lost session.",
+      "A sent message appears as soon as the server accepts it instead of waiting for the mailbox to refresh, and a dropped connection reconnects on its own.",
+      "Chat notifications name the person and show the message, and they clear when you read that conversation.",
+      "On Android the app draws edge to edge and hides the status and navigation bars; a swipe from the edge brings them back for a moment.",
+      "The Google Play build is updated by Play alone and no longer installs updates itself; the direct download still updates in the app.",
+      "The landscape layout rounds the column beside the navigation rail, so the rail and the page no longer meet in a square edge.",
+    ],
+    features: [
+      { summary: "Reply to a chat straight from its notification." },
+      { summary: "Request account deletion from a public page that works without signing in." },
+    ],
+  },
+  {
     versionName: "0.16.0",
     about:
       "This build gathers the 0.16 line into one release: a chat that floats over the page you are reading, person cards anywhere a name appears, and a choice of navigation and reaction styles.",
