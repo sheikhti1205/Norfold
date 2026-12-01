@@ -1,8 +1,8 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { motion, type PanInfo } from "framer-motion";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
-import { Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, ExternalLink, FileText, Film, Flag, ImageOff, Images, Info, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftClose, PanelLeftOpen, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
+import { Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, ExternalLink, FileText, Film, Flag, ImageOff, Images, Info, ListChecks, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftOpen, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
 import { Button, Dialog, DialogTrigger } from "react-aria-components";
 import { Capacitor } from "@capacitor/core";
 import type { PostItem } from "@norfold/shared";
@@ -55,12 +55,14 @@ import { InteractiveLocationMap } from "../components/InteractiveLocationMap";
 import { AdaptiveTaskSurface, ConfirmDialog } from "../components/AdaptiveTaskSurface";
 import { ReportSheet } from "../components/ReportSheet";
 import { MediaViewer, type MediaViewerItem } from "../components/MediaViewer";
-import { VoiceMessagePlayer, VoiceRecordingPanel } from "../components/VoiceNote";
+import { VOICE_WAVEFORM_BARS, VoiceMessagePlayer, VoiceRecordingPanel } from "../components/VoiceNote";
 import { useMediaUrl } from "../services/media/privateMedia";
 import { announce } from "../components/LiveRegion";
+import { SAVE_FAILED_MESSAGE } from "../services/exportCopy";
 import { shouldReduceMotion } from "../components/uiMotion";
 import { fetchAccountIdentities, readCachedAccountIdentities } from "../services/accountLabels";
 import { fetchPost } from "../services/posts";
+import { subscribeShareHandoff, takePendingShareFor } from "../services/shareTarget";
 import { useMessaging } from "../services/messaging/useMessaging";
 import { BackupPrompt } from "../components/BackupPrompt";
 import {
@@ -74,12 +76,13 @@ import {
 import type { MediaAttachment, OutboxEntry, StaticLocation, StoredHumanMessage } from "../services/messaging/history";
 import type { ConversationProjection } from "../services/messaging/conversationIndex";
 import { prepareMessagingPhoto, type PreparedMessagingPhoto } from "../services/messaging/preparePhoto";
+import { saveChatPhoto } from "../services/chatFileExport";
 import { buildMediaRuns, splitSmallMediaRuns } from "../services/messaging/mediaRuns";
 import {
   classifyClipboardImage, createKeyboardMediaSession, KEYBOARD_MEDIA_REJECTED, readClipboardAnimation,
   type KeyboardMediaSession, type VerifiedKeyboardMedia,
 } from "../services/messaging/keyboardMedia";
-import { sha256Hex, VOICE_SENTINEL_EDGE, type MediaMetadata, type MediaMime } from "../services/messaging/media";
+import { isImageMime, sha256Hex, VOICE_SENTINEL_EDGE, type MediaMetadata, type MediaMime } from "../services/messaging/media";
 import {
   browserVoiceDeps, createVoiceRecorder, voiceRecordingSupported,
   type VoiceRecorderPort, type VoiceRecorderState, type VoiceRecording,
@@ -95,6 +98,12 @@ import { captureChatWakeFloorsOnResume, reportConversationRead } from "../servic
 import { unreadAfterRead } from "../services/chatNotifications";
 import { FOLLOW_PX, JUMP_PX, useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import "./Messaging.css";
+
+/**
+ * The one failure sentence for a delete-for-me the runtime refused. A single
+ * delete and a bulk delete must never describe the same failure differently.
+ */
+const DELETE_FAILED_COPY = "Could not confirm this change. Sync and check your chat before trying again.";
 
 /**
  * A photo that is the whole message: no caption, quote, report, location or
@@ -302,8 +311,12 @@ function attachmentGraceDue(message: StoredHumanMessage): number | null {
 function missingAttachmentCopy(message: StoredHumanMessage, stale: boolean): string {
   if (message.messageType !== "MEDIA" && message.messageType !== "VOICE") return "Message unavailable";
   const voice = message.messageType === "VOICE";
-  if (voice) return stale ? "Voice message unavailable" : "Voice message loading…";
-  return stale ? "Photo unavailable" : "Photo loading…";
+  // The row is waiting for its attachment *record*, not for bytes: that is a
+  // different fact from ChatPhoto's in-flight read, so it must not borrow the
+  // same "loading…" string. Equal words once made the stuck-vs-waiting defect
+  // unreadable in the UI.
+  if (voice) return stale ? "Voice message unavailable" : "Voice message not received yet";
+  return stale ? "Photo unavailable" : "Photo not received yet";
 }
 
 /**
@@ -447,10 +460,97 @@ function chatPhotoRatio(attachment: { width: number; height: number }): number {
 /**
  * Reading and verifying stored bytes is the expensive part, not painting the
  * bitmap. A long thread must not read every attachment on open, so the read
- * starts when the cell approaches the viewport. Photos and voice notes share
- * this one threshold and mechanism. Without an observer (jsdom), read at once.
+ * starts when the cell approaches the scroller's visible band. Photos and voice
+ * notes share this one threshold and mechanism. Without an observer (jsdom),
+ * read at once.
+ *
+ * The observer's root is the transcript scroller, never the viewport: the rows
+ * live inside `.fb-chat-messages` (`overflow-y:auto`), which clips them to a
+ * zero-area rect before a viewport-root margin can reach them. That is what left
+ * rows above the fold at "loading" forever.
+ *
+ * A row that never intersects still must not sit at "loading" forever, so a
+ * bounded deadline read backs the observer up: nearby rows (within
+ * NEAR_VIEWPORT_FAR_PX of the visible band) read 1200ms after mount, and a row
+ * far outside defers at most NEAR_VIEWPORT_FAR_DEFERRALS times (6000ms each)
+ * before reading anyway. The numbers are stated here, at the definition site.
  */
 const NEAR_VIEWPORT_MARGIN = "600px 0px";
+const NEAR_VIEWPORT_FALLBACK_MS = 1200;
+const NEAR_VIEWPORT_FAR_MS = 6000;
+const NEAR_VIEWPORT_FAR_PX = 2400;
+const NEAR_VIEWPORT_FAR_DEFERRALS = 3;
+const NEAR_VIEWPORT_ROOT_FRAMES = 8;
+
+/**
+ * At most this many stored-byte reads may be in flight across the whole screen.
+ * A bounded fallback can start several rows at once; the queue keeps a long
+ * thread from opening every attachment through the same store in one burst. The
+ * budget belongs to the media store, not to one row, so the queue lives here.
+ *
+ * Each caller gets a `cancel`: an unmounted row drops its place in the queue, or
+ * frees its in-flight slot immediately if it already started. A read the platform
+ * never settles must not wedge the budget for the rest of the thread.
+ */
+const MEDIA_READ_CONCURRENCY = 4;
+let mediaReadsInFlight = 0;
+const mediaReadQueue: Array<() => void> = [];
+function pumpMediaReads() {
+  while (mediaReadsInFlight < MEDIA_READ_CONCURRENCY && mediaReadQueue.length > 0) {
+    mediaReadQueue.shift()!();
+  }
+}
+function queueMediaRead<T>(run: () => Promise<T>): { promise: Promise<T>; cancel: () => void } {
+  let state: "queued" | "started" | "done" = "queued";
+  let resolveOuter!: (value: T) => void;
+  let rejectOuter!: (error: unknown) => void;
+  const finish = () => {
+    if (state !== "started") return;
+    state = "done";
+    mediaReadsInFlight -= 1;
+    pumpMediaReads();
+  };
+  const promise = new Promise<T>((resolve, reject) => { resolveOuter = resolve; rejectOuter = reject; });
+  const start = () => {
+    if (state !== "queued") return;
+    state = "started";
+    mediaReadsInFlight += 1;
+    run().then(
+      (value) => { if (state === "started") { finish(); resolveOuter(value); } },
+      (error) => { if (state === "started") { finish(); rejectOuter(error); } },
+    );
+  };
+  mediaReadQueue.push(start);
+  pumpMediaReads();
+  return {
+    promise,
+    cancel: () => {
+      if (state === "queued") {
+        const index = mediaReadQueue.indexOf(start);
+        if (index >= 0) mediaReadQueue.splice(index, 1);
+        state = "done";
+      } else if (state === "started") {
+        // The result can no longer reach a live row; release the slot now.
+        finish();
+      }
+    },
+  };
+}
+
+/**
+ * The nearest ancestor that can actually scroll this row. The transcript is the
+ * common case (`.fb-chat-messages`), but the same photo control also lives in
+ * the details gallery, whose scroller is a different element. A row inside a
+ * clipped scroller cannot be reached by a viewport-root observer, so the root
+ * must always be the scroller that owns it.
+ */
+function nearestScroller(element: HTMLElement): HTMLElement | null {
+  for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if (overflowY === "auto" || overflowY === "scroll") return node;
+  }
+  return null;
+}
 
 function useNearViewport<T extends HTMLElement>() {
   const host = useRef<T | null>(null);
@@ -459,38 +559,149 @@ function useNearViewport<T extends HTMLElement>() {
     if (near) return;
     const element = host.current;
     if (!element) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) { setNear(true); observer.disconnect(); }
-    }, { rootMargin: NEAR_VIEWPORT_MARGIN });
-    observer.observe(element);
-    return () => observer.disconnect();
+    const raf = typeof requestAnimationFrame === "function"
+      ? requestAnimationFrame : (callback: FrameRequestCallback) => window.setTimeout(() => callback(Date.now()), 16);
+    const cancelRaf = typeof cancelAnimationFrame === "function"
+      ? cancelAnimationFrame : (handle: number) => window.clearTimeout(handle);
+    let observer: IntersectionObserver | null = null;
+    let frame = 0;
+    let frames = 0;
+    let timer = 0;
+    let deferrals = 0;
+    const readNow = () => setNear(true);
+    const transcriptRoot = element.closest(".fb-chat-messages") as HTMLElement | null;
+    const resolveRoot = () => transcriptRoot ?? nearestScroller(element);
+    const schedule = () => {
+      timer = window.setTimeout(() => {
+        const scroller = resolveRoot();
+        const view = scroller?.getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        // Measure how far this row sits outside the scroller's visible band. A
+        // row far above or below is deferred a bounded number of times instead
+        // of reading every attachment in a long thread at once.
+        const distance = view ? Math.max(0, view.top - box.bottom, box.top - view.bottom) : 0;
+        if (distance > NEAR_VIEWPORT_FAR_PX && deferrals < NEAR_VIEWPORT_FAR_DEFERRALS) {
+          deferrals += 1;
+          schedule();
+          return;
+        }
+        readNow();
+      }, deferrals === 0 ? NEAR_VIEWPORT_FALLBACK_MS : NEAR_VIEWPORT_FAR_MS);
+    };
+    const observe = () => {
+      const scroller = resolveRoot();
+      // The scroller is unresolved until the transcript paints. Retry for a
+      // bounded number of frames, then fall back to the deadline read rather
+      // than observing the viewport, which would never fire for these rows.
+      if (!scroller && frames < NEAR_VIEWPORT_ROOT_FRAMES) {
+        frames += 1;
+        frame = raf(observe);
+        return;
+      }
+      if (scroller) {
+        observer = new IntersectionObserver((entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) { readNow(); observer?.disconnect(); }
+        }, { root: scroller, rootMargin: NEAR_VIEWPORT_MARGIN });
+        observer.observe(element);
+      }
+      schedule();
+    };
+    observe();
+    return () => {
+      if (frame) cancelRaf(frame);
+      if (timer) window.clearTimeout(timer);
+      observer?.disconnect();
+    };
   }, [near]);
   return [host, near] as const;
 }
 
-function ChatPhoto({ accountId, conversationId, attachment, onOpen, onReady, overflowCount }: {
+/** The export service's failure codes, mapped to the same sentences `ChatFile`
+ * shows, so one refused save never grows a second vocabulary. */
+function photoSaveFailureCopy(code: string | null): string {
+  if (code === "PERMISSION_DENIED") return "Allow storage access to save files.";
+  if (code === "NO_HANDLER") return "This device can’t save that file here. Try View instead.";
+  if (code === "UNSUPPORTED_VIEW") return "Your browser can’t view this file. Save it and open it with a compatible app.";
+  if (code === "INSUFFICIENT_STORAGE") return "There isn't enough free space to save that file.";
+  if (code === "NOT_FOUND") return "That file is no longer available.";
+  if (code === "BUSY") return "Another file action is still running. Try again in a moment.";
+  return SAVE_FAILED_MESSAGE;
+}
+
+function photoSaveFailureCode(error: unknown): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" ? code : null;
+}
+
+/**
+ * Save the conversation photo on screen from the viewer-held bytes lane.
+ *
+ * Android writes the held bytes straight through the native bridge. The web
+ * anchor needs the viewer's own blob URL; the service accepts only a `blob:`
+ * URL there and would remain unable to save this photo without one, so this is
+ * not a signed-URL path. The bytes are the copy the viewer already decoded;
+ * `readMessagingMedia` is only the fallback if that copy is gone.
+ *
+ * Success announces the destination the service returned, a cancellation stays
+ * silent, and any other failure announces `ChatFile`'s mapped sentence before
+ * rejecting so the viewer's control can settle and stay usable.
+ */
+async function saveConversationPhoto(
+  accountId: string,
+  attachment: MediaAttachment,
+  held: ArrayBuffer | undefined,
+  objectUrl: string,
+): Promise<void> {
+  try {
+    const bytes = held ?? await readMessagingMedia(accountId, attachment.id);
+    if (!bytes) throw new Error("photo bytes unavailable");
+    const result = await saveChatPhoto(attachment, { bytes, objectUrl });
+    if (result.status === "saved") announce(result.location === "downloads" ? "Saved to Downloads." : "Saved.");
+    else if (result.status === "download-started") announce("Download started.");
+  } catch (error) {
+    const code = photoSaveFailureCode(error);
+    if (code === "CANCELLED") return;
+    announce(photoSaveFailureCopy(code));
+    throw error;
+  }
+}
+
+function ChatPhoto({ accountId, conversationId, attachment, onOpen, onReady, overflowCount, retryToken = 0 }: {
   accountId: string; conversationId: string; attachment: MediaAttachment;
   onOpen: (id: string, bytes: ArrayBuffer, mime: string) => void;
   onReady: (id: string, content: { bytes: ArrayBuffer; mime: string } | null) => void;
   /** Members an album holds beyond its four cells; only the last cell carries it. */
   overflowCount?: number;
+  /** A bump asks every row to read again, even one the gate never opened. */
+  retryToken?: number;
 }) {
   const [content, setContent] = useState<{ url: string; bytes: ArrayBuffer } | null>(null);
-  const [state, setState] = useState<"loading" | "missing" | "failed" | "unavailable">("loading");
+  const [state, setState] = useState<"idle" | "loading" | "missing" | "failed" | "unavailable">("idle");
   const [version, setVersion] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  // A repair press is a deliberate request to read now, even before the gate.
+  const [forced, setForced] = useState(false);
+  // A read that never settles is visible as a stuck skeleton; offer one retry
+  // after the far deadline instead of leaving the frame spinning forever.
+  const [stalled, setStalled] = useState(false);
   const [host, near] = useNearViewport<HTMLDivElement>();
+  const wantsRead = near || forced;
+  // A manual "Check again" from the transcript re-arms every row: force the
+  // read and let the version bump re-run the effect.
+  useEffect(() => { if (retryToken > 0) setForced(true); }, [retryToken]);
   const canDownload = attachment.expiresAt !== null && attachment.expiresAt !== undefined
     && attachment.expiresAt > Date.now()
     && (attachment.direction === "IN" || ["READY", "EVICTED", "AWAITING_ACK"].includes(attachment.state));
   useEffect(() => {
-    if (!near) return;
+    if (!wantsRead) { setState("idle"); return; }
     let cancelled = false, url: string | null = null;
     setContent(null); setLoaded(false);
     onReady(attachment.id, null);
     if (attachment.state === "EVICTED") { setState(attachment.expiresAt !== null && attachment.expiresAt <= Date.now() ? "unavailable" : "missing"); return; }
     setState("loading");
-    void readMessagingMedia(accountId, attachment.id).then((bytes) => {
+    const read = queueMediaRead(() => readMessagingMedia(accountId, attachment.id));
+    void read.promise.then((bytes) => {
       if (cancelled) return;
       if (!bytes) { setState("missing"); return; }
       const copy = bytes.slice(0);
@@ -498,18 +709,33 @@ function ChatPhoto({ accountId, conversationId, attachment, onOpen, onReady, ove
       setContent({ url, bytes: copy });
       onReady(attachment.id, { bytes: copy, mime: attachment.mime });
     }).catch(() => { if (!cancelled) setState("failed"); });
-    return () => { cancelled = true; onReady(attachment.id, null); if (url) URL.revokeObjectURL(url); };
-  }, [near, accountId, attachment.id, attachment.mime, attachment.state, attachment.expiresAt, version, onReady]);
+    return () => { cancelled = true; read.cancel(); onReady(attachment.id, null); if (url) URL.revokeObjectURL(url); };
+  }, [wantsRead, accountId, attachment.id, attachment.mime, attachment.state, attachment.expiresAt, version, retryToken, onReady]);
+  useEffect(() => {
+    if (!wantsRead || state !== "loading" || content) { setStalled(false); return; }
+    const timer = window.setTimeout(() => setStalled(true), NEAR_VIEWPORT_FAR_MS);
+    return () => window.clearTimeout(timer);
+  }, [wantsRead, state, content, version]);
   async function download() {
-    setState("loading");
+    setState("loading"); setStalled(false);
     try { await downloadMessagingMedia(accountId, conversationId, attachment.id); setVersion((v) => v + 1); }
     catch (error) { setState(error instanceof PhotoUnavailableError ? "unavailable" : "failed"); }
+  }
+  function retryLoad() {
+    setStalled(false);
+    setForced(true);
+    setVersion((v) => v + 1);
   }
   const ratio = chatPhotoRatio(attachment);
   // The base control carries one label; the counted album cell names the real
   // hidden total.
   const openLabel = overflowCount && overflowCount > 0 ? `View photo, ${overflowCount} more` : "View photo";
-  return <div ref={host} className="fb-chat-photo" data-loading={content && !loaded ? "true" : undefined}
+  // "idle" is a row the gate has not requested yet: it must not say "loading"
+  // before a read exists. The state is a data attribute so CSS can paint the
+  // skeleton without inventing a second visible sentence.
+  const photoState = content ? "ready" : wantsRead ? state : "idle";
+  return <div ref={host} className="fb-chat-photo" data-photo-state={photoState}
+    data-loading={content && !loaded ? "true" : undefined}
     style={{ aspectRatio: String(ratio), "--fb-chat-photo-ratio": ratio } as CSSProperties}>
     {content ? <>
       <button type="button" aria-label={openLabel}
@@ -517,7 +743,12 @@ function ChatPhoto({ accountId, conversationId, attachment, onOpen, onReady, ove
         <img src={content.url} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(true)} onError={() => { onReady(attachment.id, null); setContent(null); setState("failed"); }}
           data-receipt-message={loaded && attachment.state === "READY" ? attachment.messageId : undefined} />
       </button>
-    </> : <div role="status">{state === "loading" ? "Photo loading…" : state === "failed" ? "Could not load photo." : "Photo unavailable"}
+    </> : <div role="status" aria-live="polite">
+      {!wantsRead ? <span className="sr-only">Photo not loaded yet</span>
+        : state === "failed" ? "Could not load photo."
+        : state === "missing" || state === "unavailable" ? "Photo unavailable"
+        : <span className="sr-only">Photo loading…</span>}
+      {wantsRead && ((stalled && state === "loading") || state === "failed") && <button type="button" onClick={retryLoad}>Retry</button>}
       {canDownload && (state === "missing" || state === "failed") && <button type="button" onClick={() => void download()}>Download again</button>}
     </div>}
   </div>;
@@ -529,32 +760,107 @@ function ChatQuotePhoto({ accountId, attachment }: { accountId: string; attachme
   useEffect(() => {
     let cancelled = false;
     let created: string | null = null;
-    void readMessagingMedia(accountId, attachment.id).then((bytes) => {
+    const read = queueMediaRead(() => readMessagingMedia(accountId, attachment.id));
+    void read.promise.then((bytes) => {
       if (cancelled || !bytes) return;
       created = URL.createObjectURL(new Blob([bytes.slice(0)], { type: attachment.mime }));
       setUrl(created);
     }).catch(() => undefined);
-    return () => { cancelled = true; if (created) URL.revokeObjectURL(created); };
+    return () => { cancelled = true; read.cancel(); if (created) URL.revokeObjectURL(created); };
   }, [accountId, attachment.id, attachment.mime]);
   return url ? <img className="fb-chat-quote-thumb" src={url} alt="" loading="lazy" decoding="async" />
     : <span className="fb-chat-quote-thumb" aria-hidden="true" />;
 }
 
+type VoiceWave = { peaks: number[]; durationMs: number };
+
+/**
+ * Decoded peaks and length, one entry per attachment for the session. Only a
+ * successful decode is cached: a platform without Web Audio, or a container it
+ * cannot decode, leaves the bars at their 4px baseline and the row still plays,
+ * and a later press may try again. Inventing a silhouette would be a false
+ * reading, so nothing is cached in its place.
+ */
+const voiceWaveCache = new Map<string, VoiceWave>();
+
+/**
+ * One max-amplitude value per bar, then normalised to 0–1 across the clip.
+ * A silent clip maps to all-zero peaks, which paint as the 4px baseline.
+ */
+function extractVoicePeaks(channels: Float32Array[], bars: number): number[] {
+  const length = channels.reduce((longest, data) => Math.max(longest, data.length), 0);
+  if (length === 0) return [];
+  const peaks: number[] = [];
+  let loudest = 0;
+  for (let bar = 0; bar < bars; bar += 1) {
+    const start = Math.floor((bar / bars) * length);
+    const end = Math.max(start + 1, Math.floor(((bar + 1) / bars) * length));
+    let peak = 0;
+    for (const data of channels) {
+      for (let sample = start; sample < end && sample < data.length; sample += 1) {
+        const value = Math.abs(data[sample] ?? 0);
+        if (value > peak) peak = value;
+      }
+    }
+    peaks.push(peak);
+    if (peak > loudest) loudest = peak;
+  }
+  return loudest > 0 ? peaks.map((peak) => peak / loudest) : peaks.map(() => 0);
+}
+
+/** Decode the already-fetched bytes once. No second read, no guessed peaks. */
+async function decodeVoiceWave(key: string, bytes: ArrayBuffer): Promise<VoiceWave | null> {
+  const cached = voiceWaveCache.get(key);
+  if (cached) return cached;
+  const scope = globalThis as unknown as {
+    AudioContext?: new () => AudioContext;
+    webkitAudioContext?: new () => AudioContext;
+  };
+  const Context = scope.AudioContext ?? scope.webkitAudioContext;
+  if (typeof Context !== "function") return null;
+  let context: AudioContext | null = null;
+  try {
+    context = new Context();
+    // decodeAudioData detaches its input; the row keeps the original bytes for
+    // playback, so decode from a copy.
+    const buffer = await context.decodeAudioData(bytes.slice(0));
+    const channels: Float32Array[] = [];
+    for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
+      channels.push(buffer.getChannelData(channel));
+    }
+    const peaks = extractVoicePeaks(channels, VOICE_WAVEFORM_BARS);
+    const durationMs = Math.round(buffer.duration * 1000);
+    if (peaks.length !== VOICE_WAVEFORM_BARS || !(durationMs > 0)) return null;
+    const wave = { peaks, durationMs };
+    voiceWaveCache.set(key, wave);
+    return wave;
+  } catch {
+    return null;
+  } finally {
+    // `close()` returns a promise; a rejected close must never surface as an
+    // unhandled rejection from a decorative decode.
+    try { void context?.close().catch(() => undefined); } catch { /* already closed */ }
+  }
+}
+
 /**
  * One voice note in the transcript. Bytes come from the same verified store as
- * a photo; playback is delegated to the single transcript player so starting a
- * second note pauses the first. A length shown here is the stored duration, not
- * a container guess (WebM often reports `Infinity`).
+ * a photo and never a second fetch; playback is delegated to the single
+ * transcript player so starting a second note pauses the first. The waveform
+ * and the length come from decoding those bytes on the first play (`--:--`
+ * until then), never from a hash or from the stored metadata alone.
  */
-function ChatVoice({ accountId, conversationId, attachment, playback, snapshot, authorName, avatarUrl }: {
+function ChatVoice({ accountId, conversationId, attachment, playback, snapshot, retryToken = 0 }: {
   accountId: string; conversationId: string; attachment: MediaAttachment;
   playback: VoicePlaybackPort; snapshot: VoicePlaybackSnapshot;
-  authorName?: string | null; avatarUrl?: string | null;
+  /** A bump asks every row to read again, even one the gate never opened. */
+  retryToken?: number;
 }) {
   const [url, setUrl] = useState<string | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "missing" | "failed" | "unavailable">("loading");
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "missing" | "failed" | "unavailable">("idle");
   const [version, setVersion] = useState(0);
   const [rate, setRate] = useState(1);
+  const [wave, setWave] = useState<VoiceWave | null>(() => voiceWaveCache.get(attachment.id) ?? null);
   // A press that arrives before the gate has read this note is a real request
   // to play: the bytes are read then, and playback starts when they land, so a
   // note below the viewport never costs two taps.
@@ -562,14 +868,35 @@ function ChatVoice({ accountId, conversationId, attachment, playback, snapshot, 
   const tapWanted = useRef(false);
   const latestRate = useRef(rate);
   latestRate.current = rate;
+  const waveRef = useRef<VoiceWave | null>(wave);
+  const bytesRef = useRef<ArrayBuffer | null>(null);
+  const decodingRef = useRef(false);
+  const aliveRef = useRef(true);
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
   const [host, near] = useNearViewport<HTMLDivElement>();
   const wantsBytes = near || tapped;
+  // A manual "Check again" treats every note as tapped: read it now.
+  useEffect(() => { if (retryToken > 0) setTapped(true); }, [retryToken]);
   const durationMs = attachment.durationMs ?? 0;
   const canDownload = attachment.expiresAt !== null && attachment.expiresAt !== undefined
     && attachment.expiresAt > Date.now()
     && (attachment.direction === "IN" || ["READY", "EVICTED", "AWAITING_ACK"].includes(attachment.state));
+  // Decode the already-fetched bytes once, on the first play. Nothing is
+  // invented before this resolves: the bars stay at the 4px baseline and the
+  // clock stays `--:--`. A failed decode leaves both and the row still plays.
+  const ensureDecoded = useCallback(async (): Promise<VoiceWave | null> => {
+    if (waveRef.current) return waveRef.current;
+    const bytes = bytesRef.current;
+    if (!bytes || decodingRef.current) return null;
+    decodingRef.current = true;
+    const decoded = await decodeVoiceWave(attachment.id, bytes);
+    decodingRef.current = false;
+    if (!aliveRef.current) return null;
+    if (decoded) { waveRef.current = decoded; setWave(decoded); }
+    return decoded;
+  }, [attachment.id]);
   useEffect(() => {
-    if (!wantsBytes) return;
+    if (!wantsBytes) { setState("idle"); return; }
     let cancelled = false, made: string | null = null;
     setUrl(null);
     if (attachment.state === "EVICTED") {
@@ -580,27 +907,36 @@ function ChatVoice({ accountId, conversationId, attachment, playback, snapshot, 
       return;
     }
     setState("loading");
-    void readMessagingMedia(accountId, attachment.id).then((bytes) => {
+    const read = queueMediaRead(() => readMessagingMedia(accountId, attachment.id));
+    void read.promise.then((bytes) => {
       if (cancelled) return;
       if (!bytes) { tapWanted.current = false; setState("missing"); return; }
-      made = URL.createObjectURL(new Blob([bytes.slice(0)], { type: attachment.mime }));
+      // One copy serves playback and decoding; decode resumes from a copy of it.
+      const copy = bytes.slice(0);
+      bytesRef.current = copy;
+      made = URL.createObjectURL(new Blob([copy], { type: attachment.mime }));
       setUrl(made);
-      // The player loads metadata on demand; the stored duration is what the
-      // clock shows, so no decode is required to call it ready.
       setState("ready");
       if (tapWanted.current) {
         // The press is answered at most once: the load either starts now or has
         // failed, and neither leaves an old press waiting to autoplay later.
         tapWanted.current = false;
-        if (playback.load(attachment.id, made, durationMs)) {
+        void ensureDecoded();
+        if (playback.load(attachment.id, made, waveRef.current?.durationMs ?? durationMs)) {
           playback.setRate(latestRate.current);
           void playback.play();
         }
       }
     }).catch(() => { if (!cancelled) { tapWanted.current = false; setState("failed"); } });
-    return () => { cancelled = true; if (made) URL.revokeObjectURL(made); setUrl(null); };
+    return () => {
+      cancelled = true;
+      read.cancel();
+      if (made) URL.revokeObjectURL(made);
+      setUrl(null);
+      bytesRef.current = null;
+    };
   }, [wantsBytes, accountId, attachment.id, attachment.mime, attachment.state, attachment.expiresAt, version,
-    playback, durationMs]);
+    playback, durationMs, ensureDecoded]);
   async function download() {
     setState("loading");
     try { await downloadMessagingMedia(accountId, conversationId, attachment.id); setVersion((value) => value + 1); }
@@ -611,7 +947,7 @@ function ChatVoice({ accountId, conversationId, attachment, playback, snapshot, 
   // below is this bubble's whenever it owns `currentId`. A stranger's playback
   // withholds the clock rather than painting that note's position here.
   const ownsPosition = (snapshot.currentId ?? snapshot.playingId) === attachment.id;
-  const position = ownsPosition ? Math.min(snapshot.positionMs, durationMs) : undefined;
+  const position = ownsPosition ? snapshot.positionMs : undefined;
   async function toggle() {
     if (playing) { playback.pause(); return; }
     if (!url) {
@@ -621,25 +957,35 @@ function ChatVoice({ accountId, conversationId, attachment, playback, snapshot, 
       setTapped(true);
       return;
     }
-    if (!playback.load(attachment.id, url, durationMs)) return;
+    void ensureDecoded();
+    if (!playback.load(attachment.id, url, waveRef.current?.durationMs ?? durationMs)) return;
     playback.setRate(rate);
     await playback.play();
   }
+  // A seek before this note is the element's current source loads it paused,
+  // then jumps. The range stays disabled until the decoded length is known.
+  function seek(milliseconds: number) {
+    if (!url) return;
+    if (playback.snapshot.currentId !== attachment.id) {
+      if (!playback.load(attachment.id, url, waveRef.current?.durationMs ?? durationMs)) return;
+    }
+    playback.seekTo(milliseconds);
+  }
+  function retry() {
+    if (canDownload && (state === "missing" || state === "failed")) { void download(); return; }
+    setVersion((value) => value + 1);
+  }
   return <div ref={host} data-receipt-message={state === "ready" && attachment.state === "READY" ? attachment.messageId : undefined}>
-    {/* A note whose bytes have not been read yet is still playable: the control
-        asks for them on the press. Only a known-bad state disables it, which is
-        what the bubble did before the gate existed. */}
-    <VoiceMessagePlayer playing={playing} ready={!!url || state === "loading"} durationMs={durationMs} positionMs={position}
-      avatar={<UserAvatar username={authorName} avatarUrl={avatarUrl} size={40} />}
-      onToggle={() => void toggle()} rate={rate} onRate={() => {
+    {/* The whole bubble is one transport row. A failed read becomes the mark in
+        the button slot with the remedy in its accessible name, never a sentence. */}
+    <VoiceMessagePlayer
+      peaks={wave?.peaks ?? null} playing={playing} state={state}
+      durationMs={wave?.durationMs} positionMs={position}
+      rate={rate} onRate={() => {
         const next = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1;
         setRate(next); playback.setRate(next);
-      }} />
-    {/* Before the gate fires nothing is being read, so "loading" is not said. */}
-    {state !== "ready" && (wantsBytes || state !== "loading") && <span className="fb-chat-voice-state" role="status">
-      {state === "loading" ? "Voice loading…" : state === "failed" ? "Could not load voice." : state === "unavailable" ? "Voice unavailable" : "Voice not on this device"}
-      {canDownload && (state === "missing" || state === "failed") && <button type="button" onClick={() => void download()}>Download again</button>}
-    </span>}
+      }}
+      onToggle={() => void toggle()} onSeek={seek} onRetry={retry} canDownload={canDownload} />
   </div>;
 }
 
@@ -827,19 +1173,8 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
   const chat = useMessaging(selectChatRail, sameChatRail);
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
-  const heading = useRef<HTMLHeadingElement>(null);
-  const paneToggle = useRef<HTMLButtonElement>(null);
-  const paneSettled = useRef(false);
-  const { hoverLabel } = useHoverLabel();
   const identities = useLabels(accountId, chat.conversations.map((row) => row.peerId));
   const labels = new Map([...identities].map(([id, person]) => [id, person.displayName || person.username]));
-  useEffect(() => { heading.current?.focus(); }, []);
-  // Collapsing swaps the header control for the rail's expand button; keep the
-  // keyboard where the user was rather than dropping focus to the document.
-  useEffect(() => {
-    if (!paneSettled.current) { paneSettled.current = true; return; }
-    paneToggle.current?.focus({ preventScroll: true });
-  }, [pane?.collapsed]);
   // One backup ticker per open Chat surface; it stops when the last one closes.
   // The badge is presentation: a routine refresh revokes authority for one pass,
   // and a request count must not flicker. Nothing here grants an action.
@@ -874,18 +1209,12 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
     if (filter === "Unread") return row.unreadCount > 0;
     return true;
   });
-  // A collapsed pane is a rail of the same people, not a second list: names and
-  // previews leave, each avatar stays a labelled link and the unread marker
-  // survives as a dot with the count in the link's name.
-  if (pane?.wide && pane.collapsed) return <ChatRail rows={rows} labels={labels} identities={identities} selectedId={selectedId}
-    onExpand={pane.toggle} headingRef={heading} toggleRef={paneToggle} />;
+  // A collapsed pane is gone, not narrowed: the split's own header
+  // (`ChatIdentity`) owns the one control that reverses it, and the list pane
+  // paints no collapse chrome of its own.
   const sidebar = pane?.wide === true;
   return <section className="fb-chat-page" aria-label="Chats">
-    <AppBar title="Chats" autoFocus utilities={!sidebar && !selectedId} actions={sidebar ? (
-      <button ref={paneToggle} type="button" className="fb-chat-icon" aria-label="Collapse conversation list" onClick={pane.toggle} {...hoverLabel("Collapse conversation list")}>
-        <PanelLeftClose size={20} aria-hidden="true" />
-      </button>
-    ) : <>
+    <AppBar title="Chats" autoFocus utilities={!sidebar && !selectedId} actions={<>
       <RetrySync accountId={accountId} />
       <ActionMenu label="Filter chats" icon={<ListFilter size={20} aria-hidden="true" />} items={["All", "Unread", "Archived"].map(value => ({ id: value, label: value, onAction: () => setFilter(value) }))} />
     </>} />
@@ -894,7 +1223,6 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
     <div className="fb-chat-filters" role="group" aria-label="Show conversations">
       {["All", "Requests"].map((value) => <button key={value} type="button" aria-label={value === "Requests" ? `Requests, ${requests}` : "All"}
         aria-pressed={filter === value} onClick={() => setFilter(value)}>{value}{value === "Requests" && requests > 0 && <span className="fb-chat-count" aria-hidden="true">{requests}</span>}</button>)}
-      {sidebar && <span className="fb-chat-filter-tools"><ActionMenu label="Filter chats" icon={<ListFilter size={20} aria-hidden="true" />} items={["All", "Unread", "Archived"].map(value => ({ id: value, label: value, onAction: () => setFilter(value) }))} /></span>}
       {["Unread", "Archived"].includes(filter) && <span className="fb-chat-active-filter">{filter}</span>}
     </div>
     <div className="fb-chat-list">
@@ -1004,10 +1332,8 @@ interface StagedChatPhoto {
   preparing: boolean;
 }
 
-/** One activation the composer accepted while another admission was still
- *  uncommitted. Everything it submits is captured at its own press, so the
- *  queue can drain in order without reading later state into an earlier
- *  message. */
+/** One activation the composer admits. Everything it submits is captured at its
+ *  own press, so later typing is never read into this message. */
 interface PendingSend {
   owner: { accountId: string; conversationId: string };
   /** The recipient this press belongs to, resolved when it was pressed. */
@@ -1021,9 +1347,8 @@ interface PendingSend {
   needsAccept: boolean;
   /** The staged batch this press carried; empty for a text-only press. */
   staged: StagedChatPhoto[];
-  /** A queued press is its own message, never a retry of the one ahead. */
+  /** The identity this press would send under. */
   messageId: string;
-  queued: boolean;
 }
 
 export function MessagingThread() {
@@ -1125,6 +1450,8 @@ interface ChatRowActions {
   retryFailedMember: (message: StoredHumanMessage) => void;
   review: (message: StoredHumanMessage) => void;
   removePending: (message: StoredHumanMessage) => void;
+  /** Toggle this row inside the thread's bulk-selection set. */
+  toggleSelect: (messageId: string) => void;
 }
 
 /** A row that is not a voice note never reads its clock, and must not be
@@ -1169,14 +1496,18 @@ interface ChatTranscriptRowProps {
   timeAt: number | undefined;
   playback: VoicePlaybackPort;
   voiceSnapshot: VoicePlaybackSnapshot | null;
-  voiceName: string | null | undefined;
-  voiceAvatarUrl: string | null | undefined;
   /** This message is on the conversation's pin list right now. The open menu
    *  reads it from here, so a remote pin update reaches a menu that is already
    *  showing instead of leaving a stale Pin/Unpin. */
   pinned: boolean;
   /** The conversation already holds every pin it may hold. */
   pinSlotsFull: boolean;
+  /** A bump from "Check again": every media row re-arms its own read. */
+  mediaRetryToken: number;
+  /** The thread is choosing messages for a bulk action. */
+  selecting: boolean;
+  /** This row is one of the chosen messages. */
+  selected: boolean;
   actions: ChatRowActions;
 }
 
@@ -1205,8 +1536,9 @@ function sameRowProps(a: ChatTranscriptRowProps, b: ChatTranscriptRowProps): boo
     && a.statusText === b.statusText && a.statusTicksRead === b.statusTicksRead
     && a.localFailed === b.localFailed && a.reviewMember === b.reviewMember
     && a.failedMember === b.failedMember && sameIds(a.removableMembers, b.removableMembers)
-    && a.voiceName === b.voiceName && a.voiceAvatarUrl === b.voiceAvatarUrl
     && a.pinned === b.pinned && a.pinSlotsFull === b.pinSlotsFull
+    && a.mediaRetryToken === b.mediaRetryToken
+    && a.selecting === b.selecting && a.selected === b.selected
     && sameMessage(a.message, b.message) && sameMedia(a.attachment, b.attachment)
     && sameQuoted(a.quoted, b.quoted) && sameMedia(a.quotedAttachment, b.quotedAttachment)
     // Only a voice note follows the transcript's one player.
@@ -1225,7 +1557,7 @@ function ChatTranscriptRowView({
   accountId, conversationId, name, message, own, grouped, wideFirst, overflowCount, rowOverflow,
   attachment, statusText, statusTicksRead, localFailed, reviewMember, failedMember, removableMembers,
   quoted, quotedAttachment, photoAllowed, busy, reportSafetyKey, flashClass, showTime, timeAt,
-  playback, voiceSnapshot, voiceName, voiceAvatarUrl, pinned, pinSlotsFull, actions,
+  playback, voiceSnapshot, pinned, pinSlotsFull, mediaRetryToken, selecting, selected, actions,
 }: ChatTranscriptRowProps) {
   // An attachment that never arrives stops saying "loading…" on its own clock,
   // not on whoever publishes next.
@@ -1261,8 +1593,47 @@ function ChatTranscriptRowView({
   const mediaOnly = isMediaOnlyMessage(message, attachment, {
     actionable: !!localFailed || !!reviewMember || !!failedMember || removableMembers.length > 0,
   });
-  return <div data-chat-message={message.id} tabIndex={-1}
-    className={`fb-chat-line-row${wideFirst ? " fb-chat-line-row-wide" : ""}${rowOverflow ? " fb-chat-run-more" : ""}`}>
+  // In selection mode the whole row is one checkbox. Only a message the server
+  // already owns can be deleted for me, so a pending row is never offered and
+  // never counted in the selection; its content goes inert rather than opening
+  // on tap. The row keeps its own DOM and element identity, so entering or
+  // leaving selection mode never remounts a photo, a clip or its player.
+  const selectable = selecting && !!message.server;
+  const chosen = selectable && selected;
+  const preview = messagePreview(message);
+  const selectionLabel = `Select ${own ? "your message" : `message from ${name || "this member"}`}: ${preview.length > 80 ? `${preview.slice(0, 80)}…` : preview}`;
+  function onSelectKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      actions.toggleSelect(message.id);
+      return;
+    }
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    const boundary = event.key === "Home" ? 0 : event.key === "End" ? -1 : null;
+    if (step === 0 && boundary === null) return;
+    const list = event.currentTarget.closest("ol[aria-label='Messages']");
+    if (!list) return;
+    const boxes = Array.from(list.querySelectorAll<HTMLElement>('[role="checkbox"]'));
+    const index = boxes.indexOf(event.currentTarget);
+    if (index < 0) return;
+    const next = boundary === null ? index + step : boundary === -1 ? boxes.length - 1 : boundary;
+    if (!boxes[next]) return;
+    event.preventDefault();
+    boxes[next].focus();
+  }
+  return <div data-chat-message={message.id}
+    data-chat-selectable={selectable ? "" : undefined}
+    role={selectable ? "checkbox" : undefined}
+    aria-checked={selectable ? selected : undefined}
+    aria-label={selectable ? selectionLabel : undefined}
+    tabIndex={selecting ? (selectable ? 0 : -1) : -1}
+    onClick={selectable ? () => actions.toggleSelect(message.id) : undefined}
+    onKeyDown={selectable ? onSelectKeyDown : undefined}
+    className={`fb-chat-line-row${wideFirst ? " fb-chat-line-row-wide" : ""}${rowOverflow ? " fb-chat-run-more" : ""}${selecting ? " fb-chat-line-row-selecting" : ""}${chosen ? " fb-chat-line-row-selected" : ""}`}>
+    {/* The row's own controls keep their element identity but go inert while
+        selection is running: a tap can only reach the row checkbox, never the
+        photo viewer, a voice transport or the message menu. */}
+    <div className="fb-chat-row-surface" inert={selecting || undefined}>
     {/* The same contextual layer the feed and the report card use: a
         400 ms hold (or right-click / Shift+F10) opens the app's own
         menu anchored to this bubble, never a bottom sheet. */}
@@ -1290,10 +1661,10 @@ function ChatTranscriptRowView({
         {attachmentStale && <button type="button" onClick={() => actions.checkAgain()}>Check again</button>}
       </div>
     </div>}
-    {message.messageType === "MEDIA" && attachment && photoAllowed && <ChatPhoto key={attachment.id} accountId={accountId} conversationId={conversationId} attachment={attachment} onOpen={actions.openPhoto} onReady={actions.rememberPhoto} overflowCount={rowOverflow ? overflowCount : undefined} />}
+    {message.messageType === "MEDIA" && attachment && photoAllowed && <ChatPhoto key={attachment.id} accountId={accountId} conversationId={conversationId} attachment={attachment} onOpen={actions.openPhoto} onReady={actions.rememberPhoto} overflowCount={rowOverflow ? overflowCount : undefined} retryToken={mediaRetryToken} />}
     {message.messageType === "MEDIA" && attachment && !photoAllowed && <p>Photos are available when you're friends.</p>}
     {message.messageType === "VOICE" && attachment && photoAllowed && <ChatVoice key={attachment.id} accountId={accountId} conversationId={conversationId} attachment={attachment} playback={playback} snapshot={voiceSnapshot ?? IDLE_PLAYBACK}
-      authorName={voiceName} avatarUrl={voiceAvatarUrl} />}
+      retryToken={mediaRetryToken} />}
     {message.messageType === "VOICE" && attachment && !photoAllowed && <p>Voice messages are available when you're friends.</p>}
     {message.contextReportId && <ChatReportContext reportId={message.contextReportId} safetyKey={reportSafetyKey} />}
     {message.location && <ChatLocation location={message.location} />}
@@ -1355,6 +1726,7 @@ function ChatTranscriptRowView({
     </>}
     </>}
     </LongPressArea>
+    </div>
     {rowOverflow && <span className="fb-chat-run-more-badge" aria-hidden="true">+{overflowCount}</span>}
   </div>;
 }
@@ -1460,6 +1832,45 @@ export function ThreadSession({
   // remain the sole authority for every send, read, receipt and media gate.
   const presentationView = presentationProjection(chat, accountId, conversationId, row?.cachedProjection);
   const photoAllowed = view?.mode === "CONNECTED" && !view.ownBlocked && chat.accountId === accountId;
+  // The Android share sheet names this conversation and leaves the staged files
+  // for its composer. Two entry points share one claim: the live subscription
+  // below (the sheet confirmed while this thread was already mounted) and the
+  // effect beside `filesSending` (the hand-off already existed when the thread
+  // mounted, or the thread has just become able to accept it).
+  // Both production mounts key `ThreadSession` by account and conversation
+  // (`MessagingThread`, `ChatDock`), so `shareTaken` means "the mount-time claim
+  // already ran"; a later hand-off in the same mount is a new share and must
+  // still attach, so the subscription path does not consult it.
+  // `takePendingShareFor` clears the handoff pointer before it reads, returns
+  // `[]` when nothing is pending, never rejects, and keeps the native bytes when
+  // its claim fails, so a failed take shows the reader nothing and does not
+  // silently delete the share.
+  const sendFilesRef = useRef(sendFiles);
+  sendFilesRef.current = sendFiles;
+  const takeSharedFiles = useCallback(() => {
+    void takePendingShareFor(conversationId).then((files) => {
+      // Documents travel the file lane: `stageLocalFiles` only accepts photos
+      // and videos and would drop what the share sheet already accepted.
+      if (files.length > 0) void sendFilesRef.current(files);
+    }).catch(() => undefined);
+  }, [conversationId]);
+  const shareTaken = useRef(false);
+  // A hand-off heard while this thread cannot accept a file, or while a send
+  // still holds the composer, stays staged: nothing is consumed until the lane
+  // is free, so a share is never read and then silently dropped by the guard
+  // inside `sendFiles`.
+  const shareWaiting = useRef(false);
+  const shareCanSend = useRef(false);
+  const shareBusy = useRef(false);
+  useEffect(() => subscribeShareHandoff((target) => {
+    // Another conversation's hand-off is not this composer's to claim.
+    if (target !== conversationId) return;
+    if (!shareCanSend.current || admissionLatch.current !== null || shareBusy.current) {
+      shareWaiting.current = true;
+      return;
+    }
+    takeSharedFiles();
+  }), [conversationId, takeSharedFiles]);
   const labels = useLabels(accountId, row ? [row.peerId] : []);
   const person = row ? labels.get(row.peerId) : undefined;
   const name = person?.displayName || person?.username;
@@ -1476,10 +1887,15 @@ export function ThreadSession({
   const [loaded, setLoaded] = useState(!!cached);
   // Composer text lives outside this component, so closing the window (which
   // unmounts the session) or leaving the route does not throw away what the
-  // reader typed. Only a durable send clears it below; unmount, minimize, close,
-  // a conversation switch and a failed send all leave it untouched.
+  // reader typed. A press empties the field and the stored draft at admission;
+  // a refusal puts the words back into an empty field. Unmount, minimize, close
+  // and a conversation switch leave the store untouched.
   const [draft, setDraft] = useState(() => readConversationDraft(accountId, conversationId));
   const draftRevision = useRef(0);
+  // The committed field text, for a failure that resolves after later typing.
+  // State is too late to read from inside an async catch.
+  const draftValue = useRef(draft);
+  draftValue.current = draft;
   // One composer clear: the revision fence, the field and the stored draft move
   // together, so a remount never shows words the field already dropped.
   const clearDraft = () => {
@@ -1487,21 +1903,24 @@ export function ThreadSession({
     setDraft("");
     clearConversationDraft(accountId, conversationId);
   };
+  // A failed admission gives the admitted words back, but only into an empty
+  // field: typing that arrived while the send was in flight is never clobbered.
+  const restoreDraft = (words: string) => {
+    if (draftValue.current.trim()) return;
+    draftRevision.current++;
+    setDraft(words);
+    writeConversationDraft(accountId, conversationId, words);
+  };
   const textAttempts = useRef(new Map<number, string>());
   const textInFlight = useRef(new Set<number>());
   // One synchronous admission owner for this composer. React state is too late
   // for two activations in the same turn (Enter plus a click, a repeated key, a
   // picker item fired twice), so text, photos, files and stickers share this
   // latch. It is one admission at a time: the field stays editable and newer
-  // typing is preserved, but a second durable admission waits until this one's
-  // committed callback, rejection or finally releases it. The value is a
-  // per-send token, so an earlier send whose refresh is still settling can never
-  // release a later send's admission.
+  // typing is preserved, but a second activation while this one is uncommitted
+  // is ignored, never queued. The value is a per-send token, so an earlier send
+  // whose refresh is still settling can never release a later send's admission.
   const admissionLatch = useRef<symbol | null>(null);
-  // Activations that arrived while an admission was still uncommitted, in the
-  // order they were pressed. The first is admitted when the admission ahead of
-  // it becomes durable, so one serial FIFO drains and nothing is discarded.
-  const pendingSends = useRef<PendingSend[]>([]);
   // A report-linked entry carries the subject once; the first send consumes it so
   // a later ordinary message is never silently tagged with the same report.
   const route = useLocation();
@@ -1548,6 +1967,10 @@ export function ThreadSession({
   // bulk selection with a review surface, so each pick appends an item and every
   // item is reviewed, removed and sent on its own terms.
   const [photos, setPhotos] = useState<StagedChatPhoto[]>([]);
+  // A manual "Check again" bumps this: every media row re-arms its own read
+  // instead of only re-running the metadata sync, which does nothing for a row
+  // whose bytes are healthy but whose gate never opened.
+  const [mediaRetryToken, setMediaRetryToken] = useState(0);
   // The tray is also read from async keyboard/paste completions. A ref keeps
   // the cap and ordering check against the list the reader actually sees.
   const photosRef = useRef<StagedChatPhoto[]>([]);
@@ -1577,10 +2000,29 @@ export function ThreadSession({
   const [requestAccepting, setRequestAccepting] = useState(false);
   const requestAcceptingRef = useRef(false);
   // The relationship epoch whose incoming request this composer already
-  // accepted. A reply queued behind that accept sends without repeating a
-  // round trip the server would refuse as already connected.
+  // accepted. A later reply skips a round trip the server would refuse as
+  // already connected.
   const acceptedRequestEpoch = useRef<string | null>(null);
   const [filesSending, setFilesSending] = useState(false);
+  shareCanSend.current = runtimeOpen && !!row && photoAllowed;
+  shareBusy.current = photoSending || filesSending;
+  // Claim the staged share as soon as this thread can take one. The two send
+  // flags are dependencies so a hand-off deferred during an upload is claimed
+  // when the lane frees, and `shareTaken` still means "the mount-time claim
+  // already ran" — the subscription path is what serves later shares.
+  useEffect(() => {
+    if (!shareCanSend.current) return;
+    if (admissionLatch.current !== null || shareBusy.current) return;
+    if (!shareTaken.current) {
+      shareTaken.current = true;
+      shareWaiting.current = false;
+      takeSharedFiles();
+      return;
+    }
+    if (!shareWaiting.current) return;
+    shareWaiting.current = false;
+    takeSharedFiles();
+  }, [runtimeOpen, row, photoAllowed, filesSending, photoSending, takeSharedFiles]);
   const [draftViewer, setDraftViewer] = useState<{ key: string } | null>(null);
   // Voice is a real capability: one recorder and one transcript player per
   // conversation. Nothing opens the microphone until the user taps Voice.
@@ -1615,6 +2057,59 @@ export function ThreadSession({
   // What the leave question is guarding: the route screen navigates, the dock
   // closes, or the dock opens the full route. One dialog, one canonical guard.
   const [leaveIntent, setLeaveIntent] = useState<"route" | "close" | "expand">("route");
+  // Bulk selection is interaction state, never stored data: it holds message ids
+  // for the rows on screen and dies with the thread. Only a server-owned message
+  // can be deleted for me, so only those rows become checkboxes.
+  const [selecting, setSelecting] = useState(false);
+  const [selectedMessageIds, setSelectedMessageIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkConfirm, setBulkConfirm] = useState(false);
+  // The count the open question names, frozen at open: a publish that removes a
+  // row mid-flight must not rewrite the sentence under the reader.
+  const [bulkTotal, setBulkTotal] = useState(0);
+  const selectingRef = useRef(selecting);
+  selectingRef.current = selecting;
+  const selectionReturnFocus = useRef(false);
+  const selectionTrigger = useRef<HTMLButtonElement>(null);
+  const selectionCancel = useRef<HTMLButtonElement>(null);
+  const bulkDeleteButton = useRef<HTMLButtonElement>(null);
+  const backToChats = useRef<HTMLAnchorElement>(null);
+  const bulkDialogWasOpen = useRef(false);
+  const selectedMessages = useMemo(() => messages.filter(
+    (message) => selectedMessageIds.has(message.id) && !!message.server), [messages, selectedMessageIds]);
+  const selectedCount = selectedMessages.length;
+  const hasDeletableMessage = useMemo(() => messages.some((message) => !!message.server), [messages]);
+  const exitSelection = useCallback(() => {
+    // Cancelling and Escape both hand focus back to the control that opened the
+    // mode; the layout effect below performs the move once the bar is gone.
+    selectionReturnFocus.current = true;
+    setSelecting(false);
+    setSelectedMessageIds(new Set());
+    setBulkConfirm(false);
+  }, []);
+  const beginSelection = () => {
+    setSelectedMessageIds(new Set());
+    setSelecting(true);
+    haptic("commit");
+  };
+  // Entering puts focus on the bar's cancel control; leaving returns it to the
+  // header control that opened the mode. When the last deletable message is
+  // gone that control is gone too, so focus falls back to Back to chats rather
+  // than to a removed row or the document body.
+  useLayoutEffect(() => {
+    if (selecting) { selectionCancel.current?.focus({ preventScroll: true }); return; }
+    if (!selectionReturnFocus.current) return;
+    selectionReturnFocus.current = false;
+    (selectionTrigger.current ?? backToChats.current)?.focus({ preventScroll: true });
+  }, [selecting]);
+  // Closing the bulk confirmation returns focus to the control that opened it,
+  // unless the whole mode ended (success) and the header owns focus again.
+  useLayoutEffect(() => {
+    const wasOpen = bulkDialogWasOpen.current;
+    bulkDialogWasOpen.current = bulkConfirm;
+    if (wasOpen && !bulkConfirm && selecting) {
+      (bulkDeleteButton.current ?? selectionCancel.current)?.focus({ preventScroll: true });
+    }
+  }, [bulkConfirm, selecting]);
   const voiceActive = voiceStatus === "starting" || voiceStatus === "recording"
     || voiceStatus === "pausing" || voiceStatus === "review";
   // Past admission the note is in the outbox, so leaving does not recall it and
@@ -1698,11 +2193,14 @@ export function ThreadSession({
       // is one). Leaving underneath it would be the same key acting twice.
       if (modalLayerCount() > 0 || document.querySelector(OPEN_LAYER_SELECTOR)) return;
       event.preventDefault();
+      // Selection mode is the innermost mode of the thread: Escape cancels it
+      // before the same press can also leave the conversation.
+      if (selectingRef.current) { exitSelection(); return; }
       requestLeave.current("close");
     };
     window.addEventListener("keydown", leaveOnEscape);
     return () => window.removeEventListener("keydown", leaveOnEscape);
-  }, [dock]);
+  }, [dock, exitSelection]);
   // Android Back asks the same question, but only after every open layer has
   // had its own press: layers register when they open, so the topmost wins. A
   // layer with no Back handler of its own is closed through its Escape path.
@@ -1712,9 +2210,10 @@ export function ThreadSession({
       closeLayer.current();
       return true;
     }
+    if (selectingRef.current) { exitSelection(); return true; }
     requestLeave.current("close");
     return true;
-  }), [dock]);
+  }), [dock, exitSelection]);
   const [viewer, setViewer] = useState<{ id: string; items: MediaViewerItem[] } | null>(null);
   const readyPhotos = useRef(new Map<string, { bytes: ArrayBuffer; mime: string }>());
   const rememberPhoto = useCallback((id: string, content: { bytes: ArrayBuffer; mime: string } | null) => {
@@ -1772,6 +2271,9 @@ export function ThreadSession({
     setReportTarget(null);
     setReportHold(null);
     setSelectedMessageId(null);
+    setSelecting(false);
+    setSelectedMessageIds(new Set());
+    setBulkConfirm(false);
   }, [active]);
   // A row menu is the one transient this component cannot unmount: its open
   // state lives inside each LongPressArea, and its panel is a body portal that
@@ -1968,7 +2470,12 @@ export function ThreadSession({
       if (!entry) return [];
       const src = URL.createObjectURL(new Blob([entry.available.bytes.slice(0)], { type: entry.available.mime }));
       viewerUrls.current.add(src);
-      return [{ id: entry.messageId, src, width: entry.attachment.width, height: entry.attachment.height, alt: "Conversation photo" }];
+      // Only a still photo with the durable record the export service reads may
+      // save: the staged tray never reaches this path, and voice records keep
+      // their own controls. Without this record no Download control appears.
+      const savable = isImageMime(entry.attachment.mime) && entry.attachment.byteSize > 0;
+      return [{ id: entry.messageId, src, width: entry.attachment.width, height: entry.attachment.height, alt: "Conversation photo",
+        onSave: savable ? () => saveConversationPhoto(accountId, entry.attachment, entry.available.bytes, src) : undefined }];
     });
     setViewer({ id, items });
   }
@@ -1993,13 +2500,15 @@ export function ThreadSession({
   }
   function removeStaged(key: string) {
     if (photoSending) return;
-    setPhotos((list) => {
-      const item = list.find((entry) => entry.key === key);
-      if (item) releaseStagedUrl(item);
-      photoAdmissions.current.delete(key);
-      fileAdmissions.current.delete(key);
-      return list.filter((entry) => entry.key !== key);
-    });
+    // Release outside the state updater: an updater may be invoked speculatively
+    // and must stay pure. Revoking from inside it could drop the blob URL of a
+    // tile that is still staged (the blank-tile defect), and React calls it
+    // twice in StrictMode.
+    const item = photosRef.current.find((entry) => entry.key === key);
+    if (item) releaseStagedUrl(item);
+    photoAdmissions.current.delete(key);
+    fileAdmissions.current.delete(key);
+    setPhotos((list) => list.filter((entry) => entry.key !== key));
     // Removing the row removes the only thing that could resend its object:
     // release the stored bytes instead of leaving an object no message names.
     const stored = fileUploads.current.get(key);
@@ -2136,34 +2645,10 @@ export function ThreadSession({
       setError("Wait for the current send to finish before adding an image.");
       return;
     }
-    const owner = { ...conversationOwner.current };
-    const room = Math.max(0, MAX_STAGED_PHOTOS - photosRef.current.length);
-    const accepted = files.slice(0, room);
-    if (accepted.length === 0) { setError(`You can send up to ${MAX_STAGED_PHOTOS} attachments at once.`); return; }
-    for (const file of accepted) {
-      try {
-        const kind = await classifyClipboardImage(file);
-        if (!alive.current || conversationOwner.current.accountId !== owner.accountId
-          || conversationOwner.current.conversationId !== owner.conversationId) return;
-        if (kind === null) { setError("That image format can't be added here."); continue; }
-        if (kind === "animation") {
-          const media = await readClipboardAnimation(file);
-          // The read is the last async step before staging: a route change
-          // during it must discard the paste instead of filing it elsewhere.
-          if (!alive.current || conversationOwner.current.accountId !== owner.accountId
-            || conversationOwner.current.conversationId !== owner.conversationId) return;
-          await stageKeyboardMedia(media);
-        } else {
-          const [slot] = reserveStaged(1);
-          if (slot) await prepareStaged(slot, file);
-        }
-      } catch {
-        if (alive.current) setError("That image couldn't be added. Try another one.");
-      }
-    }
-    if (accepted.length < files.length) {
-      setError(`Only ${MAX_STAGED_PHOTOS} attachments can be reviewed at once. The first ${accepted.length} were added.`);
-    }
+    // One staging lane, not two: a pasted image and one picked through the file
+    // input must produce the same review tile (72px, decoded <img>) from the
+    // same code, so the paste path delegates instead of repeating the loop.
+    await stageLocalFiles(files);
   }
   async function choosePhoto(source: "photos" | "camera") {
     if (Capacitor.getPlatform() !== "android") {
@@ -2255,7 +2740,9 @@ export function ThreadSession({
     const owner = { ...conversationOwner.current };
     const usable = files.filter((file) => stagedKindOf(file) !== null);
     if (usable.length < files.length) setError("Only photos and videos can be added here.");
-    const room = Math.max(0, MAX_STAGED_PHOTOS - photos.length);
+    // The tray the reader sees, not a render-time snapshot: a paste and a pick
+    // arriving together must still respect one cap.
+    const room = Math.max(0, MAX_STAGED_PHOTOS - photosRef.current.length);
     // A clip travels the file lane, so it must pass that lane's gate before it
     // takes a review slot: a slot holding a file that can never be sent would
     // fail on Send with no way back except removing it by hand.
@@ -2763,8 +3250,8 @@ export function ThreadSession({
    */
   async function acceptIncomingRequestForReply(): Promise<boolean> {
     if (view?.mode !== "REQUEST" || view.request !== "INCOMING") return true;
-    // This epoch's request is already accepted: a reply queued behind the
-    // accept must send, not accept the same request a second time.
+    // This epoch's request is already accepted: a later reply must send, not
+    // accept the same request a second time.
     const acceptKey = `${accountId}:${conversationId}:${view.epoch ?? ""}`;
     if (acceptedRequestEpoch.current === acceptKey) return true;
     // A second Enter while the first accept is still in flight must not send a
@@ -2797,9 +3284,8 @@ export function ThreadSession({
     if (photos.length > 0 && (view?.mode !== "CONNECTED" || view.ownBlocked)) return;
     if (photos.length === 0 && !draft.trim()) return;
     // Captured now, before any admission yields: these words, this reply, this
-    // report context and this revision belong to this press. An activation that
-    // has to wait its turn must never read the field when its turn comes, or
-    // typing that arrived in between would be folded into an earlier message.
+    // report context and this revision belong to this press. A later activation
+    // never reads the field into this message.
     const entry: PendingSend = {
       owner: { ...conversationOwner.current },
       recipientId: row.peerId,
@@ -2810,48 +3296,35 @@ export function ThreadSession({
       needsAccept: view?.mode === "REQUEST" && view.request === "INCOMING",
       staged: photos.length > 0 ? [...photos] : [],
       messageId: crypto.randomUUID(),
-      queued: false,
     };
-    // A press clears the previous notice whether it starts now or waits its
-    // turn: a queued admission that begins later must never erase the failure
-    // its predecessor just reported.
-    setError(null); setSendStatus(null);
     if (entry.staged.length > 0) {
       // A staged batch is one composition of those exact items and carries its
       // own sending phases; re-running it would send them twice. It keeps
       // refusing while another admission owns the composer instead of queueing.
       if (admissionLatch.current || photoSending || filesSending) return;
+      // Starting a send clears the previous notice; an ignored press does not.
+      setError(null); setSendStatus(null);
       await admitSend(entry);
       return;
     }
-    // The button accepted this press, so it becomes exactly one durable
-    // admission in press order. While another admission is uncommitted it waits
-    // its turn instead of being discarded.
-    if (admissionLatch.current) {
-      entry.queued = true;
-      pendingSends.current.push(entry);
-      return;
-    }
-    await admitSend(entry);
-  }
-
-  /** Admit the next accepted press once no admission is uncommitted. */
-  function drainPendingSends() {
+    // One composition is one message. A text activation that arrives while the
+    // previous one is still uncommitted is ignored, never queued: queuing a
+    // differing body is what turned one typed string into 59 rows. Whatever the
+    // reader typed since stays in the field for a later deliberate press.
     if (admissionLatch.current) return;
-    const next = pendingSends.current.shift();
-    if (!next) return;
-    if (!alive.current || !ownsThread(next.owner)) {
-      // The thread this press belonged to is gone; its words are still in the
-      // stored draft, so dropping the queued activation loses nothing.
-      pendingSends.current.length = 0;
-      return;
-    }
-    void admitSend(next);
+    // Starting a send clears the previous notice; an ignored press does not.
+    setError(null); setSendStatus(null);
+    // The words leave the field at admission, not at the durable boundary. A
+    // burst in one turn is stopped by the latch above; an activation in a later
+    // turn finds an empty field and the `!draft.trim()` guard, so it cannot
+    // become a second copy of words that are already on their way.
+    clearDraft();
+    await admitSend(entry);
   }
 
   /**
    * One durable admission. The composer admits one send at a time: typing stays
-   * editable, and the next accepted press begins as soon as this one is durable
+   * editable, and the next deliberate press begins after this one is durable
    * (its callback) or settles; never in parallel with an uncommitted one.
    */
   async function admitSend(entry: PendingSend) {
@@ -2863,42 +3336,43 @@ export function ThreadSession({
     const body = entry.body;
     const sendingRevision = entry.revision;
     const stillOwner = () => ownsThread(owner);
-    // The lane, the items and their readiness are those of the press, never of
-    // whatever happens to be staged when a queued activation's turn comes.
+    // The lane, the items and their readiness are those of the press.
     const staged = entry.staged;
     const ready = staged.filter((item) => !!item.prepared || !!item.file);
     // Only the invocation that added the revision may release it.
     let ownedTextRevision: number | null = null;
     const releaseAdmission = () => {
       // The revision stops being in flight on the same boundary the admission
-      // leaves, so the queued press behind it may claim the same words.
+      // leaves, so a later deliberate press may claim its own words.
       if (ownedTextRevision !== null) { textInFlight.current.delete(ownedTextRevision); ownedTextRevision = null; }
       if (admissionLatch.current === latch) admissionLatch.current = null;
-      drainPendingSends();
     };
     try {
       // Only an incoming request needs the accept round trip. Every other send
-      // must stay synchronous up to admission, or a queued draft would lose its
-      // place to the next keystroke while this turn yields.
-      if (entry.needsAccept && !(await acceptIncomingRequestForReply())) return;
+      // stays synchronous up to admission.
+      if (entry.needsAccept && !(await acceptIncomingRequestForReply())) {
+        // The reply never left. The field was emptied at admission, so give the
+        // words back unless the reader has typed something newer.
+        if (ready.length === 0 && stillOwner()) restoreDraft(body);
+        return;
+      }
       if (ready.length === 0 && textInFlight.current.has(sendingRevision)) return;
       if (ready.length === 0) { textInFlight.current.add(sendingRevision); ownedTextRevision = sendingRevision; }
       if (ready.length === 0) {
-        // A queued press is its own message and never borrows the identity of
-        // the admission ahead of it; only the press that started immediately
-        // may reuse an unsettled attempt for the same revision.
-        const messageId = entry.queued ? entry.messageId
-          : textAttempts.current.get(sendingRevision) ?? entry.messageId;
+        // A press reuses an unsettled attempt only for the same revision; the
+        // field is emptied at admission, so a later press has its own identity.
+        const messageId = textAttempts.current.get(sendingRevision) ?? entry.messageId;
         textAttempts.current.set(sendingRevision, messageId);
-        // The durable outbox commit, not the view read, ends this send's
-        // ownership of the submitted text. Clearing on that boundary means a
-        // slow or failed refresh cannot leave a sent draft looking unsent.
+        // The field already left at admission. This clear is the fallback for a
+        // callback-less caller whose words were never claimed above: it keeps a
+        // slow or failed refresh from leaving a sent draft looking unsent.
         const result = await admitText({ id: messageId, conversationId, authorId: accountId, recipientId: entry.recipientId,
           body, messageType: "TEXT", createdAt: Date.now(),
           ...(submittedReport ? { contextReportId: submittedReport } : {}), ...(replyTargetId ? { replyToId: replyTargetId } : {}) }, () => {
           if (!stillOwner()) return;
           // Only clear what this draft owned: typing that arrived while it was
-          // in flight is newer intent and must survive.
+          // in flight is newer intent and must survive. The admission clear
+          // already moved the revision, so this is normally a no-op.
           if (draftRevision.current === sendingRevision) clearDraft();
           if (submittedReport) clearReportContext(submittedReport);
           setReplyTo(previous => previous?.id === replyTargetId ? null : previous);
@@ -2998,11 +3472,14 @@ export function ThreadSession({
             }
             setReplyTo(null);
           }
-          if (stillOwner()) setPhotos((list) => {
-            const removed = list.find((entry) => entry.key === admissionKey);
+          if (stillOwner()) {
+            // The ledger entry is gone once this item's message is admitted, so
+            // its staged tile can be released — outside the updater, which must
+            // stay pure.
+            const removed = photosRef.current.find((entry) => entry.key === admissionKey);
             if (removed) releaseStagedUrl(removed);
-            return list.filter((entry) => entry.key !== admissionKey);
-          });
+            setPhotos((list) => list.filter((entry) => entry.key !== admissionKey));
+          }
         }
         // The batch is complete. A standalone preview body now leaves as the
         // text message it is, with a fresh instant so it sorts after the media
@@ -3047,14 +3524,12 @@ export function ThreadSession({
             : "Those photos could not all be saved. The unsent ones are still here.");
         }
         else {
-          // The optimistic bubble IS the draft while this window stays open: it
-          // stays in the transcript marked "Not sent" with Retry, so the field
-          // must not also hold a second copy of the same words. The stored draft
-          // is deliberately NOT cleared: a rejected admission may have persisted
-          // nothing, and the local echo dies with this window, so the store is
-          // the only place those words survive. Typing that arrived while the
-          // send was in flight (a newer revision) is untouched.
-          if (draftRevision.current === sendingRevision) { draftRevision.current++; setDraft(""); }
+          // The field was emptied when this press was admitted. Give the words
+          // back only if nothing newer is there: typing that arrived while the
+          // send was in flight is the reader's intent and is never clobbered.
+          // A non-empty field is left alone; the failed bubble already carries
+          // its Retry affordance in the transcript.
+          restoreDraft(body);
           setError("Your message was not sent. Tap Retry on it.");
         }
       }
@@ -3081,7 +3556,6 @@ export function ThreadSession({
     const releaseAdmission = () => {
       if (admissionLatch.current !== latch) return;
       admissionLatch.current = null;
-      drainPendingSends();
     };
     const replyTargetId = replyTo?.id;
     setError(null); setSendStatus(null);
@@ -3124,7 +3598,6 @@ export function ThreadSession({
     const releaseAdmission = () => {
       if (admissionLatch.current !== latch) return;
       admissionLatch.current = null;
-      drainPendingSends();
     };
     const sendingRevision = draftRevision.current;
     const replyTargetId = replyTo?.id;
@@ -3321,16 +3794,22 @@ export function ThreadSession({
     openPhoto: (messageId, bytes, mime) => { void openPhoto(messageId, bytes, mime); },
     rememberPhoto,
     checkAgain: () => {
+      // Re-arm every media row's own read, then ask for one metadata pass. The
+      // bytes are usually already stored; a row stuck behind the gate needs its
+      // own read restarted, not another sync.
+      setMediaRetryToken((token) => token + 1);
       void retryMessagingMedia(accountId).catch(() => setError("Could not check for this attachment. Try syncing again."));
     },
     retryLocalFailed: (message) => {
       void admitText(message).then(() => {
         if (!alive.current) return;
         const revision = [...textAttempts.current].find(([, id]) => id === message.id)?.[0];
-        if (revision !== undefined) {
-          textAttempts.current.delete(revision);
-          if (draftRevision.current === revision) clearDraft();
-        }
+        if (revision !== undefined) textAttempts.current.delete(revision);
+        // The field was emptied when the message was first admitted, and the
+        // refusal gave its words back. Once the retry is durable they are sent,
+        // so they must not linger as a second unsent copy. Any other text is
+        // newer typing and stays.
+        if (draftValue.current === message.body) clearDraft();
         if (message.contextReportId) clearReportContext(message.contextReportId);
         setReplyTo(previous => previous?.id === message.replyToId ? null : previous);
         setError(null);
@@ -3357,6 +3836,14 @@ export function ThreadSession({
         }
       })();
     },
+    toggleSelect: (messageId) => {
+      setSelectedMessageIds((previous) => {
+        const next = new Set(previous);
+        if (next.has(messageId)) next.delete(messageId); else next.add(messageId);
+        return next;
+      });
+      haptic("commit");
+    },
   };
   if (rowActions.current === null) {
     const latest = () => rowImpl.current!;
@@ -3373,6 +3860,7 @@ export function ThreadSession({
       retryFailedMember: (message) => latest().retryFailedMember(message),
       review: (message) => latest().review(message),
       removePending: (message) => latest().removePending(message),
+      toggleSelect: (messageId) => latest().toggleSelect(messageId),
     };
   }
   const rowActionHandlers = rowActions.current!;
@@ -3388,7 +3876,7 @@ export function ThreadSession({
       if (action === "send") await recoverMessagingText(accountId, conversationId, selectedMessage.id);
       else await removeMessagingMessage(accountId, conversationId, selectedMessage.id, false);
       if (alive.current) { setSheet(null); setSelectedMessageId(null); if (action === "delete") announce("Your copy was removed."); }
-    } catch { if (alive.current) setError("Could not confirm this change. Sync and check your chat before trying again."); }
+    } catch { if (alive.current) setError(DELETE_FAILED_COPY); }
     finally { if (alive.current) setBusy(false); }
   }
   async function erase(action: "delete" | "unsend" | "clear") {
@@ -3401,8 +3889,44 @@ export function ThreadSession({
       else if (selectedMessage) await removeMessagingMessage(accountId, conversationId, selectedMessage.id, action === "unsend");
       if (alive.current) { setSheet(null); setSelectedMessageId(null); announce(action === "unsend" ? "Message unsent." : "Your chat was updated."); }
     } catch {
-      if (alive.current) setError("Could not confirm this change. Sync and check your chat before trying again.");
+      if (alive.current) setError(DELETE_FAILED_COPY);
     } finally { if (alive.current) setBusy(false); }
+  }
+  /**
+   * Delete every chosen message for me through the same runtime call the one
+   * message dialog uses. Each delete is its own request: one refusal never
+   * cancels the rest, and the refused rows stay chosen so the honest partial
+   * result can be retried.
+   */
+  async function deleteSelected() {
+    if (busy || selectedMessages.length === 0) return;
+    const targets = selectedMessages.map((message) => message.id);
+    setBusy(true); setError(null);
+    const failed: string[] = [];
+    for (const messageId of targets) {
+      try { await removeMessagingMessage(accountId, conversationId, messageId, false); }
+      catch { failed.push(messageId); }
+    }
+    if (!alive.current) return;
+    setBusy(false);
+    setBulkConfirm(false);
+    if (failed.length === 0) {
+      // The mode has done its job; the header control takes focus back.
+      selectionReturnFocus.current = true;
+      setSelecting(false);
+      setSelectedMessageIds(new Set());
+      announce("Your chat was updated.");
+      return;
+    }
+    // A publish already dropped the rows that did delete; the survivors keep
+    // their selection and the count, and the sentence names both halves.
+    setSelectedMessageIds(new Set(failed));
+    const deleted = targets.length - failed.length;
+    const survivorCopy = failed.length === 1
+      ? "1 message couldn't be deleted." : `${failed.length} messages couldn't be deleted.`;
+    setError(deleted === 0
+      ? `${survivorCopy} ${DELETE_FAILED_COPY}`
+      : `${deleted} deleted · ${survivorCopy} ${DELETE_FAILED_COPY}`);
   }
   // Replying to a request is the recipient's
   // decision, so the composer is available while it is incoming. The send path
@@ -3432,6 +3956,17 @@ export function ThreadSession({
     for (const message of messages) if (!map.has(message.id)) map.set(message.id, message);
     return map;
   }, [messages]);
+  // A chosen id that is no longer in the thread cannot be deleted again, so it
+  // stops being counted the moment the publish drops it.
+  useEffect(() => {
+    if (!selecting) return;
+    setSelectedMessageIds((previous) => {
+      if (![...previous].some((id) => !messagesById.has(id))) return previous;
+      const next = new Set<string>();
+      for (const id of previous) if (messagesById.has(id)) next.add(id);
+      return next;
+    });
+  }, [messagesById, selecting]);
   const storedMessageIds = useMemo(() => new Set(storedMessages.map((message) => message.id)), [storedMessages]);
   const failedEchoIds = useMemo(() => new Set(localEchoes.filter((entry) => entry.failed)
     .map((entry) => entry.message.id)), [localEchoes]);
@@ -3538,6 +4073,12 @@ export function ThreadSession({
           // The server accepted this id; only its echo is outstanding, so one
           // tick is already true and "Sending…" would be a lie.
           else if (statusPending?.accepted) statusTicksRead = false;
+          // A stored row with no outbox entry and no server row is a settled
+          // local copy (a state-change write or snapshot import wrote it
+          // without a server id). The echo path deletes the outbox row
+          // atomically, so "Sending…" here would outlive the only entry that
+          // could ever finish it.
+          else if (!statusPending && storedMessageIds.has(message.id)) statusText = "Message saved";
           else statusText = statusPending?.status === "FAILED" ? "Message saved" : "Sending…";
         }
         const quoted = message.replyToId ? messagesById.get(message.replyToId) : undefined;
@@ -3585,12 +4126,20 @@ export function ThreadSession({
       <strong dir="auto">{name || "Conversation"}</strong><span className="fb-chat-secondary">{!presentationView ? "Saved chat" : presentationView.mode === "CONNECTED" ? "Friends" : "Message request"}</span></>}>
     {detailsToggle => <section ref={pageRef} className="fb-chat-page" aria-label="Conversation" data-surface={surface}>
     <header className="fb-chat-header">
-      {!dock && <Link to={CHATS_PATH} className="fb-chat-icon" aria-label="Back to chats"
+      {!dock && <Link ref={backToChats} to={CHATS_PATH} className="fb-chat-icon" aria-label="Back to chats"
         onClick={(event) => { if (unsentWork.current) { event.preventDefault(); requestLeave.current("route"); } }}
         {...hoverLabel("Back to chats")}><ArrowLeft size={22} aria-hidden="true" /></Link>}
       <ChatIdentity peerId={row?.peerId} name={name} username={person?.username} avatarUrl={person?.avatarUrl} muted={presentationView?.ownMuted === true}
         conversationId={conversationId} variant={surface === "dock" ? "dock" : undefined}
         status={!presentationView ? "Saved chat" : presentationView.mode === "CONNECTED" ? "Friends" : "Message request"} />
+      {/* Bulk selection is a full-conversation action. The dock keeps its fixed
+          four-control header, and an empty thread, a saved chat or a thread
+          with nothing the server owns has nothing that can be deleted for me,
+          so the control is simply absent there. */}
+      {!dock && !selecting && !!current && hasDeletableMessage && <button ref={selectionTrigger} type="button"
+        className="fb-chat-icon" aria-label="Select messages" disabled={busy}
+        onClick={() => { setError(null); beginSelection(); }}
+        {...hoverLabel("Select messages")}><ListChecks size={21} aria-hidden="true" /></button>}
       {dock && !wideApp ? (
         <DialogTrigger isOpen={infoOpen} onOpenChange={setInfoOpen}>
           <Button aria-label="Conversation options" className="fb-chat-icon" {...hoverLabel("Conversation options")}>
@@ -3621,9 +4170,21 @@ export function ThreadSession({
       </>}
       {wideApp && <><RetrySync accountId={accountId} /><TopUtilities /></>}
     </header>
+    {/* The selection bar is the mode's only header treatment: it replaces the
+        entry control, names the count and owns the destructive action. It stays
+        in the page flow (no fixed offset, no inset of its own) so the shell's
+        current top-inset owner keeps that job. */}
+    {selecting && <div className="fb-chat-selectbar" role="group" aria-label="Message selection">
+      <button ref={selectionCancel} type="button" className="fb-chat-icon" aria-label="Cancel selection"
+        onClick={exitSelection} {...hoverLabel("Cancel selection")}><X size={20} aria-hidden="true" /></button>
+      <p className="fb-chat-selectbar-count" role="status" aria-live="polite">{selectedCount} selected</p>
+      <button ref={bulkDeleteButton} type="button" className="fb-chat-selectbar-delete"
+        aria-label="Delete selected messages" disabled={busy || selectedCount === 0}
+        onClick={() => { setError(null); setBulkTotal(selectedCount); setBulkConfirm(true); }}>Delete</button>
+    </div>}
     {/* Pinned messages: one compact row directly under the header. Tapping a
         chip uses the same jump as a reply quote — scroll, focus and ring. */}
-    {pinnedRows.length > 0 && <div className="fb-chat-pins" role="region" aria-label="Pinned messages">
+    {!selecting && pinnedRows.length > 0 && <div className="fb-chat-pins" role="region" aria-label="Pinned messages">
       {pinnedRows.map(({ id, message }) => {
         const author = message.authorId === accountId ? "You" : name || "Member";
         const preview = replyPreview(message);
@@ -3679,10 +4240,10 @@ export function ThreadSession({
                 corner menu carry the same actions. */}
             <motion.li aria-label={item.ariaLabel} data-chat-run-members={item.runMemberIds}
               tabIndex={item.grouped ? -1 : undefined}
-              drag={!item.grouped && canCompose && item.first.unsentAt === undefined ? "x" : false}
+              drag={!selecting && !item.grouped && canCompose && item.first.unsentAt === undefined ? "x" : false}
               dragDirectionLock dragConstraints={{ left: 0, right: 0 }} dragElastic={0.18}
               onDragEnd={(_event, info: PanInfo) => {
-                if (item.grouped || item.first.unsentAt !== undefined || !canCompose) return;
+                if (selecting || item.grouped || item.first.unsentAt !== undefined || !canCompose) return;
                 if (replySwipeFor(info.offset.x, item.ownRun)) startReply(item.first);
               }}
               className={item.className}>
@@ -3696,10 +4257,10 @@ export function ThreadSession({
             flashClass={flash?.id === member.message.id ? ` fb-chat-flash-${flash.nonce % 2 ? "a" : "b"}` : ""}
             showTime={member.showTime} timeAt={member.timeAt} playback={voice.player}
             voiceSnapshot={member.message.messageType === "VOICE" && member.attachment ? playbackSnapshot : null}
-            voiceName={member.own ? user?.displayName || user?.username : name}
-            voiceAvatarUrl={member.own ? user?.avatarUrl : person?.avatarUrl}
             pinned={member.pinned}
             pinSlotsFull={pinnedIds.length >= 3}
+            mediaRetryToken={mediaRetryToken}
+            selecting={selecting} selected={selectedMessageIds.has(member.message.id)}
             actions={rowActionHandlers} />)}
             </motion.li>
           </Fragment>)}
@@ -3713,7 +4274,7 @@ export function ThreadSession({
       setShowJump(false);
     }} {...hoverLabel("Jump to latest")}><ChevronDown size={20} aria-hidden="true" /></button></div>}
     </div>
-    {error && !sheet && <p className="fb-chat-error" role="alert">{error}</p>}
+    {error && !sheet && !bulkConfirm && <p className="fb-chat-error" role="alert">{error}</p>}
     {photos.length > 0 && <div className="fb-chat-photo-draft" role="group"
       aria-label={`${photos.length} ${stagedAttachments ? "attachment" : "photo"}${photos.length === 1 ? "" : "s"} to send`}>
       <ul className="fb-chat-photo-strip">
@@ -3815,6 +4376,16 @@ export function ThreadSession({
       <p>{sheet === "end" ? "Your messages stay here. Either of you can send a new request."
         : sheet === "unsend" ? "Replace this message with ‘Message unsent’ for everyone. Each device that received it keeps a hidden copy for up to 24 hours so it can still be reported, then deletes it."
           : sheet === "clear" ? "This clears your copy on your devices, not theirs." : "Remove this message from your devices, not the other person’s chat."}</p>
+      {error && <p className="fb-chat-error" role="alert">{error}</p>}
+    </ConfirmDialog>
+    {/* One question for the whole selection. Cancel is the default action, and
+        the destructive label names the exact operation: delete for me. */}
+    <ConfirmDialog open={bulkConfirm} onClose={() => { if (!busy) setBulkConfirm(false); }}
+      title={bulkTotal === 1 ? "Delete 1 message?" : `Delete ${bulkTotal} messages?`}
+      confirmLabel="Delete for me" cancelLabel="Cancel" busy={busy} confirmDisabled={selectedCount === 0}
+      onConfirm={() => void deleteSelected()}>
+      <p>{bulkTotal === 1 ? "Remove this message from your devices, not the other person’s chat."
+        : `Remove these ${bulkTotal} messages from your devices, not the other person’s chat.`}</p>
       {error && <p className="fb-chat-error" role="alert">{error}</p>}
     </ConfirmDialog>
     <ConfirmDialog open={confirmLeave} onClose={() => setConfirmLeave(false)} title="Leave this chat?"

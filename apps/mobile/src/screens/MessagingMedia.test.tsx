@@ -25,7 +25,7 @@ const m = vi.hoisted(() => {
     conversations: [{ conversationId: "chat", peerId: "peer", cachedProjection: view }], currentProjections: { chat: view },
     displayProjections: undefined as Record<string, ConversationProjection | typeof view> | null | undefined },
     messages: [] as unknown[], media: [] as unknown[], outbox: [] as unknown[], cached: null as null | { messages: unknown[]; media: unknown[]; outbox: unknown[] }, threadRead: vi.fn(),
-    voice: vi.fn(), location: vi.fn(), mute: vi.fn(), pin: vi.fn(), prepare: vi.fn(), relationship: vi.fn(), text: vi.fn(), send: vi.fn(), read: vi.fn(), download: vi.fn(), remove: vi.fn(), recover: vi.fn(), retry: vi.fn(), receipt: vi.fn(), observe: vi.fn(), refresh: vi.fn(), choose: vi.fn(), import: vi.fn(), file: vi.fn(), upload: vi.fn(), removeFile: vi.fn(),
+    voice: vi.fn(), location: vi.fn(), mute: vi.fn(), pin: vi.fn(), prepare: vi.fn(), relationship: vi.fn(), text: vi.fn(), send: vi.fn(), read: vi.fn(), download: vi.fn(), remove: vi.fn(), recover: vi.fn(), retry: vi.fn(), receipt: vi.fn(), observe: vi.fn(), refresh: vi.fn(), choose: vi.fn(), import: vi.fn(), file: vi.fn(), upload: vi.fn(), removeFile: vi.fn(), exportPhoto: vi.fn(),
     holdIds: vi.fn(async () => [] as string[]), hold: vi.fn(async (): Promise<Record<string, unknown> | null> => null), purgeHold: vi.fn(async () => undefined),
     report: vi.fn(async (_input: unknown, _signal?: AbortSignal) => ({ reportId: "receipt" })) };
 });
@@ -40,6 +40,10 @@ vi.mock("../services/people", async (importOriginal) => ({
 vi.mock("../services/messaging/useMessaging", () => ({ useMessaging: () => m.chat }));
 vi.mock("../services/messaging/runtime", () => ({ getCachedMessagingThreadState: () => m.cached, watchMessagingThread: m.watch, sendMessagingVoice: m.voice, sendMessagingLocation: m.location, setMessagingMuted: m.mute, pinMessagingMessage: m.pin, readMessagingThreadState: () => m.threadRead(), fetchMessagingReceiptView: m.receipt, observeMessagingReceipt: m.observe, markMessagingConversationRead: async () => {}, refreshMessaging: m.refresh, sendMessagingText: m.text, sendMessagingMedia: m.send, readMessagingMedia: m.read, downloadMessagingMedia: m.download, changeMessagingRelationship: m.relationship, clearMessagingConversation: async () => {}, removeMessagingMessage: m.remove, recoverMessagingText: m.recover, retryMessagingMessage: m.retry, readMessagingUnsentHoldIds: m.holdIds, readMessagingUnsentHold: m.hold, purgeMessagingUnsentHold: m.purgeHold }));
 vi.mock("../services/messaging/preparePhoto", () => ({ prepareMessagingPhoto: m.prepare }));
+vi.mock("../services/chatFileExport", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/chatFileExport")>()),
+  saveChatPhoto: m.exportPhoto,
+}));
 vi.mock("../services/messaging/files", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/messaging/files")>()),
   uploadChatFile: m.upload,
@@ -66,6 +70,7 @@ beforeEach(() => { vi.stubGlobal("URL", Object.assign(class extends URL {}, { cr
   m.retry.mockReset().mockResolvedValue(undefined);
   m.upload.mockReset();
   m.removeFile.mockReset().mockResolvedValue(undefined);
+  m.exportPhoto.mockReset().mockResolvedValue({ status: "saved", location: "downloads" });
   m.text.mockReset().mockResolvedValue("saved");
   m.location.mockReset().mockResolvedValue("shared"); m.chat.accountId = "account";
   m.relationship.mockReset().mockResolvedValue(undefined);
@@ -284,6 +289,27 @@ function fakeVoiceAudio(durationSeconds = 3) {
   vi.stubGlobal("Audio", FakeAudio);
   return FakeAudio;
 }
+/** A decoded AudioBuffer whose length the caller chooses before each first
+ *  play; the peaks are non-uniform so a real waveform is proved, not invented. */
+function fakeVoiceDecode() {
+  class FakeBuffer {
+    duration: number;
+    numberOfChannels = 1;
+    constructor(seconds: number) { this.duration = seconds; }
+    getChannelData() {
+      const data = new Float32Array(64);
+      for (let index = 0; index < data.length; index += 1) data[index] = ((index * 7) % 11) / 11;
+      return data;
+    }
+  }
+  class FakeContext {
+    static seconds = 3;
+    async decodeAudioData() { return new FakeBuffer(FakeContext.seconds); }
+    async close() { /* closed */ }
+  }
+  vi.stubGlobal("AudioContext", FakeContext);
+  return { setSeconds: (seconds: number) => { FakeContext.seconds = seconds; } };
+}
 function voiceRow(id: string, sequence: number) {
   return { id, conversationId: "chat", authorId: "peer", recipientId: "account", body: "",
     messageType: "VOICE", createdAt: 1_000 * sequence, server: { eventId: `event-${id}`, sequence } };
@@ -292,10 +318,15 @@ function voiceAttachment(id: string, durationMs: number) {
   return { id: `voice-${id}`, messageId: id, direction: "IN", state: "READY",
     width: 1, height: 1, mime: "audio/webm", durationMs, expiresAt: null };
 }
-function voiceClock(row: HTMLElement) {
+function voiceRemaining(row: HTMLElement): string | null {
+  return row.querySelector(".fb-chat-voice-duration")?.textContent ?? null;
+}
+/** The recorder panel's two clocks (elapsed + remaining), which the delivered
+ *  bubble no longer has: it shows one decoded countdown. */
+function voiceClock(panel: HTMLElement) {
   return {
-    elapsed: row.querySelector(".fb-chat-voice-time")?.textContent,
-    left: row.querySelector(".fb-chat-voice-remaining")?.textContent,
+    elapsed: panel.querySelector(".fb-chat-voice-time")?.textContent,
+    left: panel.querySelector(".fb-chat-voice-remaining")?.textContent,
   };
 }
 
@@ -304,39 +335,45 @@ it("keeps a paused voice bubble on its own stopped clock instead of zeroing it",
   m.media = [voiceAttachment("message-a", 3_000)];
   m.read.mockResolvedValue(new ArrayBuffer(1));
   const Audio = fakeVoiceAudio();
+  fakeVoiceDecode().setSeconds(3);
   await open();
   const play = await screen.findByRole("button", { name: "Play voice message" });
   await waitFor(() => expect((play as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(play);
   await act(async () => {});
+  const row = document.querySelector<HTMLElement>('[data-chat-message="message-a"]')!;
+  // The countdown appears when the decoded length lands, never as a 0:00 guess.
+  await waitFor(() => expect(voiceRemaining(row)).toBe("0:03"));
   Audio.latest!.currentTime = 1.4;
   await act(async () => { Audio.latest!.fire("timeupdate"); });
-  const row = document.querySelector<HTMLElement>('[data-chat-message="message-a"]')!;
-  expect(voiceClock(row)).toEqual({ elapsed: "0:01", left: "0:02 left" });
+  expect(voiceRemaining(row)).toBe("0:01");
   fireEvent.click(screen.getByRole("button", { name: "Pause voice message" }));
   await act(async () => {});
   // The element still holds this note after pause, so the stopped position
   // stays on screen instead of flashing back to 0:00.
-  expect(voiceClock(row)).toEqual({ elapsed: "0:01", left: "0:02 left" });
+  expect(voiceRemaining(row)).toBe("0:01");
   expect(screen.getByRole("button", { name: "Play voice message" })).toBeTruthy();
 });
 
-it("reads a voice bubble's full length after the note ends", async () => {
+it("rests the countdown at 0:00 when the note ends", async () => {
   m.messages = [voiceRow("message-a", 1)];
   m.media = [voiceAttachment("message-a", 3_000)];
   m.read.mockResolvedValue(new ArrayBuffer(1));
   const Audio = fakeVoiceAudio();
+  fakeVoiceDecode().setSeconds(3);
   await open();
   const play = await screen.findByRole("button", { name: "Play voice message" });
   await waitFor(() => expect((play as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(play);
   await act(async () => {});
+  const row = document.querySelector<HTMLElement>('[data-chat-message="message-a"]')!;
+  await waitFor(() => expect(voiceRemaining(row)).toBe("0:03"));
   Audio.latest!.currentTime = 3;
   await act(async () => { Audio.latest!.fire("timeupdate"); });
   await act(async () => { Audio.latest!.fire("ended"); });
-  const row = document.querySelector<HTMLElement>('[data-chat-message="message-a"]')!;
-  // Ended is not reset: the note stays current at 100%, not a false 0:00.
-  expect(voiceClock(row)).toEqual({ elapsed: "0:03", left: "0:00 left" });
+  // Ended is not reset: the note stays current, so the countdown rests at 0:00
+  // instead of jumping back to the full length.
+  expect(voiceRemaining(row)).toBe("0:00");
   expect(screen.getByRole("button", { name: "Play voice message" })).toBeTruthy();
 });
 
@@ -345,22 +382,26 @@ it("keeps each voice bubble on its own clock while another note plays", async ()
   m.media = [voiceAttachment("message-a", 3_000), voiceAttachment("message-b", 4_000)];
   m.read.mockResolvedValue(new ArrayBuffer(1));
   const Audio = fakeVoiceAudio();
+  const decode = fakeVoiceDecode();
+  decode.setSeconds(3);
   await open();
   const plays = await screen.findAllByRole("button", { name: "Play voice message" });
   await waitFor(() => expect(plays.every((button) => !(button as HTMLButtonElement).disabled)).toBe(true));
   fireEvent.click(plays[0]!);
   await act(async () => {});
-  Audio.latest!.currentTime = 2;
-  await act(async () => { Audio.latest!.fire("timeupdate"); });
   const first = document.querySelector<HTMLElement>('[data-chat-message="message-a"]')!;
   const second = document.querySelector<HTMLElement>('[data-chat-message="message-b"]')!;
-  expect(voiceClock(first)).toEqual({ elapsed: "0:02", left: "0:01 left" });
+  await waitFor(() => expect(voiceRemaining(first)).toBe("0:03"));
+  Audio.latest!.currentTime = 2;
+  await act(async () => { Audio.latest!.fire("timeupdate"); });
+  expect(voiceRemaining(first)).toBe("0:01");
   // The second note takes the one element. The first bubble keeps its own last
   // position instead of reading the new note's zero.
+  decode.setSeconds(4);
   fireEvent.click(screen.getByRole("button", { name: "Play voice message" }));
   await act(async () => {});
-  expect(voiceClock(first)).toEqual({ elapsed: "0:02", left: "0:01 left" });
-  expect(voiceClock(second)).toEqual({ elapsed: "0:00", left: "0:04 left" });
+  await waitFor(() => expect(voiceRemaining(second)).toBe("0:04"));
+  expect(voiceRemaining(first)).toBe("0:01");
 });
 
 /**
@@ -425,9 +466,10 @@ it("keeps the review clock after a paused preview instead of zeroing the take", 
   vi.spyOn(Date, "now").mockImplementation(() => now);
   fakeVoiceRecorder();
   const Audio = fakeVoiceAudio();
+  fakeVoiceDecode().setSeconds(4);
   m.voice.mockReset().mockResolvedValue("voice-saved");
-  m.messages = [voiceRow("message-a", 1)];
-  m.media = [voiceAttachment("message-a", 4_000)];
+  m.messages = [voiceRow("message-voiceclock", 1)];
+  m.media = [voiceAttachment("message-voiceclock", 4_000)];
   m.read.mockResolvedValue(new ArrayBuffer(1));
   await open();
   startVoiceCapture();
@@ -447,7 +489,7 @@ it("keeps the review clock after a paused preview instead of zeroing the take", 
   await act(async () => {});
   // The take still owns the element while paused, so its clock holds.
   expect(voiceClock(panel)).toEqual({ elapsed: "0:01", left: "0:02 left" });
-  const delivered = document.querySelector<HTMLElement>('[data-chat-message="message-a"]')!;
+  const delivered = document.querySelector<HTMLElement>('[data-chat-message="message-voiceclock"]')!;
   const deliveredPlay = screen.getByRole("button", { name: "Play voice message" });
   await waitFor(() => expect((deliveredPlay as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(deliveredPlay);
@@ -455,7 +497,7 @@ it("keeps the review clock after a paused preview instead of zeroing the take", 
   // A delivered note now holds the element. The review take keeps its own
   // clock instead of folding to the stranger's zero.
   expect(voiceClock(panel)).toEqual({ elapsed: "0:01", left: "0:02 left" });
-  expect(voiceClock(delivered)).toEqual({ elapsed: "0:00", left: "0:04 left" });
+  await waitFor(() => expect(voiceRemaining(delivered)).toBe("0:04"));
   expect(m.voice).not.toHaveBeenCalled();
 });
 
@@ -589,15 +631,16 @@ it("clears an admitted draft and reports a stale view without inviting a resend"
   expect(screen.getByText(/view may be out of date/i)).toBeTruthy();
 });
 
-it("keeps a failed message on screen and retries it with the same identity", async () => {
+it("keeps a failed message on screen, restores its words, and retries the same identity", async () => {
   m.text.mockRejectedValueOnce(new Error("admission failed")).mockResolvedValueOnce("saved");
   await open();
   const field = screen.getByRole("textbox", { name: "Message" });
   fireEvent.change(field, { target: { value: "Try again" } });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await screen.findByText("Your message was not sent. Tap Retry on it.");
-  // The bubble owns the text now; the field does not keep a second copy.
-  expect(field).toHaveProperty("value", "");
+  // The field was emptied at admission; a failure with nothing newer in it
+  // gives the words back. The bubble also stays with its Retry affordance.
+  expect(field).toHaveProperty("value", "Try again");
   expect(within(screen.getByRole("list", { name: "Messages" })).getAllByText("Try again")).toHaveLength(1);
   expect(screen.getByText("Not sent")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -742,8 +785,8 @@ it("keeps the composer usable and preserves newer typing while a text is still b
   expect(field.disabled).toBe(false);
   fireEvent.change(field, { target: { value: "Second" } });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  // Typing and editing stay available, but a second durable admission waits for
-  // the first one's committed boundary, which is still inside the runtime.
+  // Typing and editing stay available, but a second activation while the first
+  // is uncommitted is ignored, not queued; its words stay in the field.
   expect(m.text).toHaveBeenCalledTimes(1);
   expect(field.value).toBe("Second");
   // The durable callback fires before the blocked view read resolves; only then
@@ -753,11 +796,13 @@ it("keeps the composer usable and preserves newer typing while a text is still b
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
   expect(m.text).toHaveBeenLastCalledWith("account", "chat", "peer", "Second", undefined, undefined, expect.any(String), expect.any(Function));
+  // The words left the field when the second press was admitted.
+  expect(field.value).toBe("");
   // The first view read is still unresolved; the second admission is legitimate.
   await act(async () => { resolvers[0]!("saved"); });
-  await waitFor(() => expect(field.value).toBe("Second"));
+  expect(field.value).toBe("");
   await act(async () => { admissions[1]!(); });
-  await waitFor(() => expect(field.value).toBe(""));
+  expect(field.value).toBe("");
   await act(async () => { resolvers[1]!("saved"); });
   expect(screen.queryAllByText("Message saved. Sending.")).toHaveLength(0);
 });
@@ -961,22 +1006,39 @@ it("shows a location permission failure without sending or losing the draft", as
 it("shares a manual approximate pin without a permission request or invented accuracy", async () => {
   const geo = geolocation(); await open(); const picker = await locationPicker();
   fireEvent.click(within(picker).getByRole("button", { name: "Enter location" }));
-  fireEvent.change(within(picker).getByRole("textbox", { name: "Approximate location" }), { target: { value: "23.810332, 90.412518" } });
+  fireEvent.change(within(picker).getByRole("combobox", { name: "Approximate location" }), { target: { value: "23.810332, 90.412518" } });
   expect(within(picker).getByText("23.810, 90.413")).toBeTruthy();
   fireEvent.click(within(picker).getByRole("button", { name: "Send location" }));
   await waitFor(() => expect(m.location).toHaveBeenCalledExactlyOnceWith("account", "chat", "peer", { lat: 23.81, lng: 90.413, accuracy: null }));
   expect(geo.request).not.toHaveBeenCalled();
 });
+it("wires place suggestions to explicit submit only, never to typing", async () => {
+  await open(); const picker = await locationPicker();
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", vi.fn((input: unknown) => {
+    requests.push(String(input));
+    return Promise.reject(new Error("no network in this test"));
+  }));
+  fireEvent.click(within(picker).getByRole("button", { name: "Enter location" }));
+  const field = within(picker).getByRole("combobox", { name: "Approximate location" });
+  expect(field.getAttribute("aria-autocomplete")).toBe("list");
+  expect(field.getAttribute("aria-expanded")).toBe("false");
+  expect(within(picker).getByRole("button", { name: "Search places" })).toHaveProperty("disabled", true);
+
+  fireEvent.change(field, { target: { value: "Dhanmondi Lake" } });
+  expect(requests).toHaveLength(0);
+  expect(within(picker).queryByRole("listbox")).toBeNull();
+});
 it("cancels the location picker without sending and rejects duplicate send activation", async () => {
   await open(); let picker = await locationPicker();
   fireEvent.click(within(picker).getByRole("button", { name: "Enter location" }));
-  fireEvent.change(within(picker).getByRole("textbox", { name: "Approximate location" }), { target: { value: "23, 90" } });
+  fireEvent.change(within(picker).getByRole("combobox", { name: "Approximate location" }), { target: { value: "23, 90" } });
   fireEvent.click(within(picker).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()); expect(m.location).not.toHaveBeenCalled();
   picker = await locationPicker();
   expect(within(picker).getByRole("button", { name: "Send location" })).toHaveProperty("disabled", true);
   fireEvent.click(within(picker).getByRole("button", { name: "Enter location" }));
-  fireEvent.change(within(picker).getByRole("textbox", { name: "Approximate location" }), { target: { value: "23, 90" } });
+  fireEvent.change(within(picker).getByRole("combobox", { name: "Approximate location" }), { target: { value: "23, 90" } });
   let done!: () => void; m.location.mockReturnValue(new Promise<void>(resolve => { done = resolve; }));
   const send = within(picker).getByRole("button", { name: "Send location" }); fireEvent.click(send); fireEvent.click(send);
   expect(m.location).toHaveBeenCalledTimes(1); await act(async () => done());
@@ -1142,6 +1204,26 @@ it("prepares a selected web photo and allows removing the draft", async () => {
   fireEvent.click(screen.getByRole("button", { name: /remove photo/i }));
   expect(screen.queryByRole("button", { name: /remove photo/i })).toBeNull();
 });
+it("gives a pasted image the same reviewed tile as one picked from the file input", async () => {
+  m.prepare.mockResolvedValue({ bytes: new Uint8Array([1]).buffer, sha256: "a".repeat(64), mime: "image/png", byteSize: 1, width: 2, height: 2 });
+  await open();
+  // Paste first: an image-only clipboard arrival must reach the one staging
+  // lane, not a second loop of its own.
+  fireEvent.paste(screen.getByRole("textbox", { name: "Message" }), {
+    clipboardData: { getData: () => "", files: [new File([new Uint8Array([1])], "paste.png", { type: "image/png" })] },
+  });
+  await screen.findByRole("button", { name: /^Review photo 1 of 1$/ });
+  const pasted = document.querySelector<HTMLElement>(".fb-chat-photo-draft .fb-chat-photo-open")!;
+  expect(pasted.querySelector("img")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /remove photo 1/i }));
+
+  // Pick next: the same tile from the same lane.
+  fireEvent.change(screen.getByLabelText("Photo file input"), { target: { files: [new File(["x"], "pick.png", { type: "image/png" })] } });
+  await screen.findByRole("button", { name: /^Review photo 1 of 1$/ });
+  const picked = document.querySelector<HTMLElement>(".fb-chat-photo-draft .fb-chat-photo-open")!;
+  expect(picked.querySelector("img")).toBeTruthy();
+  expect(m.prepare).toHaveBeenCalledTimes(2);
+});
 it("keeps the same photo and caption on retry after uncertain admission", async () => {
   m.prepare.mockResolvedValue({ bytes: new Uint8Array([1]).buffer, sha256: "a".repeat(64), mime: "image/jpeg", byteSize: 1, width: 1, height: 1 });
   m.send.mockRejectedValueOnce(new Error("uncertain")).mockResolvedValueOnce("saved");
@@ -1284,10 +1366,133 @@ it("sends a staged video without a bare link caption and posts the link separate
   await waitFor(() => expect(field).toHaveProperty("value", ""));
 });
 
-it("shows an image-only message as a loading photo until metadata arrives", async () => {
+it("shows an image-only message as waiting for its attachment, not as a stalled read", async () => {
   m.messages = [{ id: "message", conversationId: "chat", authorId: "peer", recipientId: "account", body: "", messageType: "MEDIA", server: { eventId: "event", sequence: 1 } }];
   await open();
-  expect(screen.getByText("Photo loading…")).toBeTruthy();
+  // The row has no attachment record yet. That is "not received", which is not
+  // the same fact as ChatPhoto's in-flight byte read, so the two must not share
+  // one sentence.
+  expect(screen.getByText("Photo not received yet")).toBeTruthy();
+  expect(screen.queryByText("Photo loading…")).toBeNull();
+});
+
+/** Capture every observer the transcript gate creates, so its options can be read. */
+function stubTranscriptObserver() {
+  const created: Array<{ callback: IntersectionObserverCallback; options: IntersectionObserverInit | undefined }> = [];
+  class FakeIntersectionObserver {
+    readonly root = null;
+    readonly rootMargin = "";
+    readonly thresholds: number[] = [];
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      created.push({ callback, options });
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords(): IntersectionObserverEntry[] { return []; }
+  }
+  vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+  return created;
+}
+
+it("ties the photo read to the transcript scroller, not the window", async () => {
+  const created = stubTranscriptObserver();
+  // Keep the row far outside the scroller's band so the bounded deadline
+  // defers it (1200 + 3x6000 = 19.2s) and only the observer report can open the
+  // gate here.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const box = { x: 0, y: 0, top: 0, left: 0, bottom: 200, right: 200, width: 200, height: 200, toJSON: () => ({}) };
+    return (this.classList.contains("fb-chat-photo") ? { ...box, top: 5_000, bottom: 5_200 } : box) as DOMRect;
+  });
+  const run = photoRun(1);
+  m.messages = run.messages; m.media = run.media;
+  m.read.mockResolvedValue(new Uint8Array([1]).buffer);
+  await open();
+  const scroller = document.querySelector(".fb-chat-messages");
+  expect(scroller).toBeTruthy();
+  // Rows live inside an overflow:auto scroller, so a viewport-root margin is
+  // clipped to a zero-area rect and never reaches them. The root must be the
+  // scroller itself, with the declared pre-load band.
+  const gate = created.find((entry) => entry.options?.root === scroller);
+  expect(gate).toBeTruthy();
+  expect(gate?.options?.rootMargin).toBe("600px 0px");
+  // No gate may fall back to the viewport: an observer carrying this margin but
+  // no root is the original defect, and it can never report these rows.
+  expect(created.filter((entry) => entry.options?.rootMargin === "600px 0px"
+    && (entry.options?.root === undefined || entry.options?.root === null))).toHaveLength(0);
+  // Not requested yet: no read, and the frame says nothing to the eye.
+  expect(m.read).not.toHaveBeenCalled();
+  expect(document.querySelector(".fb-chat-photo")?.getAttribute("data-photo-state")).toBe("idle");
+
+  await act(async () => {
+    gate?.callback([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+  });
+  await waitFor(() => expect(m.read).toHaveBeenCalledWith("account", "media-1"));
+  await waitFor(() => expect(document.querySelector(".fb-chat-photo img")).toBeTruthy());
+});
+
+it("reads a row the scroller never reports, on the bounded deadline", async () => {
+  stubTranscriptObserver();
+  const run = photoRun(1);
+  m.messages = run.messages; m.media = run.media;
+  m.read.mockResolvedValue(new Uint8Array([1]).buffer);
+  await open();
+  // The stub never intersects. A row must not sit at "loading" forever, so the
+  // fallback reads it after the bounded deadline instead of waiting for a
+  // report that never comes.
+  await waitFor(() => expect(m.read).toHaveBeenCalledWith("account", "media-1"), { timeout: 3_000 });
+});
+
+it("offers one repair press on a photo whose read failed", async () => {
+  const run = photoRun(1);
+  m.messages = run.messages; m.media = run.media;
+  m.read.mockRejectedValueOnce(new Error("store refused")).mockResolvedValueOnce(new Uint8Array([1]).buffer);
+  await open();
+  expect(await screen.findByText("Could not load photo.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(m.read).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(document.querySelector(".fb-chat-photo img")).toBeTruthy());
+});
+
+it("caps stored-byte reads at four across the whole transcript", async () => {
+  const resolvers: Array<(value: ArrayBuffer | null) => void> = [];
+  m.read.mockImplementation(() => new Promise<ArrayBuffer | null>((resolve) => { resolvers.push(resolve); }));
+  // Six separate sends, each outside the rolling media-run window, so all six
+  // rows read on their own instead of collapsing into a four-cell album.
+  const base = new Date(2026, 0, 15, 12, 0, 0).getTime();
+  m.messages = Array.from({ length: 6 }, (_, index) => ({
+    id: `shot-${index}`, conversationId: "chat", authorId: "account", recipientId: "peer",
+    body: "", messageType: "MEDIA", createdAt: base + index * 120_000,
+    server: { eventId: `event-${index}`, sequence: index + 1 },
+  }));
+  m.media = Array.from({ length: 6 }, (_, index) => ({
+    id: `shot-media-${index}`, messageId: `shot-${index}`, direction: "OUT",
+    state: "READY", width: 2, height: 1, mime: "image/jpeg",
+  }));
+  await open();
+  expect(m.read).toHaveBeenCalledTimes(4);
+  // Finishing one read frees exactly one slot; the next queued row starts.
+  await act(async () => { resolvers.shift()?.(null); });
+  await waitFor(() => expect(m.read).toHaveBeenCalledTimes(5));
+  // Drain the rest so no read outlives the test.
+  await act(async () => {
+    for (let pass = 0; pass < 3; pass += 1) {
+      resolvers.splice(0).forEach((resolve) => resolve(null));
+      await Promise.resolve();
+    }
+  });
+});
+
+it("does not keep Sending on a stored row with no outbox entry and no server id", async () => {
+  // A state-change write or a snapshot import can store a row without a server
+  // id and without an outbox entry. There is nothing left that could finish
+  // "Sending", so the row must not paint it.
+  m.messages = [{ id: "stored-copy", conversationId: "chat", authorId: "account", recipientId: "peer",
+    body: "Local copy", messageType: "TEXT", createdAt: Date.now() }];
+  m.outbox = [];
+  await open();
+  expect(screen.queryByText("Sending…")).toBeNull();
+  expect(screen.getByText("Message saved")).toBeTruthy();
 });
 it("does not claim a photo was sent while its attachment is uploading", async () => {
   m.messages = [{ id: "message", conversationId: "chat", authorId: "account", recipientId: "peer", body: "caption", messageType: "MEDIA", server: { eventId: "event", sequence: 1 } }];
@@ -1893,6 +2098,77 @@ it("retains an independent viewer copy when the local thumbnail is evicted and r
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:owned-1");
   expect(URL.revokeObjectURL).not.toHaveBeenCalledWith("blob:owned-2");
   rendered.unmount(); expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:owned-2");
+});
+it("saves the conversation photo from its durable record and the bytes the viewer holds", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  m.messages = [received("MEDIA")];
+  m.media = [{ id, messageId: "message", direction: "IN", state: "READY", width: 2, height: 1,
+    mime: "image/jpeg", byteSize: 4, expiresAt: Date.now() + 100_000 }];
+  m.read.mockResolvedValue(new Uint8Array([1, 2, 3, 4]).buffer);
+  await open();
+  fireEvent.click(await screen.findByRole("button", { name: "View photo" }));
+  const viewer = await screen.findByRole("dialog", { name: "Photo viewer" });
+  fireEvent.click(await within(viewer).findByRole("button", { name: "Download Conversation photo" }));
+
+  await waitFor(() => expect(m.exportPhoto).toHaveBeenCalledTimes(1));
+  const [record, options] = m.exportPhoto.mock.calls[0]! as [unknown, { bytes: ArrayBuffer; objectUrl: string }];
+  // The exact durable row the loaded media list holds, never a message marker.
+  expect(record).toBe(m.media[0]);
+  expect(new Uint8Array(options.bytes)).toEqual(new Uint8Array([1, 2, 3, 4]));
+  // The web anchor gets the viewer's own blob URL, never a signed Storage URL.
+  expect(options.objectUrl).toBe("blob:test");
+  await waitFor(() => expect(screen.getByTestId("live-region-announcement").textContent).toBe("Saved to Downloads."));
+  expect(screen.getByRole("dialog", { name: "Photo viewer" })).toBeTruthy();
+});
+it("never offers a save for the staged draft the viewer is reviewing", async () => {
+  m.prepare.mockResolvedValue({ bytes: new ArrayBuffer(1), sha256: "a".repeat(64), mime: "image/jpeg", byteSize: 1, width: 2, height: 1 });
+  await open();
+  chooseAttachment("Photos and videos");
+  fireEvent.change(screen.getByLabelText("Choose photos or videos"), { target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] } });
+  fireEvent.click(await screen.findByRole("button", { name: "Review photo 1 of 1" }));
+  const viewer = await screen.findByRole("dialog", { name: "Photo viewer" });
+  // A staged item is local and has no durable attachment record behind it.
+  expect(within(viewer).queryByRole("button", { name: /^Download / })).toBeNull();
+  expect(m.exportPhoto).not.toHaveBeenCalled();
+});
+it("announces the mapped refusal and keeps the viewer usable when a photo save fails", async () => {
+  const id = "22222222-2222-4222-8222-222222222222";
+  m.messages = [received("MEDIA")];
+  m.media = [{ id, messageId: "message", direction: "IN", state: "READY", width: 2, height: 1,
+    mime: "image/jpeg", byteSize: 4, expiresAt: Date.now() + 100_000 }];
+  m.read.mockResolvedValue(new Uint8Array([1]).buffer);
+  m.exportPhoto.mockRejectedValueOnce(Object.assign(new Error("busy"), { code: "BUSY" }));
+  await open();
+  fireEvent.click(await screen.findByRole("button", { name: "View photo" }));
+  const viewer = await screen.findByRole("dialog", { name: "Photo viewer" });
+  fireEvent.click(await within(viewer).findByRole("button", { name: "Download Conversation photo" }));
+
+  await waitFor(() => expect(screen.getByTestId("live-region-announcement").textContent)
+    .toBe("Another file action is still running. Try again in a moment."));
+  // A refusal never closes the viewer, and the control settles back to idle.
+  expect(screen.getByRole("dialog", { name: "Photo viewer" })).toBeTruthy();
+  expect(within(viewer).getByRole("button", { name: "Download Conversation photo" })).toHaveProperty("disabled", false);
+});
+it("saves once when Download is pressed twice before the first save settles", async () => {
+  const id = "33333333-3333-4333-8333-333333333333";
+  m.messages = [received("MEDIA")];
+  m.media = [{ id, messageId: "message", direction: "IN", state: "READY", width: 2, height: 1,
+    mime: "image/jpeg", byteSize: 4, expiresAt: Date.now() + 100_000 }];
+  m.read.mockResolvedValue(new Uint8Array([1]).buffer);
+  let finish!: (result: { status: "saved"; location: "downloads" }) => void;
+  m.exportPhoto.mockReturnValue(new Promise<{ status: "saved"; location: "downloads" }>((resolve) => { finish = resolve; }));
+  await open();
+  fireEvent.click(await screen.findByRole("button", { name: "View photo" }));
+  const viewer = await screen.findByRole("dialog", { name: "Photo viewer" });
+  const download = await within(viewer).findByRole("button", { name: "Download Conversation photo" });
+  fireEvent.click(download);
+  fireEvent.click(download);
+
+  await waitFor(() => expect(m.exportPhoto).toHaveBeenCalledTimes(1));
+  expect(within(viewer).getByRole("button", { name: "Saving Conversation photo" })).toHaveProperty("disabled", true);
+  await act(async () => { finish({ status: "saved", location: "downloads" }); });
+  await waitFor(() => expect(within(viewer).getByRole("button", { name: "Download Conversation photo" })).toHaveProperty("disabled", false));
+  expect(m.exportPhoto).toHaveBeenCalledTimes(1);
 });
 it("makes permanent-unavailable downloads opaque while a transient failure stays retryable", async () => {
   m.messages = [received("MEDIA")];

@@ -159,6 +159,11 @@
    and a received one starts on the other. Everything below the row reads 100% of
    the box it is given, so 70% of 70% cannot compound down the tree. */
 .fb-chat-line > .fb-chat-line-row { max-width:70%; }
+/* A delivered voice row is a fixed 36px control + 182px waveform + countdown.
+   At phone widths the 70% message cap cuts ~40px off it and the row can no
+   longer paint as one line, so only a voice row gets the width its own
+   transport needs. Every other bubble keeps the 70% measure. */
+.fb-chat-line > .fb-chat-line-row:has(.fb-chat-message-voice) { max-width:100%; }
 /* The message menu control lives in the bubble's own top-inline-end corner.
    Its button is a transparent 48px square, the project's house minimum for a
    press target, anchored flush inside the bubble so the whole target sits
@@ -214,6 +219,37 @@
    rectangle must not paint over the thread. */
 .fb-chat-line:focus { outline:none; }
 .fb-chat-line-row:focus { outline:none; }
+/* Bulk selection: the wrapper keeps the row's own children as the flex/grid
+   items (`display:contents`), so entering the mode never moves or remounts a
+   photo, a clip, a quote or its transport. While selecting, that subtree is
+   inert: the row itself is the one checkbox, so a tap cannot open the viewer,
+   start a voice note or reach the message menu. */
+.fb-chat-row-surface { display:contents; }
+.fb-chat-line-row-selecting { position:relative; border-radius:.9rem; }
+.fb-chat-line-row-selecting[data-chat-selectable] { cursor:pointer; }
+/* The corner chevron is inert in this mode, so it is not painted as a control
+   that appears to work. */
+.fb-chat-line-row-selecting .fb-chat-message-options { display:none; }
+/* The chosen ring survives a pointer press that focuses the row without
+   :focus-visible; the row-wide focus suppression above would otherwise erase
+   it while the checkbox is still focused. */
+.fb-chat-line-row-selected,
+.fb-chat-line-row-selected:focus { background:color-mix(in srgb, var(--fb-primary) 12%, transparent);
+  outline:2px solid var(--fb-primary); outline-offset:2px; }
+/* The album's 2px gaps and its clipped corners own the outer edge, so a chosen
+   cell rings itself instead of growing outside the album. */
+.fb-chat-run > .fb-chat-line-row-selected { outline-offset:-2px; }
+/* The row checkbox is the row, so its focus ring is the row's. */
+.fb-chat-line-row-selecting:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
+.fb-chat-line-row-selected:focus-visible { outline-offset:2px; }
+.fb-chat-run > .fb-chat-line-row-selected:focus-visible { outline-offset:-2px; }
+/* The mode's bar: one 48px cancel, the count, one destructive text action. It
+   sits in the page flow, so the shell's inset owner keeps the top offset. */
+.fb-chat-selectbar { display:flex; align-items:center; gap:.35rem; flex:none; padding:.1rem .6rem; }
+.fb-chat-selectbar-count { flex:1; min-width:0; margin:0; font-size:.9rem; font-weight:650; }
+.fb-chat-selectbar-delete { min-height:48px; padding:.3rem .8rem; border:0; border-radius:.65rem;
+  background:transparent; color:var(--fb-error); font:inherit; font-size:.875rem; font-weight:650; }
+.fb-chat-selectbar-delete:hover:not(:disabled) { background:color-mix(in srgb, var(--fb-error) 12%, transparent); }
 .fb-chat-message { align-self:flex-start; max-width:min(100%, 34rem); padding:.6rem .8rem; border-radius:1rem 1rem 1rem .25rem; background:var(--fb-surface-container); overflow-wrap:anywhere; min-width:0; }
 .fb-chat-message-own { align-self:flex-end; border-radius:1rem 1rem .25rem 1rem; background:var(--fb-primary-container); color:var(--fb-on-primary-container); }
 /* A bare emoji is the whole message: keep the time/ticks, drop the bubble
@@ -417,7 +453,10 @@
    never leaks NaN into calc(). A wide panorama simply takes the preferred width
    and keeps its own ratio: no crop, no letterbox and no arbitrary panorama
    clamp. */
-.fb-chat-photo { --fb-chat-photo-ratio: 1; position:relative; width:min(var(--fb-chat-photo-width, 320px), 100%, calc(var(--fb-chat-photo-height, min(320px, 50vh)) * var(--fb-chat-photo-ratio))); max-width:100%; max-height:var(--fb-chat-photo-height, min(320px, 50vh)); overflow:hidden; border-radius:.6rem; background:var(--fb-surface); }
+/* The frame paints its own surface: a flush media bubble is transparent and the
+   page behind it is the same colour, so a photo with no bitmap used to read as a
+   hole rather than a picture box. */
+.fb-chat-photo { --fb-chat-photo-ratio: 1; position:relative; width:min(var(--fb-chat-photo-width, 320px), 100%, calc(var(--fb-chat-photo-height, min(320px, 50vh)) * var(--fb-chat-photo-ratio))); max-width:100%; max-height:var(--fb-chat-photo-height, min(320px, 50vh)); overflow:hidden; border-radius:12px; background:var(--fb-surface-container); }
 /* A photo inside a message bubble states the same definite width whether the
    bubble is flush or padded. The base width's percentage cannot resolve while
    the max-content surface measures a padded, captioned bubble, so the bitmap's
@@ -444,6 +483,20 @@
   width:min(var(--fb-chat-photo-width, 320px), calc(var(--fb-chat-photo-height, min(320px, 50vh)) * var(--fb-chat-photo-ratio))); }
 /* Loading and unavailable states reserve the same metadata-derived frame as the
    picture, so reading bytes does not resize the transcript. */
+/* An empty frame is a picture box, not a hole in the bubble. While the read
+   runs (`loading`) the frame keeps a quiet skeleton; the sentence itself stays
+   in the a11y layer so a photo is never a paragraph. A failed frame keeps its
+   ratio and its reason, and offers one repair press. */
+.fb-chat-photo[data-photo-state="loading"]::before { content:""; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(100deg, transparent 25%, color-mix(in srgb, var(--fb-on-surface) 9%, transparent) 50%, transparent 75%);
+  background-size:220% 100%; background-position:120% 0; }
+@media (prefers-reduced-motion:no-preference) {
+  .fb-chat-photo[data-photo-state="loading"]::before { animation:fb-chat-shimmer 1.4s ease-in-out infinite; }
+}
+@keyframes fb-chat-shimmer { from { background-position:120% 0; } to { background-position:-20% 0; } }
+/* The status/repair box paints over the skeleton so its one button stays
+   pressable and legible. */
+.fb-chat-photo[data-photo-state="loading"] > div { position:relative; z-index:1; }
 /* Bytes can exist before the bitmap paints; without a skeleton the bubble is a
    blank rectangle and looks like a failed photo. The spinner is decorative —
    the placeholder copy still carries the status for assistive technology. */
@@ -511,7 +564,7 @@
 .fb-chat-run > .fb-chat-line-row:has(.fb-chat-message-video) { aspect-ratio:1 / 1; }
 /* The album's 2px gaps own the corners, exactly as they do for a photo cell. */
 .fb-chat-run .fb-chat-message-video { border-radius:0; }
-.fb-chat-run > .fb-chat-line-row:has(.fb-chat-message-video) > .fb-chat-message-surface,
+.fb-chat-run > .fb-chat-line-row:has(.fb-chat-message-video) .fb-chat-message-surface,
 .fb-chat-run .fb-chat-message-video { height:100%; }
 .fb-chat-run .fb-chat-video,
 .fb-chat-run .fb-chat-video-tile { width:100%; max-width:100%; height:100%; max-height:none;

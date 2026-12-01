@@ -146,15 +146,20 @@ it("gives the 200% desktop a readable list column instead of a clipped one", () 
   expect(handle!.getAttribute("aria-valuenow")).toBe("640");
   expect(handle!.getAttribute("aria-valuemin")).toBe("520");
   expect(handle!.getAttribute("aria-valuemax")).toBe("960");
-  // The wide sidebar form, not a single narrow column wearing its chrome.
-  expect(screen.getByRole("button", { name: "Collapse conversation list" })).toBeTruthy();
+  // The wide sidebar form, not a single narrow column wearing its chrome: the
+  // empty detail pane is visible beside the list. The collapse control belongs
+  // to the split header (`ChatIdentity`) and exists only once a thread is
+  // selected; the AppBar carries no pane chrome of its own.
+  expect(screen.getByRole("heading", { name: "Choose a conversation" })).toBeTruthy();
 });
 
 it("falls back to the one routed list when the measure cannot fit beside a thread", () => {
   document.documentElement.style.fontSize = "32px";
   renderChats(1080);
   expect(divider()).toBeNull();
-  expect(screen.queryByRole("button", { name: "Collapse conversation list" })).toBeNull();
+  // One routed pane: the empty detail pane is not painted beside the list, so
+  // there is no split header and therefore no collapse control on this route.
+  expect(screen.queryByRole("heading", { name: "Choose a conversation" })).toBeNull();
   expect(screen.getByRole("region", { name: "Chats" })).toBeTruthy();
 });
 

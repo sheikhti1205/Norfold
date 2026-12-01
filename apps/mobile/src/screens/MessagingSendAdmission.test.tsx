@@ -159,19 +159,19 @@ function ownedThread(accountId: string) {
   </MemoryRouter>;
 }
 
-it("settles the submitted draft at the committed admission while the view refresh is still blocked", async () => {
+it("clears the submitted draft at admission, before the durable boundary", async () => {
   const admission = deferAdmission();
   await open();
   fireEvent.change(field(), { target: { value: "Saved before the read" } });
   fireEvent.click(sendButton());
   expect(m.text).toHaveBeenCalledTimes(1);
-  // Nothing is cleared before persistence: the draft still owns the words and
-  // the optimistic bubble simply mirrors them.
-  expect(field()).toHaveProperty("value", "Saved before the read");
+  // The words leave the field when the press is admitted, not when the view
+  // refresh resolves: the next activation already finds an empty field.
+  expect(field()).toHaveProperty("value", "");
   expect(screen.getByText("Sending…")).toBeTruthy();
 
   act(() => admission.admitted()());
-  // Durable enqueue happened even though the reload never resolved.
+  // The durable boundary does not clear the field a second time.
   expect(field()).toHaveProperty("value", "");
   expect(within(screen.getByRole("list", { name: "Messages" })).getAllByText("Saved before the read")).toHaveLength(1);
   expect(screen.queryByText("Not sent")).toBeNull();
@@ -235,26 +235,30 @@ it("submits the draft captured at activation across the incoming-request accept 
   expect(screen.queryByText("Not sent")).toBeNull();
 });
 
-it("starts the press behind an admission at its durable boundary, before the refresh ends", async () => {
+it("ignores a press made while an admission is uncommitted and keeps its words", async () => {
   const admission = deferAdmission();
   await open();
   fireEvent.change(field(), { target: { value: "Once" } });
   fireEvent.click(sendButton());
   expect(m.text).toHaveBeenCalledTimes(1);
-  // The second press is new intent. It is held, not dropped, and not admitted
-  // alongside the uncommitted one.
+  // A second activation while the first is uncommitted is not queued into a
+  // second message; its words stay in the field for a later deliberate press.
   fireEvent.change(field(), { target: { value: "Next" } });
   fireEvent.click(sendButton());
   expect(m.text).toHaveBeenCalledTimes(1);
+  expect(field()).toHaveProperty("value", "Next");
 
   act(() => admission.admitted()());
-  // The first send's view refresh is still pending; the queued press starts on
-  // the durable boundary.
+  // The durable boundary does not mint the ignored activation.
+  expect(m.text).toHaveBeenCalledTimes(1);
+  expect(field()).toHaveProperty("value", "Next");
+
+  fireEvent.click(sendButton());
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
   expect(m.text.mock.calls[1]?.[3]).toBe("Next");
 });
 
-it("queues a press made after more typing and keeps the newer words out of the first message", async () => {
+it("keeps newer typing out of the first message and sends it on a later press", async () => {
   const calls = admissions();
   await open();
   fireEvent.change(field(), { target: { value: "First" } });
@@ -262,7 +266,7 @@ it("queues a press made after more typing and keeps the newer words out of the f
   expect(m.text).toHaveBeenCalledTimes(1);
   fireEvent.change(field(), { target: { value: "Second" } });
   // The field is never disabled, so the person keeps typing; the press that
-  // follows is held for its turn instead of being discarded.
+  // follows lands while the first admission is uncommitted and is ignored.
   expect(field()).toHaveProperty("disabled", false);
   fireEvent.click(sendButton());
   expect(m.text).toHaveBeenCalledTimes(1);
@@ -275,11 +279,13 @@ it("queues a press made after more typing and keeps the newer words out of the f
   // The first admission bound the words it was pressed with, and the newer
   // typing survives its durable boundary.
   expect(m.text.mock.calls[0]?.[3]).toBe("First");
-  await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
-  expect(m.text.mock.calls[1]?.[3]).toBe("Second");
+  expect(m.text).toHaveBeenCalledTimes(1);
   expect(field()).toHaveProperty("value", "Second");
 
-  // Only the second press owns those words, so only its admission clears them.
+  fireEvent.click(sendButton());
+  await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
+  expect(m.text.mock.calls[1]?.[3]).toBe("Second");
+
   act(() => calls[1]?.admitted());
   expect(field()).toHaveProperty("value", "");
   expect(transcript.getAllByText("Second")).toHaveLength(1);
@@ -287,49 +293,106 @@ it("queues a press made after more typing and keeps the newer words out of the f
   await act(async () => { calls[0]?.finish("saved"); calls[1]?.finish("saved"); });
 });
 
-it("admits three presses of one draft as three messages in press order", async () => {
+it("sends one message for repeated presses with no typing between", async () => {
   const calls = admissions();
   await open();
   fireEvent.change(field(), { target: { value: "Three times" } });
   const button = sendButton();
   act(() => { button.click(); button.click(); button.click(); });
-  // The first press is admitted now; the other two wait instead of vanishing.
+  // The first press admits and empties the field. The two that follow find it
+  // empty and hit the `!draft.trim()` guard: a repeated submit (form submit
+  // plus button press, or an impatient double tap) must not fan out.
   expect(m.text).toHaveBeenCalledTimes(1);
   expect(calls).toHaveLength(1);
 
   act(() => calls[0]?.admitted());
-  expect(m.text).toHaveBeenCalledTimes(2);
-  act(() => calls[1]?.admitted());
-  expect(m.text).toHaveBeenCalledTimes(3);
+  expect(m.text).toHaveBeenCalledTimes(1);
 
-  expect(m.text.mock.calls.map((call) => call[3])).toEqual(["Three times", "Three times", "Three times"]);
-  // Each press is its own message, never a retry of the one ahead of it.
-  expect(new Set(m.text.mock.calls.map((call) => call[6])).size).toBe(3);
+  // Once that press is durable, a deliberate new message still sends.
+  fireEvent.change(field(), { target: { value: "Once more" } });
+  act(() => button.click());
+  await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
 
-  await act(async () => { calls[0]?.finish("saved"); calls[1]?.finish("saved"); calls[2]?.finish("saved"); });
-  expect(within(screen.getByRole("list", { name: "Messages" })).getAllByText("Three times")).toHaveLength(3);
+  expect(m.text.mock.calls.map((call) => call[3])).toEqual(["Three times", "Once more"]);
+  await act(async () => { calls[0]?.finish("saved"); calls[1]?.finish("saved"); });
+  expect(within(screen.getByRole("list", { name: "Messages" })).getAllByText("Three times")).toHaveLength(1);
   expect(screen.queryByText("Not sent")).toBeNull();
 });
 
-it("continues the queue after a rejected admission and reports the failure once", async () => {
-  const calls = admissions();
+it("turns the 2026-12-01 activation flood into one message with the final words", async () => {
+  // The reported thread: one typed string, 59 activations, growing prefixes.
+  // The words were typed to their final state, then send was activated 59 times
+  // while the first admission was still uncommitted. Only one message may leave,
+  // and it must carry the final draft — not the first prefix, not 59 rows.
+  const admission = deferAdmission();
   await open();
-  fireEvent.change(field(), { target: { value: "In order" } });
+  const final = "sdfvfvfdvdfvdfvdfvdfv";
+  fireEvent.change(field(), { target: { value: final } });
   const button = sendButton();
-  act(() => { button.click(); button.click(); button.click(); });
+  act(() => { for (let i = 0; i < 59; i += 1) button.click(); });
   expect(m.text).toHaveBeenCalledTimes(1);
+  expect(m.text.mock.calls[0]?.[3]).toBe(final);
+  expect(field()).toHaveProperty("value", "");
 
-  act(() => calls[0]?.admitted());
-  expect(m.text).toHaveBeenCalledTimes(2);
-  await act(async () => calls[1]?.reject(new Error("refused")));
-  // The rejected admission does not drop the press behind it.
-  await waitFor(() => expect(m.text).toHaveBeenCalledTimes(3));
-  expect(m.text.mock.calls[2]?.[3]).toBe("In order");
-  expect(screen.getAllByText("Your message was not sent. Tap Retry on it.")).toHaveLength(1);
-  await act(async () => { calls[0]?.finish("saved"); calls[2]?.finish("saved"); });
+  await act(async () => { admission.admitted()(); admission.finish("saved"); });
+  expect(m.text).toHaveBeenCalledTimes(1);
+  expect(within(screen.getByRole("list", { name: "Messages" })).getAllByText(final)).toHaveLength(1);
+  expect(screen.queryByText("Not sent")).toBeNull();
 });
 
-it("queues an activation made during the incoming-request accept round trip", async () => {
+it("does not queue the activations that arrive while the first send is uncommitted", async () => {
+  // The same flood with the draft still growing: each state is activated, and
+  // every activation after the first must be ignored rather than queued. The
+  // single message is the press that opened the admission; the latest words
+  // stay in the field for a deliberate later press.
+  const admission = deferAdmission();
+  await open();
+  const final = "sdfvfvfdvdfvdfvdfvdfv";
+  const button = sendButton();
+  for (let i = 1; i <= final.length; i += 1) {
+    fireEvent.change(field(), { target: { value: final.slice(0, i) } });
+    fireEvent.click(button);
+  }
+  expect(m.text).toHaveBeenCalledTimes(1);
+  expect(m.text.mock.calls[0]?.[3]).toBe(final.slice(0, 1));
+  expect(field()).toHaveProperty("value", final);
+
+  await act(async () => { admission.admitted()(); admission.finish("saved"); });
+  expect(m.text).toHaveBeenCalledTimes(1);
+  expect(within(screen.getByRole("list", { name: "Messages" })).getAllByText(final.slice(0, 1))).toHaveLength(1);
+  expect(screen.queryByText("Not sent")).toBeNull();
+});
+
+it("continues after a rejected admission and reports the failure once", async () => {
+  const calls = admissions();
+  await open();
+  const button = sendButton();
+  // The first press admits; the presses that follow while it is uncommitted are
+  // ignored, and the field keeps the last thing typed.
+  fireEvent.change(field(), { target: { value: "First" } });
+  act(() => button.click());
+  fireEvent.change(field(), { target: { value: "Second" } });
+  act(() => button.click());
+  fireEvent.change(field(), { target: { value: "Third" } });
+  act(() => button.click());
+  expect(m.text).toHaveBeenCalledTimes(1);
+  expect(field()).toHaveProperty("value", "Third");
+
+  await act(async () => calls[0]?.reject(new Error("refused")));
+  // The rejected message keeps its bubble and reports the failure once; the
+  // reader's newer "Third" is never clobbered by a restore.
+  expect(field()).toHaveProperty("value", "Third");
+  expect(screen.getAllByText("Your message was not sent. Tap Retry on it.")).toHaveLength(1);
+  expect(m.text).toHaveBeenCalledTimes(1);
+
+  // The rejection released the latch, so the retained words are a new message.
+  await act(async () => { button.click(); });
+  await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
+  expect(m.text.mock.calls[1]?.[3]).toBe("Third");
+  await act(async () => calls[1]?.finish("saved"));
+});
+
+it("keeps a press made during the incoming-request accept round trip for a later send", async () => {
   m.view.mode = "REQUEST"; m.view.request = "INCOMING";
   let accept!: () => void;
   m.relationship.mockImplementation(() => new Promise<undefined>((resolve) => { accept = () => resolve(undefined); }));
@@ -337,12 +400,17 @@ it("queues an activation made during the incoming-request accept round trip", as
   await open();
   fireEvent.change(field(), { target: { value: "Reply" } });
   const button = sendButton();
-  // Both activations are dispatched in one turn, before the read-only state of
-  // the accept has landed: the first starts the round trip, the second must
-  // wait its turn rather than disappear while that reply is being admitted.
-  act(() => { button.click(); button.click(); });
+  // The first activation starts the accept and empties the field. The second
+  // lands while that round trip is still in flight and is ignored, not queued;
+  // its words stay in the field.
+  act(() => {
+    button.click();
+    fireEvent.change(field(), { target: { value: "Reply again" } });
+    button.click();
+  });
   expect(m.relationship).toHaveBeenCalledTimes(1);
   expect(m.text).not.toHaveBeenCalled();
+  expect(field()).toHaveProperty("value", "Reply again");
 
   await act(async () => { accept(); });
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(1));
@@ -350,9 +418,13 @@ it("queues an activation made during the incoming-request accept round trip", as
   expect(m.relationship).toHaveBeenCalledTimes(1);
 
   act(() => calls[0]?.admitted());
+  // The second press was not queued behind the accepted reply.
+  expect(m.text).toHaveBeenCalledTimes(1);
+
+  await act(async () => { button.click(); });
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
-  expect(m.text.mock.calls[1]?.[3]).toBe("Reply");
-  // The queued reply reuses the accepted request instead of accepting it again.
+  expect(m.text.mock.calls[1]?.[3]).toBe("Reply again");
+  // The accepted request is reused instead of being accepted again.
   expect(m.relationship).toHaveBeenCalledTimes(1);
   await act(async () => { calls[0]?.finish("saved"); calls[1]?.finish("saved"); });
 });
@@ -443,12 +515,15 @@ it("does not settle a previous account's send into a reused thread", async () =>
   // draft, notice, reply or report context now on screen.
   m.chat.accountId = "account-2";
   rendered.rerender(ownedThread("account-2"));
+  // The old account's words were cleared at admission; this is the new
+  // account's own draft, and the late result must not replace it.
+  fireEvent.change(field(), { target: { value: "New account draft" } });
 
   act(() => admission.admitted()());
   await act(async () => admission.finish({ id: "saved", viewStale: true }));
 
   expect(m.text).toHaveBeenCalledTimes(1);
-  expect(field()).toHaveProperty("value", "First");
+  expect(field()).toHaveProperty("value", "New account draft");
   expect(screen.queryByText(/view may be out of date/i)).toBeNull();
   expect(screen.queryByText("Your message was not sent. Tap Retry on it.")).toBeNull();
   expect(screen.getByText(/which report you’re asking about/)).toBeTruthy();
