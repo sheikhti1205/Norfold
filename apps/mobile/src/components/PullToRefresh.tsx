@@ -79,6 +79,13 @@ type PullDirection = "none" | "vertical" | "horizontal";
  *
  * The component IS the scroll container; the parent can read scrollTop and
  * scroll to top through the forwarded handle.
+ *
+ * The top cutout inset is the CALLER's decision, because this component is not
+ * always the route's top edge: Home renders its bar inside this scroller and
+ * passes `fb-route-scroller`, while My reports keeps a static app bar above it
+ * and must not (index.css owns both contracts). The refresh capsule follows the
+ * same class through `--fb-route-edge-top`, so it floats below the camera only
+ * where this scroller really is that edge.
  */
 export const PullToRefresh = forwardRef<PullToRefreshHandle, PullToRefreshProps>(
   function PullToRefresh({ onRefresh, disabled, className, children }, ref) {
@@ -376,7 +383,7 @@ export const PullToRefresh = forwardRef<PullToRefreshHandle, PullToRefreshProps>
           <div
             ref={labelRef}
             data-testid="refresh-pill-slot"
-            className="pointer-events-none sticky top-2 z-10 flex h-0 justify-center overflow-visible"
+            className="pointer-events-none sticky fb-refresh-pill z-10 flex h-0 justify-center overflow-visible"
             aria-live="polite"
             role="status"
             aria-label={refreshing ? "Refreshing" : "Pull to refresh"}

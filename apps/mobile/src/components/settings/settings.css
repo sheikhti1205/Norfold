@@ -18,9 +18,12 @@
   color: var(--fb-on-surface);
   background: var(--fb-surface);
 }
-/* C5: sticky/floating top bar. Sticks to the Shell scroll container (which
-   already sits below the viewport safe-area padding), so it is safe-area
-   aware without double-insetting. Compact 56px bar; back never scrolls away. */
+/* C5: sticky/floating top bar. Hosted in the settings window it sticks to the
+   window's own scroller, which already starts inside the window's top chrome.
+   Mounted directly in the Shell's scroller (/about, /ai-connection, /profile)
+   it sticks to <main>, whose top padding is the cutout inset, so the scoped
+   rule below pins it below the camera. Compact 56px bar; back never scrolls
+   away. */
 .fb-settings-sticky {
   position: sticky;
   top: 0;
@@ -35,6 +38,14 @@
      at large text. Keep the canonical surface opaque in every theme. */
   background: var(--fb-surface);
   border-bottom: 1px solid var(--fb-outline-variant);
+}
+/* A page mounted directly in the Shell's scroller (not inside the window)
+   scrolls in <main>, which carries the cutout inset as scroll padding
+   (index.css `.fb-route-scroller`). `top: 0` would park the bar under the
+   camera as soon as the page scrolls; this keeps it below the inset. The
+   window-hosted copy is untouched: its scrollport is inside the window. */
+.fb-app-viewport main.fb-route-scroller .fb-settings-sticky {
+  top: env(safe-area-inset-top, 0px);
 }
 .fb-settings-sticky > button {
   flex: none;

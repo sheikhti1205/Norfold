@@ -2,9 +2,11 @@
 .fb-notifications { display:flex; flex-direction:column; min-width:0; color:var(--fb-on-surface); }
 .fb-notifications--full { width:100%; max-width:44rem; margin-inline:auto; min-height:100%; }
 .fb-notification-header { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; flex:none; padding:.4rem .75rem; background:var(--fb-surface); }
-/* .fb-app-viewport owns the safe area; this in-flow bar keeps the base 6.4px
-   top inset instead of spending the system inset a second time. */
-.fb-notifications--full .fb-notification-header { position:sticky; top:0; z-index:1; }
+/* The full route scrolls in the Shell's <main>, whose top padding is now the
+   cutout inset (index.css `.fb-route-scroller`). A sticky bar must pin below
+   that inset or it parks under the camera the moment the list scrolls; its own
+   6.4px row padding is unchanged, so the inset is still spent once. */
+.fb-notifications--full .fb-notification-header { position:sticky; top:env(safe-area-inset-top, 0px); z-index:1; }
 .fb-notification-title { flex:1; min-width:0; font-size:1.125rem; font-weight:650; overflow-wrap:anywhere; }
 @media (max-width:599px) {
   .fb-notifications--full .fb-notification-header > div { flex-basis:100%; }

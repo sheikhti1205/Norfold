@@ -285,7 +285,7 @@ export function Home() {
           geometry never changes under the finger. That is the whole fix for
           the reported drag/yank. The new-posts pill stays outside the scroller
           (it is viewport chrome, not feed content). */}
-      <PullToRefresh ref={scrollRef} onRefresh={refresh} disabled={loading || refreshing} className="fb-home-feed flex-1">
+      <PullToRefresh ref={scrollRef} onRefresh={refresh} disabled={loading || refreshing} className="fb-home-feed flex-1 fb-route-scroller">
         <div className="flex flex-col gap-4">
           <header data-testid="home-toolbar" className="pt-5">
             <div className={`${canvasClass} px-4`}>

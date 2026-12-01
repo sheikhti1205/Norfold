@@ -38,7 +38,7 @@ export function NewPostsPill({ count, hasUpdates, onTap, overlay = false }: NewP
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: motionDurations.standard, ease: motionEasings.out }}
-            className={`${overlay ? "absolute inset-x-0" : "sticky"} top-2 z-10 flex min-h-[48px] justify-center px-4`}
+            className={`${overlay ? "absolute inset-x-0 fb-overlay-pill" : "sticky top-2"} z-10 flex min-h-[48px] justify-center px-4`}
           >
             <button
               type="button"

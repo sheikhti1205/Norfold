@@ -1,0 +1,214 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+/**
+ * Static ownership contract for the Android top cutout.
+ *
+ * Reserving the cutout with viewport padding left a permanent blank band above
+ * every scrolling route: padding outside a scroller can never scroll away, so
+ * the strip stayed empty and the first row sat below dead space. Content must
+ * not be pulled up under the camera either, so the inset lives where it can
+ * scroll away instead of above the content.
+ *
+ * The old contract put the top inset on `.fb-app-viewport`. The inset now
+ * belongs to the route edge:
+ *
+ * - `.fb-route-scroller` goes on the element that actually scrolls the route
+ *   (`<main>` itself, or a route's own full-height scroller). Padding on a
+ *   scroll container is scrollable content: the first row sits below the camera
+ *   at rest and scrolls under it, so no permanent band is left behind.
+ * - `.fb-route-top-chrome` goes on a static top bar that sits above the
+ *   route's scroller (Search, Help, chat, My reports). A route edge takes
+ *   exactly one of the two, never both.
+ * - every top-sticky header whose scrollport is the inset-carrying surface
+ *   pins at `top: env(safe-area-inset-top, 0px)`, never `top: 0`.
+ *
+ * Each contract declaration keeps a `0px` fallback, so a device with no cutout
+ * (and landscape, which reports 0) is inert. Declarations only: the rendered
+ * phone geometry remains a deployed-browser acceptance item.
+ */
+type CssRule = { selectors: string[]; body: string };
+
+function cssRules(css: string): CssRule[] {
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, " ");
+  const rules: CssRule[] = [];
+  for (const match of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const [, selectorText = "", body = ""] = match;
+    rules.push({
+      selectors: selectorText.split(",").map((selector) => selector.replace(/\s+/g, " ").trim()),
+      body,
+    });
+  }
+  return rules;
+}
+
+/** Every declaration body for an exact selector (comments removed). */
+function bodies(css: string, selector: string): string {
+  return cssRules(css)
+    .filter((rule) => rule.selectors.includes(selector))
+    .map((rule) => rule.body)
+    .join("\n");
+}
+
+const indexCss = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+const shellTsx = readFileSync(new URL("../components/Shell.tsx", import.meta.url), "utf8");
+const homeTsx = readFileSync(new URL("../screens/Home.tsx", import.meta.url), "utf8");
+const reactionsTsx = readFileSync(new URL("../screens/Reactions.tsx", import.meta.url), "utf8");
+const insightsTsx = readFileSync(new URL("../screens/Insights.tsx", import.meta.url), "utf8");
+const searchTsx = readFileSync(new URL("../screens/SearchScreen.tsx", import.meta.url), "utf8");
+const helpTsx = readFileSync(new URL("../screens/Help.tsx", import.meta.url), "utf8");
+const myPostsTsx = readFileSync(new URL("../screens/MyPosts.tsx", import.meta.url), "utf8");
+const transcriptTsx = readFileSync(new URL("../components/ChatTranscript.tsx", import.meta.url), "utf8");
+const landingTsx = readFileSync(new URL("../components/assistant/AssistantLanding.tsx", import.meta.url), "utf8");
+const editorTsx = readFileSync(new URL("../components/RichTextEditor.tsx", import.meta.url), "utf8");
+const pullTsx = readFileSync(new URL("../components/PullToRefresh.tsx", import.meta.url), "utf8");
+const newPostsPillTsx = readFileSync(new URL("../components/NewPostsPill.tsx", import.meta.url), "utf8");
+const notificationsCss = readFileSync(new URL("../screens/Notifications.css", import.meta.url), "utf8");
+const taskScreenCss = readFileSync(new URL("../components/TaskScreen.css", import.meta.url), "utf8");
+const settingsCss = readFileSync(new URL("../components/settings/settings.css", import.meta.url), "utf8");
+
+const CUTOUT = "env(safe-area-inset-top, 0px)";
+const CHAT_HEADER = '.fb-chat-page:not([data-surface="dock"]) > .fb-chat-header';
+const CHAT_BAR = '.fb-chat-page:not([data-surface="dock"]) > .fb-app-bar';
+const COMPACT_CARD = '.fb-settings-layer[data-compact="true"] .fb-settings-window-compact';
+
+describe("top cutout ownership", () => {
+  it("keeps the bottom inset on the viewport and moves the top one off it", () => {
+    const viewport = bodies(indexCss, ".fb-app-viewport");
+    expect(viewport).toMatch(
+      /padding-bottom:\s*var\(--safe-area-inset-bottom,\s*env\(safe-area-inset-bottom,\s*0px\)\)/,
+    );
+    expect(viewport).not.toMatch(/padding-top/);
+    expect(viewport).not.toContain("safe-area-inset-top");
+  });
+
+  it("declares both route-edge classes with the one cutout token", () => {
+    expect(indexCss.match(/\.fb-route-scroller\s*\{/g)).toHaveLength(1);
+    expect(indexCss.match(/(^|\n)\.fb-route-top-chrome\s*\{/g)).toHaveLength(1);
+    expect(bodies(indexCss, ".fb-route-scroller")).toMatch(/padding-top:\s*env\(safe-area-inset-top,\s*0px\)/);
+    expect(bodies(indexCss, ".fb-route-top-chrome")).toMatch(/padding-top:\s*env\(safe-area-inset-top,\s*0px\)/);
+    // `appBar.css`'s `padding` shorthand loads later; the compound selector
+    // keeps the chrome contract without depending on bundle order.
+    expect(bodies(indexCss, ".fb-app-bar.fb-route-top-chrome")).toMatch(
+      /padding-top:\s*env\(safe-area-inset-top,\s*0px\)/,
+    );
+  });
+
+  it("puts <main> on the scroller branch only, and names every route that owns its scroll", () => {
+    // The class rides beside `overflow-y-auto`, never on the locked branch.
+    expect(shellTsx).toContain('"overflow-hidden" : "overflow-y-auto fb-route-scroller"');
+    for (const route of [
+      'pathname === "/"',
+      'pathname === "/search"',
+      'pathname.startsWith("/help")',
+      'pathname.startsWith("/connections")',
+      'pathname.startsWith("/chats")',
+      'pathname === "/my"',
+      'pathname === "/insights"',
+      'pathname === "/reactions"',
+    ]) {
+      expect(shellTsx, route).toContain(route);
+    }
+  });
+
+  it("gives each route-owned scroller exactly one inset", () => {
+    expect(homeTsx.match(/fb-route-scroller/g)).toHaveLength(1);
+    expect(homeTsx).toContain('className="fb-home-feed flex-1 fb-route-scroller"');
+    expect(reactionsTsx.match(/fb-route-scroller/g)).toHaveLength(1);
+    expect(reactionsTsx).toContain('className="h-full overflow-y-auto fb-route-scroller"');
+    expect(insightsTsx.match(/fb-route-scroller/g)).toHaveLength(1);
+    expect(insightsTsx).toContain('className="fb-insights fb-route-scroller"');
+  });
+
+  it("gives the static top chrome the inset and leaves its scroller un-inset", () => {
+    expect(searchTsx.match(/fb-route-top-chrome/g)).toHaveLength(2);
+    expect(searchTsx).not.toContain("fb-route-scroller");
+    expect(helpTsx.match(/fb-route-top-chrome/g)).toHaveLength(1);
+    expect(helpTsx).not.toContain("fb-route-scroller");
+    // My reports keeps a static app bar above its pull-to-refresh list, and the
+    // list shrinks to fit, so <main> never scrolls there: the bar is the edge.
+    expect(myPostsTsx.match(/fb-route-top-chrome/g)).toHaveLength(1);
+    expect(myPostsTsx).not.toContain("fb-route-scroller");
+    // These scrollers sit below static chrome: a class here would double it.
+    expect(transcriptTsx).not.toContain("fb-route-scroller");
+    expect(landingTsx).not.toContain("fb-route-scroller");
+    expect(editorTsx).not.toContain("fb-route-scroller");
+    // The detached editor overlay owns the inset itself (portal outside <main>).
+    expect(editorTsx).toContain('paddingTop: "var(--safe-area-inset-top, env(safe-area-inset-top, 0px))"');
+  });
+
+  it("pins every top-sticky header below the cutout", () => {
+    const fullHeader = bodies(notificationsCss, ".fb-notifications--full .fb-notification-header");
+    expect(fullHeader).toMatch(/position\s*:\s*sticky/);
+    expect(fullHeader).toMatch(/top\s*:\s*env\(safe-area-inset-top,\s*0px\)/);
+
+    expect(bodies(taskScreenCss, ".fb-task-screen-header")).toMatch(
+      /top:\s*env\(safe-area-inset-top,\s*0px\)/,
+    );
+
+    // Route-hosted settings pages stick to <main>; the window-hosted copy keeps
+    // sticking to its own scroller inside the window.
+    expect(bodies(settingsCss, ".fb-app-viewport main.fb-route-scroller .fb-settings-sticky")).toMatch(
+      /top:\s*env\(safe-area-inset-top,\s*0px\)/,
+    );
+    expect(bodies(settingsCss, ".fb-settings-sticky")).toMatch(/top:\s*0;/);
+  });
+
+  it("keeps the chat route edge on the bar, never on the page box", () => {
+    expect(bodies(indexCss, CHAT_HEADER)).toMatch(/padding-top:\s*env\(safe-area-inset-top,\s*0px\)/);
+    expect(bodies(indexCss, CHAT_BAR)).toMatch(/padding-top:\s*env\(safe-area-inset-top,\s*0px\)/);
+    // The dock is a floating window with its own top edge, not a route surface.
+    expect(indexCss).not.toMatch(/(^|\n)\.fb-chat-page\s*\{[^}]*padding-top/);
+  });
+
+  it("floats the top pills below the cutout and keeps the compact card clear", () => {
+    expect(pullTsx).toContain("fb-refresh-pill");
+    expect(pullTsx).not.toMatch(/sticky top-2/);
+    // The capsule is inside the scroller, so it follows that scroller's own
+    // edge variable: below the camera on a route scroller, 8px on a list that
+    // sits below static chrome.
+    expect(bodies(indexCss, ".fb-route-scroller")).toMatch(
+      /--fb-route-edge-top:\s*env\(safe-area-inset-top,\s*0px\)/,
+    );
+    expect(bodies(indexCss, ".fb-refresh-pill")).toMatch(
+      /top:\s*calc\(var\(--fb-route-edge-top,\s*0px\) \+ 0\.5rem\)/,
+    );
+    // Home's new-posts pill is absolute in the route box, which now starts at
+    // the cutout edge; it takes the token directly instead of a raw `top-2`.
+    expect(newPostsPillTsx).toContain('"absolute inset-x-0 fb-overlay-pill"');
+    expect(bodies(indexCss, ".fb-overlay-pill")).toMatch(
+      /top:\s*calc\(env\(safe-area-inset-top,\s*0px\) \+ 0\.5rem\)/,
+    );
+    expect(bodies(indexCss, COMPACT_CARD)).toMatch(
+      /inset:\s*calc\(10px \+ env\(safe-area-inset-top,\s*0px\)\) 10px 10px/,
+    );
+  });
+
+  it("is inert when the device reports no cutout", () => {
+    const contractBodies = [
+      bodies(indexCss, ".fb-route-scroller"),
+      bodies(indexCss, ".fb-route-top-chrome"),
+      bodies(indexCss, ".fb-app-bar.fb-route-top-chrome"),
+      bodies(indexCss, CHAT_HEADER),
+      bodies(indexCss, CHAT_BAR),
+      bodies(indexCss, COMPACT_CARD),
+      bodies(indexCss, ".fb-overlay-pill"),
+      bodies(notificationsCss, ".fb-notifications--full .fb-notification-header"),
+      bodies(taskScreenCss, ".fb-task-screen-header"),
+      bodies(settingsCss, ".fb-app-viewport main.fb-route-scroller .fb-settings-sticky"),
+    ];
+    for (const body of contractBodies) {
+      expect(body).toContain(CUTOUT);
+      // No bare env() without a fallback: an unsupported value must resolve to 0.
+      for (const match of body.matchAll(/env\(safe-area-inset-top([^)]*)\)/g)) {
+        expect(match[1], match[0]).toMatch(/,\s*0px/);
+      }
+    }
+    // The capsule is inert on a scroller without the class, and reads the same
+    // fallback when the scroller is the edge and the device reports no cutout.
+    expect(bodies(indexCss, ".fb-refresh-pill")).toMatch(
+      /var\(--fb-route-edge-top,\s*0px\)/,
+    );
+  });
+});

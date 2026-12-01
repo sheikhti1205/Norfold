@@ -159,9 +159,11 @@
     position: absolute; inset: 10px;
     width: auto; height: auto; max-height: none;
   }
-  /* The window already sits inside the viewport's safe-area padding (main
-     starts below the notch and ends above the bar), so the old full-viewport
-     header inset would double the top safe area. */
+  /* The layer fills `<main>`, which starts at the viewport's top edge (the top
+     inset moved onto the route edge in index.css), so the card's own top
+     offset carries the cutout: `index.css` sets this card's inset to
+     `calc(10px + env(safe-area-inset-top, 0px))`. The head keeps its base row
+     and spends no second inset. */
   .fb-settings-window-head { padding-top: 10px; }
   /* Compact header: while searching, the field takes the title's room instead
      of squeezing the title into an ellipsis of two characters. The actions row

@@ -128,8 +128,17 @@ export function Shell() {
   const chatThread = pathname.startsWith("/chats/") || pathname.startsWith("/connections/");
   const showNav = chatThread ? width >= MEDIUM_MAX_PX : !HIDE_NAV.some((p) => pathname.startsWith(p));
   const wideCanvas = WIDE_CANVAS.includes(pathname) || chatThread;
+  // Routes that own a bounded scroll surface inside <main>. /insights and
+  // /reactions render their own full-height scroller; /my keeps a static app
+  // bar above its pull-to-refresh list (which shrinks as a flex scroll item, so
+  // <main> never scrolls); the others use the chat or feed contract below. The
+  // cutout inset follows the same split: the route edge carries it, <main> must
+  // not carry it as well, or the strip it reserves on a full-height route never
+  // scrolls away.
   const ownsInternalScroll =
-    pathname === "/" || pathname === "/search" || pathname.startsWith("/help") || pathname.startsWith("/connections") || pathname.startsWith("/chats");
+    pathname === "/" || pathname === "/search" || pathname.startsWith("/help")
+    || pathname.startsWith("/connections") || pathname.startsWith("/chats")
+    || pathname === "/my" || pathname === "/insights" || pathname === "/reactions";
   // The stored preference is the reader's navigation style.
   // `auto` turns into the rail only where a side column fits. A chosen rail is
   // honoured on a phone too, where `Shell` renders it as a temporary overlay
@@ -487,7 +496,11 @@ export function Shell() {
           ref={mainRef}
           data-canvas={wideCanvas ? "wide" : "readable"}
           className={`relative min-h-0 flex-1 ${inlineRail ? `min-w-0 ${column}` : ""} ${
-            ownsInternalScroll || compactSettings ? "overflow-hidden" : "overflow-y-auto"
+            // The cutout inset belongs to the element that actually scrolls
+            // (index.css `.fb-route-scroller`). When a route owns its scroll,
+            // its own surface carries the inset instead and this branch must
+            // not add a second one.
+            ownsInternalScroll || compactSettings ? "overflow-hidden" : "overflow-y-auto fb-route-scroller"
           }`}
         >
           {/* The routed page lives in this host. On compact it is the only

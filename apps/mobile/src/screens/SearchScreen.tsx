@@ -67,7 +67,7 @@ function AccountSearchScreen(props: SearchScreenProps) {
 
 function PeopleDirectory({ query, onQueryChange }: { query: string; onQueryChange: (value: string) => void }) {
   return <div className="fb-search-screen">
-    <AppBar title="People" backTo="/" backLabel="Back" utilities={false} />
+    <AppBar title="People" backTo="/" backLabel="Back" utilities={false} className="fb-route-top-chrome" />
     <div className="fb-connect-canvas px-3 pt-2">
       <SearchField
         value={query}
@@ -342,6 +342,7 @@ function ReportSearch(props: SearchScreenProps) {
         backTo="/"
         backLabel="Back"
         utilities={false}
+        className="fb-route-top-chrome"
       />
 
       {/* One inset for the whole route: the bar's own 12px, the search field

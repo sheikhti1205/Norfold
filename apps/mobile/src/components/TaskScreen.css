@@ -11,12 +11,14 @@
 }
 
 /* The bar stays put while the body scrolls, so Back and the title are always
-   reachable. .fb-app-viewport (index.css) is the one owner of the top and
-   bottom safe area, so this row spends none of it again: one compact row,
-   at most 8px from the shell's content edge. */
+   reachable. The page scrolls in the Shell's <main>, whose top padding is the
+   cutout inset (index.css `.fb-route-scroller`), so the sticky offset pins
+   below that inset instead of under the camera. This row still adds no system
+   inset of its own: one compact row, at most 8px from the shell's content
+   edge. */
 .fb-task-screen-header {
   position: sticky;
-  top: 0;
+  top: env(safe-area-inset-top, 0px);
   z-index: 2;
   flex: none;
   padding-block: 8px;

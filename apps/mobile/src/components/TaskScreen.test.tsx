@@ -93,12 +93,15 @@ describe("TaskScreen compact header contract", () => {
     return css.slice(start).split("}")[0]!;
   }
 
-  it("spends the shell's vertical safe area exactly once", () => {
-    // .fb-app-viewport already pads the routed area at the top and bottom.
-    // A second inset here would double the shell's own padding.
-    expect(css).not.toContain("safe-area-inset-top");
+  it("pins the sticky header below the cutout without a second padding inset", () => {
+    // The page scrolls in the Shell's <main>, whose top padding is the cutout
+    // inset, so the sticky offset starts below it while the row keeps its 8px.
+    const header = rule(".fb-task-screen-header");
+    expect(header).toMatch(/top:\s*env\(safe-area-inset-top,\s*0px\)/);
+    expect(header).toMatch(/padding-block:\s*8px/);
+    expect(header).not.toMatch(/padding[^;]*safe-area-inset-top/);
     expect(css).not.toContain("safe-area-inset-bottom");
-    expect(rule(".fb-task-screen-header")).toMatch(/padding-block:\s*8px/);
+    expect(css.match(/safe-area-inset-top/g)).toHaveLength(1);
   });
 
   it("keeps one compact navigation row with 48px Back and action targets", () => {

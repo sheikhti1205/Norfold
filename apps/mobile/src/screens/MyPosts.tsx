@@ -563,7 +563,12 @@ export function MyPosts() {
 
   return (
     <div className="mx-auto flex h-full w-full max-w-[100rem] flex-col gap-4 py-5 lg:py-8">
+      {/* The bar is this route's static top edge: the list scrolls below it, so
+          the cutout inset belongs to the bar's own surface (the route-top-chrome
+          contract in index.css), not to <main>. The list is a scroll item that
+          shrinks to fit, so <main> never scrolls and must not hold the inset. */}
       <AppBar backTo="/profile" backLabel="Back to profile" title="My reports"
+        className="fb-route-top-chrome"
         subtitle={`${displayedTotal} report${displayedTotal === 1 ? "" : "s"} · manage the status of items you have reported.`}
         showUtilitySearch={false}
         actions={<button ref={searchTrigger} type="button" className="fb-icon-control"

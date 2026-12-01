@@ -337,6 +337,7 @@ describe("Shell P1 viewport (screenshots 08/11/12)", () => {
           <Route index element={<p>Home screen</p>} />
           <Route path="/search" element={<p>Search screen</p>} />
           <Route path="/help" element={<p>Assistant screen</p>} />
+          <Route path="/my" element={<p>My reports</p>} />
           <Route path="/ai-connection" element={<p>AI connection</p>} />
         </Route></Routes>
       </MemoryRouter>,
@@ -356,6 +357,28 @@ describe("Shell P1 viewport (screenshots 08/11/12)", () => {
     // Route stage: the positioning context for popLayout-exited routes, so
     // exiting/entering route wrappers share one stage instead of stacking.
     expect(main.className).toMatch(/relative/);
+    // /help owns its own scroller below a static header, so the cutout inset
+    // belongs to that edge, never to <main> as well.
+    expect(main.className).not.toContain("fb-route-scroller");
+  });
+
+  it("keeps <main> out of the scroller branch on a full-height route", () => {
+    renderShellAt("/my");
+    const main = screen.getByRole("main");
+    // /my's list is its own scroller and shrinks to fit, so main never scrolls:
+    // a cutout padding here would be a strip that never fills.
+    expect(main.className).toContain("overflow-hidden");
+    expect(main.className).not.toContain("fb-route-scroller");
+  });
+
+  it("puts the cutout inset on <main> only while <main> is the scroller", () => {
+    renderShellAt("/ai-connection");
+    const main = screen.getByRole("main");
+    expect(main.className).toContain("overflow-y-auto");
+    expect(main.className).toContain("fb-route-scroller");
+    // The viewport keeps the bottom inset; the top one moved into the scroller.
+    const viewport = document.querySelector(".fb-app-viewport") as HTMLElement | null;
+    expect(viewport?.className).not.toContain("fb-route-scroller");
   });
 
   it("keeps the bottom nav in normal flex flow, not a fixed overlay", () => {

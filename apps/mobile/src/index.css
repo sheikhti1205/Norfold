@@ -81,16 +81,93 @@ body,
   }
 }
 
-/* P1: exactly one app-level viewport/safe-area owner. The Capacitor config
- * has no StatusBar/SystemBars inset plugin, so this CSS env() fallback is
- * the SOLE inset provider — never also apply native insets on top of it. */
+/* P1: the app viewport is the single owner of the bottom safe area. The
+ * Capacitor config has no StatusBar/SystemBars inset plugin, so these CSS
+ * `env()` values are the SOLE source of the system insets — never also apply
+ * native insets on top of them.
+ *
+ * The TOP inset does not live here. Padding on the viewport is outside every
+ * scroll container, so the strip it reserves can never fill: content is
+ * clipped against it and a permanent blank band stays above a scrolling feed
+ * (measured on Android 15 at 1080x2400: a 119 device-px cutout, 43.27 CSS px).
+ * It is owned by the route edge instead — see the cutout contract below. The
+ * BOTTOM inset stays here: the bar is a sibling that reserves its own row and
+ * nothing scrolls past the app's foot. */
 .fb-app-viewport {
   height: 100vh;
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
-  padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
   padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+
+/* The one cutout contract for routed content. No per-route numbers.
+ *
+ * `.fb-route-scroller` goes on the element that actually scrolls the route
+ * when that element reaches the viewport's top edge (`<main>` itself, or a
+ * route's own full-height scroller). Padding on a scroll container is part of
+ * its scrollable content: at rest the first row sits below the camera (nothing
+ * is cut), and once the reader scrolls the padding travels away and content
+ * passes under the top edge, so no permanent band is left behind.
+ *
+ * `.fb-route-top-chrome` goes on the static top bar itself when it sits above
+ * the route's own scroller and never scrolls (Search's app bar, Help's chat
+ * header, the chat page header). The bar's own padding carries the inset, so
+ * its surface fills the cutout and its controls stay below it. The scroller
+ * below is already clear of it. A route edge takes exactly one of the two —
+ * never both.
+ *
+ * With no cutout env() is 0 and both are inert, so the immersive/native-inset
+ * mode needs no CSS branch here. */
+.fb-route-scroller {
+  padding-top: env(safe-area-inset-top, 0px);
+  /* The same edge, readable by a floating child of this scroller (the
+   * pull-to-refresh capsule). A scroller without the class — a list that sits
+   * below static chrome — keeps the 0px fallback, because its top edge is
+   * already clear of the camera. */
+  --fb-route-edge-top: env(safe-area-inset-top, 0px);
+}
+.fb-route-top-chrome {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+/* `appBar.css` carries the bar's `padding` shorthand and loads after this
+ * sheet, so the contract is repeated on a compound selector instead of
+ * depending on bundle order. Same token, one edge. */
+.fb-app-bar.fb-route-top-chrome {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Chat is the one route whose header is outside its transcript scroller: the
+ * page fills <main>, the header never scrolls, and both the conversation list
+ * and the thread do the same above `.fb-chat-list` / `.fb-chat-messages`. The
+ * bar is therefore the route edge and takes the inset; the scrollers below are
+ * already clear of it and must not add it again. The dock is a floating window
+ * with its own top edge, never a route surface, so it is excluded. */
+.fb-chat-page:not([data-surface="dock"]) > .fb-chat-header,
+.fb-chat-page:not([data-surface="dock"]) > .fb-app-bar {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* The compact settings window is a page-area card, not a route page: its layer
+ * is absolutely positioned inside <main>, so the card itself reads the cutout.
+ * The card's own gutter is kept and the cutout is added above it. The class
+ * only exists below the compact boundary, so the desktop window geometry is
+ * untouched. */
+.fb-settings-layer[data-compact="true"] .fb-settings-window-compact {
+  inset: calc(10px + env(safe-area-inset-top, 0px)) 10px 10px;
+}
+
+/* Floating top pills. The pull-to-refresh capsule is a zero-height sticky slot
+ * inside the feed's scroller, so it reads that scroller's own edge variable: on
+ * a route scroller (Home) it floats below the cutout, and on a list below static
+ * chrome (/my) the 0px fallback keeps its ordinary 8px. Home's new-posts pill is
+ * absolute in the route box, which is itself the cutout edge, so it reads the
+ * inset directly. */
+.fb-refresh-pill {
+  top: calc(var(--fb-route-edge-top, 0px) + 0.5rem);
+}
+.fb-overlay-pill {
+  top: calc(env(safe-area-inset-top, 0px) + 0.5rem);
 }
 
 body {

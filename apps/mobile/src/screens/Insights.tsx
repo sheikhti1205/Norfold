@@ -105,7 +105,7 @@ function InsightsForAccount() {
   }));
   const ratingMax = Math.max(1, ...ratingCounts.map((entry) => entry.count));
 
-  return <div className="fb-insights">
+  return <div className="fb-insights fb-route-scroller">
     <AppBar title="Insights" backTo="/" />
     <div className="fb-insights-body">
       <dl className="fb-insights-stats" aria-label="At a glance">
