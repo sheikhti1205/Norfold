@@ -12,8 +12,8 @@ import type { MessagingThreadSync } from "../services/messaging/runtime";
  * boundaries Messaging.forward mocks and proves the contract the owner asked
  * for: every row offers the actions it can really perform, in one stable order,
  * with the destructive ones last. Forward and Select are entries on the menu
- * rather than a header control, and Save to device appears only when a real
- * attachment's bytes are still available to the store.
+ * rather than a header control, and Save to device appears when an attachment's
+ * bytes can be read or synced, then goes through the export service.
  */
 const m = vi.hoisted(() => {
   const view = { mode: "CONNECTED", request: "OUTGOING", ownBlocked: false, ownMuted: false, epoch: "relationship-a", revision: 1, pinnedMessageIds: [] as string[] };
@@ -31,7 +31,7 @@ const m = vi.hoisted(() => {
     voice: vi.fn(), location: vi.fn(), mute: vi.fn(), pin: vi.fn(), prepare: vi.fn(), relationship: vi.fn(),
     text: vi.fn(), send: vi.fn(), read: vi.fn(), download: vi.fn(), remove: vi.fn(), recover: vi.fn(),
     retry: vi.fn(), receipt: vi.fn(), observe: vi.fn(), refresh: vi.fn(), choose: vi.fn(), import: vi.fn(),
-    file: vi.fn(), fileDownload: vi.fn(), fileUpload: vi.fn(),
+    file: vi.fn(), fileDownload: vi.fn(), fileUpload: vi.fn(), savePhoto: vi.fn(),
     holdIds: vi.fn(async () => [] as string[]), hold: vi.fn(async (): Promise<Record<string, unknown> | null> => null),
     purgeHold: vi.fn(async () => undefined),
     report: vi.fn(async (_input: unknown, _signal?: AbortSignal) => ({ reportId: "receipt" })) };
@@ -52,6 +52,10 @@ vi.mock("../services/accountLabels", () => {
 });
 vi.mock("../services/messaging/useMessaging", () => ({ useMessaging: () => m.chat }));
 vi.mock("../services/messaging/runtime", () => ({ getCachedMessagingThreadState: () => null, watchMessagingThread: m.watch, sendMessagingVoice: m.voice, sendMessagingLocation: m.location, setMessagingMuted: m.mute, pinMessagingMessage: m.pin, readMessagingThreadState: () => m.threadRead(), fetchMessagingReceiptView: m.receipt, observeMessagingReceipt: m.observe, markMessagingConversationRead: async () => {}, refreshMessaging: m.refresh, sendMessagingText: m.text, sendMessagingMedia: m.send, readMessagingMedia: m.read, downloadMessagingMedia: m.download, changeMessagingRelationship: m.relationship, clearMessagingConversation: async () => {}, removeMessagingMessage: m.remove, recoverMessagingText: m.recover, retryMessagingMessage: m.retry, readMessagingUnsentHoldIds: m.holdIds, readMessagingUnsentHold: m.hold, purgeMessagingUnsentHold: m.purgeHold }));
+vi.mock("../services/chatFileExport", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/chatFileExport")>()),
+  saveChatPhoto: (attachment: unknown, options: unknown) => m.savePhoto(attachment, options),
+}));
 vi.mock("../services/messaging/files", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/messaging/files")>();
   return {
@@ -90,6 +94,7 @@ beforeEach(() => {
   m.refresh.mockReset().mockResolvedValue(undefined);
   m.read.mockReset().mockResolvedValue(null);
   m.download.mockReset().mockResolvedValue(undefined);
+  m.savePhoto.mockReset().mockResolvedValue({ status: "saved" });
   m.pin.mockReset().mockResolvedValue(undefined);
   m.remove.mockReset().mockResolvedValue(undefined);
   m.holdIds.mockReset().mockImplementation(async () => []);
@@ -158,27 +163,59 @@ describe("message actions", () => {
     expect(screen.queryByRole("menuitem", { name: "Report message" })).toBeNull();
   });
 
-  it("offers Save to device for a downloadable attachment and saves through the one download path", async () => {
+  it("saves a downloadable attachment through the export service, not the server sync", async () => {
     m.messages = [message("m2", "", { messageType: "MEDIA" })];
     m.media = [attachment("m2")];
+    m.read.mockResolvedValue(new ArrayBuffer(2));
+    m.savePhoto.mockResolvedValue({ status: "saved", location: "downloads" });
     await open();
     expect(await openActions()).toEqual([
       "Reply", "Forward", "Select", "Save to device", "Pin", "Delete for me", "Report message",
     ]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Save to device" }));
-    await waitFor(() => expect(m.download).toHaveBeenCalledWith("account", "chat", "attachment-m2"));
-    await waitFor(() => expect(screen.getByTestId("live-region-announcement").textContent).toBe("Saved."));
+    await waitFor(() => expect(m.savePhoto).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "attachment-m2" }),
+      expect.objectContaining({ objectUrl: "blob:test" }),
+    ));
+    expect(m.download).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId("live-region-announcement").textContent).toBe("Saved to Downloads."));
+    expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledWith("blob:test");
   });
 
-  it("offers Save to device for a sent photo whose retention is unknown", async () => {
+  it("offers and saves a sent photo whose retention is unknown", async () => {
     m.messages = [message("m5", "", { messageType: "MEDIA", authorId: "account", recipientId: "peer" })];
     m.media = [attachment("m5", { direction: "OUT", expiresAt: null })];
+    m.read.mockResolvedValue(new ArrayBuffer(2));
     await open();
     expect(await openActions()).toEqual([
       "Reply", "Forward", "Select", "Save to device", "Pin", "Unsend", "Delete for me",
     ]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Save to device" }));
-    await waitFor(() => expect(m.download).toHaveBeenCalledWith("account", "chat", "attachment-m5"));
+    await waitFor(() => expect(m.savePhoto).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "attachment-m5", direction: "OUT", expiresAt: null }),
+      expect.objectContaining({ objectUrl: "blob:test" }),
+    ));
+    expect(m.download).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId("live-region-announcement").textContent).toBe("Saved."));
+  });
+
+  it("syncs an inbound attachment once before saving when no local bytes exist", async () => {
+    m.messages = [message("m6", "", { messageType: "MEDIA" })];
+    m.media = [attachment("m6", { state: "AWAITING_ACK" })];
+    let synced = false;
+    m.download.mockImplementation(async () => { synced = true; });
+    m.read.mockImplementation(async () => synced ? new ArrayBuffer(2) : null);
+    await open();
+    expect(await openActions()).toEqual([
+      "Reply", "Forward", "Select", "Save to device", "Pin", "Delete for me", "Report message",
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save to device" }));
+    await waitFor(() => expect(m.download).toHaveBeenCalledTimes(1));
+    expect(m.download).toHaveBeenCalledWith("account", "chat", "attachment-m6");
+    await waitFor(() => expect(m.savePhoto).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "attachment-m6" }),
+      expect.objectContaining({ objectUrl: "blob:test" }),
+    ));
     await waitFor(() => expect(screen.getByTestId("live-region-announcement").textContent).toBe("Saved."));
   });
 

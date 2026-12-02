@@ -370,15 +370,17 @@ export function localDayKey(epochMs: number): string {
   return `${date.getFullYear()}-${`${date.getMonth() + 1}`.padStart(2, "0")}-${`${date.getDate()}`.padStart(2, "0")}`;
 }
 
-/** The attachment a message may save. `expiresAt === null` means no known
- * retention boundary, which is the normal case for a message this device sent,
- * so only a boundary that has already passed makes the bytes unavailable. The
- * state list is the set whose bytes the server can still serve. */
+/** The attachment a message may save. A passed boundary is always gone; a
+ * served state means the bytes exist here or on the server, and an inbound row
+ * with a live boundary can be fetched first. A sent row has no boundary, so
+ * `expiresAt === null` never hides it. */
 function downloadableAttachment(attachment: MediaAttachment | undefined): MediaAttachment | undefined {
   if (!attachment) return undefined;
-  if (attachment.expiresAt !== null && attachment.expiresAt !== undefined
-    && attachment.expiresAt <= Date.now()) return undefined;
-  return ["READY", "EVICTED", "AWAITING_ACK"].includes(attachment.state) ? attachment : undefined;
+  const boundary = attachment.expiresAt;
+  if (boundary !== null && boundary !== undefined && boundary <= Date.now()) return undefined;
+  if (["READY", "EVICTED", "AWAITING_ACK"].includes(attachment.state)) return attachment;
+  if (attachment.direction === "IN" && boundary !== null && boundary !== undefined) return attachment;
+  return undefined;
 }
 
 /**
@@ -3858,8 +3860,9 @@ export function ThreadSession({
       }
     }
     // Forward and Select reuse the selection set the bulk bar already owns;
-    // forwarding opens the one existing destination sheet. Save exists only when
-    // a real attachment's bytes are still available to the store.
+    // forwarding opens the one existing destination sheet. Save hands the bytes
+    // this device can read to the export service; an inbound row with a live
+    // boundary may be synced once first. It never invents a second fetch path.
     if (message.server && message.unsentAt === undefined) {
       items.push({ id: "forward", label: "Forward", onAction: () => {
         setError(null);
@@ -3876,11 +3879,30 @@ export function ThreadSession({
     const savable = message.unsentAt === undefined
       ? downloadableAttachment(mediaByMessage.get(message.id)) : undefined;
     if (savable) {
-      items.push({ id: "save", label: "Save to device", onAction: () => {
-        void downloadMessagingMedia(accountId, conversationId, savable.id)
-          .then(() => { if (alive.current) announce("Saved."); })
-          .catch(() => { if (alive.current) setError(SAVE_FAILED_MESSAGE); });
-      } });
+      items.push({ id: "save", label: "Save to device", onAction: () => { void (async () => {
+        try {
+          let bytes = await readMessagingMedia(accountId, savable.id);
+          // Only an inbound row with a live boundary can still be fetched; an
+          // outbound row's bytes live in this device's store, not the server.
+          if (!bytes && savable.direction === "IN" && savable.expiresAt !== null
+            && savable.expiresAt !== undefined && savable.expiresAt > Date.now()) {
+            await downloadMessagingMedia(accountId, conversationId, savable.id);
+            bytes = await readMessagingMedia(accountId, savable.id);
+          }
+          if (!bytes) { announce(photoSaveFailureCopy("NOT_FOUND")); return; }
+          const objectUrl = URL.createObjectURL(new Blob([bytes], { type: savable.mime }));
+          try {
+            const result = await saveChatPhoto(savable, { bytes, objectUrl });
+            if (result.status === "saved") announce(result.location === "downloads" ? "Saved to Downloads." : "Saved.");
+            else if (result.status === "download-started") announce("Download started.");
+          } finally {
+            URL.revokeObjectURL(objectUrl);
+          }
+        } catch (error) {
+          const code = photoSaveFailureCode(error);
+          if (code !== "CANCELLED") announce(photoSaveFailureCopy(code));
+        }
+      })(); } });
     }
     // Connected conversations share one pin list (max three). An unsent message
     // is never pinnable; the server also drops its pin when it is unsent. The
