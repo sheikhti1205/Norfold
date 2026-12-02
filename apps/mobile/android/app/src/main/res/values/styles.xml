@@ -7,6 +7,10 @@
         <item name="colorPrimary">@color/colorPrimary</item>
         <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
         <item name="colorAccent">@color/colorAccent</item>
+        <!-- Nothing swaps the launch theme after startup, so the fallback theme
+             must not contribute an ActionBar either. -->
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
     </style>
 
     <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
@@ -22,5 +26,12 @@
              Ignored on older releases, where android:background above applies. -->
         <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/brand_splash_icon</item>
+        <!-- The window keeps this theme after the splash, so it must own no
+             ActionBar: postSplashScreenTheme is what installSplashScreen()
+             applies, and the two window attributes cover the case where
+             nothing installs it. -->
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
     </style>
 </resources>
