@@ -152,4 +152,22 @@ describe("private report media addresses", () => {
     rerender(<Card value={key("hook-2")} />);
     expect(screen.getByTestId("cover").getAttribute("src")).not.toBe("https://signed.test/photo.jpg");
   });
+
+  it("resolves every concurrent key on a cold module instead of dropping all but the first", async () => {
+    // A cold module (no adopted account yet) is what a freshly opened viewer
+    // sees. `vi.resetModules` gives this test its own instance without adding
+    // a reset hook to production code, and the distinct keys follow this
+    // file's existing isolation pattern.
+    vi.resetModules();
+    const cold = await import("./privateMedia");
+    const keys = [key("cold-1"), key("cold-2"), key("cold-3"), key("cold-4")];
+
+    const urls = await Promise.all(keys.map((value) => cold.resolveMediaUrl(value)));
+
+    // Every caller receives its own signed URL: the first caller adopting the
+    // account must not invalidate the siblings that read the same session.
+    expect(urls).toEqual(keys.map(() => "https://signed.test/photo.jpg"));
+    // One round trip per key, not one for the batch and nothing for the rest.
+    expect(createSignedUrlMock).toHaveBeenCalledTimes(4);
+  });
 });

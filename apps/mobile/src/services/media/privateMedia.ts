@@ -122,7 +122,10 @@ export async function resolveMediaUrl(value?: string | null): Promise<string | u
   observeAuth();
   const generation = authGeneration;
   const owner = (await getSupabase().auth.getSession()).data.session?.user.id;
-  if (generation !== authGeneration || !owner) return undefined;
+  // A sibling adopting this same owner bumps the generation; only a change
+  // that leaves the owner we read disagreeing with the module's account means
+  // the session moved under us and the read may be stale.
+  if (!owner || (generation !== authGeneration && owner !== account)) return undefined;
   if (owner !== account) {
     account = owner;
     authGeneration += 1;
