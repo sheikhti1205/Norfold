@@ -187,3 +187,54 @@ describe("Fields motion", () => {
     expect(screen.queryByText("We never share it")).toBeNull();
   });
 });
+
+describe("TextField placeholder", () => {
+  it("keeps the native placeholder and adds no elision layer unless a field opts in", () => {
+    render(<TextField label="Email" placeholder="you@example.com" />);
+    const input = screen.getByLabelText("Email") as HTMLInputElement;
+    expect(input.getAttribute("placeholder")).toBe("you@example.com");
+    expect(document.querySelector(".fb-field-placeholder")).toBeNull();
+    // Elision belongs to the opt-in node, never to the shared field class:
+    // every other input must keep its current placeholder behaviour.
+    expect(input.className).not.toMatch(/ellipsis|truncate|overflow-hidden/);
+  });
+
+  it("replaces the native placeholder with an eliding node only when asked", () => {
+    const { rerender } = render(
+      <TextField
+        label="Report title"
+        placeholder="a long example that has to elide"
+        elidePlaceholder
+      />,
+    );
+    const input = screen.getByLabelText("Report title") as HTMLInputElement;
+    expect(input.hasAttribute("placeholder")).toBe(false);
+    const node = document.querySelector(".fb-field-placeholder") as HTMLElement;
+    expect(node.textContent).toBe("a long example that has to elide");
+    expect(node.querySelector(".fb-field-placeholder-text")).toBeTruthy();
+    // The example stays the field's description, as the native one was.
+    expect(input.getAttribute("aria-describedby")).toBe(node.id);
+
+    // Typing removes the example; clearing the field brings it back.
+    rerender(
+      <TextField
+        label="Report title"
+        placeholder="a long example that has to elide"
+        elidePlaceholder
+        value="Typed"
+        onChange={() => {}}
+      />,
+    );
+    expect(document.querySelector(".fb-field-placeholder")).toBeNull();
+    rerender(
+      <TextField
+        label="Report title"
+        placeholder="a long example that has to elide"
+        elidePlaceholder
+        value=""
+        onChange={() => {}}
+      />,
+    );
+    expect(document.querySelector(".fb-field-placeholder")).not.toBeNull();
+  });
+});

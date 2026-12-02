@@ -25,6 +25,7 @@ vi.mock("./MapPickerSheet", () => ({ MapPickerSheet: () => null }));
 
 import {
   ReportEditor,
+  REPORT_TITLE_PLACEHOLDER,
   keepPublishedPin,
   reportEditorIsDirty,
   reportEditorValuesFromPost,
@@ -116,6 +117,36 @@ describe("ReportEditor", () => {
     expect((screen.getByPlaceholderText("Place, decimal coords, or a Google Maps link") as HTMLInputElement).value).toBe(
       "Dhaka",
     );
+  });
+
+  it("reads the title example in full instead of clipping it mid-word", () => {
+    render(<ReportEditor values={{ ...values(), title: "" }} onChange={() => {}} />);
+    const example = screen.getByText("e.g. Scientific calculator, Science Faculty");
+    // 43 characters, 287px at 16px Roboto, inside the field's 330px text box
+    // (392px viewport − 32px screen padding − 28px field padding − 2px border).
+    // The old 51-character line measured 347px and was cut mid-word.
+    expect(example.textContent).toBe("e.g. Scientific calculator, Science Faculty");
+    expect(example.textContent).toBe(REPORT_TITLE_PLACEHOLDER);
+    expect(example.textContent!.length).toBeLessThanOrEqual(43);
+    // A real element, so a future longer example ends in "…" rather than a cut.
+    expect(example.closest(".fb-field-placeholder")).toBeTruthy();
+  });
+
+  it("puts the placeholder guard on the title field alone", () => {
+    render(<ReportEditor values={{ ...values(), title: "" }} onChange={() => {}} />);
+    const title = screen.getByLabelText("What did you lose?") as HTMLInputElement;
+    // The example replaces the native placeholder rather than doubling it.
+    expect(title.hasAttribute("placeholder")).toBe(false);
+    const example = screen.getByText(REPORT_TITLE_PLACEHOLDER);
+    // It is the field's description, exactly as the native placeholder was.
+    expect(title.getAttribute("aria-describedby")).toBe(
+      example.closest(".fb-field-placeholder")!.id,
+    );
+    // The other field in this form keeps its plain native placeholder: the
+    // guard is not part of the shared field style.
+    const youtube = screen.getByLabelText("YouTube link (optional)") as HTMLInputElement;
+    expect(youtube.getAttribute("placeholder")).toBe("https://www.youtube.com/watch?v=…");
+    expect(youtube.className).not.toMatch(/fb-field-placeholder|truncate/);
   });
 
   it("shows the photos read-only, with an honest explanation and no photo controls", () => {

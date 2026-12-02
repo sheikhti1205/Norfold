@@ -30,3 +30,29 @@
 .fb-select-item { cursor: pointer; }
 .fb-select-check { flex: none; opacity: 0; color: var(--fb-on-surface); }
 .fb-select-item[data-selected] .fb-select-check { opacity: 1; }
+
+/* The report title's example. Chrome ignores overflow/text-overflow on
+   ::placeholder (the search field hit this first — see searchField.css), so a
+   native placeholder that overruns the box is cut mid-word with no ellipsis.
+   Only a field that opts in (TextField's `elidePlaceholder`) renders this node;
+   every other input keeps its native placeholder, so nothing here can reach
+   them. */
+.fb-field-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  /* The input's 1px border plus its px-3.5 padding: the example starts on the
+     same x as typed text. Rem-based, so it tracks a raised text size. */
+  padding-inline: calc(0.875rem + 1px);
+  pointer-events: none;
+}
+.fb-field-placeholder-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fb-on-surface-variant);
+  font-size: 1rem;
+  line-height: 1.5rem;
+}

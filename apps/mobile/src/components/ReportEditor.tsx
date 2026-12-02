@@ -30,6 +30,23 @@ export const REPORT_DESCRIPTION_MIN = 10;
 export const REPORT_DESCRIPTION_MAX = 3000;
 export const REPORT_LOCATION_LABEL_MAX = 200;
 
+/**
+ * The example under "Report title", measured against the field it sits in.
+ *
+ * At the owner's phone width the field's text box is 330px: 392px viewport
+ * minus 32px of screen padding (TaskScreen.css `.fb-task-screen-body`) minus
+ * 28px of field padding (px-3.5) minus the 2px border. This line is 43
+ * characters and measures 287px in Roboto 16px — 87% of the box — so it is
+ * read in full. The previous example ("e.g. Scientific calculator near the
+ * Science Faculty", 51 characters, 347px) overran the box and was cut
+ * mid-word with no ellipsis.
+ *
+ * The title field also opts into `TextField`'s `elidePlaceholder`, so a future
+ * longer example ends in "…" instead of a hard cut. Do not lengthen this
+ * string without re-measuring it.
+ */
+export const REPORT_TITLE_PLACEHOLDER = "e.g. Scientific calculator, Science Faculty";
+
 /** The editor's own state: everything the owner can change about a report. */
 export interface ReportEditorValues {
   type: PostType;
@@ -313,7 +330,8 @@ export function ReportEditor({
         label={values.type === "LOST" ? "What did you lose?" : "What did you find?"}
         value={values.title}
         onChange={(event) => onChange({ title: event.target.value })}
-        placeholder="e.g. Scientific calculator near the Science Faculty"
+        placeholder={REPORT_TITLE_PLACEHOLDER}
+        elidePlaceholder
         error={errors.title}
         required
         maxLength={REPORT_TITLE_MAX}

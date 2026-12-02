@@ -147,6 +147,18 @@ interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   hint?: string;
   /** Live availability/status line rendered under the field. */
   status?: ReactNode;
+  /**
+   * Draw the example as a real element that ends in an ellipsis when it does
+   * not fit, instead of the browser's placeholder.
+   *
+   * Chrome ignores `overflow`/`text-overflow` on `::placeholder` (the app's
+   * search field hit this first — see searchField.css), so a native
+   * placeholder that overruns its box is cut mid-word with no ellipsis. This
+   * is opt-in per field: without it the input keeps its native placeholder
+   * exactly as before, which is what every other call site renders. The
+   * example tracks `value`/`defaultValue`, so opt in on a controlled field.
+   */
+  elidePlaceholder?: boolean;
 }
 
 export function TextField({
@@ -154,7 +166,9 @@ export function TextField({
   error,
   hint,
   status,
+  elidePlaceholder = false,
   className = "",
+  placeholder,
   onFocus,
   onBlur,
   ...rest
@@ -163,10 +177,15 @@ export function TextField({
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
   const statusId = `${id}-status`;
+  const exampleId = `${id}-example`;
   const [focused, setFocused] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const isPassword = rest.type === "password";
   const inputType = isPassword ? (revealed ? "text" : "password") : rest.type;
+  // `value` is controlled text; `defaultValue` covers an uncontrolled field.
+  // The example is a stand-in for empty, so it goes as soon as there is text.
+  const rawValue = rest.value ?? rest.defaultValue;
+  const showsExample = elidePlaceholder && Boolean(placeholder) && !String(rawValue ?? "");
 
   return (
     <FieldShell
@@ -219,7 +238,10 @@ export function TextField({
       <input
         id={id}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : hint ? hintId : undefined}
+        aria-describedby={
+          error ? errorId : hint ? hintId : showsExample ? exampleId : undefined
+        }
+        placeholder={elidePlaceholder ? undefined : placeholder}
         className={`${baseField} ${isPassword ? "pr-12" : ""} ${error ? "border-error" : ""} ${className}`}
         onFocus={(event) => {
           setFocused(true);
@@ -232,6 +254,18 @@ export function TextField({
         {...rest}
         type={inputType}
       />
+      {/* Chrome ignores text-overflow on ::placeholder, so a long native
+          example is cut mid-word. This real node elides instead, and it is
+          the field's description so the example stays available to a screen
+          reader. It takes no pointer events: taps reach the input. */}
+      {showsExample ? (
+        <span
+          id={exampleId}
+          className={`fb-field-placeholder${rest.disabled ? " opacity-50" : ""}`}
+        >
+          <span className="fb-field-placeholder-text">{placeholder}</span>
+        </span>
+      ) : null}
     </FieldShell>
   );
 }
