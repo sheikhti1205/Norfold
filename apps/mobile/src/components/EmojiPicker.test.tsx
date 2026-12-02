@@ -300,17 +300,20 @@ describe("picker hit boxes", () => {
     expect(grid).toContain("align-content: start;");
   });
 
-  it("shrinks GIF and sticker tiles to six 56px-minimum columns", () => {
+  it("keeps the desktop GIF grid uniform at five columns", () => {
     const tiles = rule(".fb-klipy-grid");
-    expect(tiles).toContain("grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));");
+    expect(tiles).toContain("grid-template-columns: repeat(5, minmax(0, 1fr));");
     expect(tiles).toContain("gap: 6px;");
-    // The docked panel is 420px wide with 8px of grid padding each side: 404px
-    // of content. auto-fill fits floor((404 + 6) / (56 + 6)) = 6 tracks, each
-    // (404 - 5 x 6) / 6 = 62.3px wide.
-    const content = 420 - 16;
-    const columns = Math.floor((content + 6) / (56 + 6));
-    expect(columns).toBe(6);
-    expect((content - (columns - 1) * 6) / columns).toBeCloseTo(62.33, 2);
+    // Desktop never reflows by tile height: one square box per cell.
+    expect(rule(".fb-klipy-grid .fb-klipy-tile")).toContain("aspect-ratio: 1 / 1;");
+  });
+
+  it("packs phone GIF tiles as masonry columns, not row-aligned tracks", () => {
+    const masonry = rule(".fb-klipy-masonry");
+    expect(masonry).toContain("columns: 104px;");
+    expect(masonry).toContain("column-gap: 6px;");
+    expect(rule(".fb-klipy-masonry .fb-klipy-tile")).toContain("break-inside: avoid;");
+    expect(rule(".fb-klipy-masonry .fb-klipy-tile")).toContain("margin: 0 0 6px;");
   });
 
   it("paints the resize handle and the preview without adding a row", () => {

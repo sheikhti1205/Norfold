@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { Film, Search, Smile, Sticker, X } from "lucide-react";
 import { EmojiPicker } from "./EmojiPicker";
 import { KlipyPicker } from "./KlipyPicker";
+import { COMPACT_MAX_PX, useViewportWidth } from "./responsive";
 import {
   readExpressionRecents,
   rememberExpression,
@@ -43,17 +44,18 @@ export interface ExpressionPickerProps {
  * The provider panel keeps its own honest states: with no Klipy key the GIF
  * and sticker tabs say so instead of showing invented tiles.
  *
- * The chrome is one 48px row at the bottom of the panel — the tabs, the search
- * toggle and the close control — so the content above it gets the whole rest
- * of the pane. Search is never a row of its own: the magnifier opens a field
- * that paints over the top of the grid. Emoji opens on its grid with search
- * closed; GIFs and stickers open with it up, because there the search field is
- * how the tab is used.
+ * The chrome is one 48px row — the tabs, the search toggle and the close
+ * control — so the content gets the whole rest of the pane. On a phone the row
+ * is pinned at the bottom (pills) and the GIF/sticker search field is always
+ * visible at the top of its content; the magnifier still focuses it. On a wide
+ * popover the same row moves to the top and its tabs become underlined text
+ * labels. Emoji opens on its grid with search closed; GIFs and stickers open
+ * with the field focused, because there the field is how the tab is used.
  *
- * `dock="ime"` renders the same content as a pane in normal flow: the search
- * overlay floats, and the grid scrolls underneath. The pane owns its height and
- * its resize handle (`ComposerDock`), so nothing here draws a handle of its
- * own. `dock="popover"` keeps the floating layer behaviour, including the close
+ * `dock="ime"` renders the same content as a pane in normal flow: the grid
+ * scrolls underneath fixed chrome. The pane owns its height and its resize
+ * handle (`ComposerDock`), so nothing here draws a handle of its own.
+ * `dock="popover"` keeps the floating layer behaviour, including the close
  * affordances around it.
  */
 export function ExpressionPicker({
@@ -65,6 +67,12 @@ export function ExpressionPicker({
   const [recents, setRecents] = useState<ExpressionRecent[]>(readExpressionRecents);
   const testId = (suffix: string) => `${testIdPrefix}-${suffix}`;
   const docked = dock === "ime";
+  // Two presentations, not one compromise: a docked pane is the phone surface
+  // at every window width, and only a wide popover becomes the desktop layout.
+  // Width comes from the tree's own viewport hook (`./responsive`), so this is
+  // the same breakpoint as the rest of the app.
+  const viewportWidth = useViewportWidth();
+  const desktop = !docked && viewportWidth >= COMPACT_MAX_PX;
   // The tab/tabpanel pair needs stable ids; `useId` keeps two pickers that
   // share a `testIdPrefix` from colliding.
   const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -138,6 +146,7 @@ export function ExpressionPicker({
       showTabs={false}
       testIdPrefix={testIdPrefix}
       searchOpen={searchOpen}
+      presentation={docked ? "phone" : "auto"}
       leading={recentsNode}
       onPick={pickKlipy}
       onClose={onClose}
@@ -145,13 +154,61 @@ export function ExpressionPicker({
     />
   );
 
+  // The whole chrome budget: one 48px row with no second row anywhere. On a
+  // phone it is the bottom rail (pills); on a wide popover it moves to the top
+  // and becomes underlined text labels.
+  const chrome = (
+    <div className={desktop ? "fb-expression-head fb-expression-head-top" : "fb-expression-head"}>
+      <div
+        role="tablist"
+        aria-label="Emoji, GIFs and stickers"
+        className={desktop ? "fb-expression-tabs fb-expression-tabs-top" : "fb-expression-tabs"}
+      >
+        {tabs.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={docked ? tabId(id) : undefined}
+            aria-controls={docked ? panelId : undefined}
+            aria-selected={tab === id}
+            data-testid={testId(`tab-${id}`)}
+            onClick={() => chooseTab(id)}
+            className="fb-expression-tab min-h-[48px]"
+            style={{ minHeight: 48 }}
+          >
+            <Icon size={15} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="fb-expression-search"
+        aria-label={searchLabel}
+        aria-expanded={searchOpen}
+        data-testid={testId("search-toggle")}
+        onClick={() => setSearchOpen((value) => !value)}
+      >
+        <Search size={16} aria-hidden="true" />
+      </button>
+      <button type="button" className="fb-expression-close" aria-label="Close picker"
+        onClick={onDismiss ?? onClose}>
+        <X size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+
   return (
     <div
       className={docked ? "fb-expression-picker fb-expression-dock" : "fb-expression-picker"}
       data-testid={`${testIdPrefix}-picker`}
       data-dock={dock}
+      data-layout={desktop ? "desktop" : "phone"}
       data-search={searchOpen ? "open" : "closed"}
     >
+      {desktop && chrome}
+
       {docked ? (
         <div
           className="fb-expression-tabpanel"
@@ -163,42 +220,7 @@ export function ExpressionPicker({
         </div>
       ) : content}
 
-      {/* The whole chrome budget: one 48px row, bottom-aligned, no second row. */}
-      <div className="fb-expression-head">
-        <div role="tablist" aria-label="Emoji, GIFs and stickers" className="fb-expression-tabs">
-          {tabs.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={docked ? tabId(id) : undefined}
-              aria-controls={docked ? panelId : undefined}
-              aria-selected={tab === id}
-              data-testid={testId(`tab-${id}`)}
-              onClick={() => chooseTab(id)}
-              className="fb-expression-tab min-h-[48px]"
-              style={{ minHeight: 48 }}
-            >
-              <Icon size={15} aria-hidden="true" />
-              {label}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className="fb-expression-search"
-          aria-label={searchLabel}
-          aria-expanded={searchOpen}
-          data-testid={testId("search-toggle")}
-          onClick={() => setSearchOpen((value) => !value)}
-        >
-          <Search size={16} aria-hidden="true" />
-        </button>
-        <button type="button" className="fb-expression-close" aria-label="Close picker"
-          onClick={onDismiss ?? onClose}>
-          <X size={16} aria-hidden="true" />
-        </button>
-      </div>
+      {!desktop && chrome}
     </div>
   );
 }

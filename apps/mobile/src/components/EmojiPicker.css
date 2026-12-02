@@ -87,7 +87,32 @@
   background: var(--fb-primary-container); color: var(--fb-on-primary-container);
 }
 .fb-expression-tab:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 1px; }
-/* The magnifier: search is behind this control, never an always-visible row. */
+/* Desktop popover: the same row moves to the top and its tabs stop being
+   pills. Text labels with a 6px active underline, matching the wide layout. */
+.fb-expression-head-top {
+  box-shadow: inset 0 -1px 0 var(--fb-outline-variant);
+}
+.fb-expression-tabs-top { gap: 18px; padding-inline: 4px; }
+.fb-expression-tabs-top .fb-expression-tab {
+  position: relative;
+  min-height: 48px; padding: 0; border-radius: 0;
+  font-size: 0.8125rem; font-weight: 600;
+}
+.fb-expression-tabs-top .fb-expression-tab svg { display: none; }
+.fb-expression-tabs-top .fb-expression-tab[aria-selected="true"] {
+  background: none; color: var(--fb-on-surface);
+}
+.fb-expression-tabs-top .fb-expression-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 6px;
+  border-radius: 3px 3px 0 0;
+  background: var(--fb-primary);
+}
+/* The magnifier: the emoji grid's field is behind this control; the GIF and
+   sticker field lives in its own panel and is always visible. */
 .fb-expression-search {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 48px; height: 48px; border-radius: 999px;
@@ -260,26 +285,17 @@
 .fb-emoji-cell:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: -2px; }
 .fb-emoji-empty { padding: 18px 12px; text-align: center; font-size: 0.8125rem; color: var(--fb-on-surface-variant); }
 
-/* Klipy sticker/GIF panel: same layer, its own search overlay and grid. */
+/* Klipy sticker/GIF panel: same layer, its own pinned search and grid. */
 .fb-klipy-picker { position: relative; display: flex; flex-direction: column; min-height: 0; max-height: 20rem; }
-.fb-klipy-search-row { padding: 8px 8px 0; }
+/* Search is always here and always pinned at the top: no overlay, no toggle
+   that can hide it. `searchOpen` only focuses it and clears a stale query. */
+.fb-klipy-search-row { flex: none; padding: 8px 8px 0; }
 .fb-klipy-search-row-plain {
   display: flex; align-items: center; justify-content: space-between;
   gap: 8px; padding: 4px 4px 0 12px;
 }
 .fb-klipy-unavailable-title {
   margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--fb-on-surface);
-}
-/* Same contract as the emoji field: search paints over the top of the grid and
-   takes no height from it. */
-.fb-klipy-search-overlay {
-  position: absolute;
-  z-index: 3;
-  top: 0;
-  inset-inline: 8px;
-  height: 48px;
-  padding: 0;
-  background: var(--fb-surface);
 }
 .fb-klipy-search-wrap { position: relative; }
 .fb-klipy-search-wrap svg {
@@ -308,22 +324,88 @@
 .fb-klipy-tab[aria-selected="true"] {
   background: var(--fb-primary-container); color: var(--fb-on-primary-container);
 }
+/* Phone: pills pinned at the bottom of the panel, below the scrolling grid. */
+.fb-klipy-tabs-bottom {
+  flex: none;
+  padding: 6px 8px 8px;
+  box-shadow: inset 0 1px 0 var(--fb-outline-variant);
+}
+/* Desktop: text labels at the top with a 6px underline on the active tab. */
+.fb-klipy-tabs-top {
+  flex: none;
+  gap: 18px;
+  padding: 0 12px;
+  box-shadow: inset 0 -1px 0 var(--fb-outline-variant);
+}
+.fb-klipy-tabs-top .fb-klipy-tab {
+  position: relative;
+  min-height: 48px; padding: 0; border-radius: 0;
+  font-size: 0.8125rem; font-weight: 600;
+}
+.fb-klipy-tabs-top .fb-klipy-tab svg { display: none; }
+.fb-klipy-tabs-top .fb-klipy-tab[aria-selected="true"] {
+  background: none; color: var(--fb-on-surface);
+}
+.fb-klipy-tabs-top .fb-klipy-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 6px;
+  border-radius: 3px 3px 0 0;
+  background: var(--fb-primary);
+}
 .fb-klipy-body { flex: 1 1 auto; min-height: 0; margin-top: 8px; padding: 0 8px 8px; overflow-y: auto; overscroll-behavior: contain; }
-/* Tiles: 56px minimum, six columns in the 420px panel — smaller than the 72px
-   track they replace, and still whole columns from the available width with
-   the same 6px gutter and one scroll region. */
+/* Phone masonry. CSS multi-column is the waterfall: each tile is packed under
+   the previous one in its column instead of every row aligning to the tallest
+   tile (which is what a grid did, and why the old "waterfall" rendered as a
+   plain grid). `column-width` lets the browser choose 2-4 whole columns from
+   the panel width, so this is not a second breakpoint. Reading order is
+   column-major, which is harmless for independent picks. */
+.fb-klipy-masonry {
+  columns: 104px;
+  column-gap: 6px;
+}
+.fb-klipy-masonry .fb-klipy-tile {
+  display: block;
+  width: 100%;
+  margin: 0 0 6px;
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+}
+.fb-klipy-masonry .fb-klipy-skeleton {
+  display: block;
+  margin: 0 0 6px;
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+}
+/* Desktop: a uniform fixed grid, five equal columns. The tile box is square,
+   so the wide panel never reads as a waterfall. */
 .fb-klipy-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
   align-content: start;
 }
+.fb-klipy-grid .fb-klipy-tile { aspect-ratio: 1 / 1; }
 .fb-klipy-tile {
-  display: block; width: 100%; align-self: start;
+  position: relative;
+  display: block; width: 100%;
   overflow: hidden; border-radius: 8px;
+  background: var(--fb-surface-container);
 }
-.fb-klipy-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.fb-klipy-tile:hover img { transform: scale(1.03); }
+/* The still preview is always behind the animated layer, so a tile is never
+   blank while the video or the animated webp decodes. */
+.fb-klipy-poster,
+.fb-klipy-animated {
+  position: absolute;
+  inset: 0;
+  display: block; width: 100%; height: 100%;
+  object-fit: cover;
+}
+.fb-klipy-animated { z-index: 1; }
+.fb-klipy-tile:hover .fb-klipy-poster,
+.fb-klipy-tile:hover .fb-klipy-animated { transform: scale(1.03); }
 .fb-klipy-tile:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
 .fb-klipy-status {
   display: flex; flex-direction: column; align-items: center; gap: 8px;
