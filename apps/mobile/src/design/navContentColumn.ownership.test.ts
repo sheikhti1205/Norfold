@@ -6,13 +6,14 @@ import { describe, expect, it } from "vitest";
  * Static ownership contract for the route column beside the R19-4 nav rail.
  *
  * In the wide layout the rail is an inset `--fb-surface` card with the panes'
- * 20px corner and an 8px foot, seated in a square grey anchor with a 4px
- * inline frame. The route column beside it painted nothing at all, so it ended
- * in a raw square edge on the same page tone and the pair did not read as one
- * row of cards. This file pins the fix as a mechanism, not a measurement: the
- * column takes the rail's own sources - the surface token the rail paints, the
- * rail's own corner, `--shadow-md`, the anchor's 4px/8px frame - and nothing
- * else, so no page or anchor colour can move and the two cannot drift apart.
+ * 20px corner, seated in its grey anchor with the same 20px corner, a 4px
+ * inline frame and the same 8px foot outside it. The route column beside it
+ * painted nothing at all, so it ended in a raw square edge on the same page
+ * tone and the pair did not read as one row of cards. This file pins the fix as
+ * a mechanism, not a measurement: the column takes the rail's own sources - the
+ * surface token the rail paints, the rail's own corner, `--shadow-md`, the
+ * anchor's 4px inline frame and shared 8px foot - and nothing else, so no page
+ * or anchor colour can move and the two cannot drift apart.
  *
  * Two boundaries are pinned because they are the ones that could regress
  * silently: the rule exists only inside the rail's `min-width: 600px` block
@@ -55,6 +56,27 @@ function bodiesFor(rules: CssRule[], selector: string) {
 function declaration(body: string, property: string) {
   return new RegExp(`(?:^|[;\\s])${property}\\s*:\\s*([^;]+);`).exec(body)?.[1]?.trim() ?? null;
 }
+
+/**
+ * A rule's `padding` shorthand expanded to its four sides, or null when the
+ * rule declares none. Two values are block/inline; three are top, inline,
+ * bottom; four are top, right, bottom, left. A bare `0` is reported as `0px`,
+ * so a zero length has one spelling for the assertions below.
+ */
+function paddingParts(body: string) {
+  const value = declaration(body, "padding");
+  const parts = (value ?? "").split(/\s+/).filter(Boolean);
+  const top = parts[0];
+  if (top === undefined) return null;
+  const right = parts[1] ?? top;
+  const bottom = parts[2] ?? top;
+  const left = parts[3] ?? right;
+  const px = (side: string) => (side === "0" ? "0px" : side);
+  return { top: px(top), right: px(right), bottom: px(bottom), left: px(left) };
+}
+
+/** The sides of a rule that declares no padding at all. */
+const NO_PADDING = { top: "", right: "", bottom: "", left: "" };
 
 /** Index of the `}` matching the `{` at `open`, or -1. */
 function closeOf(css: string, open: number) {
@@ -132,12 +154,20 @@ describe("the route column beside the nav rail", () => {
   it("mirrors the anchor's frame as an inset, never as padding", () => {
     expect(card).toHaveLength(1);
     const body = card[0] ?? "";
-    const frame = /padding: 0 (\d+)px (\d+)px;/.exec(railAnchor);
-    const inlineFrame = Number(frame?.[1] ?? "");
-    const footFrame = Number(frame?.[2] ?? "");
+    // The frame is inline only: 4px either side, both block values 0. The foot
+    // moved out of the shorthand into the shared outer margin below, so the
+    // square plate's `padding: 0 4px 8px` is not a frame this test accepts.
+    const frame = paddingParts(railAnchor) ?? NO_PADDING;
+    expect(frame.top).toBe("0px");
+    expect(frame.bottom).toBe("0px");
+    expect(frame.left).toBe(frame.right);
+    const inlineFrame = Number.parseFloat(frame.right);
     expect(inlineFrame).toBe(4);
-    expect(footFrame).toBe(8);
-    expect(declaration(body, "margin-block-end")).toBe(`${footFrame}px`);
+    // The foot is a declaration too, and it is main's: both columns stop on one
+    // line under a single 8px band of the page.
+    const mainFoot = declaration(body, "margin-block-end");
+    expect(mainFoot).toMatch(/^\d+px$/);
+    expect(declaration(railAnchor, "margin-block-end")).toBe(mainFoot);
     // `<main>` is the scroll container and the `clientWidth` box the feed's
     // column maths reads: an inset must not touch its content box, and an
     // inline margin on the base rule would replace a readable page's `mx-auto`
@@ -164,7 +194,13 @@ describe("the route column beside the nav rail", () => {
 
   it("leaves the rail, its anchor and the drawer untouched", () => {
     expect(declaration(railAnchor, "background")).toBe("var(--fb-surface-container)");
-    expect(declaration(railAnchor, "border-radius")).toBeNull();
+    // The anchor now closes with main's own corner, read from the same sheet:
+    // not a literal, and not "absent". This block refuses to let the
+    // route-column rule invent a different corner; the full corner-and-foot
+    // contract is pinned in navRailCutout.ownership.test.ts.
+    const mainRadius = declaration(card[0] ?? "", "border-radius");
+    expect(mainRadius).not.toBeNull();
+    expect(declaration(railAnchor, "border-radius")).toBe(mainRadius);
     expect(declaration(railCard, "background")).toBeNull();
     expect(declaration(railCard, "box-shadow")).toBeNull();
     expect(declaration(railCard, "border-radius")).toBe("20px");

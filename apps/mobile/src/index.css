@@ -92,13 +92,23 @@ body,
  * (measured on Android 15 at 1080x2400: a 119 device-px cutout, 43.27 CSS px).
  * It is owned by the route edge instead — see the cutout contract below. The
  * BOTTOM inset stays here: the bar is a sibling that reserves its own row and
- * nothing scrolls past the app's foot. */
+ * nothing scrolls past the app's foot.
+ *
+ * The RIGHT inset is a horizontal cutout, not a route edge, and it does belong
+ * here. In the mirrored landscape the camera is on the physical right while the
+ * rail stays at the physical left, so <main> has to keep clear of that edge and
+ * the viewport pads it. Unlike the top strip this band can never show as dead
+ * space: it sits under the right-hand pill and paints the page tone. The LEFT
+ * inset is never padded here — the rail absorbs it (`--fb-rail-cutout` in
+ * Shell.nav.css, which makes the rail's own surface wider), so padding both
+ * sides would double the cutout. */
 .fb-app-viewport {
   height: 100vh;
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
   padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 /* The one cutout contract for routed content. No per-route numbers.

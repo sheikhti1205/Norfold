@@ -5,13 +5,17 @@ import { describe, expect, it } from "vitest";
 /**
  * Static ownership contract for the R19-4 inset navigation rail.
  *
- * The column (`.fb-rail-anchor`) owns the frame: a square container paint with
- * a 4px inline and 8px foot gutter and no top inset. The rail inside owns only
- * the surface: the chat panes' 20px corner and no border, upgraded to the
- * avatars' superellipse where `corner-shape` exists while the absolute 20px
- * stays the whole shape elsewhere. One curved outline therefore remains - the
- * surface - instead of the rejected 24px border ring with its own 20px inner
- * edge floating on a surface-colored parent.
+ * The column (`.fb-rail-anchor`) owns the frame: a rounded container paint with
+ * the chat card's 20px corner, a 4px inline frame, no block inset and no top
+ * inset - the 8px foot is the column's outer margin, shared with main, never
+ * padding. The rail inside owns only the surface: the chat panes' 20px corner
+ * and no border, upgraded to the avatars' superellipse where `corner-shape`
+ * exists while the absolute 20px stays the whole shape elsewhere. The frame
+ * carries the same 20px so its silhouette is the card beside it, and neither
+ * edge is a second corner source: no 24px border ring with its own 20px inner
+ * edge floating on a surface-colored parent. The frame/radius equality itself
+ * is pinned once, in navRailCutout.ownership.test.ts; this file only proves the
+ * frame's own corner stays an absolute length.
  *
  * The column keeps the exact 64/72px budget and the stored pinned width, and it
  * alone owns that width: the surface is always the column minus the 8px inline
@@ -85,17 +89,69 @@ function supportsBody(css: string, query: string) {
   return "";
 }
 
+/**
+ * A rule's `padding` shorthand expanded to its four sides, or null when the
+ * rule declares none. Two values are block/inline; three are top, inline,
+ * bottom; four are top, right, bottom, left. A bare `0` is reported as `0px`,
+ * so a zero length has one spelling for the assertions below.
+ */
+function paddingParts(body: string) {
+  const value = /(?:^|[;\s])padding\s*:\s*([^;]+);/.exec(body)?.[1]?.trim();
+  const parts = (value ?? "").split(/\s+/).filter(Boolean);
+  const top = parts[0];
+  if (top === undefined) return null;
+  const right = parts[1] ?? top;
+  const bottom = parts[2] ?? top;
+  const left = parts[3] ?? right;
+  const px = (side: string) => (side === "0" ? "0px" : side);
+  return { top: px(top), right: px(right), bottom: px(bottom), left: px(left) };
+}
+
+/** A rule's value for one declaration, or "" when it does not declare it. */
+function valueOf(body: string, property: string) {
+  return new RegExp(`(?:^|[;\\s])${property}\\s*:\\s*([^;]+);`).exec(body)?.[1]?.trim() ?? "";
+}
+
+/** The sides of a rule that declares no padding at all. */
+const NO_PADDING = { top: "", right: "", bottom: "", left: "" };
+
+/**
+ * The column's inline frame in px, read only from a shorthand with no block
+ * padding. A block value means the shared 8px foot has been turned back into
+ * inner padding (`padding: 0 4px 8px`), which also invalidates every surface
+ * width derived below.
+ */
+function columnInlineFrame() {
+  const frame = paddingParts(railColumn) ?? NO_PADDING;
+  expect(frame.top).toBe("0px");
+  expect(frame.bottom).toBe("0px");
+  expect(frame.left).toBe(frame.right);
+  return Number.parseFloat(frame.right);
+}
+
 const railDesktop = desktopBody(navCss, ".fb-rail-anchor:has(> .fb-nav-rail)");
 
 describe("R19-4 inset navigation rail", () => {
   it("paints the container frame on the column and the surface on the rail", () => {
     expect(railColumn).toContain("background: var(--fb-surface-container);");
-    expect(railColumn).toContain("padding: 0 4px 8px;");
+    // The frame's only inset is inline: 4px either side. Both block values are
+    // 0 because the 8px foot is the column's outer margin, shared with main -
+    // the square plate's `padding: 0 4px 8px` is not this frame.
+    const frame = paddingParts(railColumn) ?? NO_PADDING;
+    expect(frame.top).toBe("0px");
+    expect(frame.bottom).toBe("0px");
+    expect(frame.left).toBe("4px");
+    expect(frame.left).toBe(frame.right);
     // The frame, shadow and 4px sliver of the hover overlay paint above the
     // route exactly as the rail's own z-index 30 did.
     expect(railColumn).toContain("z-index: 30;");
     expect(railColumn).not.toMatch(/(^|[;\n])\s*border\s*:/);
-    expect(railColumn).not.toContain("border-radius");
+    // The frame now carries the card's corner, but as a plain absolute radius,
+    // never a percentage that would rescale with the column; the superellipse
+    // stays the surface's (next test). The equality with main's radius is
+    // pinned once, in navRailCutout.ownership.test.ts.
+    expect(valueOf(railColumn, "border-radius")).toMatch(/^\d+px$/);
+    expect(railColumn).not.toContain("corner-shape");
     expect(railSurface).toContain("border: 0;");
     expect(railSurface).toContain("border-radius: 20px;");
     expect(railSurface).not.toContain("background: var(--fb-surface-container);");
@@ -131,11 +187,11 @@ describe("R19-4 inset navigation rail", () => {
     expect(navCss).toMatch(/--fb-rail-collapsed: 64px;/);
     expect(navCss).toMatch(/@media \(min-width: 1200px\) \{[\s\S]*?--fb-rail-collapsed: 72px;/);
     expect(navCss).toMatch(/--fb-rail-expanded: 196px;/);
-    expect(railColumn).toContain("width: var(--fb-rail-collapsed);");
-    expect(pinnedColumn).toContain("width: var(--fb-rail-w, 192px);");
+    expect(railColumn).toContain("width: calc(var(--fb-rail-collapsed) + var(--fb-rail-cutout));");
+    expect(pinnedColumn).toContain("width: calc(var(--fb-rail-w, 192px) + var(--fb-rail-cutout));");
     expect(railDesktop).toMatch(/\.fb-rail-anchor:has\(> \.fb-nav-rail\[data-pinned="false"\]\[data-hover-expanded="true"\]\)/);
     expect(railDesktop).toMatch(/\.fb-rail-anchor:has\(> \.fb-nav-rail\[data-pinned="false"\] :focus-visible\)/);
-    expect(hoverColumn).toContain("width: var(--fb-rail-expanded);");
+    expect(hoverColumn).toContain("width: calc(var(--fb-rail-expanded) + var(--fb-rail-cutout));");
     expect(hoverColumn).toContain("margin-inline-end: calc(var(--fb-rail-collapsed) - var(--fb-rail-expanded));");
     expect(hoverColumn).toContain("box-shadow: var(--shadow-md);");
     // The surface fills the column's content box in every state, so the frame
@@ -145,12 +201,12 @@ describe("R19-4 inset navigation rail", () => {
     expect(hoverSurface).toContain("width: 100%;");
     expect(hoverSurface).toContain("margin-inline-end: 0;");
     expect(hoverSurface).toContain("box-shadow: none;");
-    expect(baseRail).toContain("width: var(--fb-rail-collapsed);");
+    expect(baseRail).toContain("width: calc(var(--fb-rail-collapsed) + var(--fb-rail-cutout));");
   });
 
   it("derives every surface from the column and never from an inline width", () => {
     const shellSource = readFileSync(new URL("../components/Shell.tsx", import.meta.url), "utf8");
-    const frameInline = Number(/padding: 0 (\d+)px 8px;/.exec(railColumn)?.[1] ?? "");
+    const frameInline = columnInlineFrame();
     expect(frameInline).toBe(4);
     // One width owner: the stored value is published as the root variable and
     // the column reads it. A React inline width on the rail out-ranks the
@@ -175,7 +231,7 @@ describe("R19-4 inset navigation rail", () => {
   });
 
   it("still fits the 44px hit target and keeps the 32/36px icon axis", () => {
-    const frameInline = Number(/padding: 0 (\d+)px 8px;/.exec(railColumn)?.[1] ?? "");
+    const frameInline = columnInlineFrame();
     const paddingInline = Number(/\.fb-nav-rail \{[^}]*padding: \d+px (\d+)px;/.exec(navCss)?.[1] ?? "");
     expect(frameInline).toBe(4);
     expect(paddingInline).toBe(6);
@@ -197,7 +253,11 @@ describe("R19-4 inset navigation rail", () => {
   it("keeps the 32px head centre and the outside name's box", () => {
     expect(navCss).toMatch(/--fb-rail-head-center: 32px;/);
     expect(navCss).toMatch(/\.fb-nav-rail-head \{[^}]*min-height: 48px;/);
-    expect(railColumn).toContain("padding: 0 4px 8px;");
+    // No block inset at all: the head centre stays 8px rail padding plus half
+    // the 48px head, and the 8px foot is the outer margin, not bottom padding.
+    const frame = paddingParts(railColumn) ?? NO_PADDING;
+    expect(frame.top).toBe("0px");
+    expect(frame.bottom).toBe("0px");
     expect(railColumn).not.toMatch(/padding-top|padding-block-start/);
     expect(outsideCss).toMatch(/\.fb-nav-outside-brand \{[^}]*inset-inline-start: 100%;[^}]*top: var\(--fb-rail-head-center, 28px\);[^}]*margin-inline-start: 7px;/);
     expect(outsideCss).toMatch(/\.fb-rail-anchor \{[^}]*min-width: 0;/);

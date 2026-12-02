@@ -131,15 +131,33 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
   .fb-nav-rail,
   .fb-app-viewport { --fb-rail-head-center: 28px; }
 }
+/* The physical LEFT cutout, declared once. The rail is the only element at the
+   physical left edge, so it is what has to survive a camera there: every rail
+   width below adds this term and the rail's content box moves inward by it.
+   env() and never a device number, so a single centre punch-hole (0), a left
+   corner hole, a landscape camera pill (44 on the measured phone) and a double
+   camera each resolve on their own device. The anchor is declared too because
+   it owns the column width and can be measured before the rail mounts. */
+.fb-nav-rail,
+.fb-rail-anchor,
+.fb-app-viewport {
+  --fb-rail-cutout: env(safe-area-inset-left, 0px);
+}
 /* Adaptive navigation: at the compact breakpoint and up a
    reader who picks "Side rail" gets a vertical column that takes layout space
    as a flex sibling of <main>. Below the breakpoint the same choice renders as
    the temporary drawer at the end of this file, never an always-open column.
    The collapsed column is exactly wide enough for one 44px icon hit box beside
    the 6px rail inset - no strip is reserved for text it does not carry.
-   Safe-area insets belong to
-   `.fb-app-viewport` alone (index.css): the in-flow rail is inside that box, so
-   it pads by its own 12px and never repeats env(). */
+   Horizontal cutouts do NOT belong to `.fb-app-viewport`: a camera shape is
+   unknown, so the only thing safe beneath it is the rail's own surface. The
+   column therefore stays flush to the physical left edge and grows by
+   `--fb-rail-cutout`, while the rail's content column is pushed inward by the
+   same amount, so no text, icon or hit box is ever under the pill and no blank
+   strip is reserved either. `.fb-app-viewport` pads only the physical right
+   edge (index.css), which is the mirrored landscape where the camera is on the
+   right; that band sits under the pill, not beside the page. Vertical insets
+   stay with the route edge (index.css); the rail repeats neither. */
 .fb-nav-rail {
   /* Collapsed rail names nothing but its icons; a resting pointer (2s) or
      keyboard focus widens it to name every destination, then it contracts.
@@ -149,8 +167,13 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
      44px hit box beside the 6px rail inset; it removes the dead strip the
      72/80px column carried without crowding the rows. */
   display: flex; flex-direction: column; flex: none;
-  width: var(--fb-rail-collapsed); gap: 6px;
+  /* The surface stays flush to the physical edge and is simply wider: it
+     paints its own background behind the camera, so that band reads as the
+     rail instead of a blank strip. Only the content column moves, so every
+     hit box starts at cutout + 6px and can never sit under the pill. */
+  width: calc(var(--fb-rail-collapsed) + var(--fb-rail-cutout)); gap: 6px;
   padding: 8px 6px;
+  padding-inline-start: calc(6px + var(--fb-rail-cutout));
   background: var(--fb-surface);
   overflow: hidden; overscroll-behavior: contain;
   position: relative; z-index: 30;
@@ -158,15 +181,25 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
 }
 /* R19-4 (owner 2026-11-19): the in-flow rail is an inset surface like the chat
    panes, and the paint is split the same way. The column (`.fb-rail-anchor`)
-   owns the frame: it paints the container, takes the 4px inline and 8px foot
-   gutter, and keeps a square outer edge, exactly like the split view around the
-   chat pages. The rail inside owns only the surface: the panes' 20px corner and
-   no border. That leaves one curved outline (the surface) instead of a 24px
-   border ring with its own 20px inner edge on a surface-colored parent.
+   owns the frame: it paints the container, holds the 4px inline gutter, and
+   closes with the same 20px corner as the card beside it. The rail inside owns
+   only the surface: the panes' 20px corner and no border. That is the chat
+   column's own construction - a 20px frame around the 20px panes - instead of a
+   square plate with a rounded surface notched into it, which is the shape the
+   owner rejected on 2026-12-02.
 
-   The column keeps the exact 64/72px budget and the stored pinned width; the
-   hover overlay moves the width and its cancelling negative margin onto the
-   column so the frame covers the whole overlay and <main> still never reflows.
+   The foot is shared, not owned. The column takes the same 8px
+   `margin-block-end` main takes and subtracts that band from its own explicit
+   height, so both frames stop on one line and the strip under them is one 8px
+   band of the page. It keeps no second 8px as inner padding: an inner foot
+   would hold this column's card above main's foot and leave a surface-coloured
+   band under only this column.
+
+   The column keeps the exact 64/72px budget and the stored pinned width, plus
+   the physical left cutout as an outer band (`--fb-rail-cutout`): the budget is
+   measured from the cutout's edge, never inside it. The hover overlay moves the
+   width and its cancelling negative margin onto the column so the frame covers
+   the whole overlay and <main> still never reflows.
    Every one of those numbers is a COLUMN width. The painted surface is always
    the column minus this 8px inline frame (64/56, 72/64, 192/184, 196/188), so
    the 4px frame plus the pane's 4px inset stay visible as the 8px band. The
@@ -178,15 +211,27 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
    8px padding plus half the 48px head. The phone drawer lives outside
    `.fb-rail-anchor`, so its own border and width are untouched. */
 @media (min-width: 600px) {
+  /* Column width = the collapsed budget PLUS the physical left cutout: the
+     extra band is the rail's own surface painting behind the camera. The rail
+     inside still fills the column's content box, so its surface is column minus
+     this 8px inline frame, exactly as before. */
   .fb-rail-anchor:has(> .fb-nav-rail) {
-    width: var(--fb-rail-collapsed);
-    padding: 0 4px 8px;
+    width: calc(var(--fb-rail-collapsed) + var(--fb-rail-cutout));
+    /* One gutter: the frame's only inner inset is the 4px inline band either
+       side of the surface. The 8px foot is the column's outer margin below,
+       the same declaration main carries, never a second inner padding. */
+    padding: 0 4px;
     /* The column is exactly the viewport minus its own 8px foot. Stretch alone
        followed the flex line's cross size, so a composer or an attachment strip
        that grew the line pushed the rail's foot account control past the
-       viewport edge (owner 2026-12-01). */
-    height: 100%;
+       viewport edge (owner 2026-12-01). The height stays explicit; the band it
+       gives up is the shared foot. */
+    height: calc(100% - 8px);
+    margin-block-end: 8px;
     background: var(--fb-surface-container);
+    /* The card beside it uses this same expression (`main`, below), so the
+       rail's outer silhouette is the chat column's card, not a square plate. */
+    border-radius: 20px;
     /* The column carries the rail's old stacking: while the hover/focus
        overlay is 132px wider than the space it takes, its frame and shadow
        paint above <main> exactly as the rail's own z-index 30 did. */
@@ -194,22 +239,25 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
     transition: width 140ms ease, margin-inline-end 140ms ease, box-shadow 140ms ease;
   }
   .fb-rail-anchor:has(> .fb-nav-rail[data-pinned="true"]) {
-    width: var(--fb-rail-w, 192px);
+    width: calc(var(--fb-rail-w, 192px) + var(--fb-rail-cutout));
   }
   /* `:has()` may not nest inside another `:has()`, so the keyboard arm reads
      the focus from outside the rail: one `:has` per arm, same condition as the
      rail's own `[data-hover-expanded]` / `:has(:focus-visible)` expansion. */
+  /* The negative margin cancels the expanded-vs-collapsed difference, so the
+     overlay never reflows <main>. Both widths carry `--fb-rail-cutout`, so the
+     cutout cancels out of the difference too and never moves <main>. */
   .fb-rail-anchor:has(> .fb-nav-rail[data-pinned="false"][data-hover-expanded="true"]),
   .fb-rail-anchor:has(> .fb-nav-rail[data-pinned="false"] :focus-visible) {
-    width: var(--fb-rail-expanded);
+    width: calc(var(--fb-rail-expanded) + var(--fb-rail-cutout));
     margin-inline-end: calc(var(--fb-rail-collapsed) - var(--fb-rail-expanded));
     box-shadow: var(--shadow-md);
   }
   .fb-rail-anchor > .fb-nav-rail {
     width: 100%;
-    /* The surface is the column's content box in both axes: the 8px foot stays
-       a frame and the rail's own list scrolls inside it, so the account control
-       at its foot is always on screen. */
+    /* The surface is the column's content box in both axes: the column's 8px
+       foot sits outside it, shared with main, and the rail's own list scrolls
+       inside it, so the account control at its foot is always on screen. */
     height: 100%;
     min-height: 0;
     border: 0;
@@ -226,13 +274,14 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
   /* R19-6 (owner 2026-11-29): the route column beside the rail is the same
      kind of surface as the rail card, not a raw square edge on the page tone.
      The rail is a `--fb-surface` card with the panes' 20px corner, seated in
-     its square grey anchor with a 4px inline frame and an 8px foot; the column
-     next to it took none of that, so the pair read as one card and one sliver
-     of page. The column now takes the identical ingredients from the same
-     sources - the surface token the rail paints, the rail's own 20px corner,
-     the `--shadow-md` the rail paints when it lifts, and the same inline/foot
-     frame - and nothing else. No page or anchor colour moves: both faces stay
-     `--fb-surface`, and the shadow is what draws the edge between them.
+     its grey anchor with the same 20px corner, a 4px inline frame and the same
+     8px foot; the column next to it took none of that, so the pair read as one
+     card and one sliver of page. The column now takes the identical ingredients
+     from the same sources - the surface token the rail paints, the rail's own
+     20px corner, the `--shadow-md` the rail paints when it lifts, and the same
+     inline/foot frame - and nothing else. No page or anchor colour moves: both
+     faces stay `--fb-surface`, and the shadow is what draws the edge between
+     them.
 
      `margin`, never `padding`: <main> is the route's scroll container and the
      box `useContentWidth` measures through `clientWidth`, so its content box
@@ -308,7 +357,7 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
    rests for two seconds (Shell.tsx), so passing over the rail or pressing a
    destination never flashes the named overlay. Keyboard focus stays immediate. */
 .fb-nav-rail[data-pinned="false"]:is([data-hover-expanded="true"], :has(:focus-visible)) {
-  width: var(--fb-rail-expanded);
+  width: calc(var(--fb-rail-expanded) + var(--fb-rail-cutout));
   margin-inline-end: calc(var(--fb-rail-collapsed) - var(--fb-rail-expanded));
   box-shadow: var(--shadow-md);
 }
@@ -408,7 +457,11 @@ html.fb-reduce-motion .fb-rail-anchor:has(> .fb-nav-rail) { transition: none; }
 .fb-app-viewport:has(.fb-nav-rail[data-pinned="true"]) .fb-nav-outside-brand {
   display: none;
 }
-.fb-nav-rail[data-pinned="true"] { width: var(--fb-rail-w, 192px); padding: 10px; }
+.fb-nav-rail[data-pinned="true"] {
+  width: calc(var(--fb-rail-w, 192px) + var(--fb-rail-cutout));
+  padding: 10px;
+  padding-inline-start: calc(10px + var(--fb-rail-cutout));
+}
 /* The pinned sidebar is resizable. The handle sits on
    the rail's inner edge (the rail clips at `overflow: hidden`), reads as a
    separator to assistive tech, and drags horizontally; arrows move it in 16px
@@ -574,6 +627,10 @@ html.fb-reduce-motion .fb-nav-drawer-trigger[data-pinned="true"] { animation: no
   padding: 10px;
   padding-block-start: calc(10px + env(safe-area-inset-top));
   padding-block-end: calc(10px + env(safe-area-inset-bottom));
+  /* The drawer is the same rail on a narrow viewport, so its content column
+     keeps clear of a horizontal cutout too; the panel surface already covers
+     that edge, and at 0 the value is the untouched 10px gutter. */
+  padding-inline-start: calc(10px + var(--fb-rail-cutout));
   border-inline-end: 1px solid var(--fb-outline-variant);
   box-shadow: var(--shadow-lg, 0 16px 40px rgb(0 0 0 / 0.28));
 }

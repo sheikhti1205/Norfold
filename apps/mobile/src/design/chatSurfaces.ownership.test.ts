@@ -77,11 +77,30 @@ function declared(body: string, property: string, value: string) {
   return new RegExp(`(?:^|[;\\s])${property}\\s*:\\s*${value}\\s*(?:;|$)`).test(body);
 }
 
+/**
+ * A rule's `padding` shorthand expanded to its four sides, or null when the
+ * rule declares none. Two values are block/inline; three are top, inline,
+ * bottom; four are top, right, bottom, left. A bare `0` is reported as `0px`,
+ * so a zero length has one spelling for the assertions below.
+ */
+function paddingSides(body: string) {
+  const value = /(?:^|[;\s])padding\s*:\s*([^;]+);/.exec(body)?.[1]?.trim();
+  const parts = (value ?? "").split(/\s+/).filter(Boolean);
+  const top = parts[0];
+  if (top === undefined) return null;
+  const right = parts[1] ?? top;
+  const bottom = parts[2] ?? top;
+  const left = parts[3] ?? right;
+  const px = (side: string) => (side === "0" ? "0px" : side);
+  return { top: px(top), right: px(right), bottom: px(bottom), left: px(left) };
+}
+
 const splitRules = cssRules(splitCss);
 const detailsRules = cssRules(detailsCss);
 const splitGutters = mediaBlock(splitCss, "@media (min-width: 600px)");
 const chatSurfaces = mediaBlock(chatCss, "@media (min-width: 600px)");
 const detailsSurfaces = mediaBlock(detailsCss, "@media (min-width: 600px)");
+const railColumn = /\.fb-rail-anchor:has\(> \.fb-nav-rail\) \{([^}]*)\}/.exec(navCss)?.[1] ?? "";
 
 describe("R19 chat surfaces stay chat-scoped", () => {
   it("draws an 8px frame around chat panes only, with no top gutter", () => {
@@ -113,8 +132,14 @@ describe("R19 chat surfaces stay chat-scoped", () => {
     // the base 8px gutters.
     expect(splitGutters).not.toMatch(/\.fb-split-wide:has\(\.fb-chat-page\)(?!:has\(> \.fb-split-resize\))/);
     // Rail/list is the same 8px band, measured surface to surface: the column
-    // paints a 4px frame and the pane beside it adds 4px, not another 8.
-    const railFrame = Number(/\.fb-rail-anchor:has\(> \.fb-nav-rail\) \{[^}]*padding: 0 (\d+)px 8px;/.exec(navCss)?.[1] ?? "");
+    // paints a 4px inline frame and the pane beside it adds 4px, not another 8.
+    // The 4px is inline only - a block value here is the square plate's old 8px
+    // foot coming back, which would move the pane gap off this band.
+    const frame = paddingSides(railColumn) ?? { top: "", right: "", bottom: "", left: "" };
+    expect(frame.top).toBe("0px");
+    expect(frame.bottom).toBe("0px");
+    expect(frame.left).toBe(frame.right);
+    const railFrame = Number.parseFloat(frame.right);
     const railList = bodiesFor(splitRules, ".fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) .fb-split-list:has(> .fb-chat-page:not(.fb-chat-rail))");
     const railDetail = bodiesFor(splitRules, ".fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) .fb-split-list[hidden] ~ .fb-split-detail:has(> .fb-chat-workspace)");
     const railEmpty = bodiesFor(splitRules, ".fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) .fb-split-list[hidden] ~ .fb-split-detail:has(> .fb-chat-empty)");
