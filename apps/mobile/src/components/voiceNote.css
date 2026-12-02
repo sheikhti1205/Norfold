@@ -1,8 +1,8 @@
 /* One compact voice system. The delivered note is a single 64px transport row:
    a 36px circular control, a fixed 46-bar waveform (2px bars, 2px gaps, 182px)
-   and one countdown, with a per-bar recolour for progress. The recorder and the
-   paused preview keep their own full-width panel and single progress bar; only
-   the delivered note draws a waveform. */
+   and one countdown, with a per-bar recolour for progress. The recording panel
+   draws the same 46-bar track from the live capture — its fill is the progress —
+   and keeps the flat scrub bar for the paused preview only. */
 .fb-chat-voice { display:flex; flex-direction:column; width:max-content; max-width:100%; min-width:0; }
 .fb-chat-voice-row { display:flex; align-items:center; gap:.25rem; min-width:0; min-height:64px; }
 .fb-chat-voice-toggle { position:relative; display:grid; place-items:center; flex:none;
@@ -10,7 +10,7 @@
   background:color-mix(in srgb,currentColor 12%,transparent); color:inherit; }
 /* The visible disc is 36px; the press target still reaches the house 48px. */
 .fb-chat-voice-toggle::after { content:""; position:absolute; inset:-6px; border-radius:50%; }
-.fb-chat-voice-toggle svg, .fb-voice-panel-preview svg { fill:currentColor; stroke-width:1; }
+.fb-chat-voice-toggle svg { fill:currentColor; stroke-width:1; }
 .fb-chat-voice-toggle:disabled, .fb-voice-panel button:disabled { opacity:.45; }
 /* 46 × 2px bars + 45 × 2px gaps = 182px, inside a 48px press band. */
 .fb-chat-voice-wave { position:relative; display:flex; align-items:center; flex:none; width:182px; height:48px; }
@@ -32,8 +32,8 @@
   font-size:.6875rem; font-weight:650; font-variant-numeric:tabular-nums; }
 /* 24px tall by request; the hit area still reaches the house 48px target. */
 .fb-chat-voice-rate::after { content:""; position:absolute; inset:-12px; border-radius:999px; }
-/* The recorder's own clock labels and its single continuous progress bar. The
-   delivered note keeps a waveform and one countdown instead. */
+/* The recorder's clock labels and its paused-preview scrub. The delivered note
+   keeps a waveform and one countdown instead. */
 .fb-chat-voice-time { white-space:nowrap; font-size:.75rem; line-height:1.2;
   font-variant-numeric:tabular-nums; color:inherit; }
 .fb-chat-voice-remaining { white-space:nowrap; font-size:.75rem; line-height:1.2;
@@ -56,34 +56,47 @@
 .fb-chat-message-voice .fb-chat-message-status { position:static; max-width:none; margin-top:.2rem;
   text-align:end; overflow-wrap:normal; }
 .fb-chat-message-voice .fb-chat-time { white-space:nowrap; }
-/* The recorder replaces the composer row, so it owns that row's full width and
-   its 4px inline inset at every pane width: one bar on a wide window and on a
-   phone, never a capped floating card. Only the controls stay compact. */
+/* The recorder replaces the composer row, so it keeps one bar on every pane
+   width. Its surface sits on the chat's 12px content gutter — the composer's
+   4px row padding lives inside its 48px attachment lane, not on the glass — and
+   keeps the delivered bubble's own 1rem corner in one theme surface. */
 .fb-chat-voice-panel { box-sizing:border-box; flex:none; align-self:stretch; width:auto;
-  min-width:0; margin:0 4px max(.5rem, env(safe-area-inset-bottom));
-  padding:.5rem .55rem; border-radius:1.25rem; background:var(--fb-surface-container); color:var(--fb-on-surface); }
+  min-width:0; margin:0 .75rem max(.5rem, env(safe-area-inset-bottom));
+  padding:.5rem .55rem; border-radius:1rem; background:var(--fb-surface-container); color:var(--fb-on-surface); }
 .fb-voice-panel-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.2rem .3rem; min-width:0; }
 .fb-voice-panel-actions button { display:flex; align-items:center; justify-content:center; gap:.4rem;
   padding:0; min-width:48px; min-height:48px; border:0; border-radius:50%; }
+/* The leading control is the delivered note's own 36px toggle (48px press
+   target from its ::after), in recording and in review alike. */
+.fb-voice-panel-actions .fb-chat-voice-toggle { display:grid; place-items:center;
+  width:36px; height:36px; min-width:36px; min-height:36px; }
 .fb-voice-panel-discard { background:color-mix(in srgb,var(--fb-error) 12%,transparent); color:var(--fb-error); }
 .fb-voice-panel-actions .fb-voice-panel-resume { background:var(--fb-primary-container);
   color:var(--fb-on-primary-container); border-radius:50%; }
 .fb-voice-panel-send { background:var(--fb-primary); color:var(--fb-on-primary); }
-.fb-voice-panel-clock { display:flex; flex:1 1 auto; flex-wrap:wrap; align-items:baseline;
-  gap:.1rem .5rem; min-width:min-content; }
-.fb-voice-panel-clock .fb-chat-voice-time { font-size:1rem; opacity:1; }
-.fb-voice-panel-clock .fb-chat-voice-remaining { font-size:.8125rem; }
+/* The track lane: the live dot and the player's 46 bars while recording; the
+   review scrub stands in the same lane without a seek. */
+.fb-voice-panel-body { display:flex; align-items:center; flex:1 1 auto; min-width:0; }
+.fb-voice-panel-wave { display:flex; align-items:center; min-width:0; }
+/* One clock in the delivered note's typography, under the track and aligned to
+   the panel's own end edge. */
+.fb-voice-panel-clock { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:flex-end;
+  gap:.1rem .5rem; min-width:0; margin-top:.15rem; }
 .fb-voice-panel-remaining { color:var(--fb-error); font-weight:600; }
-.fb-voice-panel-preview { display:grid; place-items:center; width:48px; min-width:48px; min-height:48px;
-  padding:0; border:0; border-radius:50%; background:transparent; color:inherit; }
 .fb-chat-voice-dot { position:relative; flex:none; width:8px; min-width:8px; height:8px;
   margin-inline:6px; border-radius:50%; background:var(--fb-error); }
-.fb-chat-voice-panel .fb-chat-voice-progress { margin-top:.35rem; }
 .fb-chat-voice-panel button:focus-visible, .fb-chat-voice button:focus-visible {
   outline:2px solid var(--fb-focus); outline-offset:2px; }
 .fb-chat-voice-draft { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:.5rem;
   padding:.5rem .8rem; font-size:.875rem; }
 .fb-chat-voice-draft button { min-width:48px; min-height:48px; }
+/* The 46-bar track cannot share one line with a 48px discard, the toggle and a
+   48px send below the owner phone's width. The track moves under the controls,
+   which keep discard leftmost and send trailing in both phases. */
+@media (max-width:390px) {
+  .fb-voice-panel-body { order:5; flex-basis:100%; }
+  .fb-voice-panel-send { margin-inline-start:auto; }
+}
 @media (prefers-reduced-motion:no-preference) {
   .fb-voice-panel-remaining { animation:fb-voice-warning .4s var(--ease-fb) 1; }
   .fb-voice-sending { animation:fb-voice-spin 1s linear infinite; }

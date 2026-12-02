@@ -17,10 +17,8 @@ function fillWidth(container: HTMLElement): string | null {
   return container.querySelector<HTMLElement>(".fb-chat-voice-progress-fill")?.style.width ?? null;
 }
 
-function barAfter(container: HTMLElement, rowSelector: string): boolean {
-  const row = container.querySelector(rowSelector);
-  const bar = container.querySelector(".fb-chat-voice-progress");
-  return !!row && !!bar && row.nextElementSibling === bar;
+function playedBars(container: HTMLElement): number {
+  return container.querySelectorAll(".fb-chat-voice-bar.is-played").length;
 }
 
 function bars(container: HTMLElement): HTMLElement[] {
@@ -129,27 +127,27 @@ describe("delivered voice note", () => {
   });
 });
 
-describe("recorder progress and clocks", () => {
-  const cases: Array<[number, string, string, string]> = [
-    [0, "0%", "0:00", "5:00 left"],
-    [60_000, "20%", "1:00", "4:00 left"],
-    [240_000, "80%", "4:00", "1:00 left"],
-    [300_000, "100%", "5:00", "0:00 left"],
+describe("recorder waveform and clocks", () => {
+  const cases: Array<[number, number, string, string]> = [
+    [0, 0, "0:00", "5:00 left"],
+    [60_000, 9, "1:00", "4:00 left"],
+    [240_000, 37, "4:00", "1:00 left"],
+    [300_000, 46, "5:00", "0:00 left"],
   ];
-  for (const [elapsed, width, left, right] of cases) {
-    it(`shows ${width} at ${elapsed}ms with elapsed and remaining labels`, () => {
+  for (const [elapsed, filled, left, right] of cases) {
+    it(`fills ${filled} of 46 bars at ${elapsed}ms with elapsed and remaining labels`, () => {
       const { container } = render(<VoiceRecordingPanel phase="recording" peaks={peaks}
         elapsedMs={elapsed} captureElapsedMs={elapsed} percent={0} playing={false}
         onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
-      expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(1);
-      expect(container.querySelectorAll(".fb-chat-voice-bar")).toHaveLength(0);
+      expect(bars(container)).toHaveLength(46);
+      expect(container.querySelector(".fb-chat-voice-seek")).toBeNull();
+      expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(0);
+      expect(container.querySelector(".fb-chat-voice-progress")).toBeNull();
       expect(container.querySelectorAll(".fb-voice-capture-fill")).toHaveLength(0);
       expect(container.querySelectorAll(".fb-voice-capture-mark")).toHaveLength(0);
-      expect(fillWidth(container)).toBe(width);
-      expect(progress(container)?.getAttribute("aria-valuenow")).toBe(String(Number.parseInt(width, 10)));
+      expect(playedBars(container)).toBe(filled);
       expect(container.textContent).toContain(left);
       expect(container.textContent).toContain(right);
-      expect(barAfter(container, ".fb-voice-panel-actions")).toBe(true);
     });
   }
 
@@ -158,7 +156,8 @@ describe("recorder progress and clocks", () => {
     const { container } = render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={300_000}
       captureElapsedMs={300_000} percent={0} playing={false}
       onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={send} />);
-    expect(progress(container)?.getAttribute("aria-valuenow")).toBe("100");
+    expect(container.querySelector(".fb-chat-voice-progress")).toBeNull();
+    expect(playedBars(container)).toBe(46);
     expect(container.querySelector(".fb-voice-panel-remaining")).toBeNull();
     expect(send).not.toHaveBeenCalled();
     const button = screen.getByRole("button", { name: "Send voice message" }) as HTMLButtonElement;
@@ -171,7 +170,11 @@ describe("recorder progress and clocks", () => {
     const { container } = render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={95_000}
       captureElapsedMs={95_000} percent={75} playing={false}
       onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
-    expect(fillWidth(container)).toBe("32%");
+    expect(playedBars(container)).toBe(15);
+    // The measured levels, not a uniform shape: 95s across the window places
+    // the five readings in these bars.
+    expect(bars(container)[2]?.style.height).toBe("8px");
+    expect(bars(container)[5]?.style.height).toBe("20px");
     expect(container.textContent).toContain("1:35");
     expect(container.textContent).toContain("3:25 left");
   });
@@ -180,7 +183,7 @@ describe("recorder progress and clocks", () => {
     const { container } = render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={61_000}
       percent={0} playing={false} onPreview={noop} onPause={noop}
       onResume={noop} onDiscard={noop} onSend={noop} />);
-    expect(fillWidth(container)).toBe("20%");
+    expect(playedBars(container)).toBe(9);
     expect(container.textContent).toContain("1:01");
     expect(container.textContent).toContain("3:59 left");
   });
@@ -190,7 +193,7 @@ describe("recorder progress and clocks", () => {
       elapsedMs={Number.POSITIVE_INFINITY} captureElapsedMs={Number.POSITIVE_INFINITY}
       captureLimitMs={Number.NaN} percent={0} playing={false}
       onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
-    expect(fillWidth(container)).toBe("0%");
+    expect(playedBars(container)).toBe(0);
     expect(container.textContent).toContain("0:00");
     expect(container.textContent).toContain("5:00 left");
   });
@@ -408,6 +411,84 @@ describe("recorder actions and admission", () => {
   });
 });
 
+describe("recorder waveform and transport", () => {
+  function actionLabels(container: HTMLElement): Array<string | null> {
+    return Array.from(container.querySelectorAll(".fb-voice-panel-actions button"))
+      .map((button) => button.getAttribute("aria-label"));
+  }
+
+  it("draws the player's 46 bars while recording and never a seek input", () => {
+    const { container } = render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={60_000}
+      captureElapsedMs={60_000} percent={0} playing={false}
+      onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+    const panel = screen.getByRole("group", { name: "Recording voice message" });
+    expect(panel.querySelector(".fb-chat-voice-wave")).toBeTruthy();
+    expect(panel.querySelectorAll(".fb-chat-voice-bar")).toHaveLength(46);
+    expect(panel.querySelector(".fb-chat-voice-seek")).toBeNull();
+    expect(panel.querySelector(".fb-chat-voice-dot")).toBeTruthy();
+  });
+
+  it("grows the played bars left to right as the take records", () => {
+    function painted(elapsedMs: number): number[] {
+      const { container, unmount } = render(<VoiceRecordingPanel phase="recording" peaks={peaks}
+        elapsedMs={elapsedMs} captureElapsedMs={elapsedMs} percent={0} playing={false}
+        onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+      const indexes = Array.from(container.querySelectorAll(".fb-chat-voice-bar"), (bar, index) => (
+        bar.classList.contains("is-played") ? index : -1)).filter((index) => index >= 0);
+      unmount();
+      return indexes;
+    }
+    expect(painted(0)).toEqual([]);
+    expect(painted(60_000)).toEqual(Array.from({ length: 9 }, (_, index) => index));
+    expect(painted(300_000)).toHaveLength(46);
+  });
+
+  it("keeps the player's toggle: pause while recording, play and pause for the preview", () => {
+    const { rerender } = render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={1_000}
+      captureElapsedMs={1_000} percent={0} playing={false}
+      onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+    const pause = screen.getByRole("button", { name: "Pause recording" });
+    expect(pause.classList.contains("fb-chat-voice-toggle")).toBe(true);
+    rerender(<VoiceRecordingPanel phase="review" peaks={peaks} elapsedMs={8_000}
+      captureElapsedMs={8_000} percent={0} playing={false} previewReady canResume
+      onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+    const play = screen.getByRole("button", { name: "Play voice preview" });
+    expect(play.classList.contains("fb-chat-voice-toggle")).toBe(true);
+    rerender(<VoiceRecordingPanel phase="review" peaks={peaks} elapsedMs={8_000} positionMs={2_000}
+      captureElapsedMs={8_000} percent={25} playing previewReady canResume
+      onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+    const previewPause = screen.getByRole("button", { name: "Pause voice preview" });
+    expect(previewPause.classList.contains("fb-chat-voice-toggle")).toBe(true);
+  });
+
+  it("keeps discard first and send last in the same two positions in both phases", () => {
+    const { container, rerender } = render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={1_000}
+      captureElapsedMs={1_000} percent={0} playing={false}
+      onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+    expect(actionLabels(container)).toEqual(["Discard recording", "Pause recording", "Send voice message"]);
+    rerender(<VoiceRecordingPanel phase="review" peaks={peaks} elapsedMs={8_000}
+      captureElapsedMs={8_000} percent={0} playing={false} previewReady canResume
+      onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+    const review = actionLabels(container);
+    expect(review[0]).toBe("Discard recording");
+    expect(review[review.length - 1]).toBe("Send voice message");
+    expect(review).toEqual(["Discard recording", "Play voice preview", "Resume recording", "Send voice message"]);
+  });
+
+  it("drops the progress bar while recording but keeps it for the review scrub", () => {
+    const { container, rerender } = render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={1_000}
+      captureElapsedMs={1_000} percent={0} playing={false}
+      onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+    expect(container.querySelector('[role="progressbar"]')).toBeNull();
+    expect(container.querySelector(".fb-chat-voice-progress")).toBeNull();
+    rerender(<VoiceRecordingPanel phase="review" peaks={peaks} elapsedMs={8_000}
+      captureElapsedMs={8_000} percent={0} playing={false} previewReady canResume
+      onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+    expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(1);
+    expect(container.querySelector(".fb-chat-voice-progress")).toBeTruthy();
+  });
+});
+
 describe("voice-note compact and motion contract", () => {
   // Vitest runs from apps/mobile. This repo's jsdom source readers resolve from
   // process.cwd(); a file-URL read is the failure mode this environment hit
@@ -453,7 +534,12 @@ describe("voice-note compact and motion contract", () => {
     expect(ruleBody(".fb-chat-voice-bar")).toMatch(/border-radius:2px/);
     expect(ruleBody(".fb-chat-voice-wave")).toMatch(/width:182px/);
     expect(ruleBody(".fb-chat-voice-bar.is-played")).toMatch(/background:var\(--fb-primary\)/);
-    // The old flat 3px delivered-note track is gone; only the recorder keeps it.
+    // The recorder draws the same track from the same classes: one bars rule,
+    // one bar rule, and no parallel bar/waveform vocabulary.
+    expect(css.match(/\.fb-chat-voice-bars \{/g)).toHaveLength(1);
+    expect(css.match(/\.fb-chat-voice-bar \{/g)).toHaveLength(1);
+    expect(css).not.toMatch(/fb-voice-panel-(bar|bars|waveform)\b/);
+    // The old flat 3px delivered-note track is gone; only the paused preview keeps it.
     expect(css).not.toMatch(/fb-chat-voice-track|fb-chat-voice-cursor|fb-voice-capture-/);
   });
 
@@ -474,34 +560,37 @@ describe("voice-note compact and motion contract", () => {
     expect(ruleBody(".fb-chat-voice-rate::after")).toMatch(/inset:-12px/);
   });
 
-  it("keeps the recorder's single progress bar and its 48px targets", () => {
+  it("keeps the paused-preview scrub bar and the panel's 48px action targets", () => {
     expect(ruleBody(".fb-chat-voice-progress")).toMatch(/height:3px/);
     expect(ruleBody(".fb-chat-voice-progress-fill")).toMatch(/background:var\(--fb-primary\)/);
     const barRules = allRules()
       .filter(({ selector }) => /(^|[ .>])\.fb-chat-voice-progress(?![-\w])/.test(selector))
       .map(({ selector }) => selector);
-    expect(barRules).toEqual([".fb-chat-voice-progress", ".fb-chat-voice-panel .fb-chat-voice-progress"]);
-    expect(ruleBody(".fb-chat-voice-panel .fb-chat-voice-progress")).toMatch(/margin-top:\.35rem/);
-    const preview = ruleBody(".fb-voice-panel-preview") ?? "";
-    expect(preview).toMatch(/min-width:48px/);
-    expect(preview).toMatch(/min-height:48px/);
+    // Only review paints it; the live take's fill is the waveform.
+    expect(barRules).toEqual([".fb-chat-voice-progress"]);
     for (const selector of [".fb-voice-panel-actions button", ".fb-chat-voice-draft button"]) {
       const control = ruleBody(selector) ?? "";
       expect(control).toMatch(/min-width:48px/);
       expect(control).toMatch(/min-height:48px/);
     }
+    // The leading control stays the delivered note's own 36px toggle inside the
+    // 48px action row, and the old 48px preview disc is gone.
+    expect(ruleBody(".fb-voice-panel-actions .fb-chat-voice-toggle")).toMatch(/width:36px/);
+    expect(css).not.toMatch(/fb-voice-panel-preview/);
   });
 
-  it("stretches the recorder to the composer width and keeps its inline inset", () => {
+  it("keeps the recorder on the chat's content gutter and the bubble's corner", () => {
     const panel = ruleBody(".fb-chat-voice-panel") ?? "";
     expect(panel).not.toMatch(/max-width:300px|align-self:flex-start|calc\(100% - 1\.1rem\)/);
     expect(panel).toMatch(/align-self:stretch/);
     expect(panel).toMatch(/width:auto/);
+    expect(panel).toMatch(/border-radius:1rem/);
     const panelInset = inlineInset(/(?:^|;)\s*margin\s*:\s*([^;]+)/.exec(panel)?.[1]);
+    // The composer row pads by 4px inside its 48px attachment lane; the visible
+    // message field and the message column sit on the chat's 12px gutter.
     const rowInset = inlineInset(/(?:^|;)\s*padding\s*:\s*([^;]+)/.exec(ruleBody(".fb-peer-composer-row", composerCss) ?? "")?.[1]);
-    expect(panelInset).toBeDefined();
-    expect(rowInset).toBeDefined();
-    expect(panelInset).toBe(rowInset);
+    expect(panelInset).toBe(".75rem");
+    expect(panelInset).not.toBe(rowInset);
     expect(css).not.toMatch(/18\.5rem|54px 44px|max-width:45%/);
   });
 

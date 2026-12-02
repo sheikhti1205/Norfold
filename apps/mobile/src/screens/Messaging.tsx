@@ -1007,13 +1007,20 @@ function VoiceDraft({ recorder, status, recording, notice, url, snapshot, sendin
   // and flashing the strip back to 0:00 while it lands reads as a lost take.
   // Only a take that ended or failed clears it.
   const [captureElapsed, setCaptureElapsed] = useState(0);
+  // The live levels are the take's waveform; the recorder publishes a fresh
+  // copy with the same tick as its clock.
+  const [capturePeaks, setCapturePeaks] = useState<number[]>([]);
   useEffect(() => {
-    if (status === "idle" || status === "error") { setCaptureElapsed(0); return; }
+    if (status === "idle" || status === "error") { setCaptureElapsed(0); setCapturePeaks([]); return; }
     if (recorder.state.status === "recording") {
       setCaptureElapsed(recorder.state.elapsedMs);
+      setCapturePeaks(recorder.state.peaks);
     }
     return recorder.subscribe((next) => {
-      if (next.status === "recording") setCaptureElapsed(next.elapsedMs);
+      if (next.status === "recording") {
+        setCaptureElapsed(next.elapsedMs);
+        setCapturePeaks(next.peaks);
+      }
     });
   }, [recorder, status]);
   if (status === "idle") return null;
@@ -1045,7 +1052,7 @@ function VoiceDraft({ recorder, status, recording, notice, url, snapshot, sendin
     </>;
   }
   return <VoiceRecordingPanel phase={status === "pausing" ? "pausing" : "recording"}
-    elapsedMs={captureElapsed} percent={0} playing={false}
+    peaks={capturePeaks} elapsedMs={captureElapsed} percent={0} playing={false}
     captureElapsedMs={captureElapsed} captureLimitMs={VOICE_MAX_MS}
     sending={sending} allowed={allowed}
     onPreview={onPreview} onPause={onStop} onResume={onResume} onDiscard={onDiscard} onSend={onSend} />;

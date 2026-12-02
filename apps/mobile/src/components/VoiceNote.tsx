@@ -41,9 +41,9 @@ function voiceClock(positionMs: number, totalMs: number) {
   };
 }
 
-/** The recorder's one continuous progress control. The delivered note no longer
- * paints this bar: it draws the waveform below, and this bar belongs to the
- * recording and paused-preview surfaces only. */
+/** The recorder's paused-preview progress. The recording itself no longer paints
+ * this bar: its waveform fill is the progress, and this bar stands in for the
+ * preview scrub only. */
 export function VoiceProgress({ value, label, text }: {
   value: number; label: string; text: string;
 }) {
@@ -61,6 +61,28 @@ function voiceBarHeight(peak: number | undefined): number {
   return VOICE_BAR_BASE + Math.round(Math.min(1, Math.max(0, peak)) * (VOICE_BAR_MAX - VOICE_BAR_BASE));
 }
 
+/** How many of the 46 bars a playhead at `positionMs` has passed. The bar under
+ * the playhead is the target: round, with a floor so any real progress shows at
+ * least the first bar. */
+function playedBars(positionMs: number, durationMs: number): number {
+  const known = durationMs > 0;
+  const position = known ? Math.min(durationMs, Math.max(0, Math.round(positionMs))) : 0;
+  return known && position > 0
+    ? Math.max(1, Math.min(VOICE_WAVEFORM_BARS, Math.round((position / durationMs) * VOICE_WAVEFORM_BARS)))
+    : 0;
+}
+
+/** The one 46-bar track, shared by the delivered note and the live take. The
+ * bars are the visible track and their colour is the progress. */
+function VoiceBars({ peaks, filled }: { peaks: readonly number[] | null; filled: number }) {
+  return <span className="fb-chat-voice-bars" aria-hidden="true">
+    {Array.from({ length: VOICE_WAVEFORM_BARS }, (_, index) => (
+      <span key={index} className={index < filled ? "fb-chat-voice-bar is-played" : "fb-chat-voice-bar"}
+        style={{ height: `${voiceBarHeight(peaks?.[index] ?? 0)}px` }} />
+    ))}
+  </span>;
+}
+
 /** The 46-bar track and its transparent range overlay. The native range owns
  * pointer-down seek, drag scrub, touch and the slider keyboard model; the bars
  * are the visible track and their colour is the progress. */
@@ -73,11 +95,7 @@ function VoiceWaveform({ peaks, positionMs, durationMs, onSeek, disabled }: {
 }) {
   const known = durationMs > 0;
   const position = known ? Math.min(durationMs, Math.max(0, Math.round(positionMs))) : 0;
-  // The bar under the playhead is the target: round, with a floor so any real
-  // progress shows at least the first bar.
-  const filled = known && position > 0
-    ? Math.max(1, Math.min(VOICE_WAVEFORM_BARS, Math.round((position / durationMs) * VOICE_WAVEFORM_BARS)))
-    : 0;
+  const filled = playedBars(position, durationMs);
   const dragging = useRef(false);
   function seekFromPointer(event: ReactPointerEvent<HTMLInputElement>) {
     if (!known) return;
@@ -101,12 +119,7 @@ function VoiceWaveform({ peaks, positionMs, durationMs, onSeek, disabled }: {
     onSeek(Math.min(durationMs, Math.max(0, position + (backward ? -step : step))));
   }
   return <span className="fb-chat-voice-wave">
-    <span className="fb-chat-voice-bars" aria-hidden="true">
-      {Array.from({ length: VOICE_WAVEFORM_BARS }, (_, index) => (
-        <span key={index} className={index < filled ? "fb-chat-voice-bar is-played" : "fb-chat-voice-bar"}
-          style={{ height: `${voiceBarHeight(peaks?.[index] ?? 0)}px` }} />
-      ))}
-    </span>
+    <VoiceBars peaks={peaks} filled={filled} />
     <input type="range" className="fb-chat-voice-seek"
       min={0} max={known ? durationMs : 0} step={1}
       value={known ? position : 0}
@@ -129,6 +142,26 @@ function VoiceWaveform({ peaks, positionMs, durationMs, onSeek, disabled }: {
         : "Voice message length unknown"}
       disabled={disabled || !known} />
   </span>;
+}
+
+/** The live take's 46-bar track. Each bar owns one slice of the window the take
+ * is filling, so a bar only carries a height once the microphone has passed it
+ * and the waveform grows left to right while recording. One reading per tick,
+ * so the spacing follows the capture clock. */
+function liveBars(peaks: readonly number[] | null | undefined, elapsedMs: number, totalMs: number): number[] {
+  const bars = Array.from({ length: VOICE_WAVEFORM_BARS }, () => 0);
+  const elapsed = safeMillis(elapsedMs);
+  const total = safeMillis(totalMs);
+  if (!peaks || peaks.length === 0 || elapsed === 0 || total === 0) return bars;
+  const step = elapsed / peaks.length;
+  const slice = total / VOICE_WAVEFORM_BARS;
+  for (let index = 0; index < peaks.length; index += 1) {
+    const peak = peaks[index];
+    if (typeof peak !== "number" || !Number.isFinite(peak)) continue;
+    const slot = Math.min(VOICE_WAVEFORM_BARS - 1, Math.floor((index * step) / slice));
+    if (peak > (bars[slot] ?? 0)) bars[slot] = peak;
+  }
+  return bars;
 }
 
 export type VoiceBubbleState = "idle" | "loading" | "ready" | "failed" | "missing" | "unavailable";
@@ -212,11 +245,14 @@ function captureRemaining(captureElapsedMs: number, captureLimitMs: number) {
   };
 }
 
-/** Replaces (never stacks above) the text composer with one compact row of
- * controls, the elapsed/remaining labels and a full-width progress bar. The
- * five-minute ceiling still opens review; it never sends. */
+/** Replaces (never stacks above) the text composer with the same transport the
+ * delivered note uses: discard, a player-sized toggle, the 46-bar live waveform
+ * with the elapsed/remaining clock beneath it, and send. The paused preview
+ * swaps the waveform for its scrub bar. The five-minute ceiling still opens
+ * review; it never sends. */
 export function VoiceRecordingPanel(props: {
   phase: "recording" | "pausing" | "review";
+  /** Live 0–1 levels from the recorder, one per tick; the take's waveform. */
   peaks?: readonly number[]; elapsedMs: number; percent: number;
   /** This take's authoritative preview clock, a real 0 included. Omit while the
    * playback owner holds another note or clip; `percent` is the legacy fallback. */
@@ -264,6 +300,11 @@ export function VoiceRecordingPanel(props: {
   const progress = total > 0 ? (position / total) * 100 : 0;
   const finalMinute = review ? false : capture.finalMinute;
   const clock = voiceClock(position, total);
+  // The live take's 46 bars are positioned against the five-minute window, so
+  // the bars it has already reached carry the measured peaks and the unplayed
+  // remainder stays at the base line.
+  const live = review ? null : liveBars(props.peaks, capture.elapsed, capture.limit);
+  const filled = review ? 0 : playedBars(capture.elapsed, capture.limit);
   // One polite notice per phase change, never per tick.
   const status = sending ? "Sending voice message"
     : review ? "Recording paused. Preview, resume or send."
@@ -278,22 +319,27 @@ export function VoiceRecordingPanel(props: {
         onClick={onDiscard} disabled={sending}>
         <Trash2 size={23} aria-hidden="true" />
       </button>
-      {review ? <button type="button" className="fb-voice-panel-preview"
-        aria-label={playing ? "Pause voice preview" : "Play voice preview"}
-        disabled={!previewReady || sending} onClick={onPreview}>
-        {playing ? <Pause size={25} aria-hidden="true" /> : <Play size={25} aria-hidden="true" />}
-      </button> : <span className="fb-chat-voice-dot" aria-hidden="true" />}
-      <span className="fb-voice-panel-clock">
-        <span className="fb-chat-voice-time">{clock.elapsed}</span>
-        <span className={finalMinute ? "fb-chat-voice-remaining fb-voice-panel-remaining" : "fb-chat-voice-remaining"}>
-          {clock.left}
-        </span>
+      <button type="button" className="fb-chat-voice-toggle"
+        aria-label={review ? (playing ? "Pause voice preview" : "Play voice preview") : "Pause recording"}
+        disabled={review ? !previewReady || sending : phase === "pausing" || sending}
+        onClick={review ? onPreview : onPause}>
+        {review
+          ? playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />
+          : <Pause size={16} aria-hidden="true" />}
+      </button>
+      <span className="fb-voice-panel-body">
+        {review
+          ? <VoiceProgress value={progress} label="Voice preview progress"
+              text={`${clock.elapsed} of ${clock.total}, ${clock.left}`} />
+          : <span className="fb-voice-panel-wave">
+              <span className="fb-chat-voice-dot" aria-hidden="true" />
+              <span className="fb-chat-voice-wave" aria-hidden="true">
+                <VoiceBars peaks={live} filled={filled} />
+              </span>
+            </span>}
       </span>
-      {review
-        ? <button type="button" className="fb-voice-panel-resume" aria-label="Resume recording"
-            onClick={onResume} disabled={!canResume || sending}><Mic size={22} aria-hidden="true" /></button>
-        : <button type="button" className="fb-voice-panel-resume" aria-label="Pause recording"
-            onClick={onPause} disabled={phase === "pausing" || sending}><Pause size={24} aria-hidden="true" /></button>}
+      {review && <button type="button" className="fb-voice-panel-resume" aria-label="Resume recording"
+          onClick={onResume} disabled={!canResume || sending}><Mic size={22} aria-hidden="true" /></button>}
       <button type="button" className="fb-voice-panel-send"
         aria-label={sending ? "Sending voice message" : "Send voice message"}
         onClick={onSend} disabled={phase === "pausing" || !allowed || sending}>
@@ -301,7 +347,11 @@ export function VoiceRecordingPanel(props: {
           : <SendHorizontal size={25} fill="currentColor" aria-hidden="true" />}
       </button>
     </div>
-    <VoiceProgress value={progress} label={review ? "Voice preview progress" : "Recording progress"}
-      text={`${clock.elapsed} of ${clock.total}, ${clock.left}`} />
+    <span className="fb-voice-panel-clock">
+      <span className="fb-chat-voice-time">{clock.elapsed}</span>
+      <span className={finalMinute ? "fb-chat-voice-remaining fb-voice-panel-remaining" : "fb-chat-voice-remaining"}>
+        {clock.left}
+      </span>
+    </span>
   </div>;
 }
