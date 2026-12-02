@@ -1078,6 +1078,8 @@ it("searches saved text without exposing unsent bodies and returns focus to the 
   await open();fireEvent.click(screen.getByRole("button", { name:"Conversation options" }));
   fireEvent.click(screen.getByRole("button", { name:"Search chat" }));
   const dialog=screen.getByRole("dialog", {name:"Search chat"});
+  // The in-chat sheet renders the one shared search field, not a second style.
+  expect(dialog.querySelector("[data-search-field]")).toBeTruthy();
   fireEvent.change(within(dialog).getByRole("searchbox", {name:"Search saved messages"}), {target:{value:"BLUE WALLET"}});
   expect(within(dialog).getByRole("status").textContent).toBe("1 message found");
   expect(within(dialog).queryByText("Secret blue wallet")).toBeNull();
@@ -1551,7 +1553,7 @@ it("shows only live image attachments from photo or legacy messages in shared im
   ].map(([messageId, mime]) => ({ id: messageId, messageId, mime, width: 2, height: 1 }));
   m.read.mockResolvedValue(new Uint8Array([1]).buffer);
   render(<MemoryRouter><ConversationInfo accountId="account" conversationId="chat" peer={{ id: "peer", username: "peer", name: "Peer" }} /></MemoryRouter>);
-  const gallery = screen.getByRole("region", { name: "Images" });
+  const gallery = await screen.findByRole("region", { name: "Images" });
   await waitFor(() => expect(within(gallery).getByText("2")).toBeTruthy());
   await waitFor(() => expect(within(gallery).getAllByRole("button", { name: "View photo" })).toHaveLength(2));
   expect(m.read.mock.calls.map((call) => call[1]).sort()).toEqual(["legacy", "photo"]);
@@ -2532,6 +2534,8 @@ it("names an unknown locally hidden row instead of claiming a relationship", asy
   render(connectionsList());
   // All hides it; a name search is the way back, labelled for what is known.
   expect(screen.queryByText("Hidden conversation")).toBeNull();
+  // The list owner renders the shared search field.
+  expect(document.querySelector(".fb-chat-list")?.parentElement?.querySelector("[data-search-field]")).toBeTruthy();
   fireEvent.change(screen.getByRole("searchbox", { name: "Search people or chats" }), { target: { value: "rowan" } });
   expect(await screen.findByRole("link", { name: "Open conversation with Rowan Lee" })).toBeTruthy();
   expect(screen.getByText("Hidden conversation")).toBeTruthy();

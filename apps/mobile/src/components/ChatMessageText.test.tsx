@@ -177,7 +177,12 @@ describe("ChatMessageText", () => {
     expect(container.querySelector("p")?.textContent).toBe("Shared again");
     expect(container.querySelector("a")).toBeNull();
     expect(container.textContent).not.toContain(origin);
-    expect(preview).toHaveBeenCalledTimes(1);
+    // The clamp measurement re-renders the body, so the render callback may run
+    // more than once per mount. What must hold is that every pass asked for the
+    // same one id: the card is one, and no other report was requested.
+    const asked = preview.mock.calls.map(([reportId]) => reportId);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(new Set(asked)).toEqual(new Set([id]));
     expect(preview).toHaveBeenCalledWith(id);
     expect(screen.getByTestId("report-preview").textContent).toBe(id);
   });
@@ -461,10 +466,12 @@ describe("ChatMessageText", () => {
   it("asks the parent for one card per report id even when its card is empty", () => {
     vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", origin);
     const body = `${origin}/r/${id} ${origin}/r/${id}`;
-    const preview = vi.fn(() => null);
+    const preview = vi.fn((_postId: string) => null);
     const { container } = render(frame(<ChatMessageText body={body} renderReportPreview={preview} />));
 
-    expect(preview).toHaveBeenCalledTimes(1);
+    // Re-rendered by the clamp measurement, so count distinct ids, not passes.
+    const asked = preview.mock.calls.map(([reportId]) => reportId);
+    expect(new Set(asked)).toEqual(new Set([id]));
     expect(container.querySelectorAll("a")).toHaveLength(2);
     expect(container.querySelector("p")?.textContent).toBe(body);
   });

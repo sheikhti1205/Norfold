@@ -184,7 +184,9 @@ it("opens one static coordinate set in an in-app sheet instead of a map link", a
   fireEvent.keyDown(dialog, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 3000 });
   expect(panel.getAttribute("aria-expanded")).toBe("false");
-  expect(document.activeElement).toBe(panel);
+  // Focus returns from the sheet's trap after the sheet unmounts, so wait for it
+  // instead of reading document.activeElement at the instant the dialog is gone.
+  await waitFor(() => expect(document.activeElement).toBe(panel));
 });
 
 it("shows a manual static pin without inventing an accuracy estimate", () => {

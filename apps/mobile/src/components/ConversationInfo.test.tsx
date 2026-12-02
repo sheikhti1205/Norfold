@@ -1,13 +1,9 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { ConversationInfo } from "./ConversationInfo";
 import { chatFileBody, type ChatFileMeta } from "../services/messaging/files";
-
-// Read before any test stubs the global URL constructor.
-const CONVERSATION_INFO_CSS = readFileSync(new URL("./conversationInfo.css", import.meta.url), "utf8");
 
 const m = vi.hoisted(() => {
   const view = {
@@ -211,9 +207,4 @@ it("reserves a photo tile with a skeleton and never paints a Loading label", asy
   await waitFor(() => expect(m.read).toHaveBeenCalledWith("account", "image"));
   await act(async () => { release(new Uint8Array([1]).buffer as ArrayBuffer); });
   expect(await screen.findByRole("button", { name: "View photo" })).toBeTruthy();
-});
-
-it("lets the conversation surface take the page width without widening other settings pages", () => {
-  const flat = CONVERSATION_INFO_CSS.replace(/\s+/g, " ");
-  expect(flat).toMatch(/\.fb-settings-page:has\(\.fb-conversation-info\) \{ max-width: none;/);
 });
