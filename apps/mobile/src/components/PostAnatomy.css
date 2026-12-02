@@ -1,5 +1,9 @@
 .fb-post-content { display: flex; flex-direction: column; min-width: 0; gap: .375rem; }
-.fb-post-identity { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+/* One cross-axis for the identity row: the name and the timestamp share the
+   name's baseline. The 48px author link is taller than its 14px text, so the
+   link must expose the name's baseline (not the avatar's bottom or the link's
+   own bottom edge) or the timestamp drops roughly 9px below the name. */
+.fb-post-identity { display: flex; align-items: baseline; gap: .5rem; min-width: 0; }
 .fb-post-identity-line { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: .125rem .375rem; min-width: 0; }
 /* The badge is sized from the name's own type, not the header's, so it reads
    as part of the name rather than a mark floating above it. */
@@ -7,19 +11,38 @@
 /* Flex centring follows the line box, which carries descender space the name
    does not use; lift the mark by a hair so it sits optically on the text. */
 .fb-post-name-badge .fb-verified-badge { position: relative; top: -.06em; }
-/* The post's author link is a full 48px target; its 28px avatar and the name
-   centre in the taller row. Scoped here so comment rows and the chat header keep
-   the shared inline layout in UserIdentityTrigger.css unchanged. */
-.fb-post-identity .fb-identity-link { min-width: 0; flex-shrink: 1; min-height: 48px; align-items: center; font-size: .875rem; font-weight: 600; }
-.fb-post-identity .fb-identity-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fb-post-time { flex-shrink: 0; color: var(--fb-on-surface-variant); font-size: .75rem; }
+/* The post's author link is a full 48px target. Inside it the name exposes its
+   own baseline and the 28px avatar stays centred. Scoped here so comment rows
+   and the chat header keep the shared inline layout in
+   UserIdentityTrigger.css unchanged. */
+.fb-post-identity .fb-identity-link { min-width: 0; flex-shrink: 1; min-height: 48px; align-items: baseline; font-size: .875rem; font-weight: 600; }
+/* The link's baseline is the NAME's, not the 28px avatar's bottom edge: the
+   name's line box fills the 48px row (its glyphs stay centred because the
+   leading is split above and below) and the avatar is centred in the same box.
+   `align-self: baseline` then makes that name baseline the badge's baseline
+   while the badge keeps `align-items:center` for the verified mark. */
+.fb-post-name-badge .fb-identity-link { align-self: baseline; }
+.fb-post-identity .fb-identity-link > [data-testid="user-avatar"] { align-self: center; }
+.fb-post-identity .fb-identity-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 48px; }
+.fb-post-time { flex-shrink: 0; align-self: baseline; color: var(--fb-on-surface-variant); font-size: .75rem; }
 /* Category and location sit beside the overflow menu as quiet, labelled
-   controls: the words they carry do not earn a permanent line of their own. */
-.fb-post-meta { display: flex; align-items: center; flex-shrink: 0; }
+   controls: the words they carry do not earn a permanent line of their own.
+   They are 48px controls, so they centre on the baseline row instead of
+   handing it their own bottom edge as a baseline. */
+.fb-post-meta { display: flex; align-items: center; flex-shrink: 0; align-self: center; }
 .fb-post-meta .fb-icon-control { color: var(--fb-on-surface-variant); }
 .fb-post-meta .fb-icon-control:hover { color: var(--fb-on-surface); }
-.fb-post-overflow { margin-inline-start: auto; flex-shrink: 0; }
+.fb-post-overflow { margin-inline-start: auto; flex-shrink: 0; align-self: center; }
 .fb-post-heading { display: flex; flex-direction: column; min-width: 0; gap: .25rem; }
+/* One headline rhythm for both feed variants. The title type lives in
+   index.css (`.fb-feed-title` 18px/1.2, `.fb-masonry-title` 15px/1.25); the
+   heading owns the pitch here so a two-line clamp keeps a deliberate lead.
+   1.4 is the lead the app's body rows already use; at the masonry title's 15px
+   that is a 21px line box and a 21px row pitch (a 2-line clamp is 42px inside
+   the 48px title link). The 6px heading gap is the card's own content gap. */
+.fb-post-content .fb-feed-title { line-height: 1.4; }
+.fb-post-content .fb-masonry-title { line-height: 1.4; }
+.fb-post-content .fb-post-heading { gap: .375rem; }
 .fb-post-title-row { display: flex; align-items: flex-start; gap: .5rem; min-width: 0; }
 .fb-post-title-main { flex: 1 1 auto; min-width: 0; }
 .fb-post-title-row > [data-testid="post-status-chip"] { flex: 0 0 auto; }
@@ -51,4 +74,11 @@
 .fb-post-compact .fb-post-photo { grid-column: 2; grid-row: 2 / 4; align-self: start; }
 .fb-post-compact .fb-post-facts { grid-column: 1; grid-row: 3; }
 .fb-post-compact [data-testid="post-footer"] { grid-column: 1 / -1; }
+/* A masonry column is 260-272px at the landscape three-column grid, and the
+   author row shares it with two 48px meta controls and the 48px overflow
+   button. That leaves about 110px for the author line, which truncates the
+   name to a few characters and drops the timestamp onto its own line. Give the
+   identity line the row's full width so the name and timestamp keep the one
+   baseline, and let the controls wrap underneath it. */
 .fb-post-masonry .fb-post-identity { flex-wrap: wrap; gap: .125rem .375rem; }
+.fb-post-masonry .fb-post-identity-line { flex: 0 0 100%; }
