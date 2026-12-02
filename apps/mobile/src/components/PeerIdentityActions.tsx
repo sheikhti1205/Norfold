@@ -19,7 +19,7 @@ export function PeerIdentityActions({ person, relationshipOwner = "self" }: {
   person: PublicIdentity;
   /**
    * Who owns the relationship and safety actions. `"self"` is the standalone
-   * profile: this card offers Remove friend and the safety owner. `"conversation"`
+   * profile: this card offers Unfriend and the safety owner. `"conversation"`
    * is a profile that already renders the conversation information surface: that
    * surface owns Unfriend, Report and Block, so this card keeps only the single
    * chat entry point and must not repeat them.
@@ -75,16 +75,16 @@ function PeerActionsSession({ accountId, person, relationshipOwner }: {
   return <div className="fb-peer-actions">
     <PeerChatButton person={person} />
     {relationshipOwner === "self" && projection?.mode === "CONNECTED" && (confirmEnd
-      ? <div className="fb-peer-actions-confirm" role="group" aria-label="Remove friend">
+      ? <div className="fb-peer-actions-confirm" role="group" aria-label="Unfriend">
           <p>Your messages stay in the conversation. Either of you can send a new request.</p>
           <div>
             <button type="button" className="fb-surface-button" disabled={busy} onClick={() => setConfirmEnd(false)}>Cancel</button>
             <button type="button" className="fb-surface-button destructive" disabled={busy} onClick={endRelationship}>
-              {busy ? "Removing…" : "Remove friend"}
+              {busy ? "Unfriending…" : "Unfriend"}
             </button>
           </div>
         </div>
-      : <button type="button" className="fb-surface-button" disabled={busy} onClick={() => setConfirmEnd(true)}>Remove friend</button>)}
+      : <button type="button" className="fb-surface-button" disabled={busy} onClick={() => setConfirmEnd(true)}>Unfriend</button>)}
     {relationshipOwner === "self" && notice && <p className="fb-peer-chat-note" role="status">{notice}</p>}
     {/* §9 safety rows: the canonical safety owner supplies Report user and
         Block user; this card composes it rather than adding a second control. */}

@@ -2439,13 +2439,13 @@ it("keeps the relationship visible but inert while a routine refresh is between 
   const share = within(sheet).getByRole("button", { name: "Share location" });
   expect(share).toHaveProperty("disabled", true);
   expect(within(sheet).getByRole("button", { name: "Archive" })).toHaveProperty("disabled", true);
-  expect(within(sheet).getByRole("button", { name: "Remove friend" })).toHaveProperty("disabled", true);
+  expect(within(sheet).getByRole("button", { name: "Unfriend" })).toHaveProperty("disabled", true);
   const mute = within(sheet).getByRole("switch", { name: "Mute notifications" });
   expect(mute.getAttribute("aria-checked")).toBe("true");
   expect(mute).toHaveProperty("disabled", true);
   fireEvent.click(share);
   fireEvent.click(within(sheet).getByRole("button", { name: "Archive" }));
-  fireEvent.click(within(sheet).getByRole("button", { name: "Remove friend" }));
+  fireEvent.click(within(sheet).getByRole("button", { name: "Unfriend" }));
   // No mutation, no location picker: a revoked authority is a truthful disabled
   // state, never a queued action.
   expect(m.location).not.toHaveBeenCalled();
@@ -2462,7 +2462,7 @@ it("does not revive a cached CONNECTED row after an explicit clear and follows a
   optionsSheet();
   // Nothing is known about the relationship, so no relationship row claims one.
   expect(screen.queryByRole("button", { name: "Share location" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Remove friend" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Unfriend" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Hide request" })).toBeNull();
   // A restored, genuinely non-connected set relabels the same rows.

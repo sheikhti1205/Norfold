@@ -91,13 +91,13 @@ it("keeps an incoming request as View request, with safety available", async () 
   await screen.findByRole("heading", { name: "Chat opened" });
 });
 
-it("offers Message plus a designed Friends state and an explicit, confirmed Remove friend", () => {
+it("offers Message plus a designed Friends state and an explicit, confirmed Unfriend", () => {
   state.projections = { chat: connected };
   mount();
   expect(screen.getByRole("button", { name: "Message River Lee" })).toBeTruthy();
   expect(screen.getByText("Friends")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Remove friend" }));
-  const confirm = screen.getByRole("group", { name: "Remove friend" });
+  fireEvent.click(screen.getByRole("button", { name: "Unfriend" }));
+  const confirm = screen.getByRole("group", { name: "Unfriend" });
   expect(confirm.textContent).toContain("Your messages stay in the conversation.");
   expect(screen.getByRole("button", { name: "More profile actions" })).toBeTruthy();
   expect(state.end).not.toHaveBeenCalled();
@@ -170,10 +170,10 @@ it("drops a pending first-contact navigation across an account replacement", asy
   expect(screen.queryByRole("heading", { name: "Chat opened" })).toBeNull();
 });
 
-it("keeps Remove friend for a standalone profile that owns the relationship", () => {
+it("keeps Unfriend for a standalone profile that owns the relationship", () => {
   state.projections = { chat: connected };
   mount();
-  expect(screen.getByRole("button", { name: "Remove friend" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Unfriend" })).toBeTruthy();
 });
 
 it("leaves relationship and safety actions to the conversation surface", () => {
@@ -181,7 +181,7 @@ it("leaves relationship and safety actions to the conversation surface", () => {
   mount(person, "conversation");
   // The conversation surface renders the one Unfriend, Report and Block.
   expect(screen.getByRole("button", { name: "Message River Lee" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Remove friend" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Unfriend" })).toBeNull();
   expect(screen.queryByRole("button", { name: "More profile actions" })).toBeNull();
 });
 

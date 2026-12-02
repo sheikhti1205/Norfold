@@ -4363,7 +4363,7 @@ export function ThreadSession({
     };
   }), [renderRuns, messageIndexes, messages, accountId, mediaByMessage, outboxByMessage,
     storedMessageIds, failedEchoIds, reviewIds, pinnedSet, readIds]);
-  const confirmationTitle = sheet === "end" ? "Remove friend?" : sheet === "unsend" ? "Unsend message?" : sheet === "clear" ? "Clear chat for me?" : "Delete for me?";
+  const confirmationTitle = sheet === "end" ? "Unfriend?" : sheet === "unsend" ? "Unsend message?" : sheet === "clear" ? "Clear chat for me?" : "Delete for me?";
   // One action list, rendered in the wide third pane and in the compact sheet.
   const conversationInfo = <div className="fb-chat-sheet">
     {person?.username && <Link className="fb-chat-info-row" to={`/u/${encodeURIComponent(person.username)}`}><UserRound size={20} aria-hidden="true" /><span>View profile</span></Link>}
@@ -4383,7 +4383,7 @@ export function ThreadSession({
       onClick={() => { if (!current) return; void relationship(current.ownHidden ? "unhide" : "hide"); }}>
       <Archive size={20} aria-hidden="true" /><span>{presentationView.ownHidden ? "Move to inbox" : presentationView.mode === "CONNECTED" ? "Archive" : "Hide request"}</span></button>}
     {presentationView?.mode === "CONNECTED" && <button type="button" className="fb-chat-info-row" disabled={busy || !current}
-      onClick={() => { if (current?.mode === "CONNECTED") setSheet("end"); }}><LogOut size={20} aria-hidden="true" /><span>Remove friend</span></button>}
+      onClick={() => { if (current?.mode === "CONNECTED") setSheet("end"); }}><LogOut size={20} aria-hidden="true" /><span>Unfriend</span></button>}
     <button type="button" className="fb-chat-info-row" disabled={busy || !current || highest === 0 || outbox.length > 0} onClick={() => setSheet("clear")}><Trash2 size={20} aria-hidden="true" /><span>Clear chat for me</span></button>
     {outbox.length > 0 && <p className="fb-chat-secondary">Wait for messages still sending before clearing this chat.</p>}
     <hr className="fb-chat-info-divider" />
@@ -4641,7 +4641,7 @@ export function ThreadSession({
       onIndexChange={(index) => { const item = draftViewerItems[index]; if (item) setDraftViewer({ key: item.id }); }}
       onClose={() => setDraftViewer(null)} />
     <ConfirmDialog open={confirming} onClose={() => setSheet(null)} title={confirmationTitle} busy={busy}
-      confirmLabel={sheet === "end" ? "Remove friend" : sheet === "unsend" ? "Unsend" : sheet === "clear" ? "Clear for me" : "Delete for me"}
+      confirmLabel={sheet === "end" ? "Unfriend" : sheet === "unsend" ? "Unsend" : sheet === "clear" ? "Clear for me" : "Delete for me"}
       cancelLabel="Cancel"
       confirmDisabled={!current || (sheet === "end" ? current.mode !== "CONNECTED" : sheet === "clear" ? highest === 0 || outbox.length > 0
         : !selectedMessage?.server || (sheet === "unsend" && (selectedMessage.authorId !== accountId || selectedMessage.unsentAt !== undefined)))}

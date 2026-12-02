@@ -328,7 +328,7 @@ describe("PublicProfile", () => {
     expect(screen.getByRole("link", { name: /Blocked report/ })).toBeTruthy();
   });
 
-  it("shows one Unfriend and no Remove friend when the conversation surface owns the actions", async () => {
+  it("shows one Unfriend and no second removal action when the conversation surface owns the actions", async () => {
     messagingState.currentProjections = { chat: {
       conversationId: "chat", peerId: "u2", mode: "CONNECTED", request: "NONE", requestEpoch: null,
       ownBlocked: false, ownHidden: false, ownDeclined: false, ownMuted: false, revision: 1,
