@@ -2,8 +2,11 @@
    Row/group/search primitives keep their shared foundation styles. */
 
 .fb-settings-layout { height:100%; min-height:0; min-width:0; }
-.fb-settings-layout .fb-settings-root { max-width:none; padding-inline:16px; }
-.fb-settings-root .fb-settings-sticky { margin-inline:-16px; padding-inline:16px; }
+/* The root nav list is the split's list pane, so it takes the shared page
+   grid: the same 16px inline inset and 44rem measure as every nested page.
+   In the wide split the list track is capped at 22rem, so the measure never
+   binds there; in the one-pane state the shared cap keeps both panes on one
+   edge. No root override re-declares the inset or the measure. */
 .fb-settings-root .fb-settings-page-content { gap:.75rem; }
 .fb-settings-root .fb-settings-row { display:grid; grid-template-columns:28px minmax(0,1fr) auto; column-gap:10px; row-gap:2px; min-height:48px; padding-block:.5rem; }
 .fb-settings-root .fb-settings-row-copy { grid-column:2; }

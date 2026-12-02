@@ -9,12 +9,16 @@
 .fb-settings-page h1[tabindex="-1"]:focus-visible {
   outline: none;
 }
+/* One body grid for every settings page: the root nav list and every nested
+   page start on the same 16px inline edge (the app's page gutter), so moving
+   between them never shifts the page sideways. The sticky bar below cancels
+   exactly this inset and no other rule re-introduces a wider one. */
 .fb-settings-page {
   width: 100%;
   max-width: 44rem;
   min-width: 0;
   margin-inline: auto;
-  padding: 0 20px 1.5rem;
+  padding: 0 16px 1.5rem;
   color: var(--fb-on-surface);
   background: var(--fb-surface);
 }
@@ -32,8 +36,8 @@
   align-items: center;
   gap: 0.5rem;
   min-height: 3.5rem;
-  margin-inline: -20px;
-  padding: 0.5rem 20px;
+  margin-inline: -16px;
+  padding: 0.5rem 16px;
   /* Scrolled text must not compete with the escape/title chrome, especially
      at large text. Keep the canonical surface opaque in every theme. */
   background: var(--fb-surface);
@@ -302,7 +306,6 @@ a.fb-settings-row:focus-visible, button.fb-settings-row:focus-visible {
 .fb-advanced-disclosure { border-radius: 0.75rem; background: transparent; border-top: 1px solid var(--fb-outline-variant); }
 .fb-advanced-disclosure summary { min-height: 48px; padding: 0.625rem 0.25rem; cursor: pointer; font-size: 0.875rem; font-weight: 500; }
 .fb-advanced-disclosure > div { padding: 0 0.25rem 0.875rem; font-size: 0.875rem; }
-@media (min-width: 480px) { .fb-settings-page { padding-inline: 1.5rem; } .fb-settings-sticky { margin-inline: -1.5rem; padding-inline: 1.5rem; } }
 @media (forced-colors: active) {
   .fb-choice[data-checked="true"] { border-color: Highlight; }
   .fb-switch-track { border-color: ButtonText; }

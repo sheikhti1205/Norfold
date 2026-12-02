@@ -90,7 +90,9 @@ describe("sticky route header owns exactly one top inset", () => {
     // scroller, base gutter) and is never given the system inset.
     const base = bodies(settingsCss, ".fb-settings-sticky");
     expect(stickyOffset(base)).toBe("0");
-    expect(base).toMatch(/padding\s*:\s*0\.5rem 20px/);
+    // The bar's inline gutter is the shared page inset (16px), so its own
+    // negative margin cancels exactly the page's padding.
+    expect(base).toMatch(/padding\s*:\s*0\.5rem 16px/);
     expect(base).not.toContain("safe-area-inset-top");
   });
 
