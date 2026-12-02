@@ -115,10 +115,11 @@ describe("SearchScreen filter sheet (G14)", () => {
     expect(screen.queryByRole("button", { name: /remove type filter/i })).toBeNull();
   });
 
-  it("keeps one labelled clear control, disabled when empty and enabled after a selection", async () => {
+  it("keeps one labelled clear control inside the sheet, disabled when empty and enabled after a selection", async () => {
     renderSearch();
-    const clear = screen.getByRole("button", { name: "Clear filters" }) as HTMLButtonElement;
-    expect(clear.disabled).toBe(true);
+    // Nothing is in force, so the trigger row offers no Clear control at all:
+    // a disabled button there would only spend the search field's width.
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Filters" }));
     const dialog = await screen.findByRole("dialog", { name: "Filters" });
     expect(screen.getAllByRole("button", { name: "Clear filters" })).toHaveLength(1);

@@ -429,10 +429,11 @@ describe("AdvancedSearchFilters optional type and place (Search only)", () => {
   });
 });
 
-describe("AdvancedSearchFilters trigger-row Clear filters button (Search)", () => {
-  function ClearFiltersHarness() {
+describe("AdvancedSearchFilters trigger-row Clear filters control (Search)", () => {
+  /** `compact` is Search's phone row; the default is the wide labelled row. */
+  function ClearFiltersHarness({ compact = false }: { compact?: boolean }) {
     const filters = useAdvancedSearchFilters();
-    return <AdvancedSearchFilters filters={filters} />;
+    return <AdvancedSearchFilters filters={filters} compactTrigger={compact} />;
   }
 
   /** The hideTrigger shape is My Posts'; the hook call must live in a
@@ -442,28 +443,79 @@ describe("AdvancedSearchFilters trigger-row Clear filters button (Search)", () =
     return <AdvancedSearchFilters filters={filters} hideTrigger />;
   }
 
-  it("exposes a disabled Clear filters button when no filter is active", () => {
+  it("offers no Clear control in the wide row while no filter is in force", () => {
+    // The row keeps its width for the search field: a control that can only
+    // do nothing must not spend the row on itself.
     render(
       <MemoryRouter initialEntries={["/search"]}>
         <ClearFiltersHarness />
       </MemoryRouter>,
     );
-    const button = screen.getByRole("button", { name: "Clear filters" }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Filters" })).toBeTruthy();
   });
 
-  it("enables Clear filters when a filter is active and clearing it clears every filter", async () => {
+  it("offers no Clear control in the compact row while no filter is in force", () => {
+    render(
+      <MemoryRouter initialEntries={["/search"]}>
+        <ClearFiltersHarness compact />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Filters" })).toBeTruthy();
+  });
+
+  it("renders the compact Clear control as an icon button beside Filters", () => {
+    // Same box as the Filters trigger: the phone row pays one icon's width,
+    // never a text button's, and the glyph carries the meaning.
+    render(
+      <MemoryRouter initialEntries={["/search?category=Electronics"]}>
+        <ClearFiltersHarness compact />
+      </MemoryRouter>,
+    );
+    const button = screen.getByRole("button", { name: "Clear filters" }) as HTMLButtonElement;
+    expect(button.className).toContain("fb-icon-control");
+    expect(button.textContent).toBe("");
+    const trigger = screen.getByRole("button", { name: /^Filters/ }) as HTMLButtonElement;
+    expect(trigger.className).toContain("fb-icon-control");
+  });
+
+  it("keeps the labelled Clear button in the wide row", () => {
+    render(
+      <MemoryRouter initialEntries={["/search?category=Electronics"]}>
+        <ClearFiltersHarness />
+      </MemoryRouter>,
+    );
+    const button = screen.getByRole("button", { name: "Clear filters" }) as HTMLButtonElement;
+    expect(button.textContent).toBe("Clear filters");
+    expect(button.className).toContain("fb-search-filter-clear");
+  });
+
+  it("clears every filter from the compact control and then leaves the row", async () => {
+    render(
+      <MemoryRouter initialEntries={["/search?category=Electronics&status=OPEN&sort=oldest"]}>
+        <ClearFiltersHarness compact />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    // The Filters trigger's active count drops back to zero.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Filters" })).toBeTruthy());
+    // Every active filter is cleared: the chips leave the screen.
+    await waitFor(() => expect(screen.queryByText(/^Category:/)).toBeNull());
+    expect(screen.queryByText(/^Status:/)).toBeNull();
+    expect(screen.queryByText(/^Sort:/)).toBeNull();
+    // Nothing is in force, so the Clear control leaves the row too.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull());
+  });
+
+  it("clears every filter from the wide control", async () => {
     render(
       <MemoryRouter initialEntries={["/search?category=Electronics&status=OPEN&sort=oldest"]}>
         <ClearFiltersHarness />
       </MemoryRouter>,
     );
-    const button = screen.getByRole("button", { name: "Clear filters" }) as HTMLButtonElement;
-    expect(button.disabled).toBe(false);
-    fireEvent.click(button);
-    // The Filters trigger's active count drops back to zero.
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Filters" })).toBeTruthy());
-    // Every active filter is cleared: the chips leave the screen.
     await waitFor(() => expect(screen.queryByText(/^Category:/)).toBeNull());
     expect(screen.queryByText(/^Status:/)).toBeNull();
     expect(screen.queryByText(/^Sort:/)).toBeNull();

@@ -3,7 +3,7 @@ import { Button, Dialog, DialogTrigger, Heading } from "react-aria-components";
 import { useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "framer-motion";
 import { CATEGORIES, POST_STATUSES, type Category, type PostStatus, type PostType } from "@norfold/shared";
-import { SlidersHorizontal, X } from "lucide-react";
+import { FilterX, SlidersHorizontal, X } from "lucide-react";
 import { AdaptiveTaskSurface } from "../components/AdaptiveTaskSurface";
 import { LayeredPopover } from "../components/overlayFoundation";
 import { COMPACT_MAX_PX, useViewportWidth } from "../components/responsive";
@@ -302,10 +302,18 @@ export function AdvancedSearchFilters({
             </LayeredPopover> : task}
           </DialogTrigger>
           {/* A real Clear-filters control beside the Filters button, not an
-              underlined link at the end of the row. Always offered; disabled
-              only while no filter is active, matching GlobalSearchOverlay. */}
-          <button type="button" onClick={clearAll} disabled={activeCount === 0}
-            className="fb-surface-button fb-search-filter-clear">Clear filters</button>
+              underlined link at the end of the row. It exists only while a
+              filter is in force: a disabled button would spend the phone bar's
+              width on nothing (the same rule as GlobalSearchOverlay). On the
+              compact row it is the same icon control as the Filters button, so
+              it costs one icon's width instead of a text button's; the wide
+              row keeps the labelled button. */}
+          {activeCount > 0 && (compactTrigger
+            ? <button type="button" onClick={clearAll} aria-label="Clear filters" className="fb-icon-control">
+                <FilterX size={18} aria-hidden="true" />
+              </button>
+            : <button type="button" onClick={clearAll} className="fb-surface-button fb-search-filter-clear">Clear filters</button>
+          )}
         </div>
       )}
       {!hideSheet && hideTrigger && task}
