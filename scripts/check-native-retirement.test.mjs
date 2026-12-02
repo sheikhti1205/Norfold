@@ -200,3 +200,36 @@ test("immersive mode is re-applied after focus and IME changes, scoped to MainAc
   assert.doesNotMatch(map, /BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE/);
   assert.doesNotMatch(map, /\.hide\(\s*WindowInsetsCompat\.Type\.systemBars\(\)\s*\)/);
 });
+
+/* ---------------------------------------------------------------------------
+ * No platform ActionBar.
+ *
+ * e552d7d5 set only the AppCompat (unprefixed) attributes, so the framework
+ * decor still inflated android:id/action_bar_container from the platform
+ * windowActionBar default. The activity window keeps AppTheme.NoActionBarLaunch
+ * for its whole life (nothing calls installSplashScreen()), so every app theme
+ * must disable the ActionBar in both namespaces.
+ * ------------------------------------------------------------------------- */
+
+const ACTION_BAR_THEMES = ["AppTheme", "AppTheme.NoActionBar", "AppTheme.NoActionBarLaunch"];
+
+function styleBlock(source, name) {
+  const pattern = new RegExp(`<style\\s+name="${name}"[^>]*>([\\s\\S]*?)</style>`);
+  const match = source.match(pattern);
+  assert.ok(match, `styles.xml must define <style name="${name}">`);
+  return match[1];
+}
+
+test("every app theme disables windowActionBar/windowNoTitle in both the support and platform namespaces", () => {
+  const styles = read(native + "res/values/styles.xml");
+  for (const name of ACTION_BAR_THEMES) {
+    const block = styleBlock(styles, name);
+    // The support attributes are what AppCompat reads.
+    assert.match(block, /<item\s+name="windowActionBar"\s*>\s*false\s*<\/item>/, `${name}: support windowActionBar=false`);
+    assert.match(block, /<item\s+name="windowNoTitle"\s*>\s*true\s*<\/item>/, `${name}: support windowNoTitle=true`);
+    // The platform attributes are what the framework decor reads; without them
+    // PhoneWindow keeps inflating android:id/action_bar_container.
+    assert.match(block, /<item\s+name="android:windowActionBar"\s*>\s*false\s*<\/item>/, `${name}: platform android:windowActionBar=false`);
+    assert.match(block, /<item\s+name="android:windowNoTitle"\s*>\s*true\s*<\/item>/, `${name}: platform android:windowNoTitle=true`);
+  }
+});

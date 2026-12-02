@@ -7,13 +7,23 @@
         <item name="colorPrimary">@color/colorPrimary</item>
         <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
         <item name="colorAccent">@color/colorAccent</item>
-        <!-- Nothing swaps the launch theme after startup, so the fallback theme
-             must not contribute an ActionBar either. -->
+        <!-- Nothing swaps the launch theme after startup, so this theme never
+             contributes an ActionBar either. The framework decor reads the
+             platform pair: android:windowActionBar=false is what stops
+             PhoneWindow inflating screen_action_bar, and android:windowNoTitle
+             drops the title. The unprefixed pair is what AppCompat reads. Both
+             namespaces must say the same thing. -->
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
     </style>
 
     <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <!-- Same two namespaces: the platform pair for the framework decor,
+             the unprefixed pair for AppCompat. -->
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
@@ -26,11 +36,16 @@
              Ignored on older releases, where android:background above applies. -->
         <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/brand_splash_icon</item>
-        <!-- The window keeps this theme after the splash, so it must own no
-             ActionBar: postSplashScreenTheme is what installSplashScreen()
-             applies, and the two window attributes cover the case where
-             nothing installs it. -->
+        <!-- The activity window keeps this theme after the splash, because
+             nothing calls installSplashScreen(), so postSplashScreenTheme is
+             never applied. This theme must therefore own no ActionBar itself.
+             android:windowActionBar=false keeps PhoneWindow from inflating
+             screen_action_bar (the android:id/action_bar_container decor) and
+             android:windowNoTitle drops the title; the unprefixed pair is what
+             AppCompat reads. Both namespaces must say the same thing. -->
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
     </style>
