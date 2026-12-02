@@ -21,8 +21,11 @@ import { describe, expect, it } from "vitest";
  * - `.fb-route-top-chrome` goes on a static top bar that sits above the
  *   route's scroller (Search, Help, chat, My reports). A route edge takes
  *   exactly one of the two, never both.
- * - every top-sticky header whose scrollport is the inset-carrying surface
- *   pins at `top: env(safe-area-inset-top, 0px)`, never `top: 0`.
+ * - a sticky route header that owns the edge pins at `top: 0` and carries the
+ *   cutout in its own top padding, so its surface fills the camera band while
+ *   its controls stay below it; the route's `.fb-route-scroller` then drops
+ *   its own top padding. One inset per route: a static bar's padding or a
+ *   sticky bar's own padding, never both the bar and the scroller.
  *
  * Each contract declaration keeps a `0px` fallback, so a device with no cutout
  * (and landscape, which reports 0) is inert. Declarations only: the rendered
@@ -49,6 +52,11 @@ function bodies(css: string, selector: string): string {
     .filter((rule) => rule.selectors.includes(selector))
     .map((rule) => rule.body)
     .join("\n");
+}
+
+/** The bar's own sticky `top`, read at a declaration boundary. */
+function stickyTop(body: string): string | undefined {
+  return body.match(/(?:^|[;{])\s*top\s*:\s*([^;]*)/)?.[1]?.trim();
 }
 
 const indexCss = readFileSync(new URL("../index.css", import.meta.url), "utf8");
@@ -138,20 +146,22 @@ describe("top cutout ownership", () => {
     expect(editorTsx).toContain('paddingTop: "var(--safe-area-inset-top, env(safe-area-inset-top, 0px))"');
   });
 
-  it("pins every top-sticky header below the cutout", () => {
-    const fullHeader = bodies(notificationsCss, ".fb-notifications--full .fb-notification-header");
-    expect(fullHeader).toMatch(/position\s*:\s*sticky/);
-    expect(fullHeader).toMatch(/top\s*:\s*env\(safe-area-inset-top,\s*0px\)/);
-
-    expect(bodies(taskScreenCss, ".fb-task-screen-header")).toMatch(
-      /top:\s*env\(safe-area-inset-top,\s*0px\)/,
-    );
-
+  it("gives every top-sticky route header one inset in its own padding", () => {
+    const headers: ReadonlyArray<readonly [string, string]> = [
+      [notificationsCss, ".fb-notifications--full .fb-notification-header"],
+      [taskScreenCss, ".fb-task-screen-header"],
+      [settingsCss, ".fb-app-viewport main.fb-route-scroller .fb-settings-sticky"],
+    ];
+    for (const [css, selector] of headers) {
+      const body = bodies(css, selector);
+      // The surface may sit under the camera; the controls may not. So the
+      // cutout is a padding, and the bar's own sticky offset is the edge.
+      expect(body, selector).toMatch(/padding-top\s*:[^;]*env\(safe-area-inset-top/);
+      expect(stickyTop(body) ?? "", selector).not.toMatch(/env\(safe-area-inset-top/);
+      expect(stickyTop(body) ?? "0", selector).toBe("0");
+    }
     // Route-hosted settings pages stick to <main>; the window-hosted copy keeps
-    // sticking to its own scroller inside the window.
-    expect(bodies(settingsCss, ".fb-app-viewport main.fb-route-scroller .fb-settings-sticky")).toMatch(
-      /top:\s*env\(safe-area-inset-top,\s*0px\)/,
-    );
+    // sticking to its own scroller inside the window, on the base `top: 0`.
     expect(bodies(settingsCss, ".fb-settings-sticky")).toMatch(/top:\s*0;/);
   });
 

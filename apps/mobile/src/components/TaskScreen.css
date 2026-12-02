@@ -11,19 +11,28 @@
 }
 
 /* The bar stays put while the body scrolls, so Back and the title are always
-   reachable. The page scrolls in the Shell's <main>, whose top padding is the
-   cutout inset (index.css `.fb-route-scroller`), so the sticky offset pins
-   below that inset instead of under the camera. This row still adds no system
-   inset of its own: one compact row, at most 8px from the shell's content
-   edge. */
+   reachable. This bar is the route's top edge, so it owns exactly one inset:
+   it pins at the physical top (`top: 0`) and its own padding carries the
+   cutout, letting its opaque surface fill the camera band while the controls
+   stay below it. The Shell's scroller therefore drops its own top padding on
+   this route (the `:has()` rule below), so the inset is never spent twice. */
 .fb-task-screen-header {
   position: sticky;
-  top: env(safe-area-inset-top, 0px);
+  top: 0;
   z-index: 2;
   flex: none;
-  padding-block: 8px;
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  padding-bottom: 8px;
   background: var(--fb-surface);
   border-bottom: 1px solid var(--fb-outline-variant);
+}
+
+/* The header is the route edge here, so `index.css` `.fb-route-scroller` must
+   not pad the same cutout: the bar's own padding already carries it. A
+   descendant `:has()` argument because the header sits inside the page
+   wrapper, not directly under <main>. */
+main.fb-route-scroller:has(.fb-task-screen-header) {
+  padding-top: 0;
 }
 
 /* Back | centred title | actions. The equal outer columns keep the title on

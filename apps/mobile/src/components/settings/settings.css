@@ -39,13 +39,23 @@
   background: var(--fb-surface);
   border-bottom: 1px solid var(--fb-outline-variant);
 }
-/* A page mounted directly in the Shell's scroller (not inside the window)
-   scrolls in <main>, which carries the cutout inset as scroll padding
-   (index.css `.fb-route-scroller`). `top: 0` would park the bar under the
-   camera as soon as the page scrolls; this keeps it below the inset. The
-   window-hosted copy is untouched: its scrollport is inside the window. */
+/* A page mounted directly in the Shell's scroller (not inside the window) is
+   the route edge, so the bar owns exactly one inset: it stays at `top: 0` and
+   its own top padding carries the cutout, filling the camera band with its
+   opaque surface. The Shell's scroller drops its own top padding on this route
+   (the `:has()` rule below), so the inset is never spent twice. The
+   window-hosted copy is untouched: the compact window locks <main> to
+   `overflow-hidden` (no `.fb-route-scroller`) and its scrollport starts inside
+   the window's own chrome. */
 .fb-app-viewport main.fb-route-scroller .fb-settings-sticky {
-  top: env(safe-area-inset-top, 0px);
+  padding-top: calc(0.5rem + env(safe-area-inset-top, 0px));
+}
+/* The main-hosted bar is the route edge, so `.fb-route-scroller` must not also
+   pad the cutout. A descendant `:has()` argument because the bar is nested in
+   the page wrapper. The window host excludes itself by dropping the scroller
+   class from <main>. */
+main.fb-route-scroller:has(.fb-settings-sticky) {
+  padding-top: 0;
 }
 .fb-settings-sticky > button {
   flex: none;

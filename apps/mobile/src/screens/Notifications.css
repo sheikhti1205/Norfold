@@ -2,11 +2,18 @@
 .fb-notifications { display:flex; flex-direction:column; min-width:0; color:var(--fb-on-surface); }
 .fb-notifications--full { width:100%; max-width:44rem; margin-inline:auto; min-height:100%; }
 .fb-notification-header { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; flex:none; padding:.4rem .75rem; background:var(--fb-surface); }
-/* The full route scrolls in the Shell's <main>, whose top padding is now the
-   cutout inset (index.css `.fb-route-scroller`). A sticky bar must pin below
-   that inset or it parks under the camera the moment the list scrolls; its own
-   6.4px row padding is unchanged, so the inset is still spent once. */
-.fb-notifications--full .fb-notification-header { position:sticky; top:env(safe-area-inset-top, 0px); z-index:1; }
+/* The full route's header is the route edge, so it owns exactly one inset: it
+   pins at the physical top (`top: 0`) and its own top padding carries the
+   cutout, so its opaque surface fills the camera band while the controls stay
+   below it. The Shell's scroller drops its own top padding on this route (the
+   `:has()` rule below), so the inset is never spent twice. */
+.fb-notifications--full .fb-notification-header { position:sticky; top:0; z-index:1; padding-top:calc(.4rem + env(safe-area-inset-top, 0px)); }
+/* The full header is the route edge, so `.fb-route-scroller` must not also pad
+   the cutout. A descendant `:has()` argument because the header is nested in
+   the page box; the body-portalled quick-inbox preview is outside <main>. */
+main.fb-route-scroller:has(.fb-notification-header) {
+  padding-top: 0;
+}
 .fb-notification-title { flex:1; min-width:0; font-size:1.125rem; font-weight:650; overflow-wrap:anywhere; }
 @media (max-width:599px) {
   .fb-notifications--full .fb-notification-header > div { flex-basis:100%; }
