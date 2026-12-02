@@ -30,6 +30,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.18.1",
+    about:
+      "This release is a small fix you can see: photos inside posts and comments load the first time you open the app.",
+    changes: [
+      "Photos inside a post or a comment now come up the first time you open the app, instead of staying blank until you open that page again.",
+    ],
+    features: [],
+  },
+  {
     versionName: "0.18.0",
     about:
       "This release is about moving files and messages in and out of Norfold: share from another app, save a photo or document to the device, and clear or forward several messages at once.",
