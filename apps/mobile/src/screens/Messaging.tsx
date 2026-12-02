@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { createPortal } from "react-dom";
 import { motion, type PanInfo } from "framer-motion";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
-import { Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, ExternalLink, FileText, Film, Flag, Forward, ImageOff, Images, Info, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftClose, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
+import { Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, ExternalLink, FileText, Film, Flag, Forward, ImageOff, Images, Info, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftClose, PanelLeftOpen, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
 import { Button, Dialog, DialogTrigger } from "react-aria-components";
 import { Capacitor } from "@capacitor/core";
 import type { PostItem } from "@norfold/shared";
@@ -13,7 +13,6 @@ import { onRealtime } from "../services/realtime";
 import { useAuth } from "../auth";
 import { UserAvatar } from "../components/UserAvatar";
 import { ChatIdentity } from "../components/ChatIdentity";
-import { BrandMark } from "../components/BrandMark";
 import { PostLink } from "../components/PostNavigation";
 import { formatChatDay, timeAgo } from "../utils/dates";
 import { openDirectionsInMaps, openInMaps } from "../utils/location";
@@ -1140,7 +1139,7 @@ export function LegacyChatsRedirect() {
 /** Collapsed conversation pane: the same people in the same order, as an avatar
  * rail. Every conversation the full list shows stays reachable here; names,
  * previews and counts leave the rail, the count survives in the link's
- * accessible name, and the head's one control — the brand glyph, which expands
+ * accessible name, and the head's one control — the expand icon, which opens
  * the list — is the only chrome it needs. */
 export function ChatRail({ rows, labels, identities, selectedId, onExpand, headingRef, toggleRef }: {
   rows: { conversationId: string; peerId: string; unreadCount: number }[];
@@ -1156,7 +1155,7 @@ export function ChatRail({ rows, labels, identities, selectedId, onExpand, headi
     <header className="fb-chat-header fb-chat-rail-header">
       <h1 ref={headingRef} tabIndex={-1} className="sr-only">Chats</h1>
       <button ref={toggleRef} type="button" className="fb-chat-icon" aria-label="Expand conversation list" onClick={onExpand} {...hoverLabel("Expand conversation list")}>
-        <BrandMark shape="glyph" size={32} alt="" />
+        <PanelLeftOpen size={20} aria-hidden="true" />
       </button>
     </header>
     <ul className="fb-chat-rail-list">

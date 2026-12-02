@@ -744,7 +744,7 @@ a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:under
 .fb-chat-transcript { width: 100%; }
 
 /* The collapsed conversation pane: a rail of the same people, not a second
-   compact list. A 56px track holds the 32px brand glyph and 48px avatar
+   compact list. A 56px track holds the 48px head control and 48px avatar
    targets with 4px of inner padding each side; the split pane keeps the same
    8px foot inset as every other chat card. */
 .fb-chat-rail { overflow: hidden; }
