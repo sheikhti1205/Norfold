@@ -16,6 +16,21 @@
     max(10px, 2vw, env(safe-area-inset-left));
 }
 
+/* While the report popup is open it is the only scroller on the screen. Every
+   other overlay may leave the route behind on its own scroll, but here a wheel
+   over the photo could still move the feed underneath and paint a second thumb
+   at the screen edge beside the report's own. The lock covers the route
+   scroller contract, `<main>` itself, and the lists that scroll below a static
+   bar (Search, My reports) through the Tailwind vertical-overflow utility they
+   all use. `body:has()` is the codebase's overlay-containment idiom
+   (Shell.nav.css hides the rail for the report editor the same way), and it is
+   scoped to the portalled report panel: the direct /posts/:id route has no
+   backdrop and is untouched, and the report pane below keeps its own styled
+   scrollbar as the one affordance. */
+body:has(.fb-modal-backdrop .fb-report-panel) .fb-app-viewport :where(main, .fb-route-scroller, [class~="overflow-y-auto"]) {
+  overflow-y: hidden;
+}
+
 /* The body is the panel's flex remainder. An `auto` basis lets the auto-height
    report panel size to the report before its ceiling turns the column into a
    scroller; a zero basis would collapse the panel to its chrome, as it does on
@@ -60,6 +75,20 @@
    matches inside the first scrollful on a short window. */
 .fb-rv-media { flex: none; display: flex; justify-content: center; padding: 8px 16px 0; }
 .fb-rv-media > * { width: 100%; max-width: min(100%, 32rem); }
+/* On a short landscape window the 32rem width cap alone still makes a 16:10
+   photo taller than the report has room for, so the sticky action row lands
+   on it. The popup adds a block cap against the visible viewport (not a
+   magic pixel height): the frame shrinks and the photo keeps its ratio with
+   `contain` instead of being cut. `46dvh` is the room left after the title,
+   status chips and action row at the shortest landscape size; portrait
+   resolves above it and keeps exactly the old 32rem photo. */
+.fb-rv[data-conversation="popup"] .fb-rv-media > * > * {
+  max-block-size: min(32rem, 46dvh);
+}
+.fb-rv[data-conversation="popup"] .fb-rv-media img {
+  width: 100%; height: 100%;
+  aspect-ratio: auto; object-fit: contain;
+}
 
 /* One readable measure for the whole article: the text column matches the
    capped hero (32rem), so a short description does not sit in an 800px band of

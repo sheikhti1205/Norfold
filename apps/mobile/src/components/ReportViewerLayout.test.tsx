@@ -89,4 +89,40 @@ describe("ReportViewerLayout surface contract", () => {
     expect(css).not.toContain("right: clamp(");
     expect(css).toContain(".fb-modal-panel.fb-report-panel:has(.fb-rv[data-conversation=\"split\"]) { max-width: min(92%, 60rem); }");
   });
+
+  it("caps the popup photo against the viewport so the action row never lands on it", () => {
+    // A viewport block cap, not a magic pixel height: the same rule has to
+    // shrink on a 392px-tall landscape window and stay inert in portrait.
+    expect(css).toMatch(
+      /\.fb-rv\[data-conversation="popup"\] \.fb-rv-media > \* > \* \{[^}]*max-block-size: min\(32rem, 46dvh\);/,
+    );
+    expect(css).not.toMatch(/\.fb-rv-media[^{]*\{[^}]*max-block-size:\s*\d+px/);
+    // The contained figure keeps the 16:10 photo whole instead of letting the
+    // sticky row cover its bottom.
+    expect(css).toMatch(
+      /\.fb-rv\[data-conversation="popup"\] \.fb-rv-media img \{[^}]*object-fit: contain;/,
+    );
+  });
+
+  it("keeps the 32rem media measure beside the block cap", () => {
+    expect(css).toContain(".fb-rv-media > * { width: 100%; max-width: min(100%, 32rem); }");
+  });
+
+  it("keeps the popup action row at the foot of the report", () => {
+    expect(css).toMatch(/\.fb-rv-inline-actions \{[^}]*position: sticky; bottom: 0;/);
+  });
+
+  it("makes the open report the only scroller, without touching the direct route", () => {
+    const routeLock = "body:has(.fb-modal-backdrop .fb-report-panel) .fb-app-viewport :where(main, .fb-route-scroller, [class~=\"overflow-y-auto\"])";
+    expect(css).toContain(routeLock);
+    const lockBody = new RegExp(
+      `${routeLock.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^{]*\\{([^}]*)\\}`,
+    ).exec(css)?.[1] ?? "";
+    expect(lockBody).toContain("overflow-y: hidden;");
+    // The lock is the route behind the portalled panel only; the report pane
+    // keeps its own styled thumb as the one scroll affordance on the surface.
+    expect(routeLock).not.toContain(".fb-rv-report");
+    expect(css).toContain(".fb-rv-report::-webkit-scrollbar { width: 6px; }");
+    expect(css).toContain("scrollbar-width: thin;");
+  });
 });
