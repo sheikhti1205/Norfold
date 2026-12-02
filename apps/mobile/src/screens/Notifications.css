@@ -6,8 +6,13 @@
    pins at the physical top (`top: 0`) and its own top padding carries the
    cutout, so its opaque surface fills the camera band while the controls stay
    below it. The Shell's scroller drops its own top padding on this route (the
-   `:has()` rule below), so the inset is never spent twice. */
-.fb-notifications--full .fb-notification-header { position:sticky; top:0; z-index:1; padding-top:calc(.4rem + env(safe-area-inset-top, 0px)); }
+   `:has()` rule below), so the inset is never spent twice. It is also one
+   deliberate row: the actions are 48px icon controls, so nothing wraps at
+   phone widths (the popover header keeps its own wrapping). */
+.fb-notifications--full .fb-notification-header { position:sticky; top:0; z-index:1; flex-wrap:nowrap; padding-top:calc(.4rem + env(safe-area-inset-top, 0px)); }
+/* The action group keeps its four 48px targets instead of shrinking (which
+   would wrap the controls inside the group): the title takes the squeeze. */
+.fb-notifications--full .fb-notification-header > div { flex:none; }
 /* The full header is the route edge, so `.fb-route-scroller` must not also pad
    the cutout. A descendant `:has()` argument because the header is nested in
    the page box; the body-portalled quick-inbox preview is outside <main>. */
@@ -15,10 +20,9 @@ main.fb-route-scroller:has(.fb-notification-header) {
   padding-top: 0;
 }
 .fb-notification-title { flex:1; min-width:0; font-size:1.125rem; font-weight:650; overflow-wrap:anywhere; }
-@media (max-width:599px) {
-  .fb-notifications--full .fb-notification-header > div { flex-basis:100%; }
-  .fb-notifications--full .fb-notification-title { overflow-wrap:normal; }
-}
+/* At a large text scale the title is the only flexible item on the row: it
+   ellipsises instead of pushing the 48px controls into a second line. */
+.fb-notifications--full .fb-notification-title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .fb-notification-filters { display:flex; gap:.4rem; flex:none; padding:0 .75rem .55rem; }
 .fb-notification-filters button {
   display:inline-flex; align-items:center; gap:.35rem;
@@ -44,6 +48,14 @@ main.fb-route-scroller:has(.fb-notification-header) {
 }
 .fb-notification-mark-all:hover { background:color-mix(in srgb, var(--fb-primary) 18%, var(--fb-primary-container)); }
 .fb-notification-mark-all:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
+/* The Deleted/Inbox control is icon-only on the one-row header, so its state
+   never rests on colour alone: the glyph swaps (trash in the inbox view, inbox
+   in the deleted view) and `aria-pressed` adds the tonal fill. */
+.fb-notification-view-toggle[aria-pressed="true"] {
+  background:var(--fb-primary-container);
+  border-color:color-mix(in srgb, var(--fb-primary) 22%, transparent);
+  color:var(--fb-on-primary-container);
+}
 .fb-notification-content { min-height:0; flex:1; }
 .fb-notification-list { display:flex; flex-direction:column; margin:0; padding:0; list-style:none; }
 .fb-notification-list > li { min-width:0; }

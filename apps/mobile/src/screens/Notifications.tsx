@@ -649,10 +649,10 @@ function AccountNotifications({ preview, onNavigate, onReport }: NotificationsPr
             <button
               type="button"
               onClick={() => void handleMarkAllRead()}
-              className="fb-notification-mark-all"
+              aria-label="Mark all read"
+              className="fb-notification-mark-all flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center"
             >
-              <CheckCheck size={16} aria-hidden />
-              <span>Mark all read</span>
+              <CheckCheck size={18} aria-hidden />
             </button>
           )}
           <Link
@@ -670,11 +670,11 @@ function AccountNotifications({ preview, onNavigate, onReport }: NotificationsPr
               setFilter("all");
               clearUndo();
             }}
+            aria-label={view === "inbox" ? "Deleted" : "Inbox"}
             aria-pressed={view === "deleted"}
-            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-outline-variant px-3 text-sm font-medium text-on-surface"
+            className="fb-notification-view-toggle inline-flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-full border border-outline-variant text-on-surface"
           >
-            {view === "inbox" ? <Trash2 size={15} aria-hidden /> : <Inbox size={15} aria-hidden />}
-            {view === "inbox" ? "Deleted" : "Inbox"}
+            {view === "inbox" ? <Trash2 size={18} aria-hidden /> : <Inbox size={18} aria-hidden />}
           </button>
           </>}
         </div>

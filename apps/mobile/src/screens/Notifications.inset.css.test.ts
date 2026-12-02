@@ -78,3 +78,29 @@ describe("Notifications route spends the Shell safe area once", () => {
     expect(bodies(".fb-popover.fb-notification-popover")).toMatch(/width\s*:\s*390px/);
   });
 });
+
+describe("Notifications full header is one phone-width row", () => {
+  it("no longer forces the action group onto a second row", () => {
+    // The phone rule used to set `flex-basis:100%` on the controls at every
+    // width under 600px, so the toolbar stacked under the title.
+    expect(css).not.toMatch(/flex-basis\s*:\s*100%/);
+    const fullHeader = bodies(".fb-notifications--full .fb-notification-header");
+    expect(fullHeader).toMatch(/flex-wrap\s*:\s*nowrap/);
+    expect(fullHeader).not.toMatch(/flex-wrap\s*:\s*wrap/);
+    // The action group holds its width; only the title gives way.
+    const fullActions = bodies(".fb-notifications--full .fb-notification-header > div");
+    expect(fullActions).toMatch(/flex\s*:\s*none/);
+    expect(fullActions).not.toMatch(/flex-basis/);
+  });
+
+  it("ellipsises the title instead of letting it push the controls down", () => {
+    const fullTitle = bodies(".fb-notifications--full .fb-notification-title");
+    expect(fullTitle).toMatch(/white-space\s*:\s*nowrap/);
+    expect(fullTitle).toMatch(/overflow\s*:\s*hidden/);
+    expect(fullTitle).toMatch(/text-overflow\s*:\s*ellipsis/);
+    // The shared title keeps its flexible box for the popover too.
+    const title = bodies(".fb-notification-title");
+    expect(title).toMatch(/flex\s*:\s*1/);
+    expect(title).toMatch(/min-width\s*:\s*0/);
+  });
+});

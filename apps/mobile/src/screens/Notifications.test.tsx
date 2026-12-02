@@ -570,6 +570,26 @@ describe("Notifications inbox", () => {
     await waitFor(() => expect(screen.queryByLabelText(/unread/i)).toBeNull());
   });
 
+  it("keeps the full header's actions icon-first and 48px square", async () => {
+    fetchMock.mockResolvedValue([item()]);
+    renderNotifications();
+
+    const markAll = await screen.findByRole("button", { name: "Mark all read" });
+    expect(markAll.classList.contains("min-h-[48px]")).toBe(true);
+    expect(markAll.classList.contains("min-w-[48px]")).toBe(true);
+    // The name lives on the button, never in a label squeezed onto the row.
+    expect(markAll.textContent).toBe("");
+    expect(markAll.querySelector("svg")).toBeTruthy();
+
+    const view = screen.getByRole("button", { name: "Deleted" });
+    expect(view.getAttribute("aria-pressed")).toBe("false");
+    expect(view.classList.contains("min-h-[48px]")).toBe(true);
+    expect(view.classList.contains("min-w-[48px]")).toBe(true);
+    // The glyph carries the destination; the state stays on `aria-pressed`.
+    expect(view.textContent).toBe("");
+    expect(view.querySelector("svg")).toBeTruthy();
+  });
+
   it("sends the gear to notification settings instead of inline controls", async () => {
     fetchMock.mockResolvedValue([item()]);
     renderNotifications();
