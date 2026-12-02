@@ -112,6 +112,19 @@ vi.mock("../services/accountLabels", () => ({
 
 const host = vi.hoisted(() => ({ occluded: false, bottomNav: true }));
 
+/**
+ * The navigation layout is the app's one answer to "is the rail on screen".
+ * Every suite here exercises the dock on the bottom-tab layout unless a test
+ * says otherwise, so the default is `bottom`; the redundancy tests switch it to
+ * `rail` explicitly. Spread the real module so any other nav helper a
+ * transitive import needs keeps working.
+ */
+const nav = vi.hoisted(() => ({ layout: "bottom" as "auto" | "bottom" | "rail" }));
+vi.mock("./navLayout", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./navLayout")>()),
+  useStoredNavLayout: () => nav.layout,
+}));
+
 function Probe() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -252,6 +265,7 @@ beforeEach(() => {
   chat.currentProjections = null;
   host.occluded = false;
   host.bottomNav = true;
+  nav.layout = "bottom";
   runtime.request.mockReset();
   runtime.request.mockImplementation(async () => "c-new");
   runtime.refresh.mockReset();
@@ -290,6 +304,73 @@ describe("ChatDock route eligibility", () => {
     mount("/");
     expect(rail()).toBeNull();
     expect(screen.queryByRole("button", { name: "Compose" })).toBeNull();
+  });
+});
+
+describe("ChatDock navigation-rail redundancy", () => {
+  it("paints nothing on a non-chat route while the navigation rail is active", () => {
+    nav.layout = "rail";
+    mount("/");
+    // The rail already exposes Chats: a second floating entry would only cover
+    // the bottom-right of the feed, where a report photo can sit.
+    expect(rail()).toBeNull();
+    expect(anchor()).toBeNull();
+    expect(panel()).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Open chats/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Compose/ })).toBeNull();
+  });
+
+  it("keeps the dock on the bottom-tab layout, where no rail exists", () => {
+    nav.layout = "bottom";
+    mount("/");
+    // The bottom-tab layout paints no floating chat shortcut, so the dock
+    // keeps its place there instead of being hidden by the rail rule.
+    expect(screen.getByRole("button", { name: /^Open chats/ })).toBeTruthy();
+  });
+
+  it("keeps the dock off a chat route on both layouts", () => {
+    for (const layout of ["bottom", "rail"] as const) {
+      nav.layout = layout;
+      mount("/chats/a");
+      // A chat route owns the conversation itself; the dock stands down there
+      // regardless of which navigation is on screen.
+      expect(rail()).toBeNull();
+      expect(panel()).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Open chats/ })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("follows a live layout change without being unmounted", () => {
+    nav.layout = "bottom";
+    const view = mount("/");
+    expect(screen.getByRole("button", { name: /^Open chats/ })).toBeTruthy();
+
+    nav.layout = "rail";
+    view.rerender(tree("/"));
+    expect(rail()).toBeNull();
+    expect(panel()).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Open chats/ })).toBeNull();
+
+    // Switching back restores the dock: the rule is visibility, not a one-way
+    // unmount.
+    nav.layout = "bottom";
+    view.rerender(tree("/"));
+    expect(screen.getByRole("button", { name: /^Open chats/ })).toBeTruthy();
+  });
+
+  it("keeps a mounted thread alive but inactive when the rail layout hides the dock", () => {
+    const view = openUnread();
+    expect(panel()?.hidden).toBe(false);
+
+    nav.layout = "rail";
+    view.rerender(tree("/"));
+    // Hidden, never unmounted: the draft and the canonical thread lease survive
+    // for the next time the bottom layout paints the dock.
+    expect(panel()?.hidden).toBe(true);
+    expect(thread.byId.c1?.active).toBe(false);
+    expect(screen.getByLabelText("Message draft c1")).toBeTruthy();
+    expect(rail()).toBeNull();
   });
 });
 

@@ -103,6 +103,14 @@ vi.mock("../services/messaging/runtime", () => ({
   purgeMessagingUnsentHold: vi.fn(async () => undefined),
 }));
 
+// The dock hides when the navigation rail is on screen. This suite mounts
+// ChatDock directly (no Shell), so pin the bottom-tab layout — the layout on
+// which the dock is the only chat entry — for the host seam it exercises.
+vi.mock("./navLayout", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./navLayout")>()),
+  useStoredNavLayout: () => "bottom",
+}));
+
 function Probe() {
   const location = useLocation();
   return (

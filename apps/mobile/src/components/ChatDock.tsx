@@ -17,6 +17,7 @@ import {
   untuckChatDock, useChatDock, isChatDockDismissed, type ChatDockEntry,
 } from "./chatDock";
 import { useHoverLabel } from "./HoverLabel";
+import { useStoredNavLayout } from "./navLayout";
 import { useRootFontPx } from "./responsive";
 import { UserAvatar } from "./UserAvatar";
 import "./ChatDock.css";
@@ -142,6 +143,12 @@ export function ChatDock({ hostOccluded, bottomNavVisible }: {
   const dock = useChatDock(user?.id ?? null);
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  // The navigation rail already carries Chats, so the floating dock is a
+  // redundant second entry that covers the bottom-right of the page whenever
+  // that layout is active. `useStoredNavLayout` is the app's one resolver for
+  // which navigation is on screen (the same gate `TopUtilities` uses for its
+  // rail-only Plus button); this module never re-derives the breakpoint.
+  const railLayout = useStoredNavLayout() === "rail";
   const { hoverLabel } = useHoverLabel();
   const viewport = useViewportSize();
   const windowWidthPx = useWindowWidthPx();
@@ -156,7 +163,10 @@ export function ChatDock({ hostOccluded, bottomNavVisible }: {
     && entry.conversationId !== null
     && !isChatDockDismissed(accountId, entry.conversationId));
   const panelMounted = entries.length > 0;
-  const visible = !CHAT_SURFACE.test(pathname) && !hostOccluded;
+  // A chat route hides the dock because the page owns the conversation. The
+  // rail hides it because the rail is already the persistent chat entry: on
+  // that layout the dock would be a second shortcut sitting over page content.
+  const visible = !CHAT_SURFACE.test(pathname) && !hostOccluded && !railLayout;
   const focusedSeq = openEntries.reduce((max, entry) => Math.max(max, entry.seq), -1);
   // Three states and nothing else: `closed` and `tucked` both paint the 48px
   // circle, anything else paints the rail. An empty dock rests at the circle
