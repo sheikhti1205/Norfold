@@ -1158,9 +1158,10 @@ describe("Shell adaptive navigation", () => {
       expect(rail.flexDirection).toBe("column");
       expect(rail.flexGrow).toBe("0");
       expect(rail.flexShrink).toBe("0");
-      // Collapsed rail width lives in a token so the hover expansion can
-      // compute the exact negative margin that keeps <main> from reflowing.
-      expect(rail.width).toBe("var(--fb-rail-collapsed)");
+      // Collapsed rail width lives in a token (plus the cutout term every rail
+      // width now carries) so the hover expansion can compute the exact
+      // negative margin that keeps <main> from reflowing.
+      expect(rail.width).toBe("calc(var(--fb-rail-collapsed) + var(--fb-rail-cutout))");
       expect(rail.getPropertyValue("--fb-rail-collapsed").trim()).toBe("64px");
       expect(rail.getPropertyValue("--fb-rail-expanded").trim()).toBe("196px");
       // The head keeps the app mark at every width. Collapsed, the name is not

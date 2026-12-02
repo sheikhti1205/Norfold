@@ -20,7 +20,7 @@
 @media (min-width: 600px) {
   .fb-nav-slot[data-layout="bottom"] {
     padding-top: 10px;
-    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+    padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   }
   .fb-nav-slot[data-layout="bottom"] .fb-nav-row {
     max-width: 36rem;
@@ -516,8 +516,8 @@ body:has(#report-editor-overlay) .fb-nav-rail { display: none; }
    ring that follows the tile's alpha, so the squared corners stay square. */
 .fb-nav-drawer-trigger {
   position: fixed;
-  inset-inline-start: max(14px, env(safe-area-inset-left));
-  inset-block-end: calc(14px + env(safe-area-inset-bottom));
+  inset-inline-start: max(14px, env(safe-area-inset-left, 0px));
+  inset-block-end: calc(14px + env(safe-area-inset-bottom, 0px));
   z-index: 45;
   display: inline-flex;
   align-items: center;
@@ -594,8 +594,8 @@ html.fb-reduce-motion .fb-nav-drawer-inline:active { transform: none; }
 .fb-nav-drawer-trigger[data-inline-mounted]:not([data-pinned="true"]) { display: none; }
 .fb-nav-drawer-trigger[data-pinned="true"] {
   inset-block-end: auto;
-  inset-block-start: calc(8px + env(safe-area-inset-top));
-  inset-inline-start: max(8px, env(safe-area-inset-left));
+  inset-block-start: calc(8px + env(safe-area-inset-top, 0px));
+  inset-inline-start: max(8px, env(safe-area-inset-left, 0px));
   animation: fb-nav-drawer-pin-in 140ms ease;
 }
 @keyframes fb-nav-drawer-pin-in {
@@ -625,8 +625,8 @@ html.fb-reduce-motion .fb-nav-drawer-trigger[data-pinned="true"] { animation: no
   width: 100%;
   height: 100%;
   padding: 10px;
-  padding-block-start: calc(10px + env(safe-area-inset-top));
-  padding-block-end: calc(10px + env(safe-area-inset-bottom));
+  padding-block-start: calc(10px + env(safe-area-inset-top, 0px));
+  padding-block-end: calc(10px + env(safe-area-inset-bottom, 0px));
   /* The drawer is the same rail on a narrow viewport, so its content column
      keeps clear of a horizontal cutout too; the panel surface already covers
      that edge, and at 0 the value is the untouched 10px gutter. */
