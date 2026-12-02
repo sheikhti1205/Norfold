@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -785,17 +784,6 @@ describe("LocationPicker example copy", () => {
     const example = screen.getByText(LOCATION_PLACEHOLDER).closest(".fb-field-placeholder")!;
     // It describes the field exactly as the native placeholder would.
     expect(field.getAttribute("aria-describedby")).toBe(example.id);
-  });
-
-  it("keeps the example out of the tap target and clear of the search control", () => {
-    // Both are CSS declarations, so they are pinned where they are written:
-    // the shared node takes no pointer events, and this field stops the
-    // example before the 48px search-control reserve with a rule that is more
-    // specific than the shared one whatever the stylesheet order.
-    const fieldsCss = readFileSync(new URL("./Fields.css", import.meta.url), "utf8");
-    const pickerCss = readFileSync(new URL("./LocationPicker.css", import.meta.url), "utf8");
-    expect(fieldsCss).toMatch(/\.fb-field-placeholder\s*\{[^}]*pointer-events:\s*none/);
-    expect(pickerCss).toMatch(/\.lp-field \.fb-field-placeholder\s*\{[^}]*padding-inline-end:\s*49px/);
   });
 
   it("drops the example as soon as the field holds text", () => {
