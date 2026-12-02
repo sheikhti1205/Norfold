@@ -2,7 +2,8 @@
 /* One cross-axis for the identity row: the name and the timestamp share the
    name's baseline. The 48px author link is taller than its 14px text, so the
    link must expose the name's baseline (not the avatar's bottom or the link's
-   own bottom edge) or the timestamp drops roughly 9px below the name. */
+   own bottom edge) or the timestamp sits below the name instead of on its
+   baseline. */
 .fb-post-identity { display: flex; align-items: baseline; gap: .5rem; min-width: 0; }
 .fb-post-identity-line { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: .125rem .375rem; min-width: 0; }
 /* The badge is sized from the name's own type, not the header's, so it reads
@@ -74,11 +75,12 @@
 .fb-post-compact .fb-post-photo { grid-column: 2; grid-row: 2 / 4; align-self: start; }
 .fb-post-compact .fb-post-facts { grid-column: 1; grid-row: 3; }
 .fb-post-compact [data-testid="post-footer"] { grid-column: 1 / -1; }
-/* A masonry column is 260-272px at the landscape three-column grid, and the
-   author row shares it with two 48px meta controls and the 48px overflow
-   button. That leaves about 110px for the author line, which truncates the
-   name to a few characters and drops the timestamp onto its own line. Give the
-   identity line the row's full width so the name and timestamp keep the one
-   baseline, and let the controls wrap underneath it. */
+/* A masonry column runs from about 260px (two columns just above the width
+   threshold) to about 382px, and the deployed desktop grid renders 352.3px. On
+   that card the author row shares its width with two 48px meta controls and the
+   48px overflow button, so the identity line got 148.3px and the timestamp
+   wrapped to its own line 34.0px below the name (rect bottoms). Give the
+   identity line the row's full width (304.3px on that card) so the name and
+   timestamp keep one baseline, and let the controls wrap underneath it. */
 .fb-post-masonry .fb-post-identity { flex-wrap: wrap; gap: .125rem .375rem; }
 .fb-post-masonry .fb-post-identity-line { flex: 0 0 100%; }

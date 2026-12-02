@@ -23,9 +23,11 @@ import { describe, expect, it } from "vitest";
  *    gap, scoped to the feed card so the report detail's own title is untouched.
  *  - the masonry author line owns its row, so the three 48px controls cannot
  *    squeeze the name and push the timestamp onto a second line.
- * Measured in the owner's Chrome: the old stacked axes put the timestamp 9.5px
- * below the name's baseline, and a 272px landscape masonry card wrapped it
- * 32.5px below; the contract below measures 0.0px in both.
+ * Measured in the owner's Chrome on the deployed 352.3px masonry card: before
+ * the change the identity line was 148.3px and the timestamp wrapped to its own
+ * line 34.0px below the name (rect bottoms). With the identity line on its own
+ * row the rect bottoms are 0.5px apart, the descender difference between the
+ * 14px name and the 12px time, so the baselines agree.
  */
 type CssRule = { selector: string; body: string };
 
@@ -160,12 +162,15 @@ describe("feed identity baseline", () => {
   });
 
   it("keeps the masonry author line on its own row so the controls cannot push the timestamp off", () => {
-    // A landscape masonry column is 260-272px and carries two 48px meta
-    // controls plus the 48px overflow button; sharing the row with them leaves
-    // about 110px, which truncates the name to a few characters and wraps the
-    // timestamp onto a second line (measured 32.5px below the name). With the
-    // line at the row's full width the controls wrap underneath and the name
-    // and timestamp keep the one baseline (measured 0.0px, 98px header).
+    // A masonry column runs from about 260px (two columns just above the width
+    // threshold) to about 382px, and the deployed desktop grid renders 352.3px.
+    // There the author row also carries two 48px meta controls and the 48px
+    // overflow button, so the identity line got 148.3px and the timestamp
+    // wrapped to its own line 34.0px below the name (rect bottoms). With the
+    // line at the row's full width (304.3px on that card) the controls wrap
+    // underneath: row 98px, name and timestamp on one baseline (rect bottoms
+    // 0.5px apart, the descender difference between the 14px name and the
+    // 12px time).
     expect(declaration(bodyOf(anatomyRules, ".fb-post-masonry .fb-post-identity-line"), "flex")).toBe("0 0 100%");
     // The row must wrap, or the controls would be clipped beside the 100% line.
     expect(declaration(bodyOf(anatomyRules, ".fb-post-masonry .fb-post-identity"), "flex-wrap")).toBe("wrap");
