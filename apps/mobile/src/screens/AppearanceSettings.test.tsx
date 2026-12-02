@@ -23,6 +23,7 @@ import { AppearanceSettings } from "./AppearanceSettings";
 import { ThemeProvider } from "../theme";
 import { APPEARANCE_STORAGE_KEY } from "../appearance";
 import { isImmersiveSupported, readImmersive, writeImmersive } from "../services/systemBars";
+import { IMMERSIVE_MODE_ROW } from "../components/settings";
 
 function renderScreen() {
   return render(
@@ -211,6 +212,14 @@ describe("AppearanceSettings", () => {
     localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ immersive: false }));
     renderScreen();
     expect(screen.getByRole("switch", { name: /Immersive mode/ }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("renders the shared Immersive mode copy that the Settings root also renders", () => {
+    renderScreen();
+    const row = screen.getByRole("switch", { name: IMMERSIVE_MODE_ROW.title });
+    const describedBy = row.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)?.textContent).toBe(IMMERSIVE_MODE_ROW.description);
   });
 
   it("persists the immersive toggle immediately and calls the bridge with the same boolean", () => {

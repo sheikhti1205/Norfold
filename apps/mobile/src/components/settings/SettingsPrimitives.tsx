@@ -137,6 +137,16 @@ export function SettingsRow({ title, description, icon, iconNode, iconTone, valu
   return <div {...common} aria-disabled={disabled || undefined}>{content}</div>;
 }
 
+/**
+ * The Immersive mode row's copy. Personalization and the Settings root both
+ * render this one pair, so the two doors to the single `immersive` setting can
+ * never drift apart in wording.
+ */
+export const IMMERSIVE_MODE_ROW = {
+  title: "Immersive mode",
+  description: "Hide the status and navigation bars so content fills the screen. Turn off to keep the system bars visible.",
+} as const;
+
 export interface PreferenceSwitchRowProps extends Omit<SettingsRowContentProps, "value" | "badge" | "destructive"> {
   checked: boolean;
   onChange: (checked: boolean) => void;

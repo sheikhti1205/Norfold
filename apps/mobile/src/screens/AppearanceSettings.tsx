@@ -6,6 +6,7 @@ import { ReactionGlyph } from "../components/ReactionGlyph";
 import { useTheme, type Theme } from "../theme";
 import {
   AccentSwatch,
+  IMMERSIVE_MODE_ROW,
   NavLayoutCard,
   PreferenceRadioRow,
   PreferenceSwitchRow,
@@ -98,8 +99,8 @@ export function AppearanceSettings() {
 
       <SettingsGroup title="Display">
         <PreferenceSwitchRow
-          title="Immersive mode"
-          description="Hide the status and navigation bars so content fills the screen. Turn off to keep the system bars visible."
+          title={IMMERSIVE_MODE_ROW.title}
+          description={IMMERSIVE_MODE_ROW.description}
           checked={settings.immersive}
           onChange={(immersive) => {
             update({ immersive });
