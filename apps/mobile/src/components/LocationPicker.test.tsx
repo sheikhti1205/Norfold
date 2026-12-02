@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { LocationPicker, type LocationValue } from "./LocationPicker";
+import { LocationPicker, LOCATION_PLACEHOLDER, type LocationValue } from "./LocationPicker";
 
 // The sheet can never be mistaken for a form control: the picker's own form
 // shows one field and one row, and the sheet is a separate surface.
@@ -169,9 +170,9 @@ const emptyValue: LocationValue = {
 };
 
 function input(): HTMLInputElement {
-  return screen.getByPlaceholderText(
-    /place, decimal coords/i,
-  ) as HTMLInputElement;
+  // The example is a real eliding node, not a native placeholder, so the field
+  // is found by its visible label rather than by placeholder text.
+  return screen.getByLabelText("Approximate location") as HTMLInputElement;
 }
 
 function locationRow(): HTMLButtonElement {
@@ -375,13 +376,13 @@ describe("LocationPicker input hygiene", () => {
     const onChange = vi.fn();
     const { rerender } = render(<LocationPicker value={emptyValue} onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "Enter location" }));
-    fireEvent.change(screen.getByPlaceholderText(/place, decimal coords/i), { target: { value: "https://maps.app.goo.gl/fixture" } });
+    fireEvent.change(input(), { target: { value: "https://maps.app.goo.gl/fixture" } });
     expect(resolveLink).toBeTypeOf("function");
     rerender(<LocationPicker value={emptyValue} onChange={onChange} disabled />);
     rerender(<LocationPicker value={emptyValue} onChange={onChange} />);
     await act(async () => resolveLink(new Response("", { status: 200 })));
     expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByPlaceholderText(/place, decimal coords/i)).toHaveProperty("value", "https://maps.app.goo.gl/fixture");
+    expect(input()).toHaveProperty("value", "https://maps.app.goo.gl/fixture");
   });
 
   it("never requests a location on mount, on re-render or when the sheet opens", () => {
@@ -759,5 +760,50 @@ describe("LocationPicker one-shot location", () => {
     );
 
     expect(screen.getByText(/This estimate is around 4\.2 km/)).toBeTruthy();
+  });
+});
+
+describe("LocationPicker example copy", () => {
+  // The example sits in a 296px text box on the owner's phone: the 360px field
+  // minus the 2px border, 14px of start padding and the 48px the in-field
+  // search control reserves. The old 44-character line measured 315px and was
+  // cut mid-word; this one is 37 characters and 259px, 88% of the box.
+  it("reads the example in full instead of clipping it mid-word", () => {
+    renderPicker(emptyValue);
+    const example = screen.getByText(LOCATION_PLACEHOLDER);
+    expect(example.textContent).toBe("Place, decimal coords, or a Maps link");
+    expect(example.textContent!.length).toBeLessThanOrEqual(37);
+    // A real node, so a future longer example ends in "…" rather than a cut.
+    expect(example.closest(".fb-field-placeholder")).toBeTruthy();
+    expect(example.closest(".fb-field-placeholder-text")).toBe(example);
+  });
+
+  it("replaces the native example instead of doubling it", () => {
+    renderPicker(emptyValue);
+    const field = input();
+    expect(field.hasAttribute("placeholder")).toBe(false);
+    const example = screen.getByText(LOCATION_PLACEHOLDER).closest(".fb-field-placeholder")!;
+    // It describes the field exactly as the native placeholder would.
+    expect(field.getAttribute("aria-describedby")).toBe(example.id);
+  });
+
+  it("keeps the example out of the tap target and clear of the search control", () => {
+    // Both are CSS declarations, so they are pinned where they are written:
+    // the shared node takes no pointer events, and this field stops the
+    // example before the 48px search-control reserve with a rule that is more
+    // specific than the shared one whatever the stylesheet order.
+    const fieldsCss = readFileSync(new URL("./Fields.css", import.meta.url), "utf8");
+    const pickerCss = readFileSync(new URL("./LocationPicker.css", import.meta.url), "utf8");
+    expect(fieldsCss).toMatch(/\.fb-field-placeholder\s*\{[^}]*pointer-events:\s*none/);
+    expect(pickerCss).toMatch(/\.lp-field \.fb-field-placeholder\s*\{[^}]*padding-inline-end:\s*49px/);
+  });
+
+  it("drops the example as soon as the field holds text", () => {
+    renderPicker(emptyValue);
+    expect(screen.queryByText(LOCATION_PLACEHOLDER)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Enter location" }));
+    fireEvent.change(input(), { target: { value: "Dhaka" } });
+    expect(screen.queryByText(LOCATION_PLACEHOLDER)).toBeNull();
+    expect(input().hasAttribute("aria-describedby")).toBe(false);
   });
 });

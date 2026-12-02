@@ -14,6 +14,16 @@
   padding-inline-end: 48px;
 }
 
+/* The example is the shared eliding node the report title uses
+   (`.fb-field-placeholder`, styled in Fields.css). That node pads both edges
+   evenly; here the search control owns the last 49px (1px border + 48px), so
+   the example must stop where typed text stops instead of running under the
+   button. Scoped and more specific than the shared rule, so stylesheet order
+   does not matter. */
+.lp-field .fb-field-placeholder {
+  padding-inline-end: 49px;
+}
+
 .lp-search-button {
   position: absolute;
   inset-inline-end: 4px;

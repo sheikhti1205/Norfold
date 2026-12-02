@@ -31,6 +31,10 @@ import {
   PLACES_SEARCH_MIN_CHARS,
   type PlaceResult,
 } from "../services/location/placesSearch";
+// The example under the label is the same shared node as the report title's
+// (`.fb-field-placeholder`); importing its stylesheet keeps the rules present
+// on every surface that renders this picker, including chat.
+import "./Fields.css";
 import "./LocationPicker.css";
 
 export interface LocationValue {
@@ -59,6 +63,24 @@ interface LocationPickerProps {
 }
 
 const MANUAL_ENTRY_ID = "location-manual-entry";
+
+/**
+ * The example in the manual-entry field, measured against the field it sits in.
+ *
+ * At the owner's phone width the field is 360px wide: 392px viewport minus
+ * 32px of screen padding. Its text box is 296px — 360px minus the 2px border,
+ * 14px of start padding and the 48px LocationPicker.css reserves for the
+ * in-field search control. This line is 37 characters and measures 259px in
+ * Roboto 16px — 88% of the box — so it is read in full, with 44px of clear
+ * space before the control. The previous example ("Place, decimal coords, or
+ * a Google Maps link", 44 characters, 315px) overran the box and was cut
+ * mid-word with no ellipsis.
+ *
+ * The field draws this through the same real node as the report title
+ * (`.fb-field-placeholder`), so a raised text size ends in "…" instead of a
+ * hard cut. Do not lengthen this string without re-measuring it.
+ */
+export const LOCATION_PLACEHOLDER = "Place, decimal coords, or a Maps link";
 
 /** Idle: nothing submitted yet. Results/empty/error only after a settle. */
 type SearchPhase = "idle" | "loading" | "results" | "empty" | "error";
@@ -151,6 +173,7 @@ export function LocationPicker({ value, onChange, maxLength, locationAdapter, di
   const fieldRef = useRef<HTMLInputElement>(null);
   const fieldId = useId();
   const listId = useId();
+  const exampleId = useId();
 
   // Rows stay on screen while a same-query retry runs (the list dims instead
   // of being replaced by a spinner); a new query clears them first.
@@ -159,6 +182,8 @@ export function LocationPicker({ value, onChange, maxLength, locationAdapter, di
   const activeOptionId = activeIndex >= 0 && options[activeIndex] ? `${listId}-${activeIndex}` : undefined;
   const searchEnabled = !disabled && isSearchable(sourceText);
   const showActions = listVisible === false && sourceText.trim() === "";
+  // The example is a stand-in for empty, so it leaves as soon as there is text.
+  const showExample = sourceText === "";
 
   useEffect(() => {
     if (!disabled) return;
@@ -609,15 +634,27 @@ export function LocationPicker({ value, onChange, maxLength, locationAdapter, di
             aria-expanded={listVisible}
             aria-controls={listVisible ? listId : undefined}
             aria-activedescendant={activeOptionId}
+            aria-describedby={showExample ? exampleId : undefined}
             disabled={disabled}
             value={sourceText}
             onChange={(e) => handleInput(e.target.value)}
             onKeyDown={handleFieldKeyDown}
-            placeholder="Place, decimal coords, or a Google Maps link"
             aria-busy={resolving || locating || searchPhase === "loading" || undefined}
             className="w-full rounded-m3-sm border border-outline-variant bg-surface px-3.5 py-3 text-base placeholder:text-on-surface-variant focus:border-on-surface focus:outline-none"
             maxLength={maxLength}
           />
+          {/* Chrome ignores overflow/text-overflow on ::placeholder, so a native
+              example would be cut mid-word. This is the same real node the
+              report title uses: it elides, it describes the field, and it
+              takes no pointer events, so taps still reach the input. */}
+          {showExample ? (
+            <span
+              id={exampleId}
+              className={`fb-field-placeholder${disabled ? " opacity-50" : ""}`}
+            >
+              <span className="fb-field-placeholder-text">{LOCATION_PLACEHOLDER}</span>
+            </span>
+          ) : null}
           <button
             type="button"
             className="lp-search-button"
