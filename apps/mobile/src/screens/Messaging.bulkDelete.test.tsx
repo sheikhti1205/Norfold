@@ -100,25 +100,32 @@ function rows() {
   return within(screen.getByRole("list", { name: "Messages" })).getAllByRole("checkbox");
 }
 
+/** Selection is entered from a message's own actions now: choose Select on the
+ *  first row, which seeds that row. */
+async function enterSelection() {
+  fireEvent.click(document.querySelector<HTMLButtonElement>(".fb-chat-message-options")!);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Select" }));
+}
+
 async function selectAll() {
-  fireEvent.click(screen.getByRole("button", { name: "Select messages" }));
-  for (const row of rows()) fireEvent.click(row);
+  await enterSelection();
+  for (const row of rows()) if (row.getAttribute("aria-checked") !== "true") fireEvent.click(row);
 }
 
 describe("bulk message selection", () => {
   it("is absent from an empty conversation", async () => {
     await open();
-    expect(screen.queryByRole("button", { name: "Select messages" })).toBeNull();
+    expect(document.querySelector(".fb-chat-message-options")).toBeNull();
     expect(screen.queryByRole("group", { name: "Message selection" })).toBeNull();
   });
 
-  it("enters from the header and exits with Escape without deleting", async () => {
+  it("enters from a message menu and exits with Escape without deleting", async () => {
     m.messages = [message("m1", "Hello there"), message("m2", "Dinner at eight")];
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "Select messages" }));
+    await enterSelection();
     const bar = screen.getByRole("group", { name: "Message selection" });
-    expect(within(bar).getByText("0 selected")).toBeTruthy();
-    expect(within(bar).getByRole("button", { name: "Delete selected messages" })).toHaveProperty("disabled", true);
+    expect(within(bar).getByText("1 selected")).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: "Delete selected messages" })).toHaveProperty("disabled", false);
     // Entering puts the keyboard on the mode's escape hatch, not on a row.
     expect(document.activeElement).toBe(within(bar).getByRole("button", { name: "Cancel selection" }));
     // Row actions are unreachable while choosing: the row's own subtree is inert.
@@ -126,8 +133,9 @@ describe("bulk message selection", () => {
 
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("group", { name: "Message selection" })).toBeNull());
-    // Focus returns to the control that opened the mode, and the rows go live again.
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Select messages" }));
+    // Focus returns to the screen's Back control, since no header Select
+    // control exists any more, and the rows go live again.
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Back to chats" }));
     expect(document.querySelector('[data-chat-message="m1"] .fb-chat-row-surface')!.hasAttribute("inert")).toBe(false);
     expect(m.remove).not.toHaveBeenCalled();
   });
@@ -143,7 +151,7 @@ describe("bulk message selection", () => {
       { id: "m4", conversationId: "chat", authorId: "peer", recipientId: "account", body: "Still sending", messageType: "TEXT" },
     ];
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "Select messages" }));
+    await enterSelection();
     const boxes = rows();
     expect(boxes).toHaveLength(3);
     expect(boxes.map((box) => box.getAttribute("aria-label"))).toEqual([
@@ -151,7 +159,8 @@ describe("bulk message selection", () => {
       "Select message from this member: Photo",
       "Select your message: On my way",
     ]);
-    for (const box of boxes) fireEvent.click(box);
+    // The menu entry seeded m1; the remaining rows are added by tapping.
+    for (const box of boxes) if (box.getAttribute("aria-checked") !== "true") fireEvent.click(box);
     expect(screen.getByText("3 selected")).toBeTruthy();
     expect(boxes.every((box) => box.getAttribute("aria-checked") === "true")).toBe(true);
 
@@ -168,16 +177,18 @@ describe("bulk message selection", () => {
       ["account", "chat", "m2", false],
       ["account", "chat", "m3", false],
     ]));
-    // Success leaves the mode and hands focus back to the header.
+    // Success leaves the mode and hands focus back to the Back control.
     await waitFor(() => expect(screen.queryByRole("group", { name: "Message selection" })).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Select messages" }));
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Back to chats" }));
   });
 
   it("toggles with Enter and moves focus between rows with the arrow keys", async () => {
     m.messages = [message("m1", "One"), message("m2", "Two")];
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "Select messages" }));
+    await enterSelection();
     const boxes = rows();
+    // The menu entry seeded m1; clear it so the keyboard toggle is observed.
+    fireEvent.click(boxes[0]!);
     // Every selectable row is in the tab order; nothing else is.
     expect(boxes.map((box) => box.getAttribute("tabindex"))).toEqual(["0", "0"]);
     boxes[0]!.focus();
@@ -217,8 +228,7 @@ describe("bulk message selection", () => {
   it("returns focus to the Delete action when the question is cancelled", async () => {
     m.messages = [message("m1", "One")];
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "Select messages" }));
-    fireEvent.click(rows()[0]!);
+    await enterSelection();
     fireEvent.click(screen.getByRole("button", { name: "Delete selected messages" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Delete 1 message?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));

@@ -42,6 +42,8 @@
 .fb-chat-search-results li + li { margin-top:.25rem; }
 .fb-chat-search-results button { display:flex; flex-direction:column; gap:.25rem; width:100%; min-height:48px; padding:.75rem 0; text-align:start; overflow-wrap:anywhere; }
 .fb-chat-search-results button > [dir] { white-space:pre-wrap; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.fb-chat-search-jump { align-self:flex-start; min-height:48px; padding:.2rem 0; border:0; background:none; color:var(--fb-primary); font:inherit; font-weight:600; cursor:pointer; }
+.fb-chat-search-jump:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
 .fb-chat-gallery { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr)); gap:.5rem; list-style:none; margin:0; padding:0; }
 .fb-chat-gallery .fb-chat-photo { width:100%; max-height:20rem; }
 .fb-chat-line:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
@@ -136,9 +138,10 @@
 /* One chip per calendar day. It scrolls with the thread: a sticky chip sat on
    top of the message under it, which read as a rendering fault. */
 .fb-chat-day { display:flex; justify-content:center; padding:.35rem 0 .1rem; }
-.fb-chat-day span { padding:.2rem .65rem; border-radius:.75rem; background:var(--fb-surface-container-high, var(--fb-surface));
-  color:var(--fb-on-surface-variant); font-size:.75rem; font-weight:600; letter-spacing:.01em;
-  box-shadow:0 1px 2px rgb(0 0 0 / .08); }
+.fb-chat-day-button { padding:.2rem .65rem; border:0; border-radius:.75rem; background:var(--fb-surface-container-high, var(--fb-surface));
+  color:var(--fb-on-surface-variant); font:inherit; font-size:.75rem; font-weight:600; letter-spacing:.01em;
+  cursor:pointer; box-shadow:0 1px 2px rgb(0 0 0 / .08); }
+.fb-chat-day-button:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
 .fb-chat-line-own { flex-direction:row-reverse; }
 /* The row is the capped slot, not the bubble. A long paragraph's max-content
    fills the 70% row while the bubble still stops at its 34rem measure, so the

@@ -1,0 +1,199 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { MessagingThread } from "./Messaging";
+import { LiveRegion } from "../components/LiveRegion";
+import { MessagingRestoration } from "../components/MessagingRestoration";
+import type { MessagingThreadSync } from "../services/messaging/runtime";
+
+/**
+ * The per-message action menu. The suite mounts the real thread with the same
+ * boundaries Messaging.forward mocks and proves the contract the owner asked
+ * for: every row offers the actions it can really perform, in one stable order,
+ * with the destructive ones last. Forward and Select are entries on the menu
+ * rather than a header control, and Save to device appears only when a real
+ * attachment's bytes are still available to the store.
+ */
+const m = vi.hoisted(() => {
+  const view = { mode: "CONNECTED", request: "OUTGOING", ownBlocked: false, ownMuted: false, epoch: "relationship-a", revision: 1, pinnedMessageIds: [] as string[] };
+  const conversations = [
+    { conversationId: "chat", peerId: "peer", cachedProjection: view,
+      lastMessage: null as { body: string } | null,
+      lastSequence: 0, unreadCount: 0, pendingCount: 0, updatedAt: 0, projectionObservedAt: 0 },
+  ];
+  return { view, conversations, watch: vi.fn(), chat: { accountId: "account", status: "ready", revision: 1,
+    threadSync: { conversationId: "chat", mode: "ready", missing: 0 } as MessagingThreadSync | null,
+    conversations: [...conversations],
+    currentProjections: { chat: view } },
+    messages: [] as unknown[], media: [] as unknown[], outbox: [] as unknown[],
+    threadRead: vi.fn(), fetchPost: vi.fn(),
+    voice: vi.fn(), location: vi.fn(), mute: vi.fn(), pin: vi.fn(), prepare: vi.fn(), relationship: vi.fn(),
+    text: vi.fn(), send: vi.fn(), read: vi.fn(), download: vi.fn(), remove: vi.fn(), recover: vi.fn(),
+    retry: vi.fn(), receipt: vi.fn(), observe: vi.fn(), refresh: vi.fn(), choose: vi.fn(), import: vi.fn(),
+    file: vi.fn(), fileDownload: vi.fn(), fileUpload: vi.fn(),
+    holdIds: vi.fn(async () => [] as string[]), hold: vi.fn(async (): Promise<Record<string, unknown> | null> => null),
+    purgeHold: vi.fn(async () => undefined),
+    report: vi.fn(async (_input: unknown, _signal?: AbortSignal) => ({ reportId: "receipt" })) };
+});
+vi.mock("../auth", () => ({ useAuth: () => ({ user: { id: "account" } }) }));
+vi.mock("../services/accountLabels", () => {
+  function identities(list: readonly string[]) {
+    const map = new Map<string, { id: string; username: string; displayName: string; avatarUrl: null }>();
+    for (const id of list) {
+      if (id === "peer") map.set(id, { id, username: "maya", displayName: "Maya", avatarUrl: null });
+    }
+    return map;
+  }
+  return {
+    readCachedAccountIdentities: (_accountId: string, list: readonly string[]) => identities(list),
+    fetchAccountIdentities: async (_accountId: string, list: readonly string[]) => identities(list),
+  };
+});
+vi.mock("../services/messaging/useMessaging", () => ({ useMessaging: () => m.chat }));
+vi.mock("../services/messaging/runtime", () => ({ getCachedMessagingThreadState: () => null, watchMessagingThread: m.watch, sendMessagingVoice: m.voice, sendMessagingLocation: m.location, setMessagingMuted: m.mute, pinMessagingMessage: m.pin, readMessagingThreadState: () => m.threadRead(), fetchMessagingReceiptView: m.receipt, observeMessagingReceipt: m.observe, markMessagingConversationRead: async () => {}, refreshMessaging: m.refresh, sendMessagingText: m.text, sendMessagingMedia: m.send, readMessagingMedia: m.read, downloadMessagingMedia: m.download, changeMessagingRelationship: m.relationship, clearMessagingConversation: async () => {}, removeMessagingMessage: m.remove, recoverMessagingText: m.recover, retryMessagingMessage: m.retry, readMessagingUnsentHoldIds: m.holdIds, readMessagingUnsentHold: m.hold, purgeMessagingUnsentHold: m.purgeHold }));
+vi.mock("../services/messaging/files", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/messaging/files")>();
+  return {
+    ...actual,
+    downloadChatFile: (key: string) => m.fileDownload(key),
+    uploadChatFile: (file: File, options: { userId: string; conversationId: string }) => m.fileUpload(file, options),
+  };
+});
+vi.mock("../services/messaging/backupRuntime", () => ({
+  driveBackup: () => ({ promptDecision: () => null }),
+  startDriveBackup: () => () => undefined,
+  clearDriveBackup: () => undefined,
+}));
+vi.mock("../services/messaging/preparePhoto", () => ({ prepareMessagingPhoto: m.prepare }));
+vi.mock("../services/moderation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/moderation")>()),
+  submitReport: (input: unknown, signal?: AbortSignal) => m.report(input, signal),
+}));
+vi.mock("../services/posts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/posts")>()),
+  fetchPost: (id: string) => m.fetchPost(id),
+}));
+vi.mock("../services/media/nativeMedia", () => ({ chooseNativeImages: m.choose, importNativeImageUri: m.import, importedImageToFile: m.file }));
+
+beforeEach(() => {
+  vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() }));
+  Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
+  m.view.mode = "CONNECTED"; m.view.ownBlocked = false; m.view.pinnedMessageIds = []; m.chat.revision = 1;
+  m.messages = []; m.media = []; m.outbox = [];
+  m.chat.accountId = "account"; m.chat.status = "ready";
+  m.chat.currentProjections = { chat: m.view };
+  m.chat.conversations = [...m.conversations];
+  m.chat.threadSync = { conversationId: "chat", mode: "ready", missing: 0 };
+  m.watch.mockReset().mockReturnValue(() => {});
+  m.threadRead.mockReset().mockImplementation(async () => ({ messages: m.messages, outbox: m.outbox, media: m.media }));
+  m.refresh.mockReset().mockResolvedValue(undefined);
+  m.read.mockReset().mockResolvedValue(null);
+  m.download.mockReset().mockResolvedValue(undefined);
+  m.pin.mockReset().mockResolvedValue(undefined);
+  m.remove.mockReset().mockResolvedValue(undefined);
+  m.holdIds.mockReset().mockImplementation(async () => []);
+  m.hold.mockReset().mockImplementation(async () => null);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, top: 0, left: 0, bottom: 200, right: 200, width: 200, height: 200, toJSON: () => ({}) });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** One stored row with a server position. */
+function message(id: string, body: string, extras: Record<string, unknown> = {}) {
+  return { id, conversationId: "chat", authorId: "peer", recipientId: "account", body,
+    messageType: "TEXT", server: { eventId: `event-${id}`, sequence: Number(id.slice(1)) }, ...extras };
+}
+
+/** One attachment record, shaped exactly like the stored metadata. */
+function attachment(messageId: string, extras: Record<string, unknown> = {}) {
+  return { id: `attachment-${messageId}`, messageId, direction: "IN", sha256: "a".repeat(64),
+    mime: "image/jpeg", byteSize: 3, width: 1, height: 1, durationMs: null,
+    expiresAt: Date.now() + 60 * 60 * 1000, state: "READY", attempts: 1, lastAccessAt: 0, ...extras };
+}
+
+function thread() {
+  return <MemoryRouter initialEntries={["/chats/chat"]}><LiveRegion /><MessagingRestoration />
+    <Routes><Route path="/chats/:conversationId" element={<MessagingThread />} /></Routes></MemoryRouter>;
+}
+
+async function open() {
+  render(thread());
+  await waitFor(() => expect(screen.queryByText("Opening messages…")).toBeNull());
+}
+
+/** Open the row's own actions and return the labels in render order. */
+async function openActions(index = 0): Promise<string[]> {
+  fireEvent.click(document.querySelectorAll<HTMLButtonElement>(".fb-chat-message-options")[index]!);
+  const menu = await screen.findByRole("menu", { name: "Message actions" });
+  return within(menu).getAllByRole("menuitem").map((item) => item.textContent ?? "");
+}
+
+describe("message actions", () => {
+  it("orders a received message's actions and offers no capability it cannot run", async () => {
+    m.messages = [message("m1", "Hello there")];
+    await open();
+    expect(await openActions()).toEqual([
+      "Reply", "Copy text", "Forward", "Select", "Pin", "Delete for me", "Report message",
+    ]);
+    // No Edit and no Call exist anywhere in the product; neither is stubbed in.
+    expect(screen.queryByRole("menuitem", { name: /^Edit/ })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /^Call/ })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Delete for everyone" })).toBeNull();
+    // The destructive control is last, after every ordinary action.
+    const labels = within(screen.getByRole("menu", { name: "Message actions" }))
+      .getAllByRole("menuitem").map((item) => item.textContent);
+    expect(labels.slice(-1)).toEqual(["Report message"]);
+  });
+
+  it("orders an own message's actions with Delete for me last", async () => {
+    m.messages = [message("m1", "Hello there", { authorId: "account", recipientId: "peer" })];
+    await open();
+    expect(await openActions()).toEqual([
+      "Reply", "Copy text", "Forward", "Select", "Pin", "Unsend", "Delete for me",
+    ]);
+    expect(screen.queryByRole("menuitem", { name: "Report message" })).toBeNull();
+  });
+
+  it("offers Save to device for a downloadable attachment and saves through the one download path", async () => {
+    m.messages = [message("m2", "", { messageType: "MEDIA" })];
+    m.media = [attachment("m2")];
+    await open();
+    expect(await openActions()).toEqual([
+      "Reply", "Forward", "Select", "Save to device", "Pin", "Delete for me", "Report message",
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save to device" }));
+    await waitFor(() => expect(m.download).toHaveBeenCalledWith("account", "chat", "attachment-m2"));
+    await waitFor(() => expect(screen.getByTestId("live-region-announcement").textContent).toBe("Saved."));
+  });
+
+  it("offers Save to device for a sent photo whose retention is unknown", async () => {
+    m.messages = [message("m5", "", { messageType: "MEDIA", authorId: "account", recipientId: "peer" })];
+    m.media = [attachment("m5", { direction: "OUT", expiresAt: null })];
+    await open();
+    expect(await openActions()).toEqual([
+      "Reply", "Forward", "Select", "Save to device", "Pin", "Unsend", "Delete for me",
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save to device" }));
+    await waitFor(() => expect(m.download).toHaveBeenCalledWith("account", "chat", "attachment-m5"));
+    await waitFor(() => expect(screen.getByTestId("live-region-announcement").textContent).toBe("Saved."));
+  });
+
+  it("omits Save to device when the attachment's bytes are gone", async () => {
+    m.messages = [message("m3", "", { messageType: "MEDIA" })];
+    m.media = [attachment("m3", { expiresAt: Date.now() - 1000 })];
+    await open();
+    const labels = await openActions();
+    expect(labels).not.toContain("Save to device");
+    expect(screen.queryByRole("menuitem", { name: "Save to device" })).toBeNull();
+  });
+
+  it("offers an unsent message only the actions its state still allows", async () => {
+    m.messages = [message("m4", "Old words", { unsentAt: 1, authorId: "account", recipientId: "peer" })];
+    await open();
+    expect(await openActions()).toEqual(["Select", "Delete for me"]);
+  });
+});

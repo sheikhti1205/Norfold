@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { createPortal } from "react-dom";
 import { motion, type PanInfo } from "framer-motion";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
-import { Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, ExternalLink, FileText, Film, Flag, Forward, ImageOff, Images, Info, ListChecks, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftClose, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
+import { Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, ExternalLink, FileText, Film, Flag, Forward, ImageOff, Images, Info, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftClose, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
 import { Button, Dialog, DialogTrigger } from "react-aria-components";
 import { Capacitor } from "@capacitor/core";
 import type { PostItem } from "@norfold/shared";
@@ -53,6 +53,7 @@ import { PeerChatComposer } from "../components/PeerChatComposer";
 import { CameraCapture } from "../components/CameraCapture";
 import { ChatLocationComposer } from "../components/ChatLocationComposer";
 import { BottomSheet } from "../components/BottomSheet";
+import { DateSheet } from "../components/DateSheet";
 import { InteractiveLocationMap } from "../components/InteractiveLocationMap";
 import { AdaptiveTaskSurface, ConfirmDialog } from "../components/AdaptiveTaskSurface";
 import { ReportSheet } from "../components/ReportSheet";
@@ -356,6 +357,29 @@ export const REPLY_SWIPE_PX = 72;
 
 export function replySwipeFor(offsetX: number, own: boolean): boolean {
   return own ? offsetX <= -REPLY_SWIPE_PX : offsetX >= REPLY_SWIPE_PX;
+}
+
+/**
+ * `yyyy-mm-dd` for one instant on this device's own calendar.
+ *
+ * The transcript's day dividers compare local year/month/date (`formatChatDay`),
+ * so the date jump's bounds and lookups must be built the same way. A UTC ISO
+ * slice would name the wrong day for a reader west of Greenwich after 16:00.
+ */
+export function localDayKey(epochMs: number): string {
+  const date = new Date(epochMs);
+  return `${date.getFullYear()}-${`${date.getMonth() + 1}`.padStart(2, "0")}-${`${date.getDate()}`.padStart(2, "0")}`;
+}
+
+/** The attachment a message may save. `expiresAt === null` means no known
+ * retention boundary, which is the normal case for a message this device sent,
+ * so only a boundary that has already passed makes the bytes unavailable. The
+ * state list is the set whose bytes the server can still serve. */
+function downloadableAttachment(attachment: MediaAttachment | undefined): MediaAttachment | undefined {
+  if (!attachment) return undefined;
+  if (attachment.expiresAt !== null && attachment.expiresAt !== undefined
+    && attachment.expiresAt <= Date.now()) return undefined;
+  return ["READY", "EVICTED", "AWAITING_ACK"].includes(attachment.state) ? attachment : undefined;
 }
 
 /**
@@ -2097,7 +2121,6 @@ export function ThreadSession({
   const selectingRef = useRef(selecting);
   selectingRef.current = selecting;
   const selectionReturnFocus = useRef(false);
-  const selectionTrigger = useRef<HTMLButtonElement>(null);
   const selectionCancel = useRef<HTMLButtonElement>(null);
   const bulkDeleteButton = useRef<HTMLButtonElement>(null);
   const backToChats = useRef<HTMLAnchorElement>(null);
@@ -2105,10 +2128,10 @@ export function ThreadSession({
   const selectedMessages = useMemo(() => messages.filter(
     (message) => selectedMessageIds.has(message.id) && !!message.server), [messages, selectedMessageIds]);
   const selectedCount = selectedMessages.length;
-  const hasDeletableMessage = useMemo(() => messages.some((message) => !!message.server), [messages]);
   const exitSelection = useCallback(() => {
-    // Cancelling and Escape both hand focus back to the control that opened the
-    // mode; the layout effect below performs the move once the bar is gone.
+    // Cancelling and Escape both hand focus back to Back to chats, because the
+    // mode now begins from a message's actions; the layout effect below performs
+    // the move once the bar is gone.
     selectionReturnFocus.current = true;
     setSelecting(false);
     setSelectedMessageIds(new Set());
@@ -2120,17 +2143,17 @@ export function ThreadSession({
     haptic("commit");
   };
   // Entering puts focus on the bar's cancel control; leaving returns it to the
-  // header control that opened the mode. When the last deletable message is
-  // gone that control is gone too, so focus falls back to Back to chats rather
-  // than to a removed row or the document body.
+  // screen's own back link, because selection is now entered from a message's
+  // actions rather than a header control. Focus always lands on a control that
+  // still exists instead of a removed row or the document body.
   useLayoutEffect(() => {
     if (selecting) { selectionCancel.current?.focus({ preventScroll: true }); return; }
     if (!selectionReturnFocus.current) return;
     selectionReturnFocus.current = false;
-    (selectionTrigger.current ?? backToChats.current)?.focus({ preventScroll: true });
+    backToChats.current?.focus({ preventScroll: true });
   }, [selecting]);
   // Closing the bulk confirmation returns focus to the control that opened it,
-  // unless the whole mode ended (success) and the header owns focus again.
+  // unless the whole mode ended (success) and focus moved to Back to chats.
   useLayoutEffect(() => {
     const wasOpen = bulkDialogWasOpen.current;
     bulkDialogWasOpen.current = bulkConfirm;
@@ -2268,6 +2291,7 @@ export function ThreadSession({
   const [error, setError] = useState<string | null>(null);
   const [sendStatus, setSendStatus] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"actions" | "search" | "media" | "location" | "end" | "delete" | "unsend" | "clear" | "review" | "forward" | null>(null);
+  const [dateJumpOpen, setDateJumpOpen] = useState(false);
   const [showJump, setShowJump] = useState(false);
   useLayoutEffect(() => { if (!locationAllowed) setSheet(previous => previous === "location" ? null : previous); }, [locationAllowed]);
   // Forwarding offers the other conversations in the same snapshot. The open
@@ -2280,6 +2304,11 @@ export function ThreadSession({
   const forwardLabels = useLabels(accountId, sheet === "forward" ? forwardTargets.map((entry) => entry.peerId) : []);
   const [messageQuery, setMessageQuery] = useState("");
   const [jumpTo, setJumpTo] = useState<string | null>(null);
+  // A date jump begins while the picker is still animating out. Its focus trap
+  // would hand focus back to the day button after the scroll, so that one jump
+  // waits for every modal layer to clear. Other jumps start at once: their
+  // launcher is gone with the sheet, so nothing can steal the row's focus.
+  const jumpAfterSheet = useRef(false);
   // Two alternating keyframes restart the same transient ring when the same
   // quote is tapped twice; the state clears when the ring has finished.
   const [flash, setFlash] = useState<{ id: string; nonce: number } | null>(null);
@@ -2359,6 +2388,43 @@ export function ThreadSession({
     enabled: loaded,
     onDistance: (distance) => setShowJump(distance > JUMP_PX),
   });
+  // The transcript's own calendar span, in the local days its dividers name.
+  // Bounds are derived from the messages on screen, never from the clock, so a
+  // reader can reach an old or future-dated thread.
+  const chatDayRange = useMemo(() => {
+    let oldest: number | undefined;
+    let newest: number | undefined;
+    for (const message of messages) {
+      if (message.createdAt === undefined) continue;
+      if (oldest === undefined || message.createdAt < oldest) oldest = message.createdAt;
+      if (newest === undefined || message.createdAt > newest) newest = message.createdAt;
+    }
+    if (oldest === undefined || newest === undefined) return null;
+    return { min: localDayKey(oldest), max: localDayKey(newest) };
+  }, [messages]);
+  /** Scroll and focus the first message on or after one local day. A thread
+   * whose chosen day has no row lands on its last message instead of nowhere. */
+  const jumpToDay = (day: string) => {
+    const target = messages.find((message) => message.createdAt !== undefined
+      && localDayKey(message.createdAt) >= day) ?? messages[messages.length - 1];
+    if (!target) return;
+    transcript.suspend();
+    setJumpTo(target.id);
+    setSheet(null);
+  };
+  /** One calendar entry for the divider and the search sheet. A single-day
+   * thread has nothing to choose, so it jumps straight to that day. */
+  const openDateJump = () => {
+    if (!chatDayRange) return;
+    if (chatDayRange.min === chatDayRange.max) { jumpToDay(chatDayRange.min); return; }
+    setSheet(null);
+    setDateJumpOpen(true);
+  };
+  const chooseDateJump = (iso: string) => {
+    jumpAfterSheet.current = true;
+    setDateJumpOpen(false);
+    jumpToDay(iso);
+  };
   const lastMarked = useRef(0);
   // A capture started when the app resumes, kept across the render that follows
   // so the read it must precede can wait for it.
@@ -2885,7 +2951,12 @@ export function ThreadSession({
     return message && message.unsentAt === undefined ? [{ id, message }] : [];
   });
   useEffect(() => {
-    if (sheet || !jumpTo) return;
+    // A date jump waits until every modal layer is gone, not only this screen's
+    // own sheet: the picker animates out, and its focus trap would wrestle
+    // focus back from the row after the scroll. The jump lands once the sheet
+    // has actually left, so the message keeps the ring and the keyboard.
+    if (sheet || (jumpAfterSheet.current && modalLayerOpen) || !jumpTo) return;
+    jumpAfterSheet.current = false;
     const targetId = jumpTo;
     const frame = requestAnimationFrame(() => {
       const target = Array.from(scroll.current?.querySelectorAll<HTMLElement>("[data-chat-message]") ?? [])
@@ -2914,7 +2985,7 @@ export function ThreadSession({
       setJumpTo(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [sheet, jumpTo]);
+  }, [sheet, jumpTo, modalLayerOpen]);
   useEffect(() => {
     if (!flash) return;
     const timer = window.setTimeout(() => setFlash(null), 1600);
@@ -3787,6 +3858,31 @@ export function ThreadSession({
         })) });
       }
     }
+    // Forward and Select reuse the selection set the bulk bar already owns;
+    // forwarding opens the one existing destination sheet. Save exists only when
+    // a real attachment's bytes are still available to the store.
+    if (message.server && message.unsentAt === undefined) {
+      items.push({ id: "forward", label: "Forward", onAction: () => {
+        setError(null);
+        setSelectedMessageIds(new Set([message.id]));
+        setSheet("forward");
+      } });
+    }
+    if (message.server) {
+      items.push({ id: "select", label: "Select", onAction: () => {
+        beginSelection();
+        setSelectedMessageIds(new Set([message.id]));
+      } });
+    }
+    const savable = message.unsentAt === undefined
+      ? downloadableAttachment(mediaByMessage.get(message.id)) : undefined;
+    if (savable) {
+      items.push({ id: "save", label: "Save to device", onAction: () => {
+        void downloadMessagingMedia(accountId, conversationId, savable.id)
+          .then(() => { if (alive.current) announce("Saved."); })
+          .catch(() => { if (alive.current) setError(SAVE_FAILED_MESSAGE); });
+      } });
+    }
     // Connected conversations share one pin list (max three). An unsent message
     // is never pinnable; the server also drops its pin when it is unsent. The
     // pin facts arrive from the row's own props, so a menu that is already open
@@ -3947,7 +4043,7 @@ export function ThreadSession({
     setBusy(false);
     setBulkConfirm(false);
     if (failed.length === 0) {
-      // The mode has done its job; the header control takes focus back.
+      // The mode has done its job; focus returns to Back to chats.
       selectionReturnFocus.current = true;
       setSelecting(false);
       setSelectedMessageIds(new Set());
@@ -4073,8 +4169,8 @@ export function ThreadSession({
     if (!alive.current) return;
     setBusy(false);
     if (skipped.length === 0) {
-      // Nothing is left to choose, so the mode ends and the header control takes
-      // focus back, exactly as a clean delete does.
+      // Nothing is left to choose, so the mode ends and focus returns to Back to
+      // chats, exactly as a clean delete does.
       selectionReturnFocus.current = true;
       setSelecting(false);
       setSelectedMessageIds(new Set());
@@ -4270,14 +4366,9 @@ export function ThreadSession({
       <ChatIdentity peerId={row?.peerId} name={name} username={person?.username} avatarUrl={person?.avatarUrl} muted={presentationView?.ownMuted === true}
         conversationId={conversationId} variant={surface === "dock" ? "dock" : undefined}
         status={!presentationView ? "Saved chat" : presentationView.mode === "CONNECTED" ? "Friends" : "Message request"} />
-      {/* Bulk selection is a full-conversation action. The dock keeps its fixed
-          four-control header, and an empty thread, a saved chat or a thread
-          with nothing the server owns has nothing that can be deleted for me,
-          so the control is simply absent there. */}
-      {!dock && !selecting && !!current && hasDeletableMessage && <button ref={selectionTrigger} type="button"
-        className="fb-chat-icon" aria-label="Select messages" disabled={busy}
-        onClick={() => { setError(null); beginSelection(); }}
-        {...hoverLabel("Select messages")}><ListChecks size={21} aria-hidden="true" /></button>}
+      {/* Bulk selection is entered from a message's own actions. The dock keeps
+          its fixed four-control header, and entering the mode replaces this
+          header row with the selection bar. */}
       {dock && !wideApp ? (
         <DialogTrigger isOpen={infoOpen} onOpenChange={setInfoOpen}>
           <Button aria-label="Conversation options" className="fb-chat-icon" {...hoverLabel("Conversation options")}>
@@ -4370,7 +4461,11 @@ export function ThreadSession({
       </div>}
       <ol className="fb-chat-transcript" aria-label="Messages">
         {transcriptRuns.map((item) => <Fragment key={item.key}>
-            {item.opensDay && <li className="fb-chat-day" role="presentation"><span>{item.day}</span></li>}
+            {item.opensDay && <li className="fb-chat-day">
+              <button type="button" className="fb-chat-day-button"
+                aria-label={`Jump to messages from ${item.day}`}
+                onClick={openDateJump}>{item.day}</button>
+            </li>}
             {/* Four or more consecutive media inside one rolling window is one
                 bounded album; a lone message, or a run of one to three, is the
                 ordinary line. The album stays a
@@ -4542,6 +4637,7 @@ export function ThreadSession({
         <SearchField className="fb-chat-sheet-search" value={messageQuery} onChange={setMessageQuery} ariaLabel="Search saved messages"
           placeholder="Search messages" onClear={() => setMessageQuery("")} />
         <p role="status" className="fb-chat-secondary">{!searchTerm ? "Search the messages saved on this device." : `${searchMatches.length} ${searchMatches.length === 1 ? "message" : "messages"} found${searchMatches.length > 100 ? ". Showing the first 100." : ""}`}</p>
+        {chatDayRange && <button type="button" className="fb-chat-search-jump" onClick={openDateJump}>Jump to date</button>}
         <ul className="fb-chat-search-results">{searchMatches.slice(0, 100).map(message => <li key={message.id}>
           <button type="button" onClick={() => { transcript.suspend(); setJumpTo(message.id); setSheet(null); }}><span className="fb-chat-secondary">{message.authorId === accountId ? "You" : name || "Member"}</span><span dir="auto">{messagePreview(message)}</span></button>
         </li>)}</ul>
@@ -4570,6 +4666,15 @@ export function ThreadSession({
       </div> : null}
       {error && <p className="fb-chat-error" role="alert">{error}</p>}
     </AdaptiveTaskSurface>
+    {/* The sheet is portalled for the same reason the shared-location sheet is:
+        the chat workspace is a size container, so a fixed sheet rendered inside
+        it would be positioned by that pane instead of the viewport. */}
+    {createPortal(<DateSheet open={dateJumpOpen} onClose={() => setDateJumpOpen(false)}
+      onConfirm={chooseDateJump}
+      minValue={chatDayRange?.min} maxValue={chatDayRange?.max}
+      initialFocus={chatDayRange?.max}
+      shortcuts="range" oldestLabel="Oldest" latestLabel="Latest"
+      title="Jump to date" />, document.body)}
     <ReportSheet open={reportTarget !== null} target={reportTarget === "account" && row
       ? { targetType: "USER", targetId: row.peerId, conversationId, evidence: personEvidence }
       : reportTarget === "message" && selectedMessage

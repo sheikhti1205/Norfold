@@ -144,12 +144,16 @@ async function open() {
 }
 
 async function enterSelection() {
-  fireEvent.click(screen.getByRole("button", { name: "Select messages" }));
+  fireEvent.click(document.querySelector<HTMLButtonElement>(".fb-chat-message-options")!);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Select" }));
 }
 
 async function openForwardSheet() {
   await enterSelection();
-  for (const box of within(screen.getByRole("list", { name: "Messages" })).getAllByRole("checkbox")) fireEvent.click(box);
+  // The menu entry seeds the first row; add every row not already chosen.
+  for (const box of within(screen.getByRole("list", { name: "Messages" })).getAllByRole("checkbox")) {
+    if (box.getAttribute("aria-checked") !== "true") fireEvent.click(box);
+  }
   fireEvent.click(screen.getByRole("button", { name: "Forward selected messages" }));
   return screen.findByRole("dialog", { name: "Forward messages" });
 }
@@ -298,9 +302,8 @@ describe("forwarding selected messages", () => {
     const headerIcons = () => document.querySelectorAll(".fb-chat-header .fb-chat-icon").length;
     const before = headerIcons();
     await enterSelection();
-    // The new control lives in the mode's bar, never in the dock-style header.
-    // Entering the mode swaps the header's entry control for that bar, so the
-    // header legitimately loses one icon; it must never gain the Forward one.
+    // The header no longer carries a Select entry control at all; entering the
+    // mode adds only the bar, and must never add the Forward icon to the header.
     expect(headerIcons()).toBeLessThanOrEqual(before);
     // Exactly one Forward control exists, and the bar assertions below are what
     // place it, so no copy of it can be hiding in the header.
@@ -308,7 +311,8 @@ describe("forwarding selected messages", () => {
     const bar = screen.getByRole("group", { name: "Message selection" });
     expect(within(bar).getAllByRole("button").map((control) => control.getAttribute("aria-label")))
       .toEqual(["Cancel selection", "Forward selected messages", "Delete selected messages"]);
-    expect(within(bar).getByText("0 selected")).toBeTruthy();
-    expect(within(bar).getByRole("button", { name: "Forward selected messages" })).toHaveProperty("disabled", true);
+    // The message menu's Select entry seeds the row it was opened from.
+    expect(within(bar).getByText("1 selected")).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: "Forward selected messages" })).toHaveProperty("disabled", false);
   });
 });

@@ -383,7 +383,7 @@ describe("R19 message menu", () => {
     const menu = await screen.findByRole("menu", { name: "Message actions" });
     expect(screen.getAllByRole("menu")).toHaveLength(1);
     expect(within(menu).getAllByRole("menuitem").map((node) => node.textContent))
-      .toEqual(["Reply", "Copy text", "Pin", "Delete for me", "Report message"]);
+      .toEqual(["Reply", "Copy text", "Forward", "Select", "Pin", "Delete for me", "Report message"]);
   });
 
   it("attaches the one menu chevron to the bubble rather than the line", async () => {

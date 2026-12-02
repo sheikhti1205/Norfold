@@ -27,15 +27,15 @@
 .fb-popover {
   width: max-content; max-width: calc(100vw - 16px); max-height: var(--available-height);
   overflow: auto; color: var(--fb-on-surface); background: var(--fb-surface);
-  border: 1px solid var(--fb-outline-variant); border-radius: 16px; box-shadow: var(--shadow-md);
+  border: 1px solid var(--fb-outline-variant); border-radius: 12px; box-shadow: var(--shadow-md);
 }
-.fb-action-menu { width: 15rem; max-width: calc(100vw - 20px); padding: 4px; }
+.fb-action-menu { width: max-content; max-width: min(280px, calc(100vw - 32px)); padding: 4px; }
 .fb-menu-item {
-  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px;
-  border-radius: 10px; font-size: .875rem; line-height: 1.4; cursor: pointer;
+  display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px;
+  border-radius: 8px; font-size: .875rem; line-height: 1.4; cursor: pointer;
 }
 .fb-menu-item > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
-.fb-menu-item > svg { flex: none; }
+.fb-menu-item > svg { flex: none; width: 16px; height: 16px; }
 /* A pointer highlights a row with tone; only keyboard focus draws the ring.
    Painting the ring on every pointer open made the menu look like the first
    row was already selected. */

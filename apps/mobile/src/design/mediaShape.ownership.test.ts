@@ -128,7 +128,7 @@ describe("one media shape", () => {
 
   it("converts the remaining report, search, link, video and chat media frames", () => {
     // Search hover card: the report panel's more specific rule owns the shared
-    // token (the shared .fb-popover base keeps its own 16px radius).
+    // token (the shared .fb-popover base keeps its own 12px radius).
     expect(body(reportPreviewCss, ".fb-popover.fb-report-preview-panel")).toContain(
       "border-radius: var(--fb-media-radius, 1.125rem);",
     );
