@@ -4672,7 +4672,7 @@ export function ThreadSession({
       {sheet === "actions" ? conversationInfo : sheet === "search" ? <div className="fb-chat-search-task">
         <SearchField className="fb-chat-sheet-search" value={messageQuery} onChange={setMessageQuery} ariaLabel="Search messages"
           placeholder="Search messages" onClear={() => setMessageQuery("")} />
-        <p role="status" className="fb-chat-secondary">{!searchTerm ? "Search the messages saved on this device." : `${searchMatches.length} ${searchMatches.length === 1 ? "message" : "messages"} found${searchMatches.length > 100 ? ". Showing the first 100." : ""}`}</p>
+        <p role="status" className="fb-chat-secondary">{!searchTerm ? "Search this conversation." : `${searchMatches.length} ${searchMatches.length === 1 ? "message" : "messages"} found${searchMatches.length > 100 ? ". Showing the first 100." : ""}`}</p>
         {chatDayRange && <button type="button" className="fb-chat-search-jump" onClick={() => openDateJump()}>Jump to date</button>}
         <ul className="fb-chat-search-results">{searchMatches.slice(0, 100).map(message => <li key={message.id}>
           <button type="button" onClick={() => { transcript.suspend(); setJumpTo(message.id); setSheet(null); }}><span className="fb-chat-secondary">{message.authorId === accountId ? "You" : name || "Member"}</span><span dir="auto">{messagePreview(message)}</span></button>

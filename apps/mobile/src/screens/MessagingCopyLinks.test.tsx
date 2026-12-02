@@ -532,6 +532,7 @@ describe("R19 canonical previews", () => {
     ];
     render(searchThread());
     const input = await screen.findByRole("searchbox", { name: "Search messages" });
+    expect(document.querySelector(".fb-chat-search-task [role='status']")?.textContent).toBe("Search this conversation.");
     fireEvent.change(input, { target: { value: "caption" } });
     await waitFor(() => expect(document.querySelector(".fb-chat-search-results")?.textContent).toContain("report.pdf"));
     expect(document.querySelector(".fb-chat-search-results")?.textContent).not.toContain("norfold-file:");
