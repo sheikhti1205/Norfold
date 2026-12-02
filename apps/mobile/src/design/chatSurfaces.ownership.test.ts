@@ -8,8 +8,8 @@ import { CHAT_PANE } from "../components/panePreference";
  *
  * jsdom has no layout engine, so these assertions cannot measure a rounded
  * corner or a gutter. What they pin is the mechanism that decides who moves:
- * the inset stays scoped to Chat, a collapsed conversation list leaves the grid
- * entirely (zero track, hidden pane, control in the detail header), the details
+ * the inset stays scoped to Chat, a collapsed conversation list keeps its 56px
+ * rail track and its pane (so the rail's own head carries the one control), the details
  * gap only exists with the open grid class AND a pane wide enough to hold it,
  * the splitter sits inside one 8px surface gap, and the rail column beside it
  * shares that same 8px band (4px frame + 4px pane inset). The expanded list,
@@ -270,18 +270,17 @@ describe("R19 chat surfaces stay chat-scoped", () => {
     expect(splitCss).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.fb-split-view:has\(\.fb-chat-page\) > \.fb-split-resize::before \{ transition\s*:\s*none;/);
   });
 
-  it("collapses the list to nothing instead of leaving a 64px rail", () => {
-    // The stored preference keeps its 64px bound for the compact pane maths,
-    // but the wide split no longer renders a rail: a collapsed list is a zero
-    // track, an out-of-layout pane and no chrome of its own. The control that
-    // reverses it lives in the detail pane's header (`useSplitPane`).
-    expect(CHAT_PANE.collapsedWidth).toBe(64);
-    expect(splitViewSource).toMatch(/const listWidth = collapsed \? 0 :/);
-    expect(splitViewSource).toMatch(/collapsed\s*\?\s*"minmax\(0, 1fr\)"/);
+  it("keeps the collapsed list as a 56px rail track", () => {
+    // The stored bound is the rail track: the wide split renders that width in
+    // place and keeps the pane in layout, so the rail's own head is the one
+    // control that brings the full list back.
+    expect(CHAT_PANE.collapsedWidth).toBe(56);
+    expect(splitViewSource).toMatch(/const listWidth = !pane \? 0 : collapsed \? pane\.collapsedWidth :/);
+    expect(splitViewSource).toMatch(/collapsed\s*\?\s*`\$\{pane!\.collapsedWidth\}px minmax\(0, 1fr\)`/);
     expect(splitViewSource).toContain("hidden={listGone}");
     expect(splitViewSource).toContain("useSplitPane");
-    // No rule sizes or insets a conversation rail column any more: the only
-    // list that takes a gutter is the list that is actually on screen.
+    // The rail's own 8px foot and 4px inner padding live in Messaging.css, not
+    // in the shared split frame.
     const railRules = splitRules.filter(rule => rule.selectors.some(selector => selector.includes(".fb-chat-page.fb-chat-rail")));
     expect(railRules).toHaveLength(0);
     const listInset = /\.fb-split-list:has\(> \.fb-chat-page:not\(\.fb-chat-rail\)\) \{([^}]*)\}/.exec(splitCss)?.[1] ?? "";

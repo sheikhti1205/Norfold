@@ -55,3 +55,18 @@
 .fb-app-viewport:has(.fb-home-search-field) .fb-nav-outside-brand {
   display: none;
 }
+/* The collapsed conversation list is a rail of people, and it is its own brand:
+   while that rail is the pane, the outside wordmark is not drawn and its 5rem
+   band is released, so the thread gains the width the name held. `:has()` reads
+   the rail the list renders, not a route class, so the rule disappears the
+   moment the list expands again. Shell.nav.css still owns the named panel
+   (pinned, hover- or focus-expanded): this only removes a duplicate name beside
+   an already-branded rail. */
+.fb-app-viewport:has(.fb-split-list > .fb-chat-rail) .fb-nav-outside-brand {
+  display: none;
+}
+@media (min-width: 900px) {
+  .fb-app-viewport:has(.fb-split-list > .fb-chat-rail) .fb-rail-anchor:has(> .fb-nav-rail[data-pinned="false"]) {
+    margin-inline-end: 0;
+  }
+}

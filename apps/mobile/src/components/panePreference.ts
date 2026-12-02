@@ -20,13 +20,15 @@ export type PaneBounds = {
   collapsedWidth: number;
 };
 
-/** Illustrative bounds, kept in one place for the UI and its tests. */
+/** Illustrative bounds, kept in one place for the UI and its tests. The
+ * collapsed width is the conversation rail: a 56px track holds the 32px brand
+ * glyph and 4px of inner padding around the 48px avatar targets. */
 export const CHAT_PANE: PaneBounds = {
   storageKey: "norfold.chat.pane.v1",
   defaultWidth: 320,
   minWidth: 260,
   maxWidth: 480,
-  collapsedWidth: 64,
+  collapsedWidth: 56,
 };
 
 /** Independent local habit for the optional right-hand conversation details.

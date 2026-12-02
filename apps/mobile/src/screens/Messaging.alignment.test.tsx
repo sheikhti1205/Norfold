@@ -203,3 +203,20 @@ describe("chat transcript own and received gutters", () => {
     expect(ownRow).not.toMatch(/(?:^|[;\s])width\s*:/);
   });
 });
+
+describe("the chat jump control", () => {
+  it("is a transparent 48px target with no border, fill or shadow", () => {
+    const jump = declarations(bodies(".fb-chat-jump").join("\n"));
+    // AREA-08: the control floats over the transcript, so it must not paint a
+    // surface of its own; the glyph and the hit target stay.
+    expect(jump.get("background")).toEqual(["transparent"]);
+    expect(jump.get("border")).toEqual(["0"]);
+    expect(jump.get("box-shadow")).toEqual(["none"]);
+    expect(jump.get("min-width")).toEqual(["48px"]);
+    expect(jump.get("min-height")).toEqual(["48px"]);
+    // The focus ring, the wrapper and the button itself are untouched.
+    expect(bodies(".fb-chat-jump:focus-visible").join("\n")).toContain("outline:2px solid var(--fb-focus);");
+    expect(messagingTsx).toContain('className="fb-chat-jump-row"');
+    expect(messagingTsx).toContain('className="fb-chat-jump" aria-label="Jump to latest message"');
+  });
+});

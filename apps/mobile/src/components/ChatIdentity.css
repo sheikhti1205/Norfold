@@ -13,9 +13,9 @@
  * presentation it was authored with, and the dock keeps its own stacked copy
  * and 60px bar.
  *
- * The conversation-list control is a sibling of the heading (the chat panel
- * header owns it, because a collapsed list paints nothing). This file only
- * guarantees the heading can shrink beside it.
+ * The conversation-list control is not part of this file or its component: the
+ * collapsed rail carries its own one control. This file only guarantees the
+ * heading can shrink.
  */
 @media (max-width: 900px) {
   .fb-chat-page:not([data-surface="dock"]) .fb-chat-header:has(> .fb-chat-heading) { padding-block: .125rem; }

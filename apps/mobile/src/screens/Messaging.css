@@ -24,11 +24,11 @@
 .fb-chat-pin-author { flex:none; font-weight:650; }
 .fb-chat-pin-preview { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--fb-on-surface-variant); }
 .fb-chat-list-title { flex:1; padding-inline:.35rem; }
-.fb-chat-search { display:flex; align-items:center; gap:.5rem; margin:.5rem .75rem; padding:0 .65rem; border:1px solid var(--fb-outline-variant); border-radius:.6rem; }
-.fb-chat-search svg { flex:none; color:var(--fb-on-surface-variant); }
-.fb-chat-search input { min-width:0; width:100%; min-height:48px; padding:.5rem 0; font-size:.875rem; background:transparent; color:inherit; }
-.fb-chat-search:focus-within { outline:2px solid var(--fb-on-surface); outline-offset:2px; }
-.fb-chat-search input:focus { outline:none; }
+/* The shared SearchField is a flex row; inside Chat's column lists it must not
+   grow to fill the pane. The list pill keeps the old inline margins; the in-chat
+   sheet keeps the task's own gap and no margin. */
+.fb-chat-page .fb-chat-list-search { flex:0 0 auto; margin:.5rem .75rem; }
+.fb-chat-search-task > .fb-chat-sheet-search { flex:0 0 auto; }
 .fb-chat-count { margin-inline-start:.4rem; font-size:.75rem; }
 .fb-chat-active-filter { display:flex; align-items:center; margin-inline-start:auto; font-size:.8rem; color:var(--fb-on-surface-variant); }
 .fb-chat-people-heading { padding:.75rem 1rem 0; font-size:.9rem; font-weight:650; }
@@ -38,7 +38,6 @@
 .fb-chat-heading .fb-identity-link { max-width:100%; min-width:0; justify-content:flex-start; }
 .fb-chat-heading .fb-identity-link > .fb-chat-identity { flex:1; min-width:0; }
 .fb-chat-search-task { display:flex; flex-direction:column; gap:.75rem; }
-.fb-chat-search-task .fb-chat-search { margin:0; }
 .fb-chat-search-results { list-style:none; margin:0; padding:0; }
 .fb-chat-search-results li + li { margin-top:.25rem; }
 .fb-chat-search-results button { display:flex; flex-direction:column; gap:.25rem; width:100%; min-height:48px; padding:.75rem 0; text-align:start; overflow-wrap:anywhere; }
@@ -742,7 +741,9 @@ a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:under
 .fb-chat-transcript { width: 100%; }
 
 /* The collapsed conversation pane: a rail of the same people, not a second
-   compact list. 64px keeps a 40px avatar comfortably inside the hit target. */
+   compact list. A 56px track holds the 32px brand glyph and 48px avatar
+   targets with 4px of inner padding each side; the split pane keeps the same
+   8px foot inset as every other chat card. */
 .fb-chat-rail { overflow: hidden; }
 .fb-chat-rail-header { justify-content: center; padding-inline: 0; }
 .fb-chat-rail-list { list-style: none; margin: 0; padding: .25rem 0 .5rem; display: flex; flex-direction: column;
@@ -773,8 +774,8 @@ a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:under
 .fb-chat-jump {
   display:flex; align-items:center; justify-content:center;
   min-width:48px; min-height:48px; border-radius:999px;
-  background:var(--fb-surface-container-high); color:var(--fb-on-surface);
-  border:1px solid var(--fb-outline-variant); box-shadow:var(--shadow-md); z-index:6;
+  background:transparent; color:var(--fb-on-surface);
+  border:0; box-shadow:none; z-index:6;
 }
 .fb-chat-jump:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
 /* Emoji-only messages scale the glyphs, not the bubble or the surrounding row.
@@ -783,8 +784,8 @@ a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:under
 .fb-chat-message p.fb-chat-emoji-only { font-size: var(--fb-emoji-only-size, 2em); line-height: var(--fb-emoji-only-line, 1.15); }
 
 /* Chat only (R19-3): inset canvases take the existing 20px panel corner and
-   clip inside the gutters. The collapsed 64px rail is excluded because it has
-   no width to give, and every non-chat split keeps its current geometry. */
+   clip inside the gutters. The collapsed rail takes the same corner through
+   its own rule below; every non-chat split keeps its current geometry. */
 .fb-chat-page .fb-app-bar { border-bottom:0; }
 @media (min-width: 600px) {
   .fb-split-list:has(> .fb-chat-page:not(.fb-chat-rail)) > .fb-chat-page:not(.fb-chat-rail),
@@ -798,4 +799,10 @@ a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:under
     background: var(--fb-surface);
     min-height: 100%;
   }
+  /* The collapsed rail is a chat card too: the same 20px corner, the same 8px
+     foot inset, and 4px of inner padding so a 56px track still gives every
+     48px target its full face. The track is not narrowed by a list inset:
+     4 + 48 + 4 = 56, and the card keeps the whole track. */
+  .fb-split-list:has(> .fb-chat-rail) { padding: 0 0 8px; }
+  .fb-split-list:has(> .fb-chat-rail) > .fb-chat-rail { padding: 4px; border-radius: 20px; }
 }

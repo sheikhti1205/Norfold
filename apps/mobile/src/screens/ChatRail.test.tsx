@@ -42,10 +42,16 @@ describe("the collapsed conversation rail", () => {
     expect(document.querySelector(".fb-conversation-strip")).toBeNull();
   });
 
-  it("offers one control back to the full list", () => {
+  it("offers one control back to the full list, carrying the 32px brand glyph", () => {
     const { onExpand } = renderRail();
     const expand = screen.getByRole("button", { name: "Expand conversation list" });
-    expect(expand.querySelector("svg")).toBeTruthy();
+    const mark = expand.querySelector("img");
+    expect(mark).toBeTruthy();
+    expect(mark!.getAttribute("width")).toBe("32");
+    expect(mark!.getAttribute("height")).toBe("32");
+    // The mark is decorative: the control, not a duplicate brand name, is what
+    // assistive tech hears.
+    expect(mark!.getAttribute("alt")).toBe("");
     fireEvent.click(expand);
     expect(onExpand).toHaveBeenCalledTimes(1);
   });
@@ -62,7 +68,10 @@ describe("the collapsed conversation rail", () => {
     expect(header!.classList.contains("fb-chat-header")).toBe(true);
     const expand = screen.getByRole("button", { name: "Expand conversation list" });
     expect(header!.contains(expand)).toBe(true);
-    // One control in the head. The rail never paints a name of its own.
+    // The brand glyph is the head's only picture; the rail never paints a name.
+    expect(header!.querySelectorAll("img")).toHaveLength(1);
+    expect(header!.querySelector("img")!.getAttribute("width")).toBe("32");
+    // One control in the head.
     expect(header!.querySelectorAll("button, a")).toHaveLength(1);
     expect(header!.querySelector(".fb-nav-outside-brand")).toBeNull();
   });

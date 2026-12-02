@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { SplitView, useSplitPane } from "./SplitView";
+import { SplitView } from "./SplitView";
 import { CHAT_PANE } from "./panePreference";
 
 const PANE = { ...CHAT_PANE, label: "Resize conversation list" };
@@ -11,24 +11,18 @@ function setWidth(value: number) {
   Object.defineProperty(window, "innerWidth", { configurable: true, value });
 }
 
-/** The chat panel header's control: the list paints nothing when collapsed, so
- *  the only way back lives beside the detail. Wired the way the real header
- *  wires it, from the same context: the toggle owns the list it expands. */
-function PaneControl() {
-  const pane = useSplitPane();
-  if (!pane) return null;
-  return <button type="button" onClick={pane.toggle}
-    aria-controls={pane.listId} aria-expanded={!pane.collapsed}>
-    {pane.collapsed ? "Show conversation list" : "Hide conversation list"}
-  </button>;
-}
-
+/** The list is the real shape Chat renders: expanded, a collapse control and
+ *  the heading the split returns focus to; collapsed, the rail's one expand
+ *  control wired through the split's own ref, so focus can be handed on. */
 function renderSplit(selected = false) {
   render(<SplitView selected={selected} pane={PANE}
-    list={(pane) => <button type="button" onClick={pane.toggle}>
-      {pane.collapsed ? "Expand list" : "Collapse list"}
-    </button>}
-    detail={<><PaneControl /><p role="main">Thread</p></>} />);
+    list={(pane) => <>
+      <h1 tabIndex={-1}>List</h1>
+      {pane.collapsed
+        ? <button ref={pane.railToggleRef} type="button" onClick={pane.toggle}>Expand list</button>
+        : <button type="button" onClick={pane.toggle}>Collapse list</button>}
+    </>}
+    detail={<p role="main">Thread</p>} />);
 }
 
 function listPane() {
@@ -182,58 +176,57 @@ describe("the resizable conversation pane", () => {
     expect(stored()).toBeNull();
   });
 
-  it("collapses the list to nothing and restores it from the detail header", () => {
+  it("collapses the list to its rail track and restores it from the rail's own control", () => {
     renderSplit(true);
     const list = listPane()!;
-    // Captured before the collapse: the control must point at this live node,
-    // never at a copy of the generated id (react-aria/React numbers ids per
-    // render tree, so any literal would only match by luck).
+    // Captured before the collapse: the same node must stay in layout, never a
+    // copy or a remount of the pane.
     const listId = list.id;
     const divider = screen.getByRole("separator", { name: "Resize conversation list" });
     divider.focus();
     fireEvent.keyDown(divider, { key: "ArrowRight" });
     fireEvent.keyDown(divider, { key: "Enter" });
 
-    const restore = screen.getByRole("button", { name: "Show conversation list" });
-    // Gone, not narrow: no track, no pane, and the control names the list.
-    expect(list.hidden).toBe(true);
-    expect(document.querySelector<HTMLElement>(".fb-split-view")!.style.gridTemplateColumns).toBe("minmax(0, 1fr)");
+    const expand = screen.getByRole("button", { name: "Expand list" });
+    // The list is not gone: it keeps a 56px rail track and stays in layout.
+    expect(list.hidden).toBe(false);
+    expect(document.querySelector<HTMLElement>(".fb-split-view")!.style.gridTemplateColumns)
+      .toBe(`${PANE.collapsedWidth}px minmax(0, 1fr)`);
     expect(list.isConnected).toBe(true);
     expect(list.id).toBe(listId);
-    expect(restore.getAttribute("aria-controls")).toBe(listId);
-    expect(restore.getAttribute("aria-expanded")).toBe("false");
+    // The divider that was pressed is gone; focus moved to the rail's control.
+    expect(document.activeElement).toBe(expand);
     expect(screen.queryByRole("separator")).toBeNull();
     expect(stored()).toEqual({ width: 336, collapsed: true });
 
-    restore.focus();
-    fireEvent.click(restore);
+    fireEvent.click(expand);
     expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("336");
     expect(list.hidden).toBe(false);
-    // The reversing control survives the state change as the same DOM node, so
-    // focus is never dropped; only its label and expanded state flip.
-    const hide = screen.getByRole("button", { name: "Hide conversation list" });
-    expect(hide).toBe(restore);
-    expect(hide.getAttribute("aria-controls")).toBe(listId);
-    expect(hide.getAttribute("aria-expanded")).toBe("true");
-    expect(document.activeElement).toBe(restore);
+    expect(document.querySelector<HTMLElement>(".fb-split-view")!.style.gridTemplateColumns)
+      .toBe("336px 7px minmax(0, 1fr)");
+    // The rail control is gone; focus lands on the list heading, not <body>.
+    expect(document.activeElement).toBe(document.querySelector(".fb-split-list h1"));
     expect(stored()).toEqual({ width: 336, collapsed: false });
   });
 
-  it("restores a remembered collapse on the next visit", () => {
+  it("restores a remembered collapse as a rail on the next visit", () => {
     globalThis.localStorage.setItem(PANE.storageKey, JSON.stringify({ width: 300, collapsed: true }));
     renderSplit(true);
-    expect(listPane()!.hidden).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Show conversation list" }));
+    expect(listPane()!.hidden).toBe(false);
+    expect(document.querySelector<HTMLElement>(".fb-split-view")!.style.gridTemplateColumns)
+      .toBe(`${PANE.collapsedWidth}px minmax(0, 1fr)`);
+    fireEvent.click(screen.getByRole("button", { name: "Expand list" }));
     expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("300");
   });
 
-  it("keeps the list when a remembered collapse has no detail to restore it from", () => {
+  it("keeps the expanded list when a remembered collapse has no detail to restore it from", () => {
     globalThis.localStorage.setItem(PANE.storageKey, JSON.stringify({ width: 300, collapsed: true }));
     renderSplit(false);
     // With nothing selected the list is the screen; collapsing it would leave
-    // no control on screen to bring it back.
+    // no detail to give the rest of the window to.
     expect(listPane()!.hidden).toBe(false);
-    expect(screen.queryByRole("button", { name: "Show conversation list" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Expand list" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Collapse list" })).toBeTruthy();
   });
 
   it("stays a single phone pane with no splitter or rail", () => {

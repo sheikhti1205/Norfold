@@ -33,6 +33,8 @@ it("uses canonical thread links and retains the actual list/search owner across 
   render(app());
   const link=await screen.findByRole("link",{name:"Open conversation with River Jones"});expect(link.getAttribute("href")).toBe("/chats/chat");
   const search=screen.getByRole("searchbox",{name:"Search people or chats"});
+  // One shared field, one magnifier, on the list surface too.
+  expect(document.querySelector(".fb-chat-page [data-search-field]")).toBeTruthy();
   fireEvent.change(search,{target:{value:"river"}});fireEvent.click(link);
   await waitFor(()=>expect(screen.getByTestId("location").textContent).toBe("/chats/chat"));
   expect(screen.getByRole("searchbox",{name:"Search people or chats"})).toBe(search);

@@ -114,13 +114,14 @@ it("keeps the authored pixel track at the 16px root", () => {
 
 it("scales the track with the reader's text size", () => {
   expect(chatPaneBounds(20)).toEqual({
-    ...CHAT_PANE, defaultWidth: 400, minWidth: 325, maxWidth: 600,
+    ...CHAT_PANE, defaultWidth: 400, minWidth: 325, maxWidth: 600, collapsedWidth: 70,
   });
   expect(chatPaneBounds(32)).toEqual({
-    ...CHAT_PANE, defaultWidth: 640, minWidth: 520, maxWidth: 960,
+    ...CHAT_PANE, defaultWidth: 640, minWidth: 520, maxWidth: 960, collapsedWidth: 112,
   });
-  // The collapsed rail is avatars, not text, and keeps its pixel budget.
-  expect(chatPaneBounds(32).collapsedWidth).toBe(CHAT_PANE.collapsedWidth);
+  // The collapsed rail is a pane bound like the other three, so one root scale
+  // governs the whole pane instead of leaving the rail at its authored pixels.
+  expect(chatPaneBounds(32).collapsedWidth).toBe(112);
 });
 
 it("keeps the authored pixels when the root size cannot be read", () => {
@@ -147,9 +148,9 @@ it("gives the 200% desktop a readable list column instead of a clipped one", () 
   expect(handle!.getAttribute("aria-valuemin")).toBe("520");
   expect(handle!.getAttribute("aria-valuemax")).toBe("960");
   // The wide sidebar form, not a single narrow column wearing its chrome: the
-  // empty detail pane is visible beside the list. The collapse control belongs
-  // to the split header (`ChatIdentity`) and exists only once a thread is
-  // selected; the AppBar carries no pane chrome of its own.
+  // empty detail pane is visible beside the list. The list's collapse control
+  // is the conversation rail's own head and only exists once a thread is
+  // selected; neither the AppBar nor the thread header paints pane chrome.
   expect(screen.getByRole("heading", { name: "Choose a conversation" })).toBeTruthy();
 });
 
@@ -163,7 +164,7 @@ it("falls back to the one routed list when the measure cannot fit beside a threa
   renderChats(840);
   expect(divider()).toBeNull();
   // One routed pane: the empty detail pane is not painted beside the list, so
-  // there is no split header and therefore no collapse control on this route.
+  // there is no split and the rail's own expand control never renders.
   expect(screen.queryByRole("heading", { name: "Choose a conversation" })).toBeNull();
   expect(screen.getByRole("region", { name: "Chats" })).toBeTruthy();
 });

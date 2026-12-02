@@ -1,6 +1,7 @@
 import {
   createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState,
   type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode,
+  type RefObject,
 } from "react";
 import { MEDIUM_MAX_PX, useContentWidth, useViewportWidth, useRootFontPx } from "./responsive";
 import {
@@ -15,19 +16,25 @@ import "./adaptiveFoundation.css";
  */
 export type SplitPaneConfig = PaneBounds & { label: string };
 
-export type SplitPaneState = { wide: boolean; collapsed: boolean; toggle: () => void };
+export type SplitPaneState = {
+  wide: boolean;
+  collapsed: boolean;
+  toggle: () => void;
+  /** The collapsed rail's one control. The list renders it; the split focuses
+   * it when the expanded list's own control disappears under the pointer or
+   * keyboard, so focus never falls to the document. */
+  railToggleRef: RefObject<HTMLButtonElement | null>;
+};
 
-/** What the detail pane may paint to reverse the collapse. `null` outside an
- * adjustable split, so no surface invents a control. */
+/** The adjusted split's state beside the panes. `null` outside an adjustable
+ * split, so no surface invents a control. Chat reverses its own collapse from
+ * the rail the list renders; other screens may read this instead. */
 export type SplitPaneControl = { collapsed: boolean; toggle: () => void; listId: string };
 
 const SplitPaneContext = createContext<SplitPaneControl | null>(null);
 
-/**
- * The collapsible list's state, read by whatever the detail pane renders in its
- * own header. The list itself paints nothing while collapsed, so the control
- * that brings it back cannot live inside it.
- */
+/** The adjusted split's state, for a sibling surface that wants it. The list
+ * and its collapse control live together inside the pane. */
 export function useSplitPane(): SplitPaneControl | null {
   return useContext(SplitPaneContext);
 }
@@ -43,8 +50,8 @@ const FIXED_LIST_MAX_REM = 22;
  * Data, routing and selection remain with the feature owner.
  *
  * With `pane`, the list becomes a window-splitter: resizable by pointer or
- * keyboard, collapsible to nothing, remembered on this device. The detail pane
- * is never affected by the compact/expanded decision inside it. */
+ * keyboard, collapsible to the pane's rail width, remembered on this device.
+ * The detail pane is never affected by the compact/expanded decision inside it. */
 export function SplitView({ selected, list, detail, pane, scrollKey }: {
   selected: boolean;
   list: ReactNode | ((state: SplitPaneState) => ReactNode);
@@ -55,8 +62,14 @@ export function SplitView({ selected, list, detail, pane, scrollKey }: {
 }) {
   const container = useRef<HTMLDivElement>(null);
   const listPane = useRef<HTMLDivElement>(null);
+  const divider = useRef<HTMLDivElement>(null);
   const detailPane = useRef<HTMLDivElement>(null);
   const listId = useId();
+  const railToggle = useRef<HTMLButtonElement>(null);
+  // Whether the control that asked for a collapse/expand was a list control or
+  // the divider. Read at the moment of the toggle, before the commit removes
+  // it; the layout effect that moves focus runs after that DOM is gone.
+  const focusWasInList = useRef(false);
   const width = useContentWidth(container, useViewportWidth());
   // Viable widths for BOTH panes, not just a wide viewport: a constrained
   // parent can leave no usable detail pane even on a wide window. In that case
@@ -95,15 +108,20 @@ export function SplitView({ selected, list, detail, pane, scrollKey }: {
     // collapse it against, and a collapsed habit would hide the only pane with
     // no control on screen to bring it back.
     if (!selected) return;
+    // The collapse control may be the divider (Enter/Space) or a control the
+    // list paints. Both disappear or move under the reader on commit, so record
+    // the origin now and hand focus to the surface that survives instead of
+    // dropping it on the document body.
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    focusWasInList.current = !!listPane.current?.contains(active) || active === divider.current;
     persist({ ...prefRef.current, collapsed: !prefRef.current.collapsed });
   }, [persist, selected]);
 
   const adjustable = Boolean(pane) && wide;
-  // Collapsing means the list is gone, not narrow: a zero track and an
-  // out-of-layout pane. The old 64px remnant still painted its own header
-  // (owner 2026-12-01: the collapsed chat sidebar was rendered wrong), so the
-  // control that reverses the collapse lives in the detail pane's own header.
-  //
+  // Collapsing keeps a real track: the list pane becomes the 56px rail of the
+  // same people (owner 2026-12-03: the collapsible side-rail was not to be
+  // deleted). It stays in layout — not hidden — so the rail's own expand
+  // control survives; the detail pane simply takes the rest of the window.
   // The habit only applies beside an open detail. With nothing selected the
   // list IS the screen, and a remembered collapse must not hide it with no
   // control on screen to bring it back.
@@ -116,7 +134,7 @@ export function SplitView({ selected, list, detail, pane, scrollKey }: {
   // are clamped. At 805px the floor caps the list at 478 and leaves the detail
   // exactly DETAIL_PANE_MIN_PX.
   const maxList = pane ? Math.max(pane.minWidth, width - DIVIDER_WIDTH - DETAIL_PANE_MIN_PX) : 0;
-  const listWidth = collapsed ? 0 : pane ? Math.min(clampPaneWidth(pref.width, pane), maxList) : 0;
+  const listWidth = !pane ? 0 : collapsed ? pane.collapsedWidth : Math.min(clampPaneWidth(pref.width, pane), maxList);
 
   // Dragging writes on every frame; the stored habit is written once on release
   // so a slow pointer does not turn a drag into dozens of storage writes.
@@ -177,11 +195,11 @@ export function SplitView({ selected, list, detail, pane, scrollKey }: {
     });
   };
 
-  const listGone = listHidden || collapsed;
-  const state: SplitPaneState = { wide, collapsed, toggle };
+  const listGone = listHidden;
+  const state: SplitPaneState = { wide, collapsed, toggle, railToggleRef: railToggle };
   const listContent = typeof list === "function" ? list(state) : list;
   const columns = !adjustable ? undefined : collapsed
-    ? "minmax(0, 1fr)"
+    ? `${pane!.collapsedWidth}px minmax(0, 1fr)`
     : `${listWidth}px ${DIVIDER_WIDTH}px minmax(0, 1fr)`;
   // With no detail selected the list is the only pane; there is nothing to
   // collapse it against, so the header control stays absent until a detail
@@ -195,6 +213,28 @@ export function SplitView({ selected, list, detail, pane, scrollKey }: {
       (listGone ? detailPane.current : listPane.current)?.focus();
     }
   }, [listGone, detailHidden]);
+
+  // Collapse and expand swap the control the reader just used out of the DOM.
+  // Only hand focus on when that control was inside the list: a window resize
+  // that changes viability must never steal focus. Collapsing lands on the
+  // rail's one control; expanding lands on the list's heading (or the list
+  // region when the heading is not focusable), never on <body>.
+  const settledCollapsed = useRef(collapsed);
+  useLayoutEffect(() => {
+    const previous = settledCollapsed.current;
+    settledCollapsed.current = collapsed;
+    if (previous === collapsed) return;
+    const fromList = focusWasInList.current;
+    focusWasInList.current = false;
+    if (!fromList) return;
+    if (collapsed) {
+      (railToggle.current ?? listPane.current)?.focus({ preventScroll: true });
+      return;
+    }
+    const heading = listPane.current?.querySelector<HTMLElement>("h1");
+    heading?.focus({ preventScroll: true });
+    if (document.activeElement !== heading) listPane.current?.focus({ preventScroll: true });
+  }, [collapsed]);
 
   // A new detail route starts at its first row. Without this the pane keeps the
   // previous page's offset, so a reader who scrolled Devices arrived halfway
@@ -215,6 +255,7 @@ export function SplitView({ selected, list, detail, pane, scrollKey }: {
           render, not a pane maximum it cannot reach without starving the
           thread. */}
       {adjustable && !collapsed && <div
+        ref={divider}
         role="separator"
         aria-orientation="vertical"
         aria-label={pane!.label}

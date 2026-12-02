@@ -21,6 +21,14 @@ it("does not offer participant details before a name is available", () => {
   expect(screen.queryByRole("link")).toBeNull();
 });
 
+it("leaves the conversation-list control to the collapsed rail", () => {
+  render(<MemoryRouter><ChatIdentity peerId="peer" username="peer_name" name="peer_name" status="Friends" /></MemoryRouter>);
+  // One restore control, in the rail head. The thread header paints identity
+  // only and never a pane toggle.
+  expect(screen.queryByRole("button", { name: /conversation list/i })).toBeNull();
+  expect(document.querySelector(".fb-chat-icon")).toBeNull();
+});
+
 it("treats the avatar and name as one identity link without a dropdown chevron", () => {
   render(<MemoryRouter><ChatIdentity peerId="peer" username="peer_name" name="peer_name" status="Friends" /></MemoryRouter>);
   const link = screen.getByRole("link", { name: "Open peer_name's profile" });

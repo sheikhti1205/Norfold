@@ -306,6 +306,15 @@ describe("R19-4 inset navigation rail", () => {
     expect(outsideCss).not.toMatch(/> main \{\s*padding-block-start/);
   });
 
+  it("yields the wordmark and its 5rem band while the collapsed chat rail is present", () => {
+    // The rail head is the brand while the conversation list is collapsed; the
+    // outside name is not drawn and its band returns to the thread.
+    expect(outsideCss).toMatch(/\.fb-app-viewport:has\(\.fb-split-list > \.fb-chat-rail\) \.fb-nav-outside-brand \{\s*display: none;/);
+    expect(outsideCss).toMatch(/@media \(min-width: 900px\) \{[\s\S]*?\.fb-app-viewport:has\(\.fb-split-list > \.fb-chat-rail\) \.fb-rail-anchor:has\(> \.fb-nav-rail\[data-pinned="false"\]\) \{\s*margin-inline-end: 0;/);
+    // No new named wordmark or header copy was introduced under the rail.
+    expect(outsideCss).not.toMatch(/\.fb-chat-rail-header \.fb-nav/);
+  });
+
   it("turns the frame transition off with the rail's reduced motion", () => {
     expect(navCss).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.fb-rail-anchor:has\(> \.fb-nav-rail\) \{ transition: none;/);
     expect(navCss).toMatch(/html\.fb-reduce-motion \.fb-rail-anchor:has\(> \.fb-nav-rail\) \{ transition: none;/);

@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { createPortal } from "react-dom";
 import { motion, type PanInfo } from "framer-motion";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
-import { Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, ExternalLink, FileText, Film, Flag, Forward, ImageOff, Images, Info, ListChecks, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftOpen, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
+import { Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, ExternalLink, FileText, Film, Flag, Forward, ImageOff, Images, Info, ListChecks, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftClose, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
 import { Button, Dialog, DialogTrigger } from "react-aria-components";
 import { Capacitor } from "@capacitor/core";
 import type { PostItem } from "@norfold/shared";
@@ -13,6 +13,7 @@ import { onRealtime } from "../services/realtime";
 import { useAuth } from "../auth";
 import { UserAvatar } from "../components/UserAvatar";
 import { ChatIdentity } from "../components/ChatIdentity";
+import { BrandMark } from "../components/BrandMark";
 import { PostLink } from "../components/PostNavigation";
 import { formatChatDay, timeAgo } from "../utils/dates";
 import { openDirectionsInMaps, openInMaps } from "../utils/location";
@@ -42,6 +43,7 @@ import { PreferenceSwitchRow } from "../components/settings";
 import { ActionMenu, type MenuAction, type MenuGroup } from "../components/ActionMenu";
 import { LongPressArea } from "../components/LongPressArea";
 import { AppBar } from "../components/AppBar";
+import { SearchField } from "../components/SearchField";
 import { TopUtilities } from "../components/TopUtilities";
 import { MEDIUM_MAX_PX, useContentWidth, useRootFontPx, useViewportWidth } from "../components/responsive";
 import { LayeredPopover } from "../components/overlayFoundation";
@@ -1067,8 +1069,9 @@ function VoiceDraft({ recorder, status, recording, notice, url, snapshot, sendin
  * Scaling the bounds by the root size keeps the character measure the pane was
  * designed for, and `SplitView`'s existing viability sum then falls back to the
  * single routed pane whenever the window cannot hold that measure beside a real
- * thread. At a 16px root every number is unchanged; the collapsed rail holds
- * avatars rather than text, so it keeps its pixels.
+ * thread. At a 16px root every number is unchanged; the collapsed rail scales
+ * with the same root as the other three bounds, so one scale governs the whole
+ * pane.
  */
 export function chatPaneBounds(rootFontPx: number): PaneBounds {
   const scale = Number.isFinite(rootFontPx) && rootFontPx > 0 ? rootFontPx / 16 : 1;
@@ -1078,6 +1081,7 @@ export function chatPaneBounds(rootFontPx: number): PaneBounds {
     defaultWidth: scaled(CHAT_PANE.defaultWidth),
     minWidth: scaled(CHAT_PANE.minWidth),
     maxWidth: scaled(CHAT_PANE.maxWidth),
+    collapsedWidth: scaled(CHAT_PANE.collapsedWidth),
   };
 }
 
@@ -1112,7 +1116,8 @@ export function LegacyChatsRedirect() {
 /** Collapsed conversation pane: the same people in the same order, as an avatar
  * rail. Every conversation the full list shows stays reachable here; names,
  * previews and counts leave the rail, the count survives in the link's
- * accessible name, and the expand control is the only chrome it needs. */
+ * accessible name, and the head's one control — the brand glyph, which expands
+ * the list — is the only chrome it needs. */
 export function ChatRail({ rows, labels, identities, selectedId, onExpand, headingRef, toggleRef }: {
   rows: { conversationId: string; peerId: string; unreadCount: number }[];
   labels: Map<string, string>;
@@ -1127,7 +1132,7 @@ export function ChatRail({ rows, labels, identities, selectedId, onExpand, headi
     <header className="fb-chat-header fb-chat-rail-header">
       <h1 ref={headingRef} tabIndex={-1} className="sr-only">Chats</h1>
       <button ref={toggleRef} type="button" className="fb-chat-icon" aria-label="Expand conversation list" onClick={onExpand} {...hoverLabel("Expand conversation list")}>
-        <PanelLeftOpen size={20} aria-hidden="true" />
+        <BrandMark shape="glyph" size={32} alt="" />
       </button>
     </header>
     <ul className="fb-chat-rail-list">
@@ -1184,6 +1189,7 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
   const [query, setQuery] = useState("");
   const identities = useLabels(accountId, chat.conversations.map((row) => row.peerId));
   const labels = new Map([...identities].map(([id, person]) => [id, person.displayName || person.username]));
+  const { hoverLabel } = useHoverLabel();
   // One backup ticker per open Chat surface; it stops when the last one closes.
   // The badge is presentation: a routine refresh revokes authority for one pass,
   // and a request count must not flicker. Nothing here grants an action.
@@ -1218,16 +1224,30 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
     if (filter === "Unread") return row.unreadCount > 0;
     return true;
   });
-  // A collapsed pane is gone, not narrowed: the split's own header
-  // (`ChatIdentity`) owns the one control that reverses it, and the list pane
-  // paints no collapse chrome of its own.
   const sidebar = pane?.wide === true;
+  // Collapsed, the pane is the rail of the same people, not a second list. Its
+  // own head carries the one control that brings the full list back; the thread
+  // header no longer paints a duplicate.
+  if (pane?.collapsed) {
+    return <ChatRail rows={rows} labels={labels} identities={identities} selectedId={selectedId}
+      onExpand={pane.toggle} toggleRef={pane.railToggleRef} />;
+  }
   return <section className="fb-chat-page" aria-label="Chats">
     <AppBar title="Chats" autoFocus utilities={!sidebar && !selectedId} actions={<>
+      {/* One control per state: this hides the list while it is open, and the
+          rail's own head brings it back once it is collapsed. Only the surface
+          that can actually collapse offers it: a wide split with a thread
+          open. The empty-detail split cannot collapse (the list is the only
+          content there), so it shows no control that would do nothing. */}
+      {sidebar && pane && selectedId && <button type="button" className="fb-chat-icon" aria-label="Hide conversation list"
+        aria-expanded={true} onClick={pane.toggle} {...hoverLabel("Hide conversation list")}>
+        <PanelLeftClose size={20} aria-hidden="true" />
+      </button>}
       <RetrySync accountId={accountId} />
       <ActionMenu label="Filter chats" icon={<ListFilter size={20} aria-hidden="true" />} items={["All", "Unread", "Archived"].map(value => ({ id: value, label: value, onAction: () => setFilter(value) }))} />
     </>} />
-    <label className="fb-chat-search"><Search size={17} aria-hidden="true" /><input type="search" aria-label="Search people or chats" placeholder="Search people or chats" value={query} onChange={event => setQuery(event.target.value)} /></label>
+    <SearchField className="fb-chat-list-search" value={query} onChange={setQuery} ariaLabel="Search people or chats"
+      placeholder="Search people or chats" onClear={() => setQuery("")} />
     <BackupPrompt sequences={chat.conversations.reduce((total, row) => total + row.lastSequence, 0)} />
     <div className="fb-chat-filters" role="group" aria-label="Show conversations">
       {["All", "Requests"].map((value) => <button key={value} type="button" aria-label={value === "Requests" ? `Requests, ${requests}` : "All"}
@@ -4519,7 +4539,8 @@ export function ThreadSession({
       bodyClassName={sheet === "actions" ? "fb-chat-info-scroll" : undefined}
       title={sheet === "search" ? "Search chat" : sheet === "media" ? "Conversation media" : sheet === "review" ? "Review message" : sheet === "forward" ? "Forward messages" : "Conversation info"}>
       {sheet === "actions" ? conversationInfo : sheet === "search" ? <div className="fb-chat-search-task">
-        <label className="fb-chat-search"><Search size={17} aria-hidden="true" /><input type="search" aria-label="Search saved messages" placeholder="Search messages" value={messageQuery} onChange={event => setMessageQuery(event.target.value)} /></label>
+        <SearchField className="fb-chat-sheet-search" value={messageQuery} onChange={setMessageQuery} ariaLabel="Search saved messages"
+          placeholder="Search messages" onClear={() => setMessageQuery("")} />
         <p role="status" className="fb-chat-secondary">{!searchTerm ? "Search the messages saved on this device." : `${searchMatches.length} ${searchMatches.length === 1 ? "message" : "messages"} found${searchMatches.length > 100 ? ". Showing the first 100." : ""}`}</p>
         <ul className="fb-chat-search-results">{searchMatches.slice(0, 100).map(message => <li key={message.id}>
           <button type="button" onClick={() => { transcript.suspend(); setJumpTo(message.id); setSheet(null); }}><span className="fb-chat-secondary">{message.authorId === accountId ? "You" : name || "Member"}</span><span dir="auto">{messagePreview(message)}</span></button>

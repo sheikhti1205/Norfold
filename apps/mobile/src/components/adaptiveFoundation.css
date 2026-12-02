@@ -213,19 +213,16 @@
      an in-flow rail (bottom navigation, a route rendered outside the shell)
      the pane keeps its 8px edge. The condition only asks whether the rail
      exists; its paint stays in Shell.nav.css.
-     Only the pane actually beside the column changes: the list, and the
-     thread when the list is hidden (`[hidden]`, so a wide split keeps its own
-     edges). A collapsed list is out of the grid entirely and paints nothing,
-     so it has no face to inset. */
+     Only the pane actually beside the column changes: the expanded list, and
+     the thread when the list is hidden (`[hidden]`, so a wide split keeps its
+     own edges). The collapsed rail is deliberately absent: its 56px track is
+     the whole rail - 4px padding + a 48px target on each side - so a leading
+     inset would clip that target. */
   .fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) .fb-split-list:has(> .fb-chat-page:not(.fb-chat-rail)),
   .fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) .fb-split-list[hidden] ~ .fb-split-detail:has(> .fb-chat-workspace),
   .fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) .fb-split-list[hidden] ~ .fb-split-detail:has(> .fb-chat-empty) {
     padding-inline-start: 4px;
   }
-  /* A collapsed conversation list is not a narrow pane: `SplitView` takes it
-     out of the grid entirely (a zero track and `hidden`), so there is no rail
-     surface to inset. Only the list that is actually on screen takes the
-     leading 4px beside the shell's rail column. */
   /* The panes stop 8px above the viewport foot; the chat splitter's 7px track
      takes the same foot inset so its grip centre matches the details track
      instead of sitting 4px lower. The grid column itself stays 7px wide. */

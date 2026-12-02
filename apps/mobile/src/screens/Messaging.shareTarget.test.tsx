@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { Connections, MessagingThread } from "./Messaging";
 import { LiveRegion } from "../components/LiveRegion";
 import { MessagingRestoration } from "../components/MessagingRestoration";
+import { CHAT_PANE } from "../components/panePreference";
 
 /**
  * The two consequences of this screen's latest integration work:
@@ -12,8 +13,9 @@ import { MessagingRestoration } from "../components/MessagingRestoration";
  * 1. A share staged by the Android sheet and handed to a conversation is
  *    claimed once by that conversation's composer and sent through the
  *    document-capable file lane (not the photo/video staging lane).
- * 2. The conversation list no longer paints its own collapse affordance: the
- *    split header's single control is the only one in a wide thread.
+ * 2. The conversation list's pane control moves with its state: the open list
+ *    hides itself from the list's own bar, and the collapsed rail's head is the
+ *    one control that brings it back. The thread header paints neither.
  *
  * The services are the seams. `sendFiles` is not injected as a prop, so the
  * narrowest observable seam is the first call it makes (`uploadChatFile`) and
@@ -323,13 +325,30 @@ it("stops listening when the thread unmounts", async () => {
   expect(m.take).toHaveBeenCalledTimes(1);
 });
 
-it("renders exactly one control that can collapse the list in a wide thread", async () => {
+it("renders exactly one list control, in the collapsed rail's head", async () => {
+  localStorage.setItem(CHAT_PANE.storageKey, JSON.stringify({ width: 320, collapsed: true }));
   render(splitThread());
 
   const controls = await screen.findAllByRole("button", { name: /conversation list/i });
   expect(controls).toHaveLength(1);
-  // The split header's control, named for what it does while the list is shown.
-  expect(controls[0]!.getAttribute("aria-label")).toBe("Hide conversation list");
-  // The list pane's old AppBar affordance must not come back.
+  // The rail's control, named for what it does while the rail is shown.
+  expect(controls[0]!.getAttribute("aria-label")).toBe("Expand conversation list");
+  // The thread header no longer carries a pane restore control.
+  expect(document.querySelector(".fb-chat-header .fb-chat-icon[aria-label='Hide conversation list']")).toBeNull();
+  // The list pane's old AppBar "Collapse conversation list" never comes back.
   expect(screen.queryByRole("button", { name: "Collapse conversation list" })).toBeNull();
+});
+
+it("offers one control that hides the open list, and no expand control", async () => {
+  render(splitThread());
+
+  // Exactly one control per state: while the list is open it hides itself, and
+  // the rail's own expand control does not exist yet.
+  const hide = await screen.findByRole("button", { name: "Hide conversation list" });
+  expect(screen.getAllByRole("button", { name: "Hide conversation list" })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Expand conversation list" })).toBeNull();
+  // It is the list's own AppBar control, not a second thread-header button.
+  expect(hide.closest(".fb-app-bar")).toBeTruthy();
+  expect(hide.getAttribute("aria-expanded")).toBe("true");
+  expect(document.querySelector(".fb-chat-header [aria-label='Hide conversation list']")).toBeNull();
 });
