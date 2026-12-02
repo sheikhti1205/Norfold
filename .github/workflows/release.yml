@@ -387,8 +387,6 @@ jobs:
           java-version: "21"
       - name: Cache Gradle dependencies
         uses: gradle/actions/setup-gradle@v4
-        with:
-          build-root-directory: apps/mobile/android
       - run: npm ci
       - name: Build shared package (client schemas and contracts)
         run: npm run build -w @norfold/shared
@@ -727,8 +725,6 @@ jobs:
           java-version: "21"
       - name: Cache Gradle dependencies
         uses: gradle/actions/setup-gradle@v4
-        with:
-          build-root-directory: apps/mobile/android
       - run: npm ci
       # SYNC-8: Google Web OAuth client ID is a HARD preflight failure (not a
       # warn). An empty or placeholder value stops the signed build before any

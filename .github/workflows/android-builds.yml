@@ -121,8 +121,6 @@ jobs:
           java-version: "21"
       - name: Cache Gradle dependencies
         uses: gradle/actions/setup-gradle@v4
-        with:
-          build-root-directory: apps/mobile/android
 
       - name: Resolve canonical version code (release/state.json)
         # versionCode is the monotonic release counter from release/state.json,
