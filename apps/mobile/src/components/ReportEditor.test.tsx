@@ -114,7 +114,7 @@ describe("ReportEditor", () => {
       "Scientific calculator",
     );
     expect(screen.getByTestId("category-trigger").textContent).toContain("Electronics");
-    expect((screen.getByPlaceholderText("Place, decimal coords, or a Google Maps link") as HTMLInputElement).value).toBe(
+    expect((screen.getByLabelText("Approximate location") as HTMLInputElement).value).toBe(
       "Dhaka",
     );
   });

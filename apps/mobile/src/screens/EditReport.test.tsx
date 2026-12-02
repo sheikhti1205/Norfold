@@ -237,7 +237,7 @@ describe("EditReport", () => {
     for (const field of [
       screen.getByLabelText("What did you lose?"), screen.getByLabelText("Description"),
       screen.getByLabelText("YouTube link (optional)"), screen.getByTestId("category-trigger"),
-      screen.getByPlaceholderText("Place, decimal coords, or a Google Maps link"),
+      screen.getByLabelText("Approximate location"),
       screen.getByRole("button", { name: /choose on map/i }),
     ]) expect((field as HTMLInputElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "late edit" } });
@@ -507,7 +507,7 @@ describe("EditReport", () => {
     renderEditor({ postId: "p1" });
     await waitFor(() => expect(screen.getByLabelText("What did you lose?")).toBeTruthy());
     openLocationEntry();
-    fireEvent.change(screen.getByPlaceholderText("Place, decimal coords, or a Google Maps link"), {
+    fireEvent.change(screen.getByLabelText("Approximate location"), {
       target: { value: "" },
     });
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
@@ -526,7 +526,7 @@ describe("EditReport", () => {
     renderEditor({ postId: "p1" });
     await waitFor(() => expect(screen.getByLabelText("What did you lose?")).toBeTruthy());
     openLocationEntry();
-    fireEvent.change(screen.getByPlaceholderText("Place, decimal coords, or a Google Maps link"), {
+    fireEvent.change(screen.getByLabelText("Approximate location"), {
       target: { value: "Dhaka Cantonment" },
     });
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
@@ -558,7 +558,7 @@ describe("EditReport", () => {
     renderEditor();
     await waitFor(() => expect(screen.getByLabelText("What did you lose?")).toBeTruthy());
     openLocationEntry();
-    const place = screen.getByPlaceholderText("Place, decimal coords, or a Google Maps link");
+    const place = screen.getByLabelText("Approximate location");
     fireEvent.change(place, { target: { value: "" } });
     fireEvent.change(place, { target: { value: "Dhaka Cantonment" } });
     // The real picker must show the pin the request will preserve, not an
@@ -578,7 +578,7 @@ describe("EditReport", () => {
     renderEditor({ postId: "p1" });
     await waitFor(() => expect(screen.getByLabelText("What did you lose?")).toBeTruthy());
     openLocationEntry();
-    fireEvent.change(screen.getByPlaceholderText("Place, decimal coords, or a Google Maps link"), {
+    fireEvent.change(screen.getByLabelText("Approximate location"), {
       target: { value: "" },
     });
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
