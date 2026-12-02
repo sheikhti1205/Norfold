@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { MessagingThread } from "./Messaging";
+import { MessagingThread, ThreadSession } from "./Messaging";
 import { LiveRegion } from "../components/LiveRegion";
 import { MessagingRestoration } from "../components/MessagingRestoration";
 import type { MessagingThreadSync } from "../services/messaging/runtime";
@@ -138,6 +138,21 @@ describe("bulk message selection", () => {
     expect(document.activeElement).toBe(screen.getByRole("link", { name: "Back to chats" }));
     expect(document.querySelector('[data-chat-message="m1"] .fb-chat-row-surface')!.hasAttribute("inert")).toBe(false);
     expect(m.remove).not.toHaveBeenCalled();
+  });
+
+  it("returns focus inside the dock conversation when selection ends there", async () => {
+    m.messages = [message("m1", "Hello there"), message("m2", "Dinner at eight")];
+    render(<MemoryRouter><LiveRegion />
+      <ThreadSession accountId="account" conversationId="chat" surface="dock" /></MemoryRouter>);
+    await waitFor(() => expect(screen.queryByText("Opening messages…")).toBeNull());
+    // The dock paints no back link, so the old return target does not exist.
+    expect(screen.queryByRole("link", { name: "Back to chats" })).toBeNull();
+    await enterSelection();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Message selection" })).toBeNull());
+    // Focus still lands on a node that owns the conversation, never on the
+    // document body a removed control would leave it on.
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Conversation" }));
   });
 
   it("selects mixed rows, counts only deletable ones and deletes exactly those", async () => {

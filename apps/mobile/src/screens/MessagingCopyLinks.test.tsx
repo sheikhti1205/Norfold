@@ -531,7 +531,7 @@ describe("R19 canonical previews", () => {
       received("Keep this exactly", { id: "text", server: { eventId: "event-2", sequence: 2 } }),
     ];
     render(searchThread());
-    const input = await screen.findByRole("searchbox", { name: "Search saved messages" });
+    const input = await screen.findByRole("searchbox", { name: "Search messages" });
     fireEvent.change(input, { target: { value: "caption" } });
     await waitFor(() => expect(document.querySelector(".fb-chat-search-results")?.textContent).toContain("report.pdf"));
     expect(document.querySelector(".fb-chat-search-results")?.textContent).not.toContain("norfold-file:");

@@ -159,6 +159,40 @@ describe("jumping to a message's day", () => {
     expect(within(dialog).queryByRole("button", { name: "Today" })).toBeNull();
   });
 
+  it("opens the picker on the day whose divider was pressed", async () => {
+    m.messages = [message("m1", "First day", DAY_ONE), message("m2", "Second day", DAY_TWO)];
+    await open();
+    const [oldest, newest] = dividerButtons();
+    fireEvent.click(oldest!);
+    const dialog = await screen.findByRole("dialog", { name: "Jump to date" });
+    // The divider names its own month, not the thread's newest one.
+    expect(within(dialog).getByRole("heading", { name: /January 2024/i })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Jump to date" })).toBeNull());
+    fireEvent.click(newest!);
+    const reopened = await screen.findByRole("dialog", { name: "Jump to date" });
+    expect(within(reopened).getByRole("heading", { name: /February 2024/i })).toBeTruthy();
+  });
+
+  it("keeps the newest day for an opener that names none", async () => {
+    m.messages = [message("m1", "First day", DAY_ONE), message("m2", "Second day", DAY_TWO)];
+    await open();
+    fireEvent.click(dividerButtons()[0]!);
+    const dividerSheet = await screen.findByRole("dialog", { name: "Jump to date" });
+    expect(within(dividerSheet).getByRole("heading", { name: /January 2024/i })).toBeTruthy();
+    fireEvent.click(within(dividerSheet).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Jump to date" })).toBeNull());
+
+    // The search sheet's Jump to date names no day, so the divider's January
+    // must not leak into it: an opener with no day keeps the newest one.
+    fireEvent.click(screen.getByRole("button", { name: "Conversation options" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Search chat" }));
+    const search = await screen.findByRole("dialog", { name: "Search chat" });
+    fireEvent.click(within(search).getByRole("button", { name: "Jump to date" }));
+    const picker = await screen.findByRole("dialog", { name: "Jump to date" });
+    expect(within(picker).getByRole("heading", { name: /February 2024/i })).toBeTruthy();
+  });
+
   it("jumps to the first message of the oldest day", async () => {
     m.messages = [message("m1", "First day", DAY_ONE), message("m2", "Second day", DAY_TWO)];
     await open();

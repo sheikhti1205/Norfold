@@ -2145,13 +2145,14 @@ export function ThreadSession({
   };
   // Entering puts focus on the bar's cancel control; leaving returns it to the
   // screen's own back link, because selection is now entered from a message's
-  // actions rather than a header control. Focus always lands on a control that
-  // still exists instead of a removed row or the document body.
+  // actions rather than a header control. Focus always lands on a node that
+  // still exists instead of a removed row or the document body: the dock paints
+  // no back link, so the conversation region is the fallback there.
   useLayoutEffect(() => {
     if (selecting) { selectionCancel.current?.focus({ preventScroll: true }); return; }
     if (!selectionReturnFocus.current) return;
     selectionReturnFocus.current = false;
-    backToChats.current?.focus({ preventScroll: true });
+    (backToChats.current ?? pageRef.current)?.focus({ preventScroll: true });
   }, [selecting]);
   // Closing the bulk confirmation returns focus to the control that opened it,
   // unless the whole mode ended (success) and focus moved to Back to chats.
@@ -2293,6 +2294,10 @@ export function ThreadSession({
   const [sendStatus, setSendStatus] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"actions" | "search" | "media" | "location" | "end" | "delete" | "unsend" | "clear" | "review" | "forward" | null>(null);
   const [dateJumpOpen, setDateJumpOpen] = useState(false);
+  // The day the picker opens on. A divider names its own day; the search
+  // sheet's Jump to date has none and keeps the newest day. Cleared on close so
+  // the next opener never inherits someone else's day.
+  const [dateJumpFocus, setDateJumpFocus] = useState<string | undefined>(undefined);
   const [showJump, setShowJump] = useState(false);
   useLayoutEffect(() => { if (!locationAllowed) setSheet(previous => previous === "location" ? null : previous); }, [locationAllowed]);
   // Forwarding offers the other conversations in the same snapshot. The open
@@ -2414,16 +2419,23 @@ export function ThreadSession({
     setSheet(null);
   };
   /** One calendar entry for the divider and the search sheet. A single-day
-   * thread has nothing to choose, so it jumps straight to that day. */
-  const openDateJump = () => {
+   * thread has nothing to choose, so it jumps straight to that day. A divider
+   * opens the picker on the day it names; an opener with no day keeps the
+   * newest one. */
+  const openDateJump = (day?: string) => {
     if (!chatDayRange) return;
     if (chatDayRange.min === chatDayRange.max) { jumpToDay(chatDayRange.min); return; }
+    setDateJumpFocus(day && day !== "" ? day : chatDayRange.max);
     setSheet(null);
     setDateJumpOpen(true);
   };
+  const closeDateJump = () => {
+    setDateJumpOpen(false);
+    setDateJumpFocus(undefined);
+  };
   const chooseDateJump = (iso: string) => {
     jumpAfterSheet.current = true;
-    setDateJumpOpen(false);
+    closeDateJump();
     jumpToDay(iso);
   };
   const lastMarked = useRef(0);
@@ -4264,6 +4276,9 @@ export function ThreadSession({
     // every bubble carry a date. A run never spans a local day, so its first
     // message is the only member that can open one.
     const day = first.createdAt ? formatChatDay(first.createdAt) : "";
+    // The divider's own local day, in the same `yyyy-mm-dd` the date jump
+    // compares: pressing it opens the picker on this day, not the newest one.
+    const dayKey = first.createdAt ? localDayKey(first.createdAt) : "";
     const before = firstIndex > 0 ? messages[firstIndex - 1] : undefined;
     const opensDay = !!day && day !== (before?.createdAt ? formatChatDay(before.createdAt) : "");
     // A grouped album paints at most four members. The album's own label and the
@@ -4291,7 +4306,7 @@ export function ThreadSession({
     const ownRun = first.authorId === accountId;
     const lastTime = run.messages[run.messages.length - 1]!;
     return {
-      key: first.id, first, grouped, day, opensDay, overflowCount, wideFirst, ownRun,
+      key: first.id, first, grouped, day, dayKey, opensDay, overflowCount, wideFirst, ownRun,
       ariaLabel: grouped ? mediaRunLabel(run.messages) : undefined,
       runMemberIds: grouped ? run.messages.map((message) => message.id).join(" ") : undefined,
       className: grouped ? `fb-chat-run${stacked ? " fb-chat-run-stack" : ""}${ownRun ? " fb-chat-run-own" : ""}`
@@ -4379,7 +4394,7 @@ export function ThreadSession({
   return <ChatDetailsLayout details={conversationInfo} onCompactOpen={() => setSheet("actions")}
     identity={<><UserAvatar username={name || person?.username} avatarUrl={person?.avatarUrl} size={72} shape="squircle" />
       <strong dir="auto">{name || "Conversation"}</strong><span className="fb-chat-secondary">{!presentationView ? "Saved chat" : presentationView.mode === "CONNECTED" ? "Friends" : "Message request"}</span></>}>
-    {detailsToggle => <section ref={pageRef} className="fb-chat-page" aria-label="Conversation" data-surface={surface}>
+    {detailsToggle => <section ref={pageRef} className="fb-chat-page" aria-label="Conversation" data-surface={surface} tabIndex={-1}>
     <header className="fb-chat-header">
       {!dock && <Link ref={backToChats} to={CHATS_PATH} className="fb-chat-icon" aria-label="Back to chats"
         onClick={(event) => { if (unsentWork.current) { event.preventDefault(); requestLeave.current("route"); } }}
@@ -4485,7 +4500,7 @@ export function ThreadSession({
             {item.opensDay && <li className="fb-chat-day">
               <button type="button" className="fb-chat-day-button"
                 aria-label={`Jump to messages from ${item.day}`}
-                onClick={openDateJump}>{item.day}</button>
+                onClick={() => openDateJump(item.dayKey)}>{item.day}</button>
             </li>}
             {/* Four or more consecutive media inside one rolling window is one
                 bounded album; a lone message, or a run of one to three, is the
@@ -4655,10 +4670,10 @@ export function ThreadSession({
       bodyClassName={sheet === "actions" ? "fb-chat-info-scroll" : undefined}
       title={sheet === "search" ? "Search chat" : sheet === "media" ? "Conversation media" : sheet === "review" ? "Review message" : sheet === "forward" ? "Forward messages" : "Conversation info"}>
       {sheet === "actions" ? conversationInfo : sheet === "search" ? <div className="fb-chat-search-task">
-        <SearchField className="fb-chat-sheet-search" value={messageQuery} onChange={setMessageQuery} ariaLabel="Search saved messages"
+        <SearchField className="fb-chat-sheet-search" value={messageQuery} onChange={setMessageQuery} ariaLabel="Search messages"
           placeholder="Search messages" onClear={() => setMessageQuery("")} />
         <p role="status" className="fb-chat-secondary">{!searchTerm ? "Search the messages saved on this device." : `${searchMatches.length} ${searchMatches.length === 1 ? "message" : "messages"} found${searchMatches.length > 100 ? ". Showing the first 100." : ""}`}</p>
-        {chatDayRange && <button type="button" className="fb-chat-search-jump" onClick={openDateJump}>Jump to date</button>}
+        {chatDayRange && <button type="button" className="fb-chat-search-jump" onClick={() => openDateJump()}>Jump to date</button>}
         <ul className="fb-chat-search-results">{searchMatches.slice(0, 100).map(message => <li key={message.id}>
           <button type="button" onClick={() => { transcript.suspend(); setJumpTo(message.id); setSheet(null); }}><span className="fb-chat-secondary">{message.authorId === accountId ? "You" : name || "Member"}</span><span dir="auto">{messagePreview(message)}</span></button>
         </li>)}</ul>
@@ -4690,10 +4705,10 @@ export function ThreadSession({
     {/* The sheet is portalled for the same reason the shared-location sheet is:
         the chat workspace is a size container, so a fixed sheet rendered inside
         it would be positioned by that pane instead of the viewport. */}
-    {createPortal(<DateSheet open={dateJumpOpen} onClose={() => setDateJumpOpen(false)}
+    {createPortal(<DateSheet open={dateJumpOpen} onClose={closeDateJump}
       onConfirm={chooseDateJump}
       minValue={chatDayRange?.min} maxValue={chatDayRange?.max}
-      initialFocus={chatDayRange?.max}
+      initialFocus={dateJumpFocus ?? chatDayRange?.max}
       shortcuts="range" oldestLabel="Oldest" latestLabel="Latest"
       title="Jump to date" />, document.body)}
     <ReportSheet open={reportTarget !== null} target={reportTarget === "account" && row

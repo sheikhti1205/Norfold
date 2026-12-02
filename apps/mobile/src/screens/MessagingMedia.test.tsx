@@ -1080,7 +1080,7 @@ it("searches saved text without exposing unsent bodies and returns focus to the 
   const dialog=screen.getByRole("dialog", {name:"Search chat"});
   // The in-chat sheet renders the one shared search field, not a second style.
   expect(dialog.querySelector("[data-search-field]")).toBeTruthy();
-  fireEvent.change(within(dialog).getByRole("searchbox", {name:"Search saved messages"}), {target:{value:"BLUE WALLET"}});
+  fireEvent.change(within(dialog).getByRole("searchbox", {name:"Search messages"}), {target:{value:"BLUE WALLET"}});
   expect(within(dialog).getByRole("status").textContent).toBe("1 message found");
   expect(within(dialog).queryByText("Secret blue wallet")).toBeNull();
   fireEvent.click(within(dialog).getByRole("button", {name:/The blue wallet is safe/}));

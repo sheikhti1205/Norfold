@@ -281,7 +281,7 @@ function SharedPhoto({ accountId, attachment, onOpen }: {
     }).catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
   }, [accountId, attachment.id, attachment.mime]);
-  if (failed) return <div className="fb-conversation-photo-fallback" aria-label="Photo unavailable">Unavailable</div>;
+  if (failed) return <div className="fb-conversation-photo-fallback" role="img" aria-label="Photo unavailable">Unavailable</div>;
   if (!src) return <div className="fb-conversation-photo-skeleton" data-testid="photo-skeleton" aria-hidden="true" />;
   return <button type="button" aria-label="View photo" onClick={() => onOpen(src, attachment.width, attachment.height)}>
     <img src={src} alt="" />
