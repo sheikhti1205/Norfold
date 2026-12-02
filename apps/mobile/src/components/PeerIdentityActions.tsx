@@ -15,13 +15,26 @@ import type { PublicIdentity } from "./identity";
  * start a conversation. `PeerChatButton` owns the single action and the
  * relationship labels, so the card and the profile page cannot drift apart.
  */
-export function PeerIdentityActions({ person }: { person: PublicIdentity }) {
+export function PeerIdentityActions({ person, relationshipOwner = "self" }: {
+  person: PublicIdentity;
+  /**
+   * Who owns the relationship and safety actions. `"self"` is the standalone
+   * profile: this card offers Remove friend and the safety owner. `"conversation"`
+   * is a profile that already renders the conversation information surface: that
+   * surface owns Unfriend, Report and Block, so this card keeps only the single
+   * chat entry point and must not repeat them.
+   */
+  relationshipOwner?: "self" | "conversation";
+}) {
   const { user } = useAuth();
   if (!user || user.id === person.id) return null;
-  return <PeerActionsSession key={JSON.stringify([user.id, person.id, person.contextReportId])} accountId={user.id} person={person} />;
+  return <PeerActionsSession key={JSON.stringify([user.id, person.id, person.contextReportId, relationshipOwner])}
+    accountId={user.id} person={person} relationshipOwner={relationshipOwner} />;
 }
 
-function PeerActionsSession({ accountId, person }: { accountId: string; person: PublicIdentity }) {
+function PeerActionsSession({ accountId, person, relationshipOwner }: {
+  accountId: string; person: PublicIdentity; relationshipOwner: "self" | "conversation";
+}) {
   const chat = useMessaging();
   const alive = useSafetyLifetime();
   const [confirmEnd, setConfirmEnd] = useState(false);
@@ -45,7 +58,8 @@ function PeerActionsSession({ accountId, person }: { accountId: string; person: 
   // settle a block; only the live snapshot can.
   if (live?.ownBlocked) return <div className="fb-peer-actions">
     <p className="fb-identity-relationship">You blocked this account. Unblock it to message.</p>
-    <SafetyActions reportPerson person={{ userId: person.id, name }} />
+    {relationshipOwner === "self"
+      && <SafetyActions reportPerson person={{ userId: person.id, name }} />}
   </div>;
 
   function endRelationship() {
@@ -60,7 +74,7 @@ function PeerActionsSession({ accountId, person }: { accountId: string; person: 
 
   return <div className="fb-peer-actions">
     <PeerChatButton person={person} />
-    {projection?.mode === "CONNECTED" && (confirmEnd
+    {relationshipOwner === "self" && projection?.mode === "CONNECTED" && (confirmEnd
       ? <div className="fb-peer-actions-confirm" role="group" aria-label="Remove friend">
           <p>Your messages stay in the conversation. Either of you can send a new request.</p>
           <div>
@@ -71,9 +85,9 @@ function PeerActionsSession({ accountId, person }: { accountId: string; person: 
           </div>
         </div>
       : <button type="button" className="fb-surface-button" disabled={busy} onClick={() => setConfirmEnd(true)}>Remove friend</button>)}
-    {notice && <p className="fb-peer-chat-note" role="status">{notice}</p>}
+    {relationshipOwner === "self" && notice && <p className="fb-peer-chat-note" role="status">{notice}</p>}
     {/* §9 safety rows: the canonical safety owner supplies Report user and
         Block user; this card composes it rather than adding a second control. */}
-    <SafetyActions reportPerson person={{ userId: person.id, name }} />
+    {relationshipOwner === "self" && <SafetyActions reportPerson person={{ userId: person.id, name }} />}
   </div>;
 }

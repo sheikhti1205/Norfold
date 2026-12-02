@@ -1538,7 +1538,7 @@ function photoRun(count: number, start = 1_000) {
     id: `media-${index + 1}`, messageId: message.id, direction: "OUT", state: "READY", width: 2, height: 1, mime: "image/jpeg" }));
   return { messages, media };
 }
-it("shows only live image attachments from photo or legacy messages in shared photos", async () => {
+it("shows only live image attachments from photo or legacy messages in shared images", async () => {
   m.messages = [
     { id: "photo", messageType: "MEDIA" }, { id: "legacy" },
     { id: "voice", messageType: "VOICE" }, { id: "audio-media", messageType: "MEDIA" },
@@ -1550,7 +1550,7 @@ it("shows only live image attachments from photo or legacy messages in shared ph
   ].map(([messageId, mime]) => ({ id: messageId, messageId, mime, width: 2, height: 1 }));
   m.read.mockResolvedValue(new Uint8Array([1]).buffer);
   render(<MemoryRouter><ConversationInfo accountId="account" conversationId="chat" peer={{ id: "peer", username: "peer", name: "Peer" }} /></MemoryRouter>);
-  const gallery = screen.getByRole("region", { name: "Shared photos" });
+  const gallery = screen.getByRole("region", { name: "Images" });
   await waitFor(() => expect(within(gallery).getByText("2")).toBeTruthy());
   await waitFor(() => expect(within(gallery).getAllByRole("button", { name: "View photo" })).toHaveLength(2));
   expect(m.read.mock.calls.map((call) => call[1]).sort()).toEqual(["legacy", "photo"]);

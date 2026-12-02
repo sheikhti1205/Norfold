@@ -4,12 +4,15 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostItem, PublicProfile as PublicProfileShape } from "@norfold/shared";
 
-const { fetchPublicProfileMock, fetchFeedMock, authState, submitReport, fetchReputationTierMock } = vi.hoisted(() => ({
+const { fetchPublicProfileMock, fetchFeedMock, authState, submitReport, fetchReputationTierMock, messagingState } = vi.hoisted(() => ({
   fetchPublicProfileMock: vi.fn(),
   fetchFeedMock: vi.fn(),
   authState: { user: { id: "reader" } as { id: string } | null },
   submitReport: vi.fn(),
   fetchReputationTierMock: vi.fn().mockResolvedValue("NORMAL"),
+  messagingState: { accountId: "reader", status: "ready", localReady: true, revision: 1,
+    currentProjections: {} as Record<string, unknown>, displayProjections: undefined as Record<string, unknown> | null | undefined,
+    conversations: [] as unknown[] },
 }));
 vi.mock("../auth", () => ({ useAuth: () => ({ user: authState.user }), useOptionalAuth: () => ({ user: authState.user }) }));
 vi.mock("../services/moderation", async (original) => ({
@@ -25,6 +28,9 @@ vi.mock("../services/trust", () => ({
   fetchReputationTier: fetchReputationTierMock,
   REPUTATION_TIER_LABELS: { NEW: "New", NORMAL: "Established", TRUSTED: "Trusted" },
 }));
+// The conversation-aware profile is gated on a live projection. This fake store
+// keeps every other test on the same "no conversation" answer it had before.
+vi.mock("../services/messaging/useMessaging", () => ({ useMessaging: () => messagingState }));
 
 import { PublicProfile } from "./PublicProfile";
 import { ApiError } from "../services/session";
@@ -80,6 +86,7 @@ afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   authState.user = { id: "reader" };
+  messagingState.currentProjections = {};
   submitReport.mockResolvedValue({ reportId: "receipt" });
   fetchPublicProfileMock.mockResolvedValue(profile);
   fetchFeedMock.mockResolvedValue({ items: [post], nextCursor: null, total: 1 });
@@ -319,5 +326,25 @@ describe("PublicProfile", () => {
     expect(warning.className).toContain("invisible");
     expect(warning.getAttribute("aria-hidden")).toBe("true");
     expect(screen.getByRole("link", { name: /Blocked report/ })).toBeTruthy();
+  });
+
+  it("shows one Unfriend and no Remove friend when the conversation surface owns the actions", async () => {
+    messagingState.currentProjections = { chat: {
+      conversationId: "chat", peerId: "u2", mode: "CONNECTED", request: "NONE", requestEpoch: null,
+      ownBlocked: false, ownHidden: false, ownDeclined: false, ownMuted: false, revision: 1,
+    } };
+    render(
+      <MemoryRouter initialEntries={["/u/owner?conversation=chat"]}>
+        <Routes>
+          <Route path="/u/:username" element={<PublicProfile />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("button", { name: "Unfriend" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Unfriend" })).toHaveLength(1);
+    expect(screen.queryByText("Remove friend")).toBeNull();
+    // The conversation surface's overflow is the page's only safety owner.
+    expect(screen.queryByRole("button", { name: "More profile actions" })).toBeNull();
+    expect(screen.getByRole("button", { name: "More conversation actions" })).toBeTruthy();
   });
 });

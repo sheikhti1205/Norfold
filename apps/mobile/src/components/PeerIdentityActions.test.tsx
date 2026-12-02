@@ -36,12 +36,12 @@ function Here() {
   return <p data-testid="here">{location.pathname}{location.search}</p>;
 }
 
-function mount(identity: PublicIdentity = person) {
-  return render(identityTree(identity));
+function mount(identity: PublicIdentity = person, relationshipOwner?: "self" | "conversation") {
+  return render(identityTree(identity, relationshipOwner));
 }
-function identityTree(identity: PublicIdentity) {
+function identityTree(identity: PublicIdentity, relationshipOwner?: "self" | "conversation") {
   return <MemoryRouter><Routes>
-    <Route path="/" element={<PeerIdentityActions person={identity} />} />
+    <Route path="/" element={<PeerIdentityActions person={identity} relationshipOwner={relationshipOwner} />} />
     <Route path="/chats/:id" element={<><h1>Chat opened</h1><Here /></>} />
   </Routes></MemoryRouter>;
 }
@@ -168,4 +168,26 @@ it("drops a pending first-contact navigation across an account replacement", asy
   view.rerender(<MemoryRouter><PeerIdentityActions person={person} /></MemoryRouter>);
   await act(async () => { resolve("old-chat"); });
   expect(screen.queryByRole("heading", { name: "Chat opened" })).toBeNull();
+});
+
+it("keeps Remove friend for a standalone profile that owns the relationship", () => {
+  state.projections = { chat: connected };
+  mount();
+  expect(screen.getByRole("button", { name: "Remove friend" })).toBeTruthy();
+});
+
+it("leaves relationship and safety actions to the conversation surface", () => {
+  state.projections = { chat: connected };
+  mount(person, "conversation");
+  // The conversation surface renders the one Unfriend, Report and Block.
+  expect(screen.getByRole("button", { name: "Message River Lee" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Remove friend" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "More profile actions" })).toBeNull();
+});
+
+it("keeps the blocked sentence but no second safety owner with the conversation surface", () => {
+  state.projections = { chat: { ...connected, ownBlocked: true } };
+  mount(person, "conversation");
+  expect(screen.getByText("You blocked this account. Unblock it to message.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "More profile actions" })).toBeNull();
 });

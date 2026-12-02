@@ -1,8 +1,19 @@
 /* Conversation-information sections on the canonical profile route. */
-.fb-conversation-info { display: flex; flex-direction: column; gap: 1.25rem; }
+
+/* The conversation-aware profile is a working page, not a settings form. When
+   this section is present the page takes the shell's full width instead of the
+   shared 44rem settings measure; the scoped :has() keeps every other settings
+   page on that measure. The owner profile's 42rem `.fb-profile` rule is a
+   different surface and never contains this section. */
+.fb-settings-page:has(.fb-conversation-info) {
+  max-width: none;
+}
+
+.fb-conversation-info { display: flex; flex-direction: column; gap: 1.25rem; width: 100%; min-width: 0; }
 .fb-conversation-shortcuts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(5.5rem, 9rem));
+  justify-content: start;
   gap: 0.5rem;
 }
 .fb-conversation-shortcuts :is(a, button) {
@@ -23,37 +34,113 @@
   overflow-wrap: anywhere;
 }
 .fb-conversation-shortcuts :is(a, button):focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
-.fb-conversation-photos > header { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
-.fb-conversation-photos h2, .fb-conversation-actions h2 {
-  margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fb-on-surface-variant);
+
+/* ── Shared media ──────────────────────────────────────────────────────── */
+.fb-conversation-media { min-width: 0; }
+.fb-conversation-media > header,
+.fb-conversation-actions > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
 }
-.fb-conversation-photos > header span { font-size: 0.75rem; color: var(--fb-on-surface-variant); }
-.fb-conversation-photos ul {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.35rem;
-  margin: 0; padding: 0; list-style: none;
+.fb-conversation-media h2,
+.fb-conversation-actions h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--fb-on-surface-variant);
 }
-.fb-conversation-photos li { min-width: 0; }
-.fb-conversation-photos button, .fb-conversation-photos img {
-  display: block; width: 100%; aspect-ratio: 1; border-radius: 0.5rem; object-fit: cover;
-  overflow: hidden; background: var(--fb-surface-container);
+.fb-conversation-media > header > span {
+  font-size: 0.75rem;
+  color: var(--fb-on-surface-variant);
 }
+.fb-conversation-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fb-conversation-media-grid li { min-width: 0; }
+.fb-conversation-media > .fb-surface-button { margin-top: 0.5rem; }
+.fb-conversation-media-grid button,
+.fb-conversation-media-grid img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  overflow: hidden;
+  background: var(--fb-surface-container);
+}
+.fb-conversation-photo-skeleton,
 .fb-conversation-photo-fallback {
-  display: flex; align-items: center; justify-content: center; aspect-ratio: 1;
-  border-radius: 0.5rem; background: var(--fb-surface-container); color: var(--fb-on-surface-variant);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  border-radius: 0.5rem;
+  background: var(--fb-surface-container);
+  color: var(--fb-on-surface-variant);
   font-size: 0.75rem;
 }
-.fb-conversation-actions { display: flex; flex-direction: column; }
+.fb-conversation-photo-skeleton { animation: fb-conversation-photo-pulse 1.4s ease-in-out infinite; }
+@keyframes fb-conversation-photo-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-conversation-photo-skeleton { animation: none; }
+}
+
+.fb-conversation-files { display: flex; flex-direction: column; gap: 0.125rem; margin: 0; padding: 0; list-style: none; }
+.fb-conversation-file {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0.25rem;
+  color: var(--fb-on-surface);
+}
+.fb-conversation-file > svg { flex: none; color: var(--fb-on-surface-variant); }
+.fb-conversation-file > div { display: flex; flex-direction: column; min-width: 0; }
+.fb-conversation-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+.fb-conversation-file-meta { font-size: 0.75rem; color: var(--fb-on-surface-variant); }
+
+/* ── Actions ───────────────────────────────────────────────────────────── */
+.fb-conversation-actions { display: flex; flex-direction: column; min-width: 0; }
 .fb-conversation-actions > button {
-  display: flex; align-items: center; gap: 0.75rem;
-  min-height: 48px; padding: 0.25rem 0; text-align: start;
-  color: var(--fb-on-surface); font-size: 0.9375rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 48px;
+  padding: 0.25rem 0;
+  text-align: start;
+  color: var(--fb-on-surface);
+  font-size: 0.9375rem;
 }
 .fb-conversation-actions > button:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; border-radius: 0.5rem; }
 .fb-conversation-actions > button:disabled { opacity: 0.55; }
-.fb-conversation-block { display: flex; align-items: center; gap: 0.75rem; }
 .fb-conversation-confirm {
-  display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem;
-  border-radius: 0.75rem; background: var(--fb-surface-container-low);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-radius: 0.75rem;
+  background: var(--fb-surface-container-low);
 }
 .fb-conversation-confirm p { margin: 0; font-size: 0.875rem; color: var(--fb-on-surface-variant); }
 .fb-conversation-confirm > div { display: flex; justify-content: flex-end; gap: 0.5rem; }

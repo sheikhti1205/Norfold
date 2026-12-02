@@ -209,7 +209,7 @@ function PublicProfileSession({ username }: { username: string }) {
                 No bio
               </p>
             )}
-            {user && <PeerIdentityActions person={{ ...profile, contextReportId }} />}
+            {user && <PeerIdentityActions person={{ ...profile, contextReportId }} relationshipOwner={conversation ? "conversation" : "self"} />}
           </section>
 
           {/* Conversation context is sensitive: it is shown only when this
