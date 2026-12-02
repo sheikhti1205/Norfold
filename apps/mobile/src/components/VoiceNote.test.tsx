@@ -418,7 +418,7 @@ describe("recorder waveform and transport", () => {
   }
 
   it("draws the player's 46 bars while recording and never a seek input", () => {
-    const { container } = render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={60_000}
+    render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={60_000}
       captureElapsedMs={60_000} percent={0} playing={false}
       onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
     const panel = screen.getByRole("group", { name: "Recording voice message" });
