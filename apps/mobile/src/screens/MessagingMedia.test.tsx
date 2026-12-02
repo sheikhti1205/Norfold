@@ -14,6 +14,7 @@ import { Blob as NodeBlob } from "node:buffer";
 import { webcrypto } from "node:crypto";
 import { sha256Hex } from "../services/messaging/media";
 import { EXPRESSION_RECENTS_KEY } from "../services/expressionRecents";
+import { clearAllConversationDrafts } from "../services/conversationDrafts";
 import { buildGif, buildPng } from "../services/media/__fixtures__/synthetic";
 import { sniffImage } from "../services/media/importImage";
 
@@ -87,6 +88,9 @@ beforeEach(() => { vi.stubGlobal("URL", Object.assign(class extends URL {}, { cr
   m.purgeHold.mockReset().mockImplementation(async () => undefined);
   m.report.mockReset().mockImplementation(async () => ({ reportId: "receipt" }));
   m.threadRead.mockReset().mockImplementation(async () => ({ messages: m.messages, outbox: m.outbox, media: m.media }));
+  // The draft map is module state: a draft left behind by an earlier test would
+  // mount a non-empty composer, and only an empty draft offers the microphone.
+  clearAllConversationDrafts();
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.removeItem(EXPRESSION_RECENTS_KEY); });
 
@@ -125,8 +129,6 @@ it("replaces the composer with recording/review, resumes, and sends only the fin
   vi.stubGlobal("MediaRecorder", Recorder);
   m.voice.mockReset().mockResolvedValue("voice-saved");
   await open();
-  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Keep my text draft" } });
-  // Voice is the tray's own shortcut now, not a control beside the picker.
   startVoiceCapture();
   await screen.findByRole("button", { name: "Pause recording" });
   expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
@@ -138,7 +140,6 @@ it("replaces the composer with recording/review, resumes, and sends only the fin
   fireEvent.click(await screen.findByRole("button", { name: "Send voice message" }));
   await waitFor(() => expect(m.voice).toHaveBeenCalledOnce());
   expect(m.voice.mock.calls[0]?.[3]).toMatchObject({ durationMs: 5_000, byteSize: 17 });
-  expect(screen.getByRole("textbox", { name: "Message" })).toHaveProperty("value", "Keep my text draft");
   expect(track.stop).toHaveBeenCalled();
 });
 
@@ -579,9 +580,9 @@ function chooseAttachment(name: string) {
   fireEvent.click(within(openAttachments()).getByRole("button", { name }));
 }
 
-/** Voice is one of the tray's shortcuts now, not a standalone microphone. */
+/** Recording is the composer's own control, and it is offered only while the draft is empty. */
 function startVoiceCapture() {
-  chooseAttachment("Voice note");
+  fireEvent.click(screen.getByRole("button", { name: "Record voice message" }));
 }
 
 it("shows a pending outgoing message immediately and offers retry on admission failure", async () => {

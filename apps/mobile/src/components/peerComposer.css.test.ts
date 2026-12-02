@@ -11,9 +11,9 @@ import { describe, expect, it } from "vitest";
  * pins the declared mechanism only: below 20rem the field owns the whole first
  * row, the attachment tray and the trailing controls keep a second row of real
  * targets with Send at the trailing edge, the wide flex row is unchanged, the
- * documented DOM order (tray, field, picker trigger, Send) holds, and the
- * field's over-cap draft stays scrollable instead of hidden. Rendered geometry
- * remains a deployed-browser acceptance item, not a claim from here.
+ * documented DOM order (tray, field, picker trigger, microphone, Send) holds,
+ * and the field's over-cap draft stays scrollable instead of hidden. Rendered
+ * geometry remains a deployed-browser acceptance item, not a claim from here.
  *
  * The tray and the docked picker live in the shared sheet the composer
  * imports, so the narrow placement is declared there, not in this one.
@@ -90,20 +90,22 @@ describe("peer composer narrow container layout", () => {
   });
 
   it("keeps every action at a real target with Send at the trailing edge", () => {
-    // The row's controls are the attachment tray, the picker trigger and Send.
-    // The voice slot moved into the tray, so the shipped narrow band places
-    // three tracks; the shared sheet declares that and outranks this sheet's
-    // still-present four-column rule on specificity.
+    // The row's controls are the attachment tray, the picker trigger, the
+    // microphone (while the draft is empty) and Send. The shared sheet declares
+    // the narrow band: one shortcuts track and one track per trailing control.
     const row = body(".fb-peer-composer .fb-peer-composer-row", dockNarrow);
-    expect(row).toContain("grid-template-columns: minmax(0, 1fr) auto auto;");
+    expect(row).toContain("grid-template-columns: minmax(0, 1fr) auto auto auto;");
     const tray = body(".fb-peer-composer-row .fb-attachment-tray", dockNarrow);
     expect(tray).toContain("grid-column: 1;");
     expect(tray).toContain("grid-row: 2;");
-    const trigger = body(".fb-peer-composer-row .fb-peer-icon:not(.fb-peer-send)", dockNarrow);
+    const trigger = body(".fb-peer-composer-row .fb-peer-icon:not(.fb-peer-send):not(.fb-peer-mic)", dockNarrow);
     expect(trigger).toContain("grid-column: 2;");
     expect(trigger).toContain("grid-row: 2;");
+    const mic = body(".fb-peer-composer-row .fb-peer-mic", dockNarrow);
+    expect(mic).toContain("grid-column: 3;");
+    expect(mic).toContain("grid-row: 2;");
     const send = body(".fb-peer-composer-row .fb-peer-send", dockNarrow);
-    expect(send).toContain("grid-column: 3;");
+    expect(send).toContain("grid-column: 4;");
     expect(send).toContain("justify-self: end;");
     // Every action still declares a real target: the row icons keep 48px, the
     // tray's standalone disclosure is a 48px target, and the shortcuts keep
@@ -150,21 +152,24 @@ describe("peer composer narrow container layout", () => {
   });
 
   it("keeps the documented DOM order, so tab order and names do not move", () => {
-    // Tray, field, picker trigger, Send. Voice is one of the tray's shortcuts
-    // now, never a fifth control between the trigger and Send.
+    // Tray, field, picker trigger, microphone, Send. The microphone is the
+    // composer's own control — offered only while the draft is empty — and it
+    // sits between the trigger and Send, never inside the attach tray.
     const attach = tsxFlat.indexOf('label="Add attachment"');
     const field = tsxFlat.indexOf('className="fb-peer-field"');
     const expressions = tsxFlat.indexOf("<ExpressionDockTrigger");
+    const mic = tsxFlat.indexOf('className="fb-peer-icon fb-peer-mic"');
     const send = tsxFlat.indexOf('aria-label="Send message"');
     expect(attach).toBeGreaterThan(-1);
     expect(attach).toBeLessThan(field);
     expect(field).toBeLessThan(expressions);
-    expect(expressions).toBeLessThan(send);
-    // The option list, not the row, owns voice; the standalone microphone the
-    // old row carried has no control of its own.
+    expect(expressions).toBeLessThan(mic);
+    expect(mic).toBeLessThan(send);
+    // Voice is not one of the tray's shortcuts any more: the option list never
+    // names it.
     const options = tsxFlat.indexOf("const attachmentOptions");
-    expect(tsxFlat.indexOf('label: "Voice note"')).toBeGreaterThan(options);
-    expect(tsxFlat).not.toContain('aria-label="Voice message"');
+    expect(options).toBeGreaterThan(-1);
+    expect(tsxFlat.slice(options, options + 2500)).not.toContain('"Voice note"');
     // The docked picker renders after the row inside the same form, so it can
     // never stand between the field and Send.
     expect(send).toBeLessThan(tsxFlat.indexOf("{dock.open && ("));

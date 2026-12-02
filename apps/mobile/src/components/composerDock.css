@@ -151,10 +151,12 @@
 }
 
 /* Below these widths the rows already keep the field on its own line
-   (adaptiveFoundation.css at 16rem, peerComposer.css at 20rem). The control
-   those sheets did not know about is placed explicitly on that second line,
+   (adaptiveFoundation.css at 16rem, peerComposer.css at 20rem). The controls
+   those sheets did not know about are placed explicitly on that second line,
    and the shortcuts column is allowed to shrink so the strip scrolls instead
-   of overflowing the row. */
+   of overflowing the row. The peer row carries two of them — the emoji trigger
+   and, while the draft is empty, the microphone — so each takes its own track
+   before Send. */
 @container composer (max-width: 16rem) {
   .fb-composer-shell .fb-composer-row { grid-template-columns: minmax(0, 1fr) auto auto; }
   .fb-composer-row .fb-composer-actions { grid-column: 1; grid-row: 2; }
@@ -163,10 +165,11 @@
 }
 
 @container composer (max-width: 20rem) {
-  .fb-peer-composer .fb-peer-composer-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .fb-peer-composer .fb-peer-composer-row { grid-template-columns: minmax(0, 1fr) auto auto auto; }
   .fb-peer-composer-row .fb-attachment-tray { grid-column: 1; grid-row: 2; }
-  .fb-peer-composer-row .fb-peer-icon:not(.fb-peer-send) { grid-column: 2; grid-row: 2; }
-  .fb-peer-composer-row .fb-peer-send { grid-column: 3; grid-row: 2; justify-self: end; }
+  .fb-peer-composer-row .fb-peer-icon:not(.fb-peer-send):not(.fb-peer-mic) { grid-column: 2; grid-row: 2; }
+  .fb-peer-composer-row .fb-peer-mic { grid-column: 3; grid-row: 2; }
+  .fb-peer-composer-row .fb-peer-send { grid-column: 4; grid-row: 2; justify-self: end; }
 }
 
 /* Narrow presentation. The tray sets `data-presentation` only when it measured

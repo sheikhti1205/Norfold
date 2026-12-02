@@ -77,11 +77,16 @@ export interface PeerChatComposerProps {
  * Human-to-human composer.
  *
  * One `+` disclosure carries every real file capability (documents and audio,
- * photos and videos, camera, voice note, location), the same shared tray the
- * comment composer mounts. Collapsed it is one control; expanded the shortcuts
- * sit inline beside the field and the field gives up exactly their width, so
- * the picker button and Send never move. Any draft text folds the row back to
- * the single `+` until the field is empty again.
+ * photos and videos, camera, location), the same shared tray the comment
+ * composer mounts. Collapsed it is one control; expanded the shortcuts sit
+ * inline beside the field and the field gives up exactly their width, so the
+ * picker button and Send never move. Any draft text folds the row back to the
+ * single `+` until the field is empty again.
+ *
+ * Recording is not a file, so it is not a shortcut: the microphone sits beside
+ * the emoji trigger, immediately left of Send, and only for as long as the
+ * draft is empty. The first character folds it away and the field takes its
+ * width back; Send's slot never moves.
  *
  * The field keeps its own rounded surface; every other control floats
  * independently. There is no enclosing capsule. The field is `min-width: 0`, so
@@ -205,12 +210,6 @@ export function PeerChatComposer({
     id: "camera", label: "Camera", icon: <Camera size={20} aria-hidden="true" />,
     disabled: !canAttachPhotos, onSelect: onCamera,
   });
-  if (voiceAvailable && onVoice) {
-    attachmentOptions.push({
-      id: "voice", label: "Voice note", icon: <Mic size={20} aria-hidden="true" />,
-      disabled: busy || locked || attachmentsLocked, onSelect: onVoice,
-    });
-  }
   if (onLocation) {
     attachmentOptions.push({
       id: "location", label: "Location", icon: <MapPin size={20} aria-hidden="true" />,
@@ -284,6 +283,14 @@ export function PeerChatComposer({
       <ExpressionDockTrigger open={dock.open} onToggle={dock.toggle}
         disabled={busy || locked} className="fb-peer-icon"
         label="Emoji, GIFs and stickers" testId="chat-expression" />
+      {voiceAvailable && onVoice && value.trim() === "" && (
+        <button type="button" className="fb-peer-icon fb-peer-mic" aria-label="Record voice message"
+          disabled={busy || locked || attachmentsLocked}
+          {...hoverLabel("Record voice message")}
+          onClick={onVoice}>
+          <Mic size={20} aria-hidden="true" />
+        </button>
+      )}
       <button type="submit" className="fb-peer-icon fb-peer-send" aria-label="Send message" disabled={!available}
         {...hoverLabel("Send message")}
         onMouseDown={(event) => {

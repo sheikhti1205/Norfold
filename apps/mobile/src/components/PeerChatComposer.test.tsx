@@ -10,7 +10,7 @@ import { pickerBucket, readPickerGeometry, writePickerGeometry } from "./pickerG
 afterEach(() => { cleanup(); resetBackInterceptors(); vi.unstubAllEnvs(); });
 
 /** Controlled wrapper: the composer always owns only a draft and callbacks. */
-function Harness({ connected = true, voiceAvailable = false, locked = false, userId = null, onVoice, onPickKlipy, onFiles, onLocation }: {
+function Harness({ connected = true, voiceAvailable = false, locked = false, userId = null, onVoice, onPickKlipy, onFiles, onLocation, initialValue = "Keep draft" }: {
   connected?: boolean;
   voiceAvailable?: boolean;
   locked?: boolean;
@@ -19,8 +19,10 @@ function Harness({ connected = true, voiceAvailable = false, locked = false, use
   onPickKlipy?: (item: { mediaUrl: string }) => void;
   onFiles?: (files: File[], kind: ChatFileKind) => void;
   onLocation?: () => void;
+  /** The draft the composer starts with; only an empty one offers the mic. */
+  initialValue?: string;
 }) {
-  const [value, setValue] = useState("Keep draft");
+  const [value, setValue] = useState(initialValue);
   return <PeerChatComposer value={value} onChange={setValue} onSend={() => setValue("")}
     inputRef={createRef()} busy={false} locked={locked} canSend={!!value.trim()}
     photoAllowed={connected} onCamera={() => undefined} onPhotos={() => undefined}
@@ -65,24 +67,63 @@ it("opens every real chat capability from the one disclosure", () => {
   expect(onLocation).toHaveBeenCalledOnce();
 });
 
-it("offers voice only when a real recording path is present", () => {
-  const withoutCapability = render(<Harness voiceAvailable={false} onVoice={() => undefined} />);
-  openAttachments();
-  expect(screen.queryByRole("button", { name: "Voice note" })).toBeNull();
-  withoutCapability.unmount();
+it("offers the microphone after the emoji trigger and before Send while the draft is empty", () => {
+  const onVoice = vi.fn();
+  render(<Harness voiceAvailable onVoice={onVoice} initialValue="" />);
+  const expressions = screen.getByRole("button", { name: "Emoji, GIFs and stickers" });
+  const voice = screen.getByRole("button", { name: "Record voice message" });
+  const send = screen.getByRole("button", { name: "Send message" });
+  // DOM order is the tab order: emoji, mic, Send, with no positive tabindex.
+  expect(expressions.compareDocumentPosition(voice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(voice.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(expressions.nextElementSibling).toBe(voice);
+  expect(voice.nextElementSibling).toBe(send);
+  expect(voice.getAttribute("tabindex")).toBeNull();
+  expect(voice.className).toContain("fb-peer-icon");
+  fireEvent.click(voice);
+  expect(onVoice).toHaveBeenCalledOnce();
+});
 
+it("folds the microphone away with the first character and back on an empty draft", () => {
+  render(<Harness voiceAvailable onVoice={() => undefined} initialValue="" />);
+  const field = screen.getByRole("textbox", { name: "Message" });
+  expect(screen.getByRole("button", { name: "Record voice message" })).toBeTruthy();
+  fireEvent.change(field, { target: { value: "Hello" } });
+  expect(screen.queryByRole("button", { name: "Record voice message" })).toBeNull();
+  // Whitespace is still an empty draft: only a real character takes the width.
+  fireEvent.change(field, { target: { value: "   " } });
+  expect(screen.getByRole("button", { name: "Record voice message" })).toBeTruthy();
+  fireEvent.change(field, { target: { value: "Hi" } });
+  expect(screen.queryByRole("button", { name: "Record voice message" })).toBeNull();
+  fireEvent.change(field, { target: { value: "" } });
+  expect(screen.getByRole("button", { name: "Record voice message" })).toBeTruthy();
+});
+
+it("never offers the microphone without a real recording path", () => {
   // A capability flag alone is not enough: the screen must own the action.
-  const withoutHandler = render(<Harness voiceAvailable />);
-  openAttachments();
-  expect(screen.queryByRole("button", { name: "Voice note" })).toBeNull();
+  const withoutHandler = render(<Harness voiceAvailable initialValue="" />);
+  expect(screen.queryByRole("button", { name: "Record voice message" })).toBeNull();
   withoutHandler.unmount();
 
-  const onVoice = vi.fn();
-  render(<Harness voiceAvailable onVoice={onVoice} />);
-  fireEvent.click(within(openAttachments()).getByRole("button", { name: "Voice note" }));
-  expect(onVoice).toHaveBeenCalledOnce();
-  // One owner for the action: no standalone microphone beside the field.
-  expect(screen.queryByRole("button", { name: "Voice message" })).toBeNull();
+  // An action alone is not a capability.
+  render(<Harness voiceAvailable={false} onVoice={() => undefined} initialValue="" />);
+  expect(screen.queryByRole("button", { name: "Record voice message" })).toBeNull();
+});
+
+it("keeps the microphone inert while the composer is locked", () => {
+  render(<Harness voiceAvailable locked onVoice={() => undefined} initialValue="" />);
+  expect((screen.getByRole("button", { name: "Record voice message" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("keeps voice out of the attachment tray entirely", () => {
+  render(<Harness voiceAvailable onVoice={() => undefined} />);
+  const strip = openAttachments();
+  expect(within(strip).queryByRole("button", { name: "Voice note" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Voice note" })).toBeNull();
+  // The file capabilities the tray owns are untouched.
+  for (const name of ["Photos and videos", "Camera"]) {
+    expect(within(strip).getByRole("button", { name })).toBeTruthy();
+  }
 });
 
 it("never moves the picker button or Send when the shortcuts open", () => {

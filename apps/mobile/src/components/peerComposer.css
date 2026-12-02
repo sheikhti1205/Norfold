@@ -1,8 +1,9 @@
 /* Peer composer: independent floating controls, no enclosing capsule.
-   One leading "+" disclosure, the field, the emoji/GIF/sticker trigger, and
-   Send. The disclosure is the shared attachment tray, whose shortcuts expand
-   inline; voice joins them when the conversation can record, and is never a
-   control of its own. Nothing here needs a width rule that hides controls. */
+   One leading "+" disclosure, the field, the emoji/GIF/sticker trigger, the
+   microphone and Send. The disclosure is the shared attachment tray, whose
+   shortcuts expand inline; the microphone is no shortcut of the tray and sits
+   beside the emoji trigger, rendered only while the draft is empty, so Send's
+   slot never moves. Nothing here needs a width rule that hides controls. */
 .fb-peer-composer {
   position: relative;
   display: flex; flex-direction: column; min-width: 0; width: 100%;

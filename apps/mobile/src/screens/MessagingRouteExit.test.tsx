@@ -175,16 +175,10 @@ async function openThread(options: { inlineRail?: boolean } = {}) {
   await waitFor(() => expect(typeof native.back).toBe("function"));
 }
 
-/** The attachment shortcuts are sticky: expand only when the disclosure is folded. */
-function openAttachments() {
-  const disclosure = screen.getByRole("button", { name: "Add attachment" });
-  if (disclosure.getAttribute("aria-expanded") !== "true") fireEvent.click(disclosure);
-  return screen.getByRole("group", { name: "Add attachment" });
-}
-
-/** Voice is one of the tray's shortcuts now, not a standalone microphone. */
+/** Voice is the composer's own microphone: it appears while the field is empty,
+ *  and it is never one of the attachment-tray shortcuts. */
 function startVoiceCapture() {
-  fireEvent.click(within(openAttachments()).getByRole("button", { name: "Voice note" }));
+  fireEvent.click(screen.getByRole("button", { name: "Record voice message" }));
 }
 
 /** The press Capacitor delivers for the Android Back button/gesture. */
@@ -361,7 +355,7 @@ it("keeps the microphone open until an explicit leave releases it", async () => 
   vi.stubGlobal("MediaRecorder", Recorder);
 
   await openThread();
-  // Voice is the tray's own shortcut now, not a control beside the picker.
+  // Voice is the composer's own microphone, shown while the field is empty, never a tray shortcut.
   startVoiceCapture();
   await screen.findByRole("button", { name: "Pause recording" });
   expect(track.stop).not.toHaveBeenCalled();
@@ -402,16 +396,14 @@ it("sends a live recording that was never paused, once, with its real duration",
   expect(m.voice).toHaveBeenCalledTimes(1);
 });
 
-it("leaves at once once the voice send is in flight, keeping the draft", async () => {
+it("leaves at once once the voice send is in flight", async () => {
   const capture = stubVoiceCapture();
   await openThread();
-  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Unsent words" } });
   startVoiceCapture();
   await screen.findByRole("button", { name: "Pause recording" });
   capture.advance(1_500);
   // The service holds the note: it is in the durable outbox now, so no leave can
-  // discard or cancel it. The typed text is kept in the session draft store, so
-  // nothing at all is at risk and the leave asks nothing.
+  // discard or cancel it, and the leave asks nothing.
   m.voice.mockReturnValue(new Promise(() => undefined));
   fireEvent.click(screen.getByRole("button", { name: "Send voice message" }));
   await waitFor(() => expect(m.voice).toHaveBeenCalledTimes(1));
@@ -420,9 +412,8 @@ it("leaves at once once the voice send is in flight, keeping the draft", async (
   fireEvent.keyDown(document.body, { key: "Escape" });
   await waitFor(() => expect(path()).toBe("/chats"));
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  // Nothing was cancelled or sent twice, and the text waited for the next visit.
+  // Nothing was cancelled or sent twice.
   expect(m.voice).toHaveBeenCalledTimes(1);
-  expect(readConversationDraft("account", "chat")).toBe("Unsent words");
 });
 
 it("keeps a finalizing note as this screen's own until admission, and never sends after an explicit discard", async () => {
