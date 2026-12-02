@@ -1,28 +1,22 @@
 /* Automatic generic-site link preview inside a chat bubble.
-   The message bubble is the only surface here: this block adds no background,
-   border, radius, shadow or outer padding of its own.
-   The card is content-sized and has exactly two shapes. A small or square
-   picture is a 64px thumb beside the copy; a large, clearly wide picture is a
-   full-bleed banner with the copy below it. With no usable picture there is no
-   slot at all: the card shrinks to its text, never to an empty box.
+   The message bubble is the only surface here: this block paints no outer card.
+   Three shapes, chosen from the destination and the metadata:
+     .fb-linkp-card  a 64px square picture beside the copy (the default card);
+     .fb-linkp-pin   a deterministic 2:3 Pinterest tile, capped at 280px high;
+     .fb-linkp-chip  `Open link · host`, used while loading or after a failure.
+   Every shape is bounded. The old wide banner is gone.
    The anchor is the whole row and always navigates to the normalized
-   destination. A failed lookup leaves that same row with the destination host as
-   its title: no status line or retry control. The 16px logo lives in the footer
-   only, immediately before the domain. */
+   destination. The 16px logo lives in the footer only, immediately before the
+   domain. */
 .fb-linkp {
   display: flex;
   flex-direction: column;
   width: max-content;
   max-width: min(420px, 100%);
-  min-width: 12rem;
+  min-width: 0;
   margin: 0;
   padding: 0;
   color: inherit;
-}
-
-/* A banner spans the card, so that shape claims the full available width. */
-.fb-linkp-banner {
-  width: min(420px, 100%);
 }
 
 /* One row, never a wrapping one: the copy column must stay beside the thumb
@@ -36,12 +30,6 @@
   color: inherit;
   text-decoration: none;
   cursor: pointer;
-}
-
-/* A banner puts its picture on top and the copy underneath. */
-.fb-linkp-banner .fb-linkp-link {
-  flex-direction: column;
-  align-items: stretch;
 }
 
 .fb-linkp-link:hover .fb-linkp-title,
@@ -60,6 +48,47 @@
   border-radius: .45rem;
 }
 
+/* The compact chip is the honest fallback: still one anchor, still labelled
+   with the destination host, never an empty box waiting for metadata. */
+.fb-linkp-chip {
+  max-width: min(420px, 100%);
+}
+
+.fb-linkp-chip-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 .65rem;
+  border: 1px solid var(--fb-outline-variant);
+  border-radius: .75rem;
+  background: transparent;
+}
+
+.fb-linkp-chip-link:hover,
+.fb-linkp-chip-link:focus-visible {
+  border-color: color-mix(in srgb, currentColor 42%, transparent);
+}
+
+.fb-linkp-chip-label {
+  flex: none;
+  font-size: .8125rem;
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+.fb-linkp-chip-sep {
+  flex: none;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+}
+
+/* The default card is bounded: 64px media plus a two-line title and a two-line
+   description never grows past 120px. */
+.fb-linkp-card {
+  max-height: 120px;
+}
+
 /* Decorative: the title carries the meaning, so the picture never adds a second
    accessible name. The shared media token owns the silhouette; a 64px inline
    thumb reads the same token at its own 12px step. */
@@ -74,23 +103,38 @@
   object-position: center;
 }
 
-/* The banner's height comes from the declared ratio, clamped so the strip is
-   always wide, and from a hard 180px ceiling so one picture cannot own the
-   screen. */
-.fb-linkp-banner-image {
+/* A Pinterest pin is a tall 2:3 tile, never a wide strip. The fixed card width
+   makes the picture 186x279 at its largest, inside the 280px height cap. */
+.fb-linkp-pin {
+  width: 186px;
+  max-width: 100%;
+  max-height: 400px;
+}
+
+.fb-linkp-pin .fb-linkp-link {
+  flex-direction: column;
+  align-items: stretch;
+  gap: .375rem;
+}
+
+.fb-linkp-pin-image {
   --fb-media-radius: .75rem;
   display: block;
   width: 100%;
-  aspect-ratio: var(--fb-linkp-aspect, 1.9);
-  max-height: 180px;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 3;
   object-fit: cover;
   object-position: center;
 }
 
+.fb-linkp-pin .fb-linkp-text {
+  flex: none;
+  width: 100%;
+}
+
 /* `flex: 1 1 0` with a zero minimum lets the copy column take exactly the space
-   beside the thumb; it never wraps under it. The whole column is at most
-   2-line title + 2-line description + site name + 16px footer + gaps, which
-   stays inside the 96px text budget. */
+   beside the thumb; it never wraps under it. */
 .fb-linkp-text {
   display: flex;
   flex: 1 1 0;
@@ -99,12 +143,6 @@
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
-}
-
-.fb-linkp-banner .fb-linkp-text {
-  flex: none;
-  width: 100%;
-  margin-top: .375rem;
 }
 
 /* Site name, title, description, footer: one ordered column, no invented row. */

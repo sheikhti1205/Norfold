@@ -4,6 +4,42 @@
    URL is no longer printed in the paragraph (correction 2026-11-20). */
 .fb-chat-message-text { min-width: 0; max-width: 100%; }
 
+/* A long body is clamped to 6 lines on the phone layout and 8 lines at the
+   existing 600px chat breakpoint. The control only appears after a real
+   scrollHeight/clientHeight measurement, so a body that fits is never hidden. */
+.fb-chat-message-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+@media (min-width: 600px) {
+  .fb-chat-message-clamp { -webkit-line-clamp: 8; }
+}
+
+.fb-chat-message-see-more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: .125rem;
+  padding: 0 .125rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  cursor: pointer;
+}
+.fb-chat-message-see-more:focus-visible {
+  outline: 2px solid var(--fb-focus);
+  outline-offset: 2px;
+  border-radius: .2rem;
+}
+
 .fb-chat-message-link {
   color: currentColor;
   text-decoration: underline;

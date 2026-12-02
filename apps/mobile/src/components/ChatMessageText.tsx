@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { segmentChatTextLinks } from "../utils/chatTextLinks";
 import { parseReportLink } from "../utils/reportLinks";
@@ -31,6 +31,9 @@ function needsSeparator(previous: string, next: string): boolean {
   return !JOINS_AFTER.includes(before) && !JOINS_BEFORE.includes(after);
 }
 
+/** One body's clamp decision; keyed by body so a new message starts pending. */
+type ClampState = { body: string; state: "pending" | "fits" | "overflow" };
+
 /**
  * R19-2 chat body rendering: exact visible prose with safe native links, plus
  * compact secondary previews.
@@ -45,6 +48,12 @@ function needsSeparator(previous: string, next: string): boolean {
  * only when `GenericLinkPreview` is mounted for it, which is exactly the
  * addresses where that component always renders its own safe anchor. HTTP, local
  * and otherwise non-previewable addresses keep the inline anchor instead.
+ *
+ * A long body is clamped by measurement, never by a character count: the real
+ * scroll height decides whether a `See more` control exists, and the control is
+ * a plain button with `aria-expanded`. The 6/8-line split uses the app's own
+ * 600px chat breakpoint. Emoji-only bodies keep the parent's sizing path and are
+ * never clamped.
  *
  * Removing a link must not rewrite the author's body. Only the horizontal gap
  * the link used to sit against is closed; a line break they wrote survives, so
@@ -212,10 +221,77 @@ export function ChatMessageText({ body, className, contextReportId, renderReport
     ? [piece.node]
     : piece.text === "" ? [] : [piece.text]);
 
+  const emojiOnly = className?.split(/\s+/).includes("fb-chat-emoji-only") ?? false;
+  const textId = useId();
+  const bodyRef = useRef<HTMLParagraphElement>(null);
+  const [clampState, setClampState] = useState<ClampState>({ body, state: "pending" });
+  const [expandedState, setExpandedState] = useState<{ body: string; open: boolean }>({ body, open: false });
+  const measured = clampState.body === body ? clampState.state : "pending";
+  const expanded = expandedState.body === body && expandedState.open;
+
+  // A fresh body starts pending so the clamp is applied for one layout pass,
+  // measured, and then removed if the content actually fits.
+  useLayoutEffect(() => {
+    if (emojiOnly || expanded) return;
+    const element = bodyRef.current;
+    if (!element) return;
+    const next = element.scrollHeight > element.clientHeight + 1 ? "overflow" : "fits";
+    setClampState((previous) => (
+      previous.body === body && previous.state === next ? previous : { body, state: next }
+    ));
+  }, [body, emojiOnly, expanded, measured]);
+
+  // Fonts change the real line count; so does a viewport resize. Re-measure
+  // after both instead of trusting a character count.
+  useEffect(() => {
+    if (emojiOnly) return;
+    let cancelled = false;
+    const remeasure = () => {
+      if (cancelled) return;
+      setClampState((previous) => (
+        previous.body === body && previous.state === "pending" ? previous : { body, state: "pending" }
+      ));
+    };
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    // A font set that is already loaded cannot change the first measurement; only
+    // an in-flight load needs the second pass. `loadingdone` also covers a font
+    // that starts loading after this effect ran.
+    if (fonts && typeof fonts.addEventListener === "function") {
+      fonts.addEventListener("loadingdone", remeasure);
+      if (fonts.status !== "loaded" && typeof fonts.ready?.then === "function") {
+        void fonts.ready.then(remeasure).catch(() => { /* no font loading API */ });
+      }
+    }
+    window.addEventListener("resize", remeasure);
+    return () => {
+      cancelled = true;
+      if (fonts && typeof fonts.removeEventListener === "function") {
+        fonts.removeEventListener("loadingdone", remeasure);
+      }
+      window.removeEventListener("resize", remeasure);
+    };
+  }, [body, emojiOnly]);
+
+  const clamped = !emojiOnly && !expanded && measured !== "fits";
+  const paragraphClass = "fb-chat-message-text"
+    + (className ? ` ${className}` : "")
+    + (clamped ? " fb-chat-message-clamp" : "");
+
   return <>
-    {children.length > 0 && <p className={className ? `fb-chat-message-text ${className}` : "fb-chat-message-text"} dir="auto">
+    {children.length > 0 && <p ref={bodyRef} id={textId} className={paragraphClass} dir="auto">
       {children}
     </p>}
+    {children.length > 0 && !emojiOnly && measured === "overflow" && (
+      <button
+        type="button"
+        className="fb-chat-message-see-more"
+        aria-expanded={expanded}
+        aria-controls={textId}
+        onClick={() => setExpandedState({ body, open: !expanded })}
+      >
+        {expanded ? "See less" : "See more"}
+      </button>
+    )}
     {previewNodes.length > 0 && <div className="fb-chat-message-previews">{previewNodes}</div>}
   </>;
 }

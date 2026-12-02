@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -227,21 +227,31 @@ describe("ChatMessageText", () => {
     expect(container.querySelector("p")?.textContent).toBe(body);
   });
 
-  it("mounts a YouTube player only after a deliberate press and hides its raw URL", async () => {
+  it("opens the YouTube overlay only after a deliberate press and hides its raw URL", async () => {
     stubProvider();
     const body = `Watch ${video} now`;
     const { container } = render(frame(<ChatMessageText body={body} renderReportPreview={() => null} />));
 
     expect(container.querySelector("p")?.textContent).toBe("Watch now");
-    // The player card may state its own host; the pasted URL is not in the prose.
+    // The card may state its own title and host; the pasted URL is not in the prose.
     expect(container.querySelector(".fb-chat-message-text a")).toBeNull();
     expect(screen.queryByText(video)).toBeNull();
-    expect(screen.queryByTitle("Embedded YouTube video")).toBeNull();
     expect(container.querySelector("iframe")).toBeNull();
+    // Poster, play control, fallback title and domain; no invented description.
+    expect(screen.getByTestId("youtube-poster")).toBeTruthy();
+    expect(screen.getByText("YouTube video")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "YouTube" }).getAttribute("href"))
+      .toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    expect(screen.queryByText(/description/i)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Play video" }));
+    expect(await screen.findByRole("dialog", { name: "Video player" })).toBeTruthy();
     const player = await screen.findByTitle("Embedded YouTube video");
     expect(player.getAttribute("src")).toBe("https://www.youtube.com/embed/dQw4w9WgXcQ");
+    expect(player.getAttribute("allow")).toBe("autoplay; encrypted-media; picture-in-picture");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Video player" })).toBeNull());
   });
 
   it("renders one player for repeated video links instead of their URLs", () => {
@@ -457,5 +467,88 @@ describe("ChatMessageText", () => {
     expect(preview).toHaveBeenCalledTimes(1);
     expect(container.querySelectorAll("a")).toHaveLength(2);
     expect(container.querySelector("p")?.textContent).toBe(body);
+  });
+
+  /** jsdom has no layout, so a test owns the two measurements that decide clamp. */
+  function mockBodyHeight(scrollHeight: number, clientHeight: number): () => void {
+    const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    const client = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => scrollHeight,
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      get: () => clientHeight,
+    });
+    return () => {
+      if (scroll) Object.defineProperty(HTMLElement.prototype, "scrollHeight", scroll);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+      if (client) Object.defineProperty(HTMLElement.prototype, "clientHeight", client);
+      else Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+    };
+  }
+
+  it("clamps an overflowing body behind a real See more button and expands it", async () => {
+    const restore = mockBodyHeight(600, 120);
+    try {
+      const body = "This is a long message. ".repeat(40).trim();
+      const { container } = render(frame(<ChatMessageText body={body} renderReportPreview={() => null} />));
+
+      await waitFor(() => expect(container.querySelector("p")?.className).toContain("fb-chat-message-clamp"));
+      const more = screen.getByRole("button", { name: "See more" });
+      expect(more.getAttribute("aria-expanded")).toBe("false");
+
+      fireEvent.click(more);
+      const less = screen.getByRole("button", { name: "See less" });
+      expect(less.getAttribute("aria-expanded")).toBe("true");
+      expect(container.querySelector("p")?.className).not.toContain("fb-chat-message-clamp");
+
+      fireEvent.click(less);
+      expect(screen.getByRole("button", { name: "See more" }).getAttribute("aria-expanded")).toBe("false");
+      expect(container.querySelector("p")?.className).toContain("fb-chat-message-clamp");
+    } finally {
+      restore();
+    }
+  });
+
+  it("does not clamp or show a control when the body fits", async () => {
+    const restore = mockBodyHeight(80, 120);
+    try {
+      const { container } = render(frame(
+        <ChatMessageText body="A short message that fits" renderReportPreview={() => null} />,
+      ));
+
+      await waitFor(() => expect(container.querySelector("p")?.className).not.toContain("fb-chat-message-clamp"));
+      expect(screen.queryByRole("button", { name: "See more" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "See less" })).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  it("never clamps an emoji-only body even when it overflows", () => {
+    const restore = mockBodyHeight(600, 120);
+    try {
+      const { container } = render(frame(
+        <ChatMessageText body="🎉🎉🎉🎉" className="fb-chat-emoji-only" renderReportPreview={() => null} />,
+      ));
+
+      expect(container.querySelector("p")?.className).toContain("fb-chat-emoji-only");
+      expect(container.querySelector("p")?.className).not.toContain("fb-chat-message-clamp");
+      expect(screen.queryByRole("button", { name: "See more" })).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  it("renders a link-only message as a bounded chip and never a wide banner", () => {
+    const link = "https://example.com/only";
+    const { container } = render(frame(<ChatMessageText body={link} renderReportPreview={() => null} />));
+
+    expect(container.querySelector(".fb-chat-message-text")).toBeNull();
+    expect(container.querySelector(".fb-linkp-banner")).toBeNull();
+    expect(container.querySelector(".fb-linkp-chip")).toBeTruthy();
+    expect(container.querySelector(".fb-linkp-link")?.getAttribute("href")).toBe(link);
   });
 });

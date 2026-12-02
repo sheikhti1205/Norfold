@@ -187,6 +187,10 @@ describe("YouTubeEmbed compact preview", () => {
       <YouTubeEmbed url="https://www.youtube.com/watch?v=title000001&si=tracking#frag" compact />,
     );
     expect(await screen.findByText("Real provider title")).toBeTruthy();
+    // The card has a title and a domain and nothing else: no description line
+    // is invented from a payload that never carried one.
+    const copy = screen.getByText("Real provider title").parentElement!;
+    expect(Array.from(copy.children, (child) => child.tagName)).toEqual(["SPAN", "A"]);
     const [requested, init] = lastFetch();
     expect(requested).toBe(
       "https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dtitle000001&format=json",
@@ -264,16 +268,30 @@ describe("YouTubeEmbed compact preview", () => {
     expect(screen.queryByText("Old video title")).toBeNull();
   });
 
+  it("opens the compact poster in the full-screen overlay and closes it with Escape", async () => {
+    fetchMock.mockImplementation(unresolved);
+    render(<YouTubeEmbed url="https://youtu.be/escape00001" compact />);
+    expect(screen.queryByRole("dialog", { name: "Video player" })).toBeNull();
+
+    fireEvent.click(screen.getByTestId("youtube-poster"));
+    expect(await screen.findByRole("dialog", { name: "Video player" })).toBeTruthy();
+    const frame = await screen.findByTitle("Embedded YouTube video");
+    expect(frame.getAttribute("src")).toBe("https://www.youtube.com/embed/escape00001");
+    expect(frame.getAttribute("allow")).toBe("autoplay; encrypted-media; picture-in-picture");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Video player" })).toBeNull());
+  });
+
   it("opens one compact player in the overlay and restores focus on close", async () => {
     fetchMock.mockImplementation(unresolved);
     render(<YouTubeEmbed url="https://youtu.be/overlay0001" compact />);
-    fireEvent.click(screen.getByRole("button", { name: "Play video" }));
-    await screen.findByTitle("Embedded YouTube video");
 
-    const trigger = screen.getByRole("button", { name: "Watch larger" });
+    const trigger = screen.getByTestId("youtube-poster");
     trigger.focus();
     fireEvent.click(trigger);
     expect(await screen.findByRole("dialog", { name: "Video player" })).toBeTruthy();
+    await screen.findByTitle("Embedded YouTube video");
     await waitFor(() => expect(screen.getAllByTitle("Embedded YouTube video")).toHaveLength(1));
 
     fireEvent.click(screen.getByRole("button", { name: "Close video" }));
