@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PostLink } from "./PostNavigation";
-import { RefreshCw } from "lucide-react";
+import { ChevronRight, RefreshCw } from "lucide-react";
 import { listMyMatches, type MyMatch } from "../services/matches";
 import { useSafetyLifetime } from "../utils/useSafetyLifetime";
 import { Button } from "./Button";
@@ -70,11 +70,16 @@ function ScopedMatchActivity({ accountId }: { accountId: string }) {
     (match.state === "PENDING" && !match.myConfirmed) || (match.state === "CONFIRMED" && !match.myHandover)
   ));
   const last = matches.at(-1);
-  return <LongPressArea label="Match activity" popup="dialog" className="mx-4 mb-3 min-w-0 border-b border-outline-variant">
+  // The closed state is a whole row, not the top half of a card: the same 18px
+  // tone surface the owner's report cards use below it, with a trailing
+  // disclosure chevron. The panel (and its explicit empty line) lives in the
+  // long-press dialog, so nothing is left empty underneath the label.
+  return <LongPressArea label="Match activity" popup="dialog" className="mx-4 mb-3 min-w-0 rounded-[18px] bg-surface-container-low px-2.5">
     {({ open, setOpen }) => <>
       <span className="flex min-h-12 items-center gap-2 py-3 text-sm font-medium">
         Match activity
         {actionWaiting && <span className="text-xs text-on-surface-variant">Action waiting</span>}
+        <ChevronRight size={16} aria-hidden="true" className="ml-auto shrink-0 text-on-surface-variant" />
       </span>
       <LongPressDialog label="Match activity" open={open} setOpen={setOpen}>
       <h2>Match activity</h2>

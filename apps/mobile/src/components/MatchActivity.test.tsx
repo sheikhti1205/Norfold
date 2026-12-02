@@ -24,7 +24,7 @@ beforeEach(() => list.mockReset().mockResolvedValue([match]));
 afterEach(cleanup);
 
 describe("account match discovery", () => {
-  it("opens from a long-press, with no visible chevron, and links to the canonical owner controls", async () => {
+  it("opens from a long-press and links to the canonical owner controls", async () => {
     render(tree());
     const area = surface();
     expect(area.getAttribute("aria-haspopup")).toBe("dialog");
@@ -34,6 +34,37 @@ describe("account match discovery", () => {
     const link = await screen.findByRole("link", { name: /My wallet.*Proposal to review/i });
     expect(link.getAttribute("href")).toBe("/posts/mine#detail-matches");
     expect(list).toHaveBeenCalledWith("A", {});
+  });
+
+  it("closes as one complete row: card surface and trailing disclosure chevron, not a cut card edge", async () => {
+    render(tree());
+    const area = surface();
+    // The strip is its own 18px card in the owner-card tone, so no border can
+    // survive underneath it and read as the top half of an empty card.
+    expect(area.className).toContain("rounded-[18px]");
+    expect(area.className).toContain("bg-surface-container-low");
+    expect(area.className).not.toContain("border-b");
+    // A trailing disclosure chevron, decorative for assistive tech.
+    const chevron = area.querySelector("svg.lucide-chevron-right");
+    expect(chevron).toBeTruthy();
+    expect(chevron?.getAttribute("aria-hidden")).toBe("true");
+    // The 48px row is the touch target, and nothing from the panel leaks into
+    // the closed state.
+    expect((area.firstElementChild as HTMLElement).className).toContain("min-h-12");
+    expect(screen.queryByRole("dialog", { name: "Match activity" })).toBeNull();
+    await screen.findByText("Action waiting");
+  });
+
+  it("states the empty panel instead of leaving an empty shell and claims nothing when closed", async () => {
+    list.mockResolvedValue([]);
+    render(tree());
+    const area = surface();
+    expect(area.textContent).toContain("Match activity");
+    expect(area.textContent).not.toContain("Action waiting");
+    open();
+    expect(await screen.findByText("No match activity yet.")).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText("Proposal to review")).toBeNull();
   });
 
   it.each([
