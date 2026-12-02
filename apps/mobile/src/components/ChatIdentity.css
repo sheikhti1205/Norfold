@@ -8,6 +8,8 @@
  * single-line ellipsis. The bar's own 6.4px block padding was what pushed the
  * row past the ceiling: the 48px controls set the height, so 2px of padding
  * gives 52px, inside the 56px bound, and every 48px target is untouched.
+ * The relationship line is `flex: 0 0 auto` here, so it is never ellipsised
+ * and the name absorbs the width loss instead.
  *
  * At >900px nothing here applies: the page heading keeps the two-line
  * presentation it was authored with, and the dock keeps its own stacked copy
@@ -24,7 +26,7 @@
   }
   .fb-chat-page:not([data-surface="dock"]) .fb-chat-heading > h1 { min-width: 0; flex: 0 1 auto; }
   .fb-chat-page:not([data-surface="dock"]) .fb-chat-heading > p.fb-chat-secondary {
-    flex: 0 1 auto; min-width: 0; margin: 0; white-space: nowrap;
+    flex: 0 0 auto; min-width: 0; max-width: 100%; margin: 0; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis;
   }
 }
