@@ -110,6 +110,21 @@ describe("notification utility quick view", () => {
     expect(screen.getByRole("link", { name: "Create report" }).getAttribute("href")).toBe("/report");
   });
 
+  it("orders the default app-bar utility set Search, create, bell", () => {
+    // Every AppBar surface without its own search trigger (Insights, Reactions,
+    // the chat list) renders this set, so its order is the one the routes that
+    // own a trigger must match.
+    window.innerWidth = 1000;
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "rail" }));
+    render(tree());
+    const nav = screen.getByRole("navigation", { name: "App utilities" });
+    const order = Array.from(nav.querySelectorAll<HTMLElement>("[aria-label]"))
+      .map((element) => element.getAttribute("aria-label"))
+      .filter((label): label is string => label !== null)
+      .filter((label) => ["Search", "Create report", "Notifications"].includes(label));
+    expect(order).toEqual(["Search", "Create report", "Notifications"]);
+  });
+
   it("shows eight recent rows and filters all fetched rows before taking the unread preview", async () => {
     io.rows.mockResolvedValue(Array.from({ length: 12 }, (_, index) => row(String(index + 1), index < 8)));
     render(tree());

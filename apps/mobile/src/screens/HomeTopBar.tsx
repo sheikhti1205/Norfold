@@ -183,12 +183,12 @@ export function HomeTopBar({
           10px toward the edge to align the trailing icon's optical edge with the
           row instead of reading inset-left / padded-right. */}
       <div className="fb-home-search-actions -mr-2.5 ml-auto flex shrink-0 items-center">
-        {/* The trailing actions belong to the idle row, not to the search task:
-            search already carries its own Close inside the field. Leaving them
-            here while expanded squeezed the field to a few characters at 320px.
-            The wrapper itself stays mounted so the trigger's `popLayout` exit
-            keeps its slot. */}
-        {!expanded && utilities}
+        {/* Search leads the utility cluster on every route: Search, then the
+            rail's create control, then the bell. Home owns this trigger because
+            it opens the app-wide overlay rather than the utility set, so it
+            belongs here, before the utilities, instead of trailing them — the
+            same control must not move from the third slot on Home to the first
+            slot everywhere else. */}
         {/* `popLayout` is load-bearing: the trigger and the field share one flex
             slot. Without it the outgoing trigger keeps its 48px in flow for the
             whole 150ms exit, so the entering pill renders ~48px narrower than it
@@ -221,6 +221,12 @@ export function HomeTopBar({
             </motion.button>
           )}
         </AnimatePresence>
+        {/* The trailing actions belong to the idle row, not to the search task:
+            search already carries its own Close inside the field. Leaving them
+            here while expanded squeezed the field to a few characters at 320px.
+            The wrapper itself stays mounted so the trigger's `popLayout` exit
+            keeps its slot. */}
+        {!expanded && utilities}
       </div>
     </div>
   );

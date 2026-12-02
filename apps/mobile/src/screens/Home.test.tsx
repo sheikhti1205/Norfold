@@ -44,6 +44,7 @@ import { GlobalSearchOverlay } from "../components/GlobalSearchOverlay";
 import { resetGlobalSearch } from "../components/globalSearch";
 import { buildFeedCacheKey, clearFeedCaches, saveFeedCache } from "../hooks/feedCache";
 import { consumeBackIntercept, resetBackInterceptors } from "../components/backNavigation";
+import { APPEARANCE_STORAGE_KEY, DEFAULT_APPEARANCE } from "../appearance";
 import { ringOutcome } from "../test-utils/focusRingCascade";
 
 function emit(event: string, payload: unknown) {
@@ -614,6 +615,26 @@ describe("Home feed redesign (reference-inspired)", () => {
     // and no separate sliders control duplicates the search filters.
     expect(screen.queryByRole("button", { name: /^filters/i })).toBeNull();
     expect(screen.getByTestId("home-search-open").getAttribute("aria-label")).toBe("Open search");
+  });
+
+  it("keeps the utility controls in one order: Search, create, bell", async () => {
+    // The reader's thumb finds the same controls in the same place on every
+    // route. Home owns its Search trigger because it opens the app-wide overlay,
+    // so its position is asserted here rather than left to the shared set.
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "rail" }));
+    try {
+      renderHome();
+      await waitFor(() => expect(screen.getByText("b")).toBeTruthy());
+      const row = screen.getByTestId("home-search-row");
+      const order = Array.from(row.querySelectorAll<HTMLElement>("[aria-label]"))
+        .map((element) => element.getAttribute("aria-label"))
+        .filter((label): label is string => label !== null)
+        .map((label) => (label === "Open search" ? "Search" : label))
+        .filter((label) => ["Search", "Create report", "Notifications"].includes(label));
+      expect(order).toEqual(["Search", "Create report", "Notifications"]);
+    } finally {
+      localStorage.removeItem(APPEARANCE_STORAGE_KEY);
+    }
   });
 
   it("opens the app-wide overlay and puts focus in its field", async () => {

@@ -57,6 +57,7 @@ vi.mock("../components/RecoverySheet", () => ({
 import { clearFeedCaches, invalidateFeedCaches } from "../hooks/feedCache";
 import { MyPosts, DELETE_UNDO_WINDOW_MS } from "./MyPosts";
 import { ReportDeletionFeedbackProvider } from "../components/ReportDeletionFeedback";
+import { APPEARANCE_STORAGE_KEY, DEFAULT_APPEARANCE } from "../appearance";
 
 // PostList paginates via IntersectionObserver (absent in jsdom); stub it
 // following the PostCardDensity.test.tsx precedent.
@@ -169,6 +170,25 @@ describe("MyPosts (My Reports alignment)", () => {
       fireEvent.change(field, { target: { value: query } });
       expect(screen.getByText("Report p1")).toBeTruthy();
       expect(screen.getByText("Report p2")).toBeTruthy();
+    }
+  });
+
+  it("keeps the utility controls in one order: Search, create, bell", async () => {
+    // This route filters the reports it has loaded, so its Search trigger is
+    // route-owned and deliberately not the shared utility. It must still sit
+    // where every other route puts Search: leading the utility cluster.
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "rail" }));
+    try {
+      renderMyPosts();
+      await screen.findByText("Report p1");
+      const bar = screen.getByTestId("app-bar");
+      const order = Array.from(bar.querySelectorAll<HTMLElement>("[aria-label]"))
+        .map((element) => element.getAttribute("aria-label"))
+        .filter((label): label is string => label !== null)
+        .filter((label) => ["Search", "Create report", "Notifications"].includes(label));
+      expect(order).toEqual(["Search", "Create report", "Notifications"]);
+    } finally {
+      localStorage.removeItem(APPEARANCE_STORAGE_KEY);
     }
   });
 
