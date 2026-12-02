@@ -35,6 +35,14 @@ function listPane() {
   return document.querySelector<HTMLElement>(".fb-split-list");
 }
 
+function detailPane() {
+  return document.querySelector<HTMLElement>(".fb-split-detail");
+}
+
+function splitView() {
+  return document.querySelector<HTMLElement>(".fb-split-view")!;
+}
+
 function stored() {
   return JSON.parse(globalThis.localStorage.getItem(PANE.storageKey) ?? "null");
 }
@@ -69,12 +77,57 @@ describe("the resizable conversation pane", () => {
     expect(document.querySelector(".fb-split-view")?.className).not.toContain("fb-split-wide");
   });
 
-  it("reserves the maximum adjustable width, not the current minimum", () => {
-    setWidth(840);
-    const pane = { ...PANE, minWidth: 260, maxWidth: 600 };
-    render(<SplitView selected={false} pane={pane} list={<p>List</p>} detail={<p>Details</p>} />);
-    expect(document.querySelector(".fb-split-view")?.className).not.toContain("fb-split-wide");
+  it("lays out the conversation list beside an open thread on a landscape phone", () => {
+    // 872x392 CSS beside the navigation rail is an 805px split container. The
+    // old gate reserved the pane's 480px maximum (805 - 480 - 7 = 318 < 320)
+    // and also required the 840 viewport band, so the list vanished and the
+    // full 805px went to the thread with its info panel pinned open.
+    setWidth(805);
+    renderSplit(true);
+    const view = splitView();
+    expect(view.className).toContain("fb-split-wide");
+    expect(listPane()!.hidden).toBe(false);
+    expect(detailPane()!.hidden).toBe(false);
+    // The authored 320px list, the 7px divider, the remaining 478px thread.
+    expect(view.style.gridTemplateColumns).toBe("320px 7px minmax(0, 1fr)");
   });
+
+  it("clamps a remembered wide pane so the thread keeps its 320px floor", () => {
+    globalThis.localStorage.setItem(PANE.storageKey, JSON.stringify({ width: 480, collapsed: false }));
+    setWidth(805);
+    renderSplit(true);
+    const view = splitView();
+    expect(view.className).toContain("fb-split-wide");
+    // 805 - 7 (divider) - 320 (thread floor) = 478. Rendering the remembered
+    // 480 would leave the thread 318px.
+    expect(view.style.gridTemplateColumns).toBe("478px 7px minmax(0, 1fr)");
+    const listTrack = Number.parseFloat(view.style.gridTemplateColumns);
+    expect(805 - listTrack - 7).toBeGreaterThanOrEqual(320);
+
+    // Dragging further right cannot starve the thread either; the habit keeps
+    // the reader's larger number for a wider window instead of being rewritten
+    // to this window's clamp.
+    const divider = screen.getByRole("separator", { name: "Resize conversation list" });
+    fireEvent.pointerDown(divider, { button: 0, clientX: 400, pointerId: 1 });
+    fireEvent.pointerMove(divider, { clientX: 500, pointerId: 1 });
+    fireEvent.pointerUp(divider, { clientX: 500, pointerId: 1 });
+    expect(view.style.gridTemplateColumns).toBe("478px 7px minmax(0, 1fr)");
+    expect(stored()).toEqual({ width: 480, collapsed: false });
+  });
+
+  it("advertises only the width the separator can reach on a landscape phone", () => {
+    globalThis.localStorage.setItem(PANE.storageKey, JSON.stringify({ width: 480, collapsed: false }));
+    setWidth(805);
+    renderSplit(true);
+    const divider = screen.getByRole("separator", { name: "Resize conversation list" });
+    // The pane's own ceiling is 480, but this window can only render 478
+    // without pushing the thread below its floor. A screen reader must not be
+    // promised a width the split cannot honour.
+    expect(divider.getAttribute("aria-valuenow")).toBe("478");
+    expect(divider.getAttribute("aria-valuemax")).toBe("478");
+    expect(divider.getAttribute("aria-valuemin")).toBe("260");
+  });
+
   it("collapses to one pane when the list would leave no usable detail width", () => {
     setWidth(880);
     const greedy = { ...PANE, minWidth: 600, maxWidth: 700, defaultWidth: 600 };
@@ -190,6 +243,19 @@ describe("the resizable conversation pane", () => {
     expect(screen.getByRole("button", { name: "Collapse list" })).toBeTruthy();
     // With no conversation chosen the list is the only visible pane.
     expect(screen.queryByRole("main")).toBeNull();
+  });
+
+  it("keeps portrait a single routed pane even with a stored split habit", () => {
+    // 392px portrait cannot hold 260 + 7 + 320 = 587, so the same habit that
+    // splits landscape must leave one pane here.
+    globalThis.localStorage.setItem(PANE.storageKey, JSON.stringify({ width: 320, collapsed: false }));
+    setWidth(392);
+    renderSplit(true);
+    expect(splitView().className).not.toContain("fb-split-wide");
+    expect(listPane()!.hidden).toBe(true);
+    expect(detailPane()!.hidden).toBe(false);
+    expect(screen.queryByRole("separator")).toBeNull();
+    expect(screen.getByRole("main")).toBeTruthy();
   });
 
   it("exposes one visible detail pane beside the hidden list in a routed chat", () => {

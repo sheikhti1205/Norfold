@@ -155,7 +155,12 @@ it("gives the 200% desktop a readable list column instead of a clipped one", () 
 
 it("falls back to the one routed list when the measure cannot fit beside a thread", () => {
   document.documentElement.style.fontSize = "32px";
-  renderChats(1080);
+  // At 200% the list needs 520px beside a 320px thread plus the 7px divider:
+  // 847px. 840 is below that sum, so the panes genuinely do not fit. The old
+  // 1080px case only failed because viability reserved the pane's 960px
+  // maximum; now that the rendered track is clamped, 1080 splits correctly and
+  // 840 is the honest boundary.
+  renderChats(840);
   expect(divider()).toBeNull();
   // One routed pane: the empty detail pane is not painted beside the list, so
   // there is no split header and therefore no collapse control on this route.

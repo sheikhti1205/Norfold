@@ -58,26 +58,27 @@ export function SplitView({ selected, list, detail, pane, scrollKey }: {
   const detailPane = useRef<HTMLDivElement>(null);
   const listId = useId();
   const width = useContentWidth(container, useViewportWidth());
-  // Viable widths for BOTH panes, not just a wide viewport: the list column is
-  // sized in rem, so it grows with the reader's text scale, and a constrained
-  // parent can leave no usable detail pane even on a wide window. In either case
+  // Viable widths for BOTH panes, not just a wide viewport: a constrained
+  // parent can leave no usable detail pane even on a wide window. In that case
   // the split falls back to one routed pane, which keeps selection, drafts and
   // the back stack because data ownership never moves.
   //
-  // Reserve the WIDEST the list may become, not its minimum: the fixed split's
-  // CSS column may grow to 22rem, and a resizable pane can be dragged to its
-  // maximum. Reserving the minimum promised a detail pane that the browser could
-  // then size below the floor (at 150% text an 840px window reserved 384px and
-  // rendered a 528px list, leaving 312px).
+  // The two kinds of list need different arithmetic. The fixed split's list is
+  // a CSS column (`minmax(16rem, 22rem)`) that JS cannot clamp, so it reserves
+  // its widest possible track and keeps the viewport band gate. An adjustable
+  // split sizes that track itself, so reserving the pane's maximum promised a
+  // detail pane the browser could not honour: an 805px landscape container
+  // reserved 480px, fell to a single pane and hid the conversation list while
+  // the open thread was squeezed into 318px. Viability there is the sum of
+  // what the two panes actually need.
   // The list column scales with the reader's text: a user who enlarges text
   // while this screen is open must move this decision too, so re-probe the
   // root font on mutation instead of freezing the mount-time value.
   const rootFont = useRootFontPx();
-  const listReserved = pane
-    ? Math.max(pane.maxWidth, pane.collapsedWidth)
-    : FIXED_LIST_MAX_REM * rootFont;
-  const detailWidth = width - listReserved - (pane ? DIVIDER_WIDTH : 0);
-  const wide = width >= MEDIUM_MAX_PX && detailWidth >= DETAIL_PANE_MIN_PX;
+  const fixedDetailWidth = width - FIXED_LIST_MAX_REM * rootFont;
+  const wide = pane
+    ? width >= pane.minWidth + DIVIDER_WIDTH + DETAIL_PANE_MIN_PX
+    : width >= MEDIUM_MAX_PX && fixedDetailWidth >= DETAIL_PANE_MIN_PX;
   const listHidden = !wide && selected;
   const detailHidden = !wide && !selected;
   const [pref, setPref] = useState<PanePreference>(() => readPanePreference(pane));
@@ -108,6 +109,15 @@ export function SplitView({ selected, list, detail, pane, scrollKey }: {
   // control on screen to bring it back.
   const collapsed = adjustable && selected && pref.collapsed;
 
+  // What the panes actually get: the divider and the detail floor come out of
+  // the container first, so the list track can never starve the thread. The
+  // stored preference keeps the reader's larger number (a 480px habit returns
+  // on a wider window); only the rendered track and the values written from it
+  // are clamped. At 805px the floor caps the list at 478 and leaves the detail
+  // exactly DETAIL_PANE_MIN_PX.
+  const maxList = pane ? Math.max(pane.minWidth, width - DIVIDER_WIDTH - DETAIL_PANE_MIN_PX) : 0;
+  const listWidth = collapsed ? 0 : pane ? Math.min(clampPaneWidth(pref.width, pane), maxList) : 0;
+
   // Dragging writes on every frame; the stored habit is written once on release
   // so a slow pointer does not turn a drag into dozens of storage writes.
   const dragging = useRef<{ x: number; width: number; moved: boolean; previous: PanePreference } | null>(null);
@@ -115,7 +125,10 @@ export function SplitView({ selected, list, detail, pane, scrollKey }: {
     if (!pane || event.button !== 0) return;
     event.preventDefault();
     const previous = prefRef.current;
-    const start = collapsed ? pane.minWidth : previous.width;
+    // Start from what is on screen, not the stored habit: the rendered track may
+    // be clamped below a remembered width, and dragging must not jump by that
+    // difference on the first frame.
+    const start = collapsed ? pane.minWidth : listWidth;
     dragging.current = { x: event.clientX, width: start, moved: false, previous };
     event.currentTarget.setPointerCapture?.(event.pointerId);
     if (collapsed) setPref({ width: start, collapsed: false });
@@ -155,13 +168,15 @@ export function SplitView({ selected, list, detail, pane, scrollKey }: {
     const visual = event.key === "ArrowRight" ? 1 : -1;
     const direction = (rtl ? -visual : visual) as -1 | 1;
     persist({
-      width: clampPaneWidth((collapsed ? pane.minWidth : prefRef.current.width)
+      // The step starts from the rendered track for the same reason the drag
+      // does: a stored width above the current clamp must not make one press
+      // jump by the difference.
+      width: clampPaneWidth((collapsed ? pane.minWidth : listWidth)
         + paneStep(direction, event.shiftKey), pane),
       collapsed: false,
     });
   };
 
-  const listWidth = collapsed ? 0 : clampPaneWidth(pref.width, pane);
   const listGone = listHidden || collapsed;
   const state: SplitPaneState = { wide, collapsed, toggle };
   const listContent = typeof list === "function" ? list(state) : list;
@@ -196,13 +211,16 @@ export function SplitView({ selected, list, detail, pane, scrollKey }: {
       className={`fb-split-view ${wide ? "fb-split-wide" : ""} ${adjustable ? "fb-split-resizable" : ""}`}
       style={columns ? { gridTemplateColumns: columns } : undefined}>
       <div ref={listPane} id={listId} hidden={listGone} tabIndex={-1} className="fb-split-list">{listContent}</div>
+      {/* The separator advertises the widest track this window can actually
+          render, not a pane maximum it cannot reach without starving the
+          thread. */}
       {adjustable && !collapsed && <div
         role="separator"
         aria-orientation="vertical"
         aria-label={pane!.label}
         aria-valuenow={listWidth}
         aria-valuemin={pane!.minWidth}
-        aria-valuemax={pane!.maxWidth}
+        aria-valuemax={Math.min(pane!.maxWidth, maxList)}
         aria-valuetext={`${listWidth} pixels`}
         tabIndex={0}
         className="fb-split-resize"
