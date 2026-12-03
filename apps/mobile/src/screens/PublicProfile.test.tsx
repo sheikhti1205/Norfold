@@ -35,6 +35,12 @@ vi.mock("../services/messaging/useMessaging", () => ({ useMessaging: () => messa
 import { PublicProfile } from "./PublicProfile";
 import { ApiError } from "../services/session";
 
+// jsdom's default is 1024px, which `useWideViewport` reads as wide.
+const DEFAULT_INNER_WIDTH = window.innerWidth;
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
+}
+
 const profile: PublicProfileShape = {
   id: "u2",
   username: "owner",
@@ -81,7 +87,7 @@ function renderRoute(username = "owner") {
   );
 }
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); setViewportWidth(DEFAULT_INNER_WIDTH); });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -330,6 +336,7 @@ describe("PublicProfile", () => {
   });
 
   it("shows one Unfriend and no second removal action when the conversation surface owns the actions", async () => {
+    setViewportWidth(390);
     messagingState.currentProjections = { chat: {
       conversationId: "chat", peerId: "u2", mode: "CONNECTED", request: "NONE", requestEpoch: null,
       ownBlocked: false, ownHidden: false, ownDeclined: false, ownMuted: false, revision: 1,
@@ -350,6 +357,7 @@ describe("PublicProfile", () => {
   });
 
   it("keeps the conversation sections while a full pass holds no live projection", async () => {
+    setViewportWidth(390);
     // The runtime clears `currentProjections` at the start of every full pass
     // while it keeps the accepted presentation. Without the display fallback
     // the private sections unmount and remount on an idle page.

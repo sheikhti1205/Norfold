@@ -14,6 +14,7 @@ import { ReportSheet } from "./ReportSheet";
 import { ActionMenu } from "./ActionMenu";
 import { AdaptiveTaskSurface } from "./AdaptiveTaskSurface";
 import { MediaViewer, type MediaViewerItem } from "./MediaViewer";
+import { useWideViewport } from "./responsive";
 import { announce } from "./LiveRegion";
 import { friendlyError } from "../utils/friendlyErrors";
 import { presentationProjection } from "../screens/Messaging";
@@ -29,9 +30,10 @@ import "./conversationInfo.css";
  * The surface is a working page, not a settings card: it takes the page width
  * and splits shared media into Images, Videos and Files. Every action reuses the
  * existing messaging owner — mute, archive/hide, unfriend, clear-for-me, block
- * and report. The two safety actions live in one overflow control so they are
- * reachable without a permanent full-width row; there is no second management
- * screen and no third pane.
+ * and report. The two safety actions are inline rows on a viewport with room for
+ * them and sit in one overflow control on a phone, so they are always reachable
+ * without a permanent full-width row; there is no second management screen and
+ * no third pane.
  */
 export function ConversationInfo({ accountId, conversationId, peer }: {
   accountId: string;
@@ -61,6 +63,7 @@ export function ConversationInfo({ accountId, conversationId, peer }: {
   const [reporting, setReporting] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [viewer, setViewer] = useState<{ index: number; items: MediaViewerItem[] } | null>(null);
+  const wide = useWideViewport();
 
   const current = chat.accountId === accountId ? chat.currentProjections?.[conversationId] : undefined;
   const live = chat.accountId === accountId && chat.status === "ready" && Boolean(current);
@@ -166,11 +169,11 @@ export function ConversationInfo({ accountId, conversationId, peer }: {
     <section aria-label="Conversation actions" className="fb-conversation-actions">
       <header>
         <h2>Conversation</h2>
-        <ActionMenu label="More conversation actions" items={[
+        {!wide && <ActionMenu label="More conversation actions" items={[
           { id: "report", label: "Report account", icon: <Flag size={18} aria-hidden="true" />, onAction: () => setReporting(true) },
           { id: "block", label: current?.ownBlocked ? "Unblock account" : "Block account",
             destructive: !current?.ownBlocked, icon: <ShieldBan size={18} aria-hidden="true" />, onAction: () => setBlocking(true) },
-        ]} />
+        ]} />}
       </header>
       {typeof presentation?.ownMuted === "boolean"
         ? <PreferenceSwitchRow title="Mute notifications" icon={BellOff} checked={presentation.ownMuted}
@@ -203,6 +206,11 @@ export function ConversationInfo({ accountId, conversationId, peer }: {
             <Trash2 size={20} aria-hidden="true" /><span>Clear chat for me</span>
           </button>)}
       {pendingOutbox > 0 && <p className="fb-chat-secondary">Wait for messages still sending before clearing this chat.</p>}
+      {wide && <BlockControl className="mt-2" userId={peer.id} name={peer.name} blocked={current?.ownBlocked}
+        onChanged={() => undefined} />}
+      {wide && <button type="button" onClick={() => setReporting(true)}>
+        <Flag size={20} aria-hidden="true" /><span>Report account</span>
+      </button>}
     </section>
 
     {error && <p role="alert" className="fb-chat-error">{error}</p>}

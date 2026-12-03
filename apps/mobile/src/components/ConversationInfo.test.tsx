@@ -5,6 +5,12 @@ import { MemoryRouter } from "react-router";
 import { ConversationInfo } from "./ConversationInfo";
 import { chatFileBody, type ChatFileMeta } from "../services/messaging/files";
 
+// jsdom's default is 1024px, which `useWideViewport` reads as wide.
+const DEFAULT_INNER_WIDTH = window.innerWidth;
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
+}
+
 const m = vi.hoisted(() => {
   const view = {
     conversationId: "chat", peerId: "peer", mode: "CONNECTED", request: "NONE", requestEpoch: null,
@@ -102,7 +108,7 @@ beforeEach(() => {
   m.mute.mockReset().mockResolvedValue(undefined);
   m.clear.mockReset().mockResolvedValue(undefined);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); setViewportWidth(DEFAULT_INNER_WIDTH); });
 
 const VIDEO: ChatFileMeta = {
   key: "files/account/chat/clip.mp4", name: "clip.mp4", mime: "video/mp4", byteSize: 2_048, kind: "video",
@@ -155,6 +161,7 @@ it("offers one Unfriend action and warns before it acts", async () => {
 });
 
 it("keeps Block in the conversation overflow instead of a permanent row", async () => {
+  setViewportWidth(390);
   mount();
   await screen.findByRole("button", { name: "Unfriend" });
   // Neither safety action is a permanent row on the page.
@@ -172,6 +179,30 @@ it("keeps Block in the conversation overflow instead of a permanent row", async 
 
   const dialog = await screen.findByRole("dialog", { name: "Block account" });
   expect(within(dialog).getByTestId("block-control")).toBeTruthy();
+});
+
+it("puts Block and Report on the conversation surface when the viewport has room", async () => {
+  setViewportWidth(1269);
+  mount();
+
+  // No overflow control at this width: both safety actions are real rows.
+  expect(screen.queryByRole("button", { name: "More conversation actions" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Report account" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Block account" })).toBeNull();
+
+  const actions = screen.getByRole("region", { name: "Conversation actions" });
+  const block = await screen.findByTestId("block-control");
+  // The pill is on the page itself, not inside the compact dialog.
+  expect(actions.contains(block)).toBe(true);
+  expect(block.closest('[role="dialog"]')).toBeNull();
+  expect(block.textContent).toMatch(/^Block /);
+
+  const report = within(actions).getByRole("button", { name: "Report account" });
+  fireEvent.click(report);
+
+  // The row opens the one canonical report sheet.
+  const dialog = await screen.findByRole("dialog", { name: "Report a problem" });
+  expect(within(dialog).getByRole("button", { name: "Send report" })).toBeTruthy();
 });
 
 it("shows Images, Videos and Files from the same thread read", async () => {
