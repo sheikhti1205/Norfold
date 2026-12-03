@@ -193,6 +193,17 @@ function cleanText(value, maxLength) {
   return text;
 }
 
+/** Drop C0 controls and DEL, keeping every other character. */
+function stripControlCharacters(value) {
+  let kept = '';
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) continue;
+    kept += value[index];
+  }
+  return kept;
+}
+
 function cacheKey(accountId, url) {
   return createHash('sha256')
     .update(accountId)
@@ -304,7 +315,7 @@ function decodePercent(value) {
 
 function cleanFileName(value) {
   if (typeof value !== 'string') return null;
-  const trimmed = value.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  const trimmed = stripControlCharacters(value).trim();
   if (trimmed === '') return null;
   const segment = trimmed.split(/[\\/]/).pop().trim();
   if (segment === '') return null;
