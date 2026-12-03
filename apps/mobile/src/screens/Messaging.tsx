@@ -44,7 +44,7 @@ import { LongPressArea } from "../components/LongPressArea";
 import { AppBar } from "../components/AppBar";
 import { SearchField } from "../components/SearchField";
 import { TopUtilities } from "../components/TopUtilities";
-import { MEDIUM_MAX_PX, useContentWidth, useRootFontPx, useViewportWidth } from "../components/responsive";
+import { COMPACT_MAX_PX, MEDIUM_MAX_PX, useContentWidth, useRootFontPx, useViewportWidth } from "../components/responsive";
 import { LayeredPopover } from "../components/overlayFoundation";
 import { layeredPopoverMaxHeight } from "../components/popoverViewportCap";
 import { PeopleSearch } from "../components/PeopleSearch";
@@ -1246,6 +1246,12 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
   const chat = useMessaging(selectChatRail, sameChatRail);
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
+  // Compact widths own one search control: the app bar's magnifier opens this
+  // list's field instead of a second always-open pill under the bar.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const compact = useViewportWidth() < COMPACT_MAX_PX;
+  const searchInput = useRef<HTMLInputElement | null>(null);
+  const searchTrigger = useRef<HTMLButtonElement | null>(null);
   const identities = useLabels(accountId, chat.conversations.map((row) => row.peerId));
   const labels = new Map([...identities].map(([id, person]) => [id, person.displayName || person.username]));
   const { hoverLabel } = useHoverLabel();
@@ -1284,6 +1290,27 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
     return true;
   });
   const sidebar = pane?.wide === true;
+  // Compact screens keep the app bar's one magnifier and reveal the list's
+  // field on demand; the close control and Escape return to the plain list.
+  // Wide panes keep the inline field where it has always been.
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setQuery("");
+    searchTrigger.current?.focus();
+  };
+  const searchField = (className: string, withClose: boolean) =>
+    <SearchField className={className} id="fb-chat-list-search" value={query} onChange={setQuery}
+      ariaLabel="Search people or chats" placeholder="Search people or chats" onClear={() => setQuery("")}
+      inputRef={searchInput}
+      leading={withClose ? <button type="button" className="fb-chat-search-close" aria-label="Close search"
+        onClick={closeSearch}><ArrowLeft size={20} aria-hidden="true" /></button> : undefined}
+      inputProps={withClose ? { onKeyDown: (event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault(); event.stopPropagation(); closeSearch();
+      } } : undefined} />;
+  useEffect(() => {
+    if (compact && searchOpen) searchInput.current?.focus();
+  }, [compact, searchOpen]);
   // Collapsed, the pane is the rail of the same people, not a second list. Its
   // own head carries the one control that brings the full list back; the thread
   // header no longer paints a duplicate.
@@ -1292,7 +1319,9 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
       onExpand={pane.toggle} toggleRef={pane.railToggleRef} />;
   }
   return <section className="fb-chat-page" aria-label="Chats">
-    <AppBar title="Chats" autoFocus utilities={!sidebar && !selectedId} actions={<>
+    <AppBar title="Chats" autoFocus utilities={!sidebar && !selectedId} showUtilitySearch={false}
+      inlineSearch={compact && searchOpen ? searchField("fb-chat-app-search", true) : undefined}
+      actions={<>
       {/* One control per state: this hides the list while it is open, and the
           rail's own head brings it back once it is collapsed. Only the surface
           that can actually collapse offers it: a wide split with a thread
@@ -1304,9 +1333,14 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
       </button>}
       <RetrySync accountId={accountId} />
       <ActionMenu label="Filter chats" icon={<ListFilter size={20} aria-hidden="true" />} items={["All", "Unread", "Archived"].map(value => ({ id: value, label: value, onAction: () => setFilter(value) }))} />
+      {compact && <button ref={searchTrigger} type="button" className="fb-chat-icon" aria-label="Search conversations"
+        aria-expanded={searchOpen} aria-controls={searchOpen ? "fb-chat-list-search" : undefined}
+        onClick={() => { if (searchOpen) closeSearch(); else setSearchOpen(true); }}
+        {...hoverLabel("Search conversations")}>
+        <Search size={20} aria-hidden="true" />
+      </button>}
     </>} />
-    <SearchField className="fb-chat-list-search" value={query} onChange={setQuery} ariaLabel="Search people or chats"
-      placeholder="Search people or chats" onClear={() => setQuery("")} />
+    {!compact && searchField("fb-chat-list-search", false)}
     <BackupPrompt sequences={chat.conversations.reduce((total, row) => total + row.lastSequence, 0)} />
     <div className="fb-chat-filters" role="group" aria-label="Show conversations">
       {["All", "Requests"].map((value) => <button key={value} type="button" aria-label={value === "Requests" ? `Requests, ${requests}` : "All"}

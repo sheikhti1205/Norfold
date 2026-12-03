@@ -31,6 +31,15 @@
    grow to fill the pane. The list pill keeps the old inline margins; the in-chat
    sheet keeps the task's own gap and no margin. */
 .fb-chat-page .fb-chat-list-search { flex:0 0 auto; margin:.5rem .75rem; }
+/* The phone list's on-demand field sits in the app bar's title row, so it is
+   the bar rather than a second band under it. Its leading slot is the close
+   control, sized like every other control in the pill. */
+.fb-chat-page .fb-app-bar-inline-search .fb-chat-app-search { padding-inline-start:4px; }
+.fb-chat-search-close { display:inline-flex; align-items:center; justify-content:center; flex:none;
+  width:48px; min-height:48px; margin-block:-1px; border:0; border-radius:999px;
+  background:transparent; color:var(--fb-on-surface-variant); cursor:pointer; }
+.fb-chat-search-close:hover { background:var(--fb-surface-container); color:var(--fb-on-surface); }
+.fb-chat-search-close:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
 .fb-chat-search-task > .fb-chat-sheet-search { flex:0 0 auto; }
 .fb-chat-count { margin-inline-start:.4rem; font-size:.75rem; }
 .fb-chat-active-filter { display:flex; align-items:center; margin-inline-start:auto; font-size:.8rem; color:var(--fb-on-surface-variant); }

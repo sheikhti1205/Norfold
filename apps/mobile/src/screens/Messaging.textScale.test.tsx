@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { CHAT_PANE } from "../components/panePreference";
@@ -173,5 +173,9 @@ it("keeps the 320px phone list as the only pane", () => {
   renderChats(320);
   expect(divider()).toBeNull();
   expect(screen.getByRole("region", { name: "Chats" })).toBeTruthy();
+  // One search control on the phone: the closed list shows the app bar's
+  // magnifier, and pressing it reveals the same list field.
+  expect(screen.queryByRole("searchbox", { name: "Search people or chats" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Search conversations" }));
   expect(screen.getByRole("searchbox", { name: "Search people or chats" })).toBeTruthy();
 });
