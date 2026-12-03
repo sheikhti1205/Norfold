@@ -746,8 +746,17 @@ describe("SearchScreen URL filters", () => {
       await waitFor(() => expect(screen.getByText("Umbrella in Gulshan")).toBeTruthy());
       expect(screen.queryByText("Umbrella in Agrabad")).toBeNull();
       // The count never claims more than the reader can see: it counts the
-      // LOADED reports the place kept, never a total.
-      expect(await screen.findByText("1 matching report loaded for Gulshan")).toBeTruthy();
+      // LOADED reports the place kept, never a total. The words are rendered
+      // twice by design — a visible aria-hidden copy and the single live
+      // region — so the lookup follows the announcement and checks the hidden
+      // copy separately instead of a plain getByText matching both.
+      const countText = "1 matching report loaded for Gulshan";
+      const announced = await screen.findByText(countText, { selector: '[role="status"]' });
+      expect(announced.textContent).toBe(countText);
+      const visibleCount = screen.getAllByText(countText)
+        .filter(node => node.getAttribute("aria-hidden") === "true");
+      expect(visibleCount).toHaveLength(1);
+      expect(visibleCount[0]).not.toBe(announced);
     });
 
     it("keeps the reader's own place when the extraction disagrees", async () => {
@@ -800,7 +809,15 @@ describe("SearchScreen URL filters", () => {
       await waitFor(() => expect(screen.getByTestId("location").textContent).toContain("place=Gulshan"));
       await waitFor(() => expect(screen.getByText("Umbrella in Gulshan")).toBeTruthy());
       expect(screen.queryByText("Umbrella in Agrabad")).toBeNull();
-      expect(await screen.findByText("1 matching report loaded for Gulshan")).toBeTruthy();
+      // Same contract as the extracted place: the live region carries the
+      // announcement; the visible copy is present but hidden from AT.
+      const countText = "1 matching report loaded for Gulshan";
+      const announced = await screen.findByText(countText, { selector: '[role="status"]' });
+      expect(announced.textContent).toBe(countText);
+      const visibleCount = screen.getAllByText(countText)
+        .filter(node => node.getAttribute("aria-hidden") === "true");
+      expect(visibleCount).toHaveLength(1);
+      expect(visibleCount[0]).not.toBe(announced);
       expect(nlExtractLiveMock).not.toHaveBeenCalled();
     });
 

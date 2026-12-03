@@ -152,6 +152,22 @@ function signedIn() {
   };
 }
 
+/**
+ * The settings window takes its accessible name from its one visible title, and
+ * that title follows the pane: the section page reports its own name, so the
+ * root says "Settings" while a section says e.g. "Chat". Querying by the
+ * expected name AND proving the aria-labelledby ↔ title link keeps the chrome
+ * and the dialog from drifting apart when a pane is renamed again.
+ */
+async function findSettingsWindowNamed(expected: string) {
+  const dialog = await screen.findByRole("dialog", { name: expected });
+  const titles = document.querySelectorAll<HTMLElement>(".fb-settings-window-title");
+  expect(titles, "one visible window title").toHaveLength(1);
+  expect(titles[0]!.textContent?.trim()).toBe(expected);
+  expect(dialog.getAttribute("aria-labelledby")).toBe(titles[0]!.id);
+  return dialog;
+}
+
 it.each(["/connections", "/connections/00000000-0000-4000-8000-000000000003"])("canonicalizes the authenticated legacy Chats route %s", async path => {
   signedIn();renderAt(path+"?from=push");
   await waitFor(()=>expect(router?.state.location.pathname).toBe(path.replace("connections","chats")));
@@ -666,33 +682,36 @@ describe("consumer route map", () => {
 
   // Settings is a window, never a page. A retired
   // `/settings...` address is a replace-redirect to Home; the window opens the
-  // exact section over it, so the old standalone page cannot resurface.
+  // exact section over it, so the old standalone page cannot resurface. The
+  // window is named by its visible title, which follows the pane: the retired
+  // `/settings/media` address redirects into the merged Chat privacy page, so
+  // that window says "Chat" rather than its opening "Settings".
   it.each([
-    ["/settings", "Settings screen"],
-    ["/settings/administrator", "AdminBootstrap screen"],
-    ["/settings/account", "AccountSettings screen"],
-    ["/settings/appearance", "AppearanceSettings screen"],
-    ["/settings/accessibility", "AccessibilitySettings screen"],
-    ["/settings/feed-layout", "FeedLayoutSettings screen"],
-    ["/settings/media", "MediaSettings screen"],
-    ["/settings/notifications", "NotificationPreferences screen"],
-    ["/settings/privacy", "PrivacySettings screen"],
-    ["/settings/privacy/blocked", "BlockedUsers screen"],
-    ["/settings/privacy/reports", "SafetyReports screen"],
-    ["/settings/feedback", "FeedbackForm screen"],
-    ["/settings/returns", "Returns screen"],
-    ["/settings/ai", "AiSettings screen"],
-    ["/settings/ai/connections", "AiConnection screen"],
-    ["/settings/ai/models", "LocalIntelligence screen"],
-    ["/settings/local-intelligence", "LocalIntelligence screen"],
-    ["/settings/local-intelligence/downloads", "DownloadedModels screen"],
-    ["/settings/help", "HelpGuide screen"],
-    ["/settings/about", "About screen"],
-    ["/settings/diagnostics", "Diagnostics screen"],
-  ])("opens retired settings address %s in the window over Home", async (route, markerText) => {
+    ["/settings", "Settings screen", "Settings"],
+    ["/settings/administrator", "AdminBootstrap screen", "Settings"],
+    ["/settings/account", "AccountSettings screen", "Settings"],
+    ["/settings/appearance", "AppearanceSettings screen", "Settings"],
+    ["/settings/accessibility", "AccessibilitySettings screen", "Settings"],
+    ["/settings/feed-layout", "FeedLayoutSettings screen", "Settings"],
+    ["/settings/media", "MediaSettings screen", "Chat"],
+    ["/settings/notifications", "NotificationPreferences screen", "Settings"],
+    ["/settings/privacy", "PrivacySettings screen", "Settings"],
+    ["/settings/privacy/blocked", "BlockedUsers screen", "Settings"],
+    ["/settings/privacy/reports", "SafetyReports screen", "Settings"],
+    ["/settings/feedback", "FeedbackForm screen", "Settings"],
+    ["/settings/returns", "Returns screen", "Settings"],
+    ["/settings/ai", "AiSettings screen", "Settings"],
+    ["/settings/ai/connections", "AiConnection screen", "Settings"],
+    ["/settings/ai/models", "LocalIntelligence screen", "Settings"],
+    ["/settings/local-intelligence", "LocalIntelligence screen", "Settings"],
+    ["/settings/local-intelligence/downloads", "DownloadedModels screen", "Settings"],
+    ["/settings/help", "HelpGuide screen", "Settings"],
+    ["/settings/about", "About screen", "Settings"],
+    ["/settings/diagnostics", "Diagnostics screen", "Settings"],
+  ])("opens retired settings address %s in the window over Home", async (route, markerText, windowTitle) => {
     signedIn();
     renderAt(route);
-    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+    await findSettingsWindowNamed(windowTitle);
     expect(screen.getByText(markerText)).toBeTruthy();
     expect(screen.getByText("Home screen")).toBeTruthy();
     expect(router?.state.location.pathname).toBe("/");
@@ -719,7 +738,7 @@ describe("consumer route map", () => {
     signedIn();
     renderAt("/offline-ai");
     expect(await screen.findByText("LocalIntelligence screen")).toBeTruthy();
-    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    await findSettingsWindowNamed("Settings");
     expect(screen.getByText("Home screen")).toBeTruthy();
     expect(router?.state.location.pathname).toBe("/");
   });
@@ -731,7 +750,7 @@ describe("consumer route map", () => {
     signedIn();
     renderAt("/ai-models");
     expect(await screen.findByText("LocalIntelligence screen")).toBeTruthy();
-    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    await findSettingsWindowNamed("Settings");
     expect(screen.getByText("Home screen")).toBeTruthy();
     expect(router?.state.location.pathname).toBe("/");
   });
@@ -758,7 +777,7 @@ describe("consumer route map", () => {
     signedIn();
     await act(async () => { await router!.navigate("/auth"); });
     await waitFor(() => expect(router?.state.location.pathname).toBe("/"));
-    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+    await findSettingsWindowNamed("Settings");
     expect(screen.getByText("NotificationPreferences screen")).toBeTruthy();
     expect(peekAuthReturnTo()).toBeNull();
   });
@@ -803,7 +822,7 @@ describe("consumer route map", () => {
     // Nothing is replayed: the next protected visit is a normal signed-in route.
     await act(async () => { await router!.navigate("/settings"); });
     await waitFor(() => expect(router?.state.location.pathname).toBe("/"));
-    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+    await findSettingsWindowNamed("Settings");
     expect(peekAuthReturnTo()).toBeNull();
   });
 
@@ -863,7 +882,7 @@ describe("consumer route map", () => {
     cleanup();
     signedIn();
     renderAt("/settings/administrator");
-    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+    await findSettingsWindowNamed("Settings");
     expect(screen.getByText("AdminBootstrap screen")).toBeTruthy();
   });
 
