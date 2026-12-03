@@ -1723,13 +1723,16 @@ function ChatTranscriptRowView({
   // only safe when the row has no remedy (Retry/Remove are 48px targets that
   // stay in their own flow), no emoji/Klipy/file surface of its own, and the
   // mark actually has something to say. A link-only body is included: its
-  // receipt rides in the preview row.
+  // receipt rides in the preview row. A bare Klipy body is an image row even
+  // when it is a reply — the quote header sits above the image, not above
+  // ChatMessageText — so `!klipyKind` (not `!klipyOnly` alone) is what proves
+  // the body will actually reach ChatMessageText and consume `trailing`.
   const statusHasContent = (showTime && !!timeAt)
     || (own && (statusTicksRead !== null || statusKind === "sending"
       || statusKind === "failed" || statusKind === "review"))
     || !!klipyKind;
   const inlineStatus = message.unsentAt === undefined && statusHasContent
-    && message.messageType === "TEXT" && !emojiOnly && !klipyOnly && !file
+    && message.messageType === "TEXT" && !emojiOnly && !klipyOnly && !klipyKind && !file
     && !!message.body && !isChatFileMarkerBody(message.body)
     && !localFailed && !reviewMember && !failedMember;
   // The voice player owns its row, so its receipt travels inside it instead of

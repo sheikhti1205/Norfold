@@ -2384,6 +2384,11 @@ it("labels a received Klipy row and still offers no Copy for it", async () => {
   expect(img.getAttribute("data-media-kind")).toBe("gif");
   expect(img.getAttribute("alt")).toBe("GIF");
   expect(screen.getByText("GIF").className).toBe("fb-chat-expressive-kind");
+  // A bare Klipy row is an image row too: its receipt (the kind label here) is
+  // a direct block of the bubble, never inside a text paragraph.
+  const bubble = document.querySelector('[data-chat-message="gif"] .fb-chat-message')!;
+  expect(bubble.querySelector(".fb-chat-message-text")).toBeNull();
+  expect(Array.from(bubble.children).some((child) => child.classList.contains("fb-chat-message-status"))).toBe(true);
   expect(screen.queryByText(/norfold-media/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Options for received message" }));
   await screen.findByRole("menu", { name: "Message actions" });
@@ -2411,7 +2416,7 @@ it("keeps a quoted Klipy row and its summary free of the encoded kind", async ()
   m.messages = [
     klipyRow("orig", "Original"),
     klipyRow("answer", "https://media.klipy.com/a.gif#norfold-media=gif",
-      { replyToId: "orig", server: { eventId: "event-answer", sequence: 2 } }),
+      { replyToId: "orig", createdAt: 9_000, server: { eventId: "event-answer", sequence: 2 } }),
   ];
   await open();
   const row = document.querySelector('[data-chat-message="answer"]')!;
@@ -2421,7 +2426,16 @@ it("keeps a quoted Klipy row and its summary free of the encoded kind", async ()
   expect(img.getAttribute("src")).toBe("https://media.klipy.com/a.gif");
   expect(img.getAttribute("data-media-kind")).toBe("gif");
   expect(row.textContent).not.toContain("norfold-media");
-  expect(row.querySelector(".fb-chat-expressive-kind")?.textContent).toBe("GIF");
+  // A replied GIF keeps its quoted header, so it is still an image row and never
+  // renders through ChatMessageText: there is no paragraph for the receipt to
+  // ride, so the mark must stay in normal flow below the image (time + kind).
+  expect(row.querySelector(".fb-chat-message-text")).toBeNull();
+  const status = row.querySelector(".fb-chat-message-status")!;
+  expect(status).toBeTruthy();
+  expect(status.closest(".fb-chat-message-text")).toBeNull();
+  expect(status.querySelector(".fb-chat-expressive-kind")?.textContent).toBe("GIF");
+  expect(status.querySelector(".fb-chat-time")).toBeTruthy();
+  expect(img.nextElementSibling).toBe(status);
 });
 
 it("keeps a Klipy row out of a photo album and leaves photo timestamps alone", async () => {
