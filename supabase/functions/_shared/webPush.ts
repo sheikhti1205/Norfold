@@ -1,10 +1,13 @@
 /**
  * Browser push delivery for chat wakes.
  *
- * The Android path sends a content-free data message through FCM. This is the
- * web equivalent: the same eligible wakes, the same eligibility rules (checked
+ * The Android path sends a data-only message through FCM. This is the web
+ * equivalent: the same eligible wakes, the same eligibility rules (checked
  * again server-side in `norfold_web_push_wakes`), delivered to the browser's
- * own push endpoint with a payload that carries ids only.
+ * own push endpoint. A CHAT_CONNECTED wake carries the sender name and a
+ * one-line preview so the notification can say who wrote and what they said,
+ * exactly like the Android lane; a CHAT_REQUEST stays ids-only, because nothing
+ * of a first approach from a stranger may be shown before acceptance.
  *
  * Two deliberate safety properties:
  * - `web-push` is imported lazily. If the package cannot be bundled or loaded
@@ -22,6 +25,10 @@ export interface WebPushRow {
   endpoint: string;
   p256dh: string;
   auth: string;
+  /** Sender name for a CHAT_CONNECTED wake; null for a request. */
+  sender: string | null;
+  /** One-line message preview for a CHAT_CONNECTED wake; null for a request. */
+  preview: string | null;
 }
 
 export interface WebPushAdmin {
@@ -73,13 +80,46 @@ async function loadSender(): Promise<WebPushSender | null> {
   return senderPromise;
 }
 
-/** The push body is content-free: ids only, exactly like the FCM data message. */
-export function buildWebPushPayload(row: Pick<WebPushRow, "wake_id" | "conversation_id" | "kind">): string {
-  return JSON.stringify({
+/** Bounds the notification shade can render; the SQL emits within them too. */
+const SENDER_MAX = 64;
+const PREVIEW_MAX = 200;
+
+/**
+ * Bounded single-line display text, or null when the value is missing, blank,
+ * longer than `max`, or carries a line break. This mirrors `boundedSingleLine`
+ * in ChatPushData.kt:95-100: dropping is deliberate, because a truncated sender
+ * or a wrapped preview would still be content the server never vouched for.
+ */
+function boundedSingleLine(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > max) return null;
+  if (trimmed.includes("\n") || trimmed.includes("\r")) return null;
+  return trimmed;
+}
+
+/**
+ * The push body carries the wake's ids on every kind. A CHAT_CONNECTED wake
+ * additionally names the sender and previews the message, bounded exactly like
+ * the Android lane; a CHAT_REQUEST carries neither, whatever the row holds. A
+ * null, blank, oversized or multi-line value is omitted rather than sent — never
+ * a literal `null` or `undefined`.
+ */
+export function buildWebPushPayload(
+  row: Pick<WebPushRow, "wake_id" | "conversation_id" | "kind" | "sender" | "preview">,
+): string {
+  const payload: Record<string, unknown> = {
     type: row.kind,
     conversationId: row.conversation_id,
     notificationId: row.wake_id,
-  });
+  };
+  if (row.kind === "CHAT_CONNECTED") {
+    const sender = boundedSingleLine(row.sender, SENDER_MAX);
+    const preview = boundedSingleLine(row.preview, PREVIEW_MAX);
+    if (sender !== null) payload.sender = sender;
+    if (preview !== null) payload.preview = preview;
+  }
+  return JSON.stringify(payload);
 }
 
 export interface WebPushDrainResult {
@@ -92,8 +132,8 @@ export interface WebPushDrainResult {
 /**
  * One bounded drain. A wake is marked notified once every endpoint for it has
  * been attempted, so a dead browser cannot block the wake forever and a
- * network failure is retried only on the next scheduled run (a content-free
- * wake is safe to repeat; the service worker collapses by tag).
+ * network failure is retried only on the next scheduled run (a repeated wake is
+ * safe: the service worker collapses it by tag).
  */
 export async function drainWebWakes(
   admin: WebPushAdmin,

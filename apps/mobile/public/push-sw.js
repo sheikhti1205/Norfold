@@ -1,15 +1,29 @@
 /**
  * Norfold background push worker.
  *
- * Deliberately does two things and nothing else: it shows a content-free
- * notification for a push the server sent, and it opens the right screen when
- * that notification is tapped. It never caches app assets, never proxies
- * fetches and never runs when the site has not been opted in.
+ * Deliberately does two things and nothing else: it shows a notification for a
+ * push the server sent, and it opens the right screen when that notification is
+ * tapped. It never caches app assets, never proxies fetches and never runs when
+ * the site has not been opted in.
  *
- * The payload is content-free by design: ids only, no sender name and no
- * message text, so nothing private is rendered by the operating system.
+ * A connected-conversation wake names its sender and previews the message, the
+ * same as the Android lane, so the notification is not anonymous. A message
+ * request stays content-free: it is always titled "Message request" and never
+ * renders any sender or text, even if a malformed payload carries them.
+ *
+ * The payload is bounded and sanitised here too: the worker is a separate trust
+ * boundary from the server that built it.
  */
 /* global self, URL */
+
+/** Bounded single-line display text, or "" when blank, oversized or multi-line. */
+function boundedSingleLine(value, max) {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > max) return "";
+  if (trimmed.includes("\n") || trimmed.includes("\r")) return "";
+  return trimmed;
+}
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -29,10 +43,16 @@ self.addEventListener("push", (event) => {
   const conversationId = typeof payload.conversationId === "string" ? payload.conversationId : "";
   const wakeId = typeof payload.notificationId === "string" ? payload.notificationId : "";
   const request = payload.type === "CHAT_REQUEST";
+  const sender = boundedSingleLine(payload.sender, 64);
+  const preview = boundedSingleLine(payload.preview, 200);
+  const title = request ? "Message request" : (sender || "New message");
+  const body = request
+    ? "Open Norfold to view your requests."
+    : (preview || "Open Norfold to read it.");
   event.waitUntil(self.registration.showNotification(
-    request ? "Message request" : "New message",
+    title,
     {
-      body: request ? "Open Norfold to view your requests." : "Open Norfold to read it.",
+      body,
       tag: `norfold-chat-${conversationId || wakeId || "message"}`,
       icon: "/icons/norfold-192.png",
       badge: "/icons/norfold-192.png",
