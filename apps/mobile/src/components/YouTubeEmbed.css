@@ -32,6 +32,20 @@
   aspect-ratio: 9 / 16;
 }
 
+/* Desktop: the same tall frame takes the link card's lower cap, so a vertical
+   video leaves the conversation visible around it. */
+@media (min-width: 840px) {
+  .fb-yt-media {
+    max-height: 48dvh;
+  }
+
+  /* The 9:16 rule sets an explicit width, so a height cap alone would break the
+     ratio. Recompute the width from the lower cap. */
+  .fb-yt-media[data-frame="9:16"] {
+    width: min(100%, calc(48dvh * 9 / 16));
+  }
+}
+
 /* The poster stays in flow so its intrinsic width keeps sizing the
    `max-content` chat bubble; `width/height:100%` then fills the ratio frame and
    `object-fit: contain` scales the picture inside it, never cropping. */
