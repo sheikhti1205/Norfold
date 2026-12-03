@@ -1508,7 +1508,10 @@ interface ChatRowActions {
   checkAgain: () => void;
   retryLocalFailed: (message: StoredHumanMessage) => void;
   retryFailedMember: (message: StoredHumanMessage) => void;
+  /** Open the resend sheet for a quarantined message. */
   review: (message: StoredHumanMessage) => void;
+  /** Delete a quarantined message's local copy (the sheet's Delete for me). */
+  reviewRemove: (message: StoredHumanMessage) => void;
   removePending: (message: StoredHumanMessage) => void;
   /** Toggle this row inside the thread's bulk-selection set. */
   toggleSelect: (messageId: string) => void;
@@ -1700,16 +1703,35 @@ function ChatTranscriptRowView({
       : statusKind === "sending" ? <span className="fb-chat-status-sending">
           <Clock3 size={12} aria-hidden="true" /><span className="sr-only">Sending</span>
         </span>
-      : statusKind === "failed" ? <span className="fb-chat-status-failed">
+      : statusKind === "failed" || statusKind === "review" ? <span className="fb-chat-status-failed">
           <AlertCircle size={13} aria-hidden="true" /><span className="sr-only">{statusLabel}</span>
         </span>
-      : statusKind === "review" ? "Needs review"
       : null}
-    {localFailed && <button type="button" onClick={() => actions.retryLocalFailed(message)}>Retry</button>}
-    {failedMember && <button type="button" onClick={() => actions.retryFailedMember(message)}>Retry</button>}
-    {(localFailed || failedMember) && removableMembers.length > 0
-      && <button type="button" aria-label={message.messageType === "VOICE" ? "Remove pending voice message" : "Remove pending photo"} onClick={() => actions.removePending(message)}>Remove</button>}</>}
+    {reviewMember ? <>
+      {/* Quarantine is its own state: one Retry reopens the resend sheet, and
+          Remove deletes the parked local copy. Neither is a transport retry. */}
+      <button type="button" disabled={busy} onClick={() => actions.review(message)}>Retry</button>
+      <button type="button" disabled={busy} onClick={() => actions.reviewRemove(message)}>Remove</button>
+    </> : <>
+      {localFailed && <button type="button" onClick={() => actions.retryLocalFailed(message)}>Retry</button>}
+      {failedMember && <button type="button" onClick={() => actions.retryFailedMember(message)}>Retry</button>}
+      {(localFailed || failedMember) && removableMembers.length > 0
+        && <button type="button" aria-label={message.messageType === "VOICE" ? "Remove pending voice message" : "Remove pending photo"} onClick={() => actions.removePending(message)}>Remove</button>}
+    </>}</>}
   </span>;
+  // A word bubble can carry the passive receipt on its own last line. That is
+  // only safe when the row has no remedy (Retry/Remove are 48px targets that
+  // stay in their own flow), no emoji/Klipy/file surface of its own, and the
+  // mark actually has something to say. A link-only body is included: its
+  // receipt rides in the preview row.
+  const statusHasContent = (showTime && !!timeAt)
+    || (own && (statusTicksRead !== null || statusKind === "sending"
+      || statusKind === "failed" || statusKind === "review"))
+    || !!klipyKind;
+  const inlineStatus = message.unsentAt === undefined && statusHasContent
+    && message.messageType === "TEXT" && !emojiOnly && !klipyOnly && !file
+    && !!message.body && !isChatFileMarkerBody(message.body)
+    && !localFailed && !reviewMember && !failedMember;
   // The voice player owns its row, so its receipt travels inside it instead of
   // rendering again below the bubble.
   const voiceStatusInline = message.messageType === "VOICE" && !!attachment && photoAllowed;
@@ -1773,6 +1795,7 @@ function ChatTranscriptRowView({
           ? <p dir="auto" className={emojiOnly ? "fb-chat-emoji-only" : undefined}>{message.body}</p>
           : <ChatMessageText body={message.body}
               className={emojiOnly ? "fb-chat-emoji-only" : undefined}
+              trailing={inlineStatus ? messageStatus : undefined}
               contextReportId={message.contextReportId} renderReportPreview={actions.reportPreview} />)
       : message.messageType === "LOCATION" ? (!message.location && <p>Location unavailable</p>)
       : !attachment && message.messageType !== "MEDIA" && <p>{missingAttachmentCopy(message, attachmentStale)}</p>}
@@ -1781,8 +1804,7 @@ function ChatTranscriptRowView({
       // ask for one full pass before telling the reader it is gone.
       actions.checkAgain();
     }}>Check again</button>}
-    {!voiceStatusInline && messageStatus}
-    {own && reviewMember && <button type="button" disabled={busy} onClick={() => actions.review(message)}>Review message</button>}
+    {!voiceStatusInline && !inlineStatus && messageStatus}
     </>}
     {message.server && <button type="button" className="fb-chat-message-options"
       aria-label={own ? "Options for your message" : "Options for received message"}
@@ -4021,6 +4043,17 @@ export function ThreadSession({
       void retry.catch(() => setError("Could not retry. Try syncing again."));
     },
     review: (message) => { setSelectedMessageId(message.id); setSheet("review"); },
+    reviewRemove: (message) => {
+      // The row's Remove is the same local-copy deletion the resend sheet
+      // offers; it only applies to a message still parked in quarantine.
+      if (!outbox.some((entry) => entry.messageId === message.id && entry.status === "NEEDS_REVIEW")) return;
+      void (async () => {
+        try {
+          await removeMessagingMessage(accountId, conversationId, message.id, false);
+          announce("Your copy was removed.");
+        } catch { setError(DELETE_FAILED_COPY); }
+      })();
+    },
     removePending: (message) => {
       void (async () => {
         try { await removeMessagingMessage(accountId, conversationId, message.id, false); }
@@ -4053,6 +4086,7 @@ export function ThreadSession({
       retryLocalFailed: (message) => latest().retryLocalFailed(message),
       retryFailedMember: (message) => latest().retryFailedMember(message),
       review: (message) => latest().review(message),
+      reviewRemove: (message) => latest().reviewRemove(message),
       removePending: (message) => latest().removePending(message),
       toggleSelect: (messageId) => latest().toggleSelect(messageId),
     };
@@ -4365,7 +4399,9 @@ export function ThreadSession({
         let statusTicksRead: boolean | null = null;
         if (own) {
           if (localFailed) { statusKind = "failed"; statusLabel = "Not sent"; }
-          else if (reviewMember) statusKind = "review";
+          // A quarantined row is a failure mark too: the alert glyph carries
+          // its meaning only in the sr-only label, never as visible prose.
+          else if (reviewMember) { statusKind = "review"; statusLabel = "Delivery unconfirmed"; }
           else if (failedMember) {
             // The mark is an alert glyph, so its sr-only meaning must name the
             // failure. A saved copy is the silent case above, never this one.
@@ -4714,7 +4750,7 @@ export function ThreadSession({
     <AdaptiveTaskSurface open={sheet !== null && sheet !== "location" && !confirming} onClose={() => setSheet(null)} busy={busy}
       width={sheet === "actions" || sheet === "search" ? "compact" : "standard"}
       bodyClassName={sheet === "actions" ? "fb-chat-info-scroll" : undefined}
-      title={sheet === "search" ? "Search chat" : sheet === "media" ? "Conversation media" : sheet === "review" ? "Review message" : sheet === "forward" ? "Forward messages" : "Conversation info"}>
+      title={sheet === "search" ? "Search chat" : sheet === "media" ? "Conversation media" : sheet === "review" ? "Resend message" : sheet === "forward" ? "Forward messages" : "Conversation info"}>
       {sheet === "actions" ? conversationInfo : sheet === "search" ? <div className="fb-chat-search-task">
         <SearchField className="fb-chat-sheet-search" value={messageQuery} onChange={setMessageQuery} ariaLabel="Search messages"
           placeholder="Search messages" onClear={() => setMessageQuery("")} />
@@ -4729,7 +4765,7 @@ export function ThreadSession({
         <p>We couldn’t confirm this older message. Send the text shown here only, or remove your copy. This won’t recall anything already delivered.</p>
         <p className="fb-chat-review-copy" dir="auto">{selectedMessage?.body || "No saved text. To send a photo, attach it again as a new message."}</p>
         <div className="fb-chat-actions">
-          <button type="button" disabled={busy || !selectedNeedsReview || !selectedMessage?.body.trim() || !canCompose} onClick={() => void reviewMessage("send")}>Send text only</button>
+          <button type="button" disabled={busy || !selectedNeedsReview || !selectedMessage?.body.trim() || !canCompose} onClick={() => void reviewMessage("send")}>Retry</button>
           <button type="button" disabled={busy || !selectedNeedsReview} onClick={() => void reviewMessage("delete")}>Delete for me</button>
         </div>
       </div> : sheet === "forward" ? <div className="fb-chat-sheet">

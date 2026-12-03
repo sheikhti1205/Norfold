@@ -1538,12 +1538,17 @@ it("offers Download again when a photo is evicted", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /download again/i }));
   await waitFor(() => expect(m.download).toHaveBeenCalledWith("account", "chat", "photo"));
 });
-it("allows removing a locally pending photo without unsending", async () => {
+it("leaves a locally pending photo alone because an in-flight send has no removal control", async () => {
   m.messages = [{ id: "message", conversationId: "chat", authorId: "account", recipientId: "peer", body: "", messageType: "MEDIA" }];
   m.media = [{ id: "photo", messageId: "message", direction: "OUT", state: "QUEUED", width: 2, height: 1, mime: "image/jpeg" }];
   await open();
-  fireEvent.click(screen.getByRole("button", { name: /remove pending photo/i }));
-  await waitFor(() => expect(m.remove).toHaveBeenCalledWith("account", "chat", "message", false));
+  // Removal is a remedy for a failure, not a cancel for a send in flight: while
+  // the photo is still pending the row shows no Remove control and no
+  // confirmation path, and the send is never removed or unsent.
+  expect(screen.queryByRole("button", { name: "Remove pending photo" })).toBeNull();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(m.remove).not.toHaveBeenCalled();
+  expect(document.querySelector('[data-chat-message="message"]')).toBeTruthy();
 });
 function photoRun(count: number, start = 1_000) {
   const messages: Array<Record<string, unknown>> = Array.from({ length: count }, (_, index) => ({
@@ -1771,14 +1776,20 @@ it("observes MEDIA only after READY bytes have actually loaded, without a scroll
   fireEvent.load(button.querySelector("img")!);
   await waitFor(() => expect(m.observe).toHaveBeenCalledWith("account", "chat", "authority", "message", expect.any(AbortSignal)));
 });
-it("offers honest review instead of Sending or automatic retry for an unknown queued message", async () => {
+it("marks an unknown queued message as unconfirmed and resends it through the sheet", async () => {
   m.messages = [{ ...received(), authorId: "account", recipientId: "peer", server: undefined }];
   m.outbox = [{ messageId: "message", status: "NEEDS_REVIEW", attempts: 0 }];
   await open();
+  // The uncertainty is a mark, never visible prose, and it is not a send in
+  // flight: no clock and no "Sending…" claim.
+  expect(screen.queryByText("Needs review")).toBeNull();
   expect(screen.queryByText("Sending…")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Review message" }));
+  expect(document.querySelector(".fb-chat-status-failed .sr-only")?.textContent).toBe("Delivery unconfirmed");
+  // The row's Retry opens the resend sheet; the sheet's Retry is the send.
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  const dialog = screen.getByRole("dialog", { name: "Resend message" });
   expect(m.recover).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Send text only" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(m.recover).toHaveBeenCalledWith("account", "chat", "message"));
   expect(screen.queryAllByText("Text saved. Sending.")).toHaveLength(0);
 });
@@ -1793,10 +1804,35 @@ it("shows the sent tick as soon as the server accepts, before the echo", async (
 it("lets the user remove an unknown queued message without sending it", async () => {
   m.messages = [{ ...received(), authorId: "account", recipientId: "peer", server: undefined }];
   m.outbox = [{ messageId: "message", status: "NEEDS_REVIEW", attempts: 0 }]; await open();
-  fireEvent.click(screen.getByRole("button", { name: "Review message" }));
-  fireEvent.click(screen.getByRole("button", { name: "Delete for me" }));
+  // The resend sheet's second action is still Delete for me, and it removes the
+  // local copy only.
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  const dialog = screen.getByRole("dialog", { name: "Resend message" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete for me" }));
   await waitFor(() => expect(m.remove).toHaveBeenCalledWith("account", "chat", "message", false));
   expect(m.recover).not.toHaveBeenCalled();
+});
+it("removes a quarantined message from its row without sending it", async () => {
+  m.messages = [{ ...received(), authorId: "account", recipientId: "peer", server: undefined }];
+  m.outbox = [{ messageId: "message", status: "NEEDS_REVIEW", attempts: 0 }]; await open();
+  // A quarantined row carries the same local Delete for me the sheet offers.
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(m.remove).toHaveBeenCalledWith("account", "chat", "message", false));
+  expect(m.recover).not.toHaveBeenCalled();
+});
+it("keeps a one-character message's time and tick inside its text line", async () => {
+  m.messages = [{ ...received("TEXT"), id: "message", body: "a", authorId: "account", recipientId: "peer",
+    createdAt: Date.now(), readByPeer: true }];
+  await open();
+  const bubble = document.querySelector<HTMLElement>('[data-chat-message="message"] .fb-chat-message')!;
+  const paragraph = bubble.querySelector(".fb-chat-message-text");
+  expect(paragraph?.textContent?.startsWith("a")).toBe(true);
+  // Structural proof of one line: the receipt (time + tick) is the paragraph's
+  // own descendant, not a second block directly under the bubble.
+  expect(paragraph?.querySelector(".fb-chat-message-status")).toBeTruthy();
+  expect(paragraph?.querySelector(".fb-chat-time")).toBeTruthy();
+  expect(paragraph?.querySelector(".fb-chat-ticks")).toBeTruthy();
+  expect(Array.from(bubble.children).some((child) => child.classList.contains("fb-chat-message-status"))).toBe(false);
 });
 it("allows retrying a failed photo upload after the text echo already arrived", async () => {
   m.messages = [{ ...received("MEDIA"), authorId: "account", recipientId: "peer" }];

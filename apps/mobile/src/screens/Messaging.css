@@ -404,6 +404,43 @@
 .fb-chat-status-sending { opacity:.8; }
 .fb-chat-status-failed { color:var(--fb-error); }
 
+/* A word bubble carries its receipt on the last text line instead of spending a
+   second line beneath it: a one-word message and a chatty paragraph both keep
+   one natural flow. The mark is inline and wraps as a unit, so it can never sit
+   over a word; when the last line is full it drops to its own line. */
+.fb-chat-message-text > .fb-chat-message-status {
+  display:inline;
+  margin:0;
+  margin-inline-start:.4rem;
+  font-size:.6875rem;
+  line-height:1.2;
+  white-space:nowrap;
+}
+/* A link-only bubble has no prose line to hold the mark: it rides beside a
+   compact chip, and falls below a richer card whose media owns the width. */
+.fb-chat-message-previews > .fb-chat-message-status {
+  flex:none;
+  margin:0;
+  font-size:.6875rem;
+  line-height:1.2;
+  text-align:end;
+  white-space:nowrap;
+}
+/* A lone chip and the mark share one row: the chip gives up width (its domain
+   already ellipsizes) so the mark never drops to a second line. A richer card is
+   never put beside the mark; it keeps the preview grid and the mark follows it. */
+.fb-chat-message-previews:has(> .fb-linkp-chip):not(:has(> .fb-linkp:not(.fb-linkp-chip))) {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:.35rem;
+}
+/* With no prose to pad, a link-only bubble keeps the chip's own 44px target and
+   still stays compact: the receipt shares the chip row instead of adding one. */
+.fb-chat-message-tight:not(:has(> .fb-chat-message-text)):has(> .fb-chat-message-previews > .fb-linkp-chip) {
+  padding-block:.25rem;
+}
+
 /* Floating message actions. A menu annotates the message you pressed; it is
    never a second screen. One portal layer, above every task surface (70+). */
 .fb-chat-message-status button { text-decoration:underline; min-height:48px; min-width:48px; }

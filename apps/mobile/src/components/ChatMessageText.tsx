@@ -15,6 +15,13 @@ export interface ChatMessageTextProps {
   contextReportId?: string;
   /** The parent owns the live report card, including its safety key. */
   renderReportPreview: (reportId: string) => ReactNode;
+  /**
+   * An optional passive mark (the time and delivery ticks) that belongs to the
+   * body. It is rendered on the prose's last line, in the preview row when the
+   * bubble has no prose, or after the paragraph while a collapsed clamp would
+   * hide it. It is never positioned over the text.
+   */
+  trailing?: ReactNode;
 }
 
 /** Punctuation that already separates a removed link from its neighbour. */
@@ -59,7 +66,7 @@ type ClampState = { body: string; state: "pending" | "fits" | "overflow" };
  * the link used to sit against is closed; a line break they wrote survives, so
  * `before URL\nafter` still reads as two lines.
  */
-export function ChatMessageText({ body, className, contextReportId, renderReportPreview }: ChatMessageTextProps) {
+export function ChatMessageText({ body, className, contextReportId, renderReportPreview, trailing }: ChatMessageTextProps) {
   const segments = segmentChatTextLinks(body);
   const suppressedReport = contextReportId?.toLowerCase();
   const seenReports = new Set<string>();
@@ -273,13 +280,20 @@ export function ChatMessageText({ body, className, contextReportId, renderReport
   }, [body, emojiOnly]);
 
   const clamped = !emojiOnly && !expanded && measured !== "fits";
+  // A collapsed clamp paints nothing past its last visible line, so a mark
+  // inside the paragraph would be hidden behind "See more". Until the reader
+  // expands it, the mark sits in normal flow after the paragraph and the
+  // control, which is exactly where it was before it could ride the prose. A
+  // pending measurement keeps the inline placement: it is the same pass the
+  // clamp is checked in, so the mark never jumps out and back on mount.
+  const trailingInFlow = emojiOnly || (measured === "overflow" && !expanded);
   const paragraphClass = "fb-chat-message-text"
     + (className ? ` ${className}` : "")
     + (clamped ? " fb-chat-message-clamp" : "");
 
   return <>
     {children.length > 0 && <p ref={bodyRef} id={textId} className={paragraphClass} dir="auto">
-      {children}
+      {children}{trailingInFlow ? null : trailing}
     </p>}
     {children.length > 0 && !emojiOnly && measured === "overflow" && (
       <button
@@ -292,6 +306,13 @@ export function ChatMessageText({ body, className, contextReportId, renderReport
         {expanded ? "See less" : "See more"}
       </button>
     )}
-    {previewNodes.length > 0 && <div className="fb-chat-message-previews">{previewNodes}</div>}
+    {children.length > 0 && trailingInFlow && trailing}
+    {previewNodes.length > 0 && <div className="fb-chat-message-previews">
+      {previewNodes}
+      {children.length === 0 && trailing}
+    </div>}
+    {/* A body that only becomes a report/video/card owned elsewhere still keeps
+        its receipt: nothing is printed above it, so it stays in normal flow. */}
+    {children.length === 0 && previewNodes.length === 0 && trailing}
   </>;
 }

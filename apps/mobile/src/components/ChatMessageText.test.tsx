@@ -550,6 +550,34 @@ describe("ChatMessageText", () => {
     }
   });
 
+  it("moves a clamped body's receipt after See more until the body expands", async () => {
+    const restore = mockBodyHeight(600, 120);
+    try {
+      const body = "This is a long message. ".repeat(40).trim();
+      const receipt = <span className="fb-chat-message-status" data-testid="receipt">3:04 PM</span>;
+      const { container } = render(frame(
+        <ChatMessageText body={body} trailing={receipt} renderReportPreview={() => null} />,
+      ));
+
+      await waitFor(() => expect(container.querySelector("p")?.className).toContain("fb-chat-message-clamp"));
+      const collapsed = container.querySelector("p.fb-chat-message-text")!;
+      const more = screen.getByRole("button", { name: "See more" });
+      // The collapsed clamp paints nothing past its last visible line, so the
+      // receipt waits in normal flow after the paragraph and the control.
+      expect(collapsed.querySelector("[data-testid='receipt']")).toBeNull();
+      expect(more.nextElementSibling).toBe(screen.getByTestId("receipt"));
+
+      fireEvent.click(more);
+      // Expanded, the whole body is painted again and the receipt returns to
+      // the measured paragraph line it belongs to.
+      const expanded = container.querySelector("p.fb-chat-message-text")!;
+      expect(expanded.querySelector("[data-testid='receipt']")).toBe(screen.getByTestId("receipt"));
+      expect(container.querySelector(".fb-chat-message-see-more")?.nextElementSibling).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
   it("renders a link-only message as a bounded chip and never a wide banner", () => {
     const link = "https://example.com/only";
     const { container } = render(frame(<ChatMessageText body={link} renderReportPreview={() => null} />));
@@ -558,5 +586,42 @@ describe("ChatMessageText", () => {
     expect(container.querySelector(".fb-linkp-banner")).toBeNull();
     expect(container.querySelector(".fb-linkp-chip")).toBeTruthy();
     expect(container.querySelector(".fb-linkp-link")?.getAttribute("href")).toBe(link);
+  });
+
+  it("renders a trailing receipt as the last child of the body paragraph", () => {
+    const receipt = <span className="fb-chat-message-status" data-testid="receipt">3:04 PM</span>;
+    const { container } = render(frame(
+      <ChatMessageText body="a" trailing={receipt} renderReportPreview={() => null} />,
+    ));
+
+    const paragraph = container.querySelector("p.fb-chat-message-text");
+    expect(paragraph?.lastElementChild).toBe(screen.getByTestId("receipt"));
+    // The receipt lives in the measured paragraph, never as a second block.
+    expect(container.firstElementChild).toBe(paragraph);
+  });
+
+  it("puts a trailing receipt in the preview row when the body is only a link", () => {
+    const link = "https://example.com/only";
+    const receipt = <span className="fb-chat-message-status" data-testid="receipt">3:04 PM</span>;
+    const { container } = render(frame(
+      <ChatMessageText body={link} trailing={receipt} renderReportPreview={() => null} />,
+    ));
+
+    expect(container.querySelector("p")).toBeNull();
+    expect(container.querySelector(".fb-chat-message-previews > .fb-chat-message-status"))
+      .toBe(screen.getByTestId("receipt"));
+  });
+
+  it("keeps a trailing receipt in normal flow when the body is represented elsewhere", () => {
+    vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", origin);
+    const receipt = <span className="fb-chat-message-status" data-testid="receipt">3:04 PM</span>;
+    const { container } = render(frame(
+      <ChatMessageText body={`${origin}/r/${id}`} contextReportId={id} trailing={receipt}
+        renderReportPreview={() => null} />,
+    ));
+
+    expect(container.querySelector("p")).toBeNull();
+    expect(container.querySelector(".fb-chat-message-previews")).toBeNull();
+    expect(container.firstElementChild).toBe(screen.getByTestId("receipt"));
   });
 });
