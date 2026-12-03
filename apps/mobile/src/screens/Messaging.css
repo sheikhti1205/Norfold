@@ -3,7 +3,7 @@
 /* The page is focusable only as a programmatic landing point (never in the tab
    order), so it never paints a ring. */
 .fb-chat-page:focus { outline:none; }
-.fb-chat-details-heading h2 { margin:0; font-size:.8rem; font-weight:600; color:var(--fb-on-surface-variant); }
+.fb-chat-details-heading h2 { margin:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.8rem; font-weight:600; color:var(--fb-on-surface-variant); }
 .fb-chat-details-person { display:flex; flex-direction:column; align-items:center; gap:.45rem; padding:1.25rem 0; text-align:center; overflow-wrap:anywhere; }
 .fb-chat-details-person strong { font-size:1rem; }
 .fb-chat-details :is(button,a):focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
@@ -47,8 +47,22 @@
 .fb-chat-search-results button > [dir] { white-space:pre-wrap; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .fb-chat-search-jump { align-self:flex-start; min-height:48px; padding:.2rem 0; border:0; background:none; color:var(--fb-primary); font:inherit; font-weight:600; cursor:pointer; }
 .fb-chat-search-jump:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
-.fb-chat-gallery { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr)); gap:.5rem; list-style:none; margin:0; padding:0; }
-.fb-chat-gallery .fb-chat-photo { width:100%; max-height:20rem; }
+/* Conversation media is a contact sheet, not a lightbox: equal auto-fill
+   columns keep one tile's size independent of how many attachments the album
+   holds (auto-fit would stretch a lone photo to the full pane), and the grid,
+   not each picture's stored ratio, owns the shape. The four outer corners
+   carry the sheet's own 20px radius; every inner tile stays square. */
+.fb-chat-gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(8rem,100%),1fr)); gap:.5rem;
+  border-radius:20px; overflow:hidden; list-style:none; margin:0; padding:0; }
+/* One rule owns the cell: the full width of its track, square, no cap and no
+   radius of its own. ChatPhoto publishes a per-attachment `aspect-ratio`
+   inline; the gallery overrides it with `!important` for the same reason the
+   album cells below do. The data carries no album-span concept, so no tile may
+   claim a second row's height: this removes the measured 90/128/90/58/284px
+   ragged column and the letterboxed 58px strip. */
+.fb-chat-gallery .fb-chat-photo {
+  width:100%; aspect-ratio:1 / 1 !important; max-height:none; border-radius:0; }
+.fb-chat-gallery .fb-chat-photo img { object-fit:cover; }
 .fb-chat-line:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
 .fb-chat-heading { flex:1; min-width:0; }
 .fb-chat-heading p { margin:.1rem 0 0; }
@@ -139,14 +153,15 @@
 .fb-chat-transcript { display:flex; flex-direction:column; gap:.55rem; padding-block:.5rem 1rem; }
 .fb-chat-line { display:flex; align-items:center; max-width:100%; }
 /* One chip per calendar day. It scrolls with the thread: a sticky chip sat on
-   top of the message under it, which read as a rendering fault. */
-.fb-chat-day { display:flex; justify-content:center; padding:.35rem 0 .1rem; }
-.fb-chat-day-button { position:relative; padding:.2rem .65rem; border:0; border-radius:.75rem; background:var(--fb-surface-container-high, var(--fb-surface));
-  color:var(--fb-on-surface-variant); font:inherit; font-size:.75rem; font-weight:600; letter-spacing:.01em;
-  cursor:pointer; box-shadow:0 1px 2px rgb(0 0 0 / .08); }
-/* Grow the target 10px above and below the chip; never sideways, because the
-   neighbouring chips share this row and the transcript's gap absorbs it. */
-.fb-chat-day-button::after { content:""; position:absolute; inset:-10px 0; }
+   top of the message under it, which read as a rendering fault. The `<li>` is
+   the row; the button fills it and carries the 48px target, so a touch anywhere
+   on the divider opens the chooser instead of needing to hit the chip. */
+.fb-chat-day { display:flex; justify-content:center; padding:.15rem 0; }
+.fb-chat-day-button { display:flex; align-items:center; justify-content:center; width:100%;
+  min-height:48px; padding:0; border:0; background:transparent; color:var(--fb-on-surface-variant);
+  font:inherit; font-size:.75rem; font-weight:600; letter-spacing:.01em; cursor:pointer; }
+.fb-chat-day-chip { padding:.2rem .85rem; border-radius:.75rem;
+  background:var(--fb-surface-container-high, var(--fb-surface)); box-shadow:0 1px 2px rgb(0 0 0 / .08); }
 .fb-chat-day-button:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
 .fb-chat-line-own { flex-direction:row-reverse; }
 /* The row is the capped slot, not the bubble. A long paragraph's max-content
@@ -455,6 +470,35 @@
 .fb-chat-info-row svg, .fb-chat-info-block > svg { flex:none; color:var(--fb-on-surface-variant); }
 .fb-chat-info-row > span { min-width:0; overflow-wrap:anywhere; }
 .fb-chat-info-row:hover { background:var(--fb-surface-container); }
+/* One disabled treatment for every conversation-info row, in the wide details
+   pane and the compact sheet alike: the same tinted surface and a dimmed,
+   non-text decoration. The label keeps its normal ink token, so the row still
+   clears 4.5:1 instead of fading the words until they are unreadable. The
+   native disabled state (and aria-disabled on non-buttons) is unchanged. */
+.fb-chat-sheet .fb-chat-info-row:disabled,
+.fb-chat-details .fb-chat-info-row:disabled,
+.fb-chat-sheet .fb-settings-row:disabled,
+.fb-chat-details .fb-settings-row:disabled,
+.fb-chat-sheet .fb-settings-row[aria-disabled="true"],
+.fb-chat-details .fb-settings-row[aria-disabled="true"],
+.fb-chat-info-block button:disabled {
+  opacity:1; cursor:not-allowed;
+  background:color-mix(in srgb, var(--fb-on-surface) 6%, transparent);
+}
+.fb-chat-sheet .fb-chat-info-row:disabled:hover,
+.fb-chat-details .fb-chat-info-row:disabled:hover {
+  background:color-mix(in srgb, var(--fb-on-surface) 6%, transparent);
+}
+.fb-chat-sheet .fb-chat-info-row:disabled > svg,
+.fb-chat-details .fb-chat-info-row:disabled > svg,
+.fb-chat-sheet .fb-settings-row:disabled .fb-setting-icon,
+.fb-chat-details .fb-settings-row:disabled .fb-setting-icon,
+.fb-chat-sheet .fb-settings-row:disabled .fb-switch-track,
+.fb-chat-details .fb-settings-row:disabled .fb-switch-track,
+.fb-chat-info-block:has(button:disabled) > svg {
+  opacity:.55;
+}
+.fb-chat-info-block button:disabled { border-color:color-mix(in srgb, var(--fb-on-surface) 14%, transparent); }
 .fb-chat-muted { display:inline-flex; align-items:center; gap:.2rem; margin-inline-start:.4rem; color:var(--fb-on-surface-variant); }
 .fb-chat-sheet > .fb-chat-mute { gap:.75rem; }
 .fb-chat-mute .fb-setting-icon { width:20px; height:20px; border-radius:0; background:none; color:var(--fb-on-surface-variant); }
@@ -670,23 +714,33 @@
   max-height:var(--fb-chat-photo-height, min(320px, 50vh)); aspect-ratio:auto !important; }
 .fb-chat-run .fb-chat-photo img { object-fit:cover; }
 
-/* Tapping a quote scrolls the original into view and rings it once. The two
-   names are identical animations, alternated by the tap counter, so tapping
-   the same quote twice restarts the ring instead of resetting a live class.
-   One transient ring is the only paint animation in Chat; reduced motion keeps
-   the ring and drops the travel. */
+/* A jump (a quote, a pin, a search hit or a date) lands on the message's own
+   bubble, which paints the one ring below. The row's class is only the focus
+   and state hook, so it must not draw a second concentric ring of its own;
+   suppressing the row's outline keeps the single bubble ring authoritative. */
+.fb-chat-jump-target:focus,
+.fb-chat-jump-target:focus-visible { outline:none; }
+/* The bubble owns the ring. It is a state, not only an animation: the static
+   box-shadow is present for the whole flash window and survives a reduced-motion
+   or animation-disabled surface, so the reader still sees the message they were
+   sent to. Colour comes from tokens, never a hardcoded tint. The alternating
+   animation below is the same cue at a tighter radius, so a second tap restarts
+   it without resetting a live class. */
+.fb-chat-flash-a, .fb-chat-flash-b {
+  border-radius:.85rem;
+  box-shadow:0 0 0 2px var(--fb-primary), 0 0 0 5px color-mix(in srgb, var(--fb-primary) 26%, transparent);
+}
 @keyframes fb-chat-flash-a {
-  0% { box-shadow:0 0 0 2px var(--fb-primary), 0 0 0 5px color-mix(in srgb, var(--fb-primary) 26%, transparent); }
-  100% { box-shadow:0 0 0 2px transparent, 0 0 0 5px transparent; }
+  0% { box-shadow:0 0 0 2px var(--fb-primary), 0 0 0 5px color-mix(in srgb, var(--fb-primary) 40%, transparent); }
+  100% { box-shadow:0 0 0 2px var(--fb-primary), 0 0 0 5px color-mix(in srgb, var(--fb-primary) 26%, transparent); }
 }
 @keyframes fb-chat-flash-b {
-  0% { box-shadow:0 0 0 2px var(--fb-primary), 0 0 0 5px color-mix(in srgb, var(--fb-primary) 26%, transparent); }
-  100% { box-shadow:0 0 0 2px transparent, 0 0 0 5px transparent; }
+  0% { box-shadow:0 0 0 2px var(--fb-primary), 0 0 0 5px color-mix(in srgb, var(--fb-primary) 40%, transparent); }
+  100% { box-shadow:0 0 0 2px var(--fb-primary), 0 0 0 5px color-mix(in srgb, var(--fb-primary) 26%, transparent); }
 }
-.fb-chat-flash-a { animation:fb-chat-flash-a 1.6s ease-out both; }
-.fb-chat-flash-b { animation:fb-chat-flash-b 1.6s ease-out both; }
-@media (prefers-reduced-motion:reduce) {
-  .fb-chat-flash-a, .fb-chat-flash-b { animation:none; box-shadow:0 0 0 2px var(--fb-primary); }
+@media (prefers-reduced-motion:no-preference) {
+  .fb-chat-flash-a { animation:fb-chat-flash-a 1.6s ease-out both; }
+  .fb-chat-flash-b { animation:fb-chat-flash-b 1.6s ease-out both; }
 }
 /* Staged photos: a real review tray, not a single "Photo ready" line. The
    strip scrolls horizontally at phone widths, every thumbnail opens the shared

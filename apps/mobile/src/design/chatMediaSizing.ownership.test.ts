@@ -266,9 +266,9 @@ describe("R19 chat photo sizing ownership", () => {
     expect(single).not.toMatch(/max-height\s*:\s*none/);
     expect(single).not.toMatch(/min-width\s*:/);
     expect(single.match(/(?:^|[;\s])width\s*:/g)).toHaveLength(1);
-    // The details gallery keeps its own 20rem cap, so the shared photo bound
-    // only changes photos inside message bubbles.
-    expect(bodies(".fb-chat-gallery .fb-chat-photo").join("\n")).toContain("max-height:20rem;");
+    // The gallery owns a square, width-driven cell, so the shared single-photo
+    // height bound never reaches it.
+    expect(bodies(".fb-chat-gallery .fb-chat-photo").join("\n")).toContain("aspect-ratio:1 / 1 !important;");
   });
 
   it("gives the grouped grid the same width and keeps its frame", () => {
@@ -696,7 +696,7 @@ describe("R19 captioned photo width ownership", () => {
     expect(runAt).toBeGreaterThan(messageAt);
     // The gallery and the grouped cell still own their full-width box.
     expect(bodies(".fb-chat-gallery .fb-chat-photo").join("\n")).toContain("width:100%;");
-    expect(bodies(".fb-chat-gallery .fb-chat-photo").join("\n")).toContain("max-height:20rem;");
+    expect(bodies(".fb-chat-gallery .fb-chat-photo").join("\n")).toContain("aspect-ratio:1 / 1 !important;");
     expect(bodies(".fb-chat-photo-grouped").join("\n")).toContain("width:100%;");
     expect(bodies(".fb-chat-photo-grouped").join("\n")).toContain("max-height:none;");
   });

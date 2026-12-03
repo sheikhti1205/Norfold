@@ -56,3 +56,26 @@ it("shadows only the glyph, never painting a disc around the target", () => {
   expect(ruleBody(".fb-chat-jump svg"))
     .toContain("filter: drop-shadow(0 1px 2px rgb(0 0 0 / .35));");
 });
+
+it("gives the day divider a full-row 48px chooser target", () => {
+  const button = ruleBody(".fb-chat-day-button");
+  // The whole divider row is the target: full width, 48px tall, transparent
+  // (the chip inside paints), and the dialog relation is on the element itself.
+  expect(button).toContain("width:100%;");
+  expect(button).toContain("min-height:48px;");
+  expect(button).toContain("background:transparent;");
+  expect(ruleBody(".fb-chat-day-chip")).toContain("border-radius:.75rem;");
+});
+
+it("paints the jump cue once, on the bubble, and leaves the row as a focus hook", () => {
+  // The row is the focus/state hook only: no ring and no radius of its own, so
+  // it cannot double the bubble's cue into two concentric outlines.
+  expect(ruleBody(".fb-chat-jump-target")).toBe("");
+  expect(ruleBody(".fb-chat-jump-target:focus")).toContain("outline:none;");
+  // The bubble's static ring is the cue, so it survives reduced motion.
+  const ring = ruleBody(".fb-chat-flash-a");
+  expect(ring).toContain("box-shadow:0 0 0 2px var(--fb-primary)");
+  expect(ring).toContain("color-mix(in srgb, var(--fb-primary) 26%, transparent)");
+  // Motion is an optional addition; the ring above is present either way.
+  expect(css).toMatch(/@media \(prefers-reduced-motion:no-preference\) \{[\s\S]*?\.fb-chat-flash-a \{ animation:fb-chat-flash-a/);
+});

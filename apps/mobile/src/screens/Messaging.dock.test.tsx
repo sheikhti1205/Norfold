@@ -534,8 +534,8 @@ it("measures the window box, not the viewport, for utilities and the details pan
   act(() => { window.dispatchEvent(new Event("resize")); });
   view.rerender(dockApp({ active: true }));
   await waitFor(() => expect(screen.getByRole("navigation", { name: "App utilities" })).toBeTruthy());
-  // The header icon and the now-visible third pane both name Sync; the header
-  // one is what proves the wide window layout, so count rather than assume one.
+  // The now-visible third pane owns Sync once the header has handed it off, so
+  // count rather than assume a particular copy.
   expect(screen.getAllByRole("button", { name: "Sync messages" }).length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "Hide conversation details" })).toBeTruthy();
 });

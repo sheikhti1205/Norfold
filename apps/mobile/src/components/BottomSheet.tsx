@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useDragControls } from "framer-motion";
 import { X } from "lucide-react";
 import { registerBackInterceptor } from "./backNavigation";
 import { useFocusTrap } from "../hooks/useFocusTrap";
+import { useInertBackground } from "../hooks/inertBackground";
 import { backdropTransition, sheetTransition } from "./uiMotion";
 
 export type BottomSheetHeight = "medium" | "large" | "full";
@@ -109,6 +110,7 @@ function BottomSheetDialog({
   children,
 }: Omit<BottomSheetProps, "open">) {
   const sheetRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
   const dragControls = useDragControls();
@@ -125,6 +127,12 @@ function BottomSheetDialog({
 
   // Focus enter + Tab wrap + Escape + focus return to the launcher.
   useFocusTrap(sheetRef as RefObject<HTMLElement | null>, requestClose);
+
+  // A modal surface is not only a focus trap: the page behind it must be
+  // unreachable to assistive tech and the keyboard too. The custom sheet has no
+  // React Aria modal to own that, so this primitive does it once for every
+  // BottomSheet caller instead of each one adding its own `inert`.
+  useInertBackground(true, rootRef as RefObject<HTMLElement | null>);
 
   // Android/browser back dismisses instead of leaving the screen. In
   // non-dismissible mode the press is still consumed so a critical op cannot
@@ -157,7 +165,7 @@ function BottomSheetDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50">
+    <div ref={rootRef} className="fixed inset-0 z-50">
       <motion.div
         data-testid="bottom-sheet-backdrop"
         aria-hidden="true"

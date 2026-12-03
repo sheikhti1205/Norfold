@@ -1746,7 +1746,7 @@ function ChatTranscriptRowView({
     tabIndex={selecting ? (selectable ? 0 : -1) : -1}
     onClick={selectable ? () => actions.toggleSelect(message.id) : undefined}
     onKeyDown={selectable ? onSelectKeyDown : undefined}
-    className={`fb-chat-line-row${wideFirst ? " fb-chat-line-row-wide" : ""}${rowOverflow ? " fb-chat-run-more" : ""}${selecting ? " fb-chat-line-row-selecting" : ""}${chosen ? " fb-chat-line-row-selected" : ""}`}>
+    className={`fb-chat-line-row${wideFirst ? " fb-chat-line-row-wide" : ""}${rowOverflow ? " fb-chat-run-more" : ""}${selecting ? " fb-chat-line-row-selecting" : ""}${chosen ? " fb-chat-line-row-selected" : ""}${flashClass ? " fb-chat-jump-target" : ""}`}>
     {/* The row's own controls keep their element identity but go inert while
         selection is running: a tap can only reach the row checkbox, never the
         photo viewer, a voice transport or the message menu. */}
@@ -1882,6 +1882,9 @@ export function ThreadSession({
   // layout only for the full-screen route: a narrow window must never paint
   // the wide extras first just because the display behind it is wide.
   const wideApp = useContentWidth(pageRef, dock ? 0 : viewportWidth) >= MEDIUM_MAX_PX;
+  // When the details pane is open it takes the width the header's app utilities
+  // used to own; the pane then renders the same controls for the same thread.
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
   const chat = useMessaging();
   const { hoverLabel } = useHoverLabel();
   // The dock's conversation-info popover: anchored a few pixels from its own
@@ -4450,7 +4453,11 @@ export function ThreadSession({
     storedMessageIds, failedEchoIds, reviewIds, pinnedSet, readIds]);
   const confirmationTitle = sheet === "end" ? "Unfriend?" : sheet === "unsend" ? "Unsend message?" : sheet === "clear" ? "Clear chat for me?" : "Delete for me?";
   // One action list, rendered in the wide third pane and in the compact sheet.
-  const conversationInfo = <div className="fb-chat-sheet">
+  // The labelled Sync row belongs to the compact surfaces only: while the wide
+  // pane is open its utilities heading carries the same Sync control, so the
+  // pane must not paint a second copy of it. `withSync` keeps one control per
+  // surface instead of depending on which copy happens to be visible.
+  const conversationInfo = (withSync: boolean) => <div className="fb-chat-sheet">
     {person?.username && <Link className="fb-chat-info-row" to={`/u/${encodeURIComponent(person.username)}?conversation=${encodeURIComponent(conversationId)}`}><UserRound size={20} aria-hidden="true" /><span>View profile</span></Link>}
     <button type="button" className="fb-chat-info-row" onClick={() => setSheet("search")}><Search size={20} aria-hidden="true" /><span>Search chat</span></button>
     <button type="button" className="fb-chat-info-row" onClick={() => setSheet("media")}><Images size={20} aria-hidden="true" /><span>Media</span></button>
@@ -4461,7 +4468,7 @@ export function ThreadSession({
     {typeof presentationView?.ownMuted === "boolean" ? <PreferenceSwitchRow className="fb-chat-mute" title="Mute notifications" icon={BellOff}
       checked={presentationView.ownMuted} disabled={busy || chat.status !== "ready" || typeof current?.ownMuted !== "boolean"}
       onChange={muted => void setMuted(muted)} /> : <p className="fb-chat-secondary">Sync to change chat notifications.</p>}
-    <RetrySync accountId={accountId} labelled />
+    {withSync && <RetrySync accountId={accountId} labelled />}
     <Link className="fb-chat-info-row" to="/settings/privacy/messages"><Settings2 size={20} aria-hidden="true" /><span>Message settings</span></Link>
     <hr className="fb-chat-info-divider" />
     {presentationView && <button type="button" className="fb-chat-info-row" disabled={busy || !current}
@@ -4476,7 +4483,8 @@ export function ThreadSession({
       onChanged={() => { void refreshMessaging(accountId).catch(() => undefined); }} /></div>}
     {row && <button type="button" className="fb-chat-info-row" onClick={() => { setSheet(null); setReportTarget("account"); }}><Flag size={20} aria-hidden="true" /><span>Report account</span></button>}
   </div>;
-  return <ChatDetailsLayout details={conversationInfo} onCompactOpen={() => setSheet("actions")}
+  return <ChatDetailsLayout details={conversationInfo(false)} onCompactOpen={() => setSheet("actions")}
+    utilities={<><RetrySync accountId={accountId} /><TopUtilities /></>} onExpandedChange={setDetailsExpanded}
     identity={<><UserAvatar username={name || person?.username} avatarUrl={person?.avatarUrl} size={72} shape="squircle" />
       <strong dir="auto">{name || "Conversation"}</strong><span className="fb-chat-secondary">{!presentationView ? "Saved chat" : presentationView.mode === "CONNECTED" ? "Friends" : "Message request"}</span></>}>
     {detailsToggle => <section ref={pageRef} className="fb-chat-page" aria-label="Conversation" data-surface={surface} tabIndex={-1}>
@@ -4501,7 +4509,7 @@ export function ThreadSession({
               trigger, all owned by React Aria. */}
           <LayeredPopover isNonModal placement="bottom end" offset={4} maxHeight={infoMaxHeight} className="fb-chat-info-popover">
             <Dialog aria-label="Conversation info" className="fb-chat-info-dialog">
-              <div className="fb-chat-info-scroll">{conversationInfo}</div>
+              <div className="fb-chat-info-scroll">{conversationInfo(true)}</div>
             </Dialog>
           </LayeredPopover>
         </DialogTrigger>
@@ -4518,7 +4526,10 @@ export function ThreadSession({
         <button type="button" className="fb-chat-icon" aria-label="Close chat"
           onClick={() => requestLeave.current("close")}><X size={20} aria-hidden="true" /></button>
       </>}
-      {wideApp && <><RetrySync accountId={accountId} /><TopUtilities /></>}
+      {/* The app utilities are the thread header's while it owns the width.
+          Once the details pane opens they move there (same controls, one
+          copy); the compact header keeps only back, identity and collapse. */}
+      {wideApp && !detailsExpanded && <><RetrySync accountId={accountId} /><TopUtilities /></>}
     </header>
     {/* The selection bar is the mode's only header treatment: it replaces the
         entry control, names the count and owns the destructive action. It stays
@@ -4583,9 +4594,15 @@ export function ThreadSession({
       <ol className="fb-chat-transcript" aria-label="Messages">
         {transcriptRuns.map((item) => <Fragment key={item.key}>
             {item.opensDay && <li className="fb-chat-day">
+              {/* The divider row is the chooser: the whole 48px row is the
+                  target, and its label names the real action (a date picker,
+                  not a direct jump). The chip inside keeps the compact paint. */}
               <button type="button" className="fb-chat-day-button"
-                aria-label={`Jump to messages from ${item.day}`}
-                onClick={() => openDateJump(item.dayKey)}>{item.day}</button>
+                aria-haspopup="dialog"
+                aria-label={`Choose a date (${item.day})`}
+                onClick={() => openDateJump(item.dayKey)}>
+                <span className="fb-chat-day-chip">{item.day}</span>
+              </button>
             </li>}
             {/* Four or more consecutive media inside one rolling window is one
                 bounded album; a lone message, or a run of one to three, is the
@@ -4754,7 +4771,7 @@ export function ThreadSession({
       width={sheet === "actions" || sheet === "search" ? "compact" : "standard"}
       bodyClassName={sheet === "actions" ? "fb-chat-info-scroll" : undefined}
       title={sheet === "search" ? "Search chat" : sheet === "media" ? "Conversation media" : sheet === "review" ? "Resend message" : sheet === "forward" ? "Forward messages" : "Conversation info"}>
-      {sheet === "actions" ? conversationInfo : sheet === "search" ? <div className="fb-chat-search-task">
+      {sheet === "actions" ? conversationInfo(true) : sheet === "search" ? <div className="fb-chat-search-task">
         <SearchField className="fb-chat-sheet-search" value={messageQuery} onChange={setMessageQuery} ariaLabel="Search messages"
           placeholder="Search messages" onClear={() => setMessageQuery("")} />
         <p role="status" className="fb-chat-secondary">{!searchTerm ? "Search this conversation." : `${searchMatches.length} ${searchMatches.length === 1 ? "message" : "messages"} found${searchMatches.length > 100 ? ". Showing the first 100." : ""}`}</p>

@@ -79,7 +79,7 @@ function DialogSurface({ open, onClose, title, description, children, footer, bu
         <Dialog role={confirmation ? "alertdialog" : "dialog"}
           aria-label={headerless ? title : undefined}
           aria-describedby={description ? descriptionId : undefined}
-          aria-busy={busy || undefined} className="fb-surface-dialog">
+          aria-busy={busy || undefined} aria-modal="true" className="fb-surface-dialog">
           {headerless ? (
             /* Explicit child focus avoids useDialog's delayed dialog refocus
                racing nested-viewer restoration when a task is opened quickly. */

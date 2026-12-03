@@ -23,6 +23,12 @@
 }
 .fb-chat-workspace-dragging { transition:none; user-select:none; }
 
+/* The heading row carries the pane's own name and, while open, the app
+   utilities that the thread header hands over when this pane takes its width.
+   They are the same controls, painted once: the header hides them in the same
+   commit this pane starts rendering them. */
+.fb-chat-details-heading { display:flex; align-items:center; justify-content:space-between; gap:.5rem; }
+.fb-chat-details-utilities { display:flex; align-items:center; flex:none; }
 .fb-chat-details {
   min-width:0; min-height:0; overflow-y:auto; overscroll-behavior:contain;
   scrollbar-width:thin; scrollbar-color:var(--fb-outline) transparent;

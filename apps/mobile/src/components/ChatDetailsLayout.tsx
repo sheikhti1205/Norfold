@@ -19,11 +19,22 @@ const TAP_SLOP_PX = 3;
  * Collapsed means gone for assistive tech and for the tab order (`inert` +
  * `aria-hidden`), while the CSS grid still animates the column to zero width.
  */
-export function ChatDetailsLayout({ children, details, identity, onCompactOpen }: {
+export function ChatDetailsLayout({ children, details, identity, utilities, onCompactOpen, onExpandedChange }: {
   children: (toggle: ReactNode) => ReactNode;
   details: ReactNode;
   identity?: ReactNode;
+  /**
+   * App-level actions that belong to the thread header while it is wide. When
+   * the third pane opens it takes the width those actions lived in, so the pane
+   * carries them instead: exactly one copy is mounted at a time, and the
+   * compact header (back, identity, collapse) is never crowded or overflowed.
+   * Rendered only while the pane is expanded, never in the compact sheet.
+   */
+  utilities?: ReactNode;
   onCompactOpen: () => void;
+  /** Reports the expanded state so the caller can stop painting the same
+   *  actions in the header while this pane owns them. */
+  onExpandedChange?: (expanded: boolean) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const sidebar = useRef<HTMLElement>(null);
@@ -41,6 +52,13 @@ export function ChatDetailsLayout({ children, details, identity, onCompactOpen }
   const detailsWidth = wide ? clampPaneWidth(pref.width, CHAT_DETAILS_PANE) : 0;
   const id = useId();
   const focusInDetails = useRef(false);
+
+  // The caller paints the app utilities in the header only while this pane is
+  // collapsed. Layout effect timing keeps the two copies from ever being on
+  // screen together for a paint when the pane opens or closes.
+  useLayoutEffect(() => {
+    onExpandedChange?.(expanded);
+  }, [expanded, onExpandedChange]);
 
   useLayoutEffect(() => {
     if (!expanded && focusInDetails.current) {
@@ -130,7 +148,9 @@ export function ChatDetailsLayout({ children, details, identity, onCompactOpen }
           event.preventDefault(); collapse(); toggle.current?.focus({ preventScroll: true });
         }
       }}>
-      <header className="fb-chat-details-heading"><h2>Conversation info</h2></header>
+      <header className="fb-chat-details-heading"><h2>Conversation info</h2>
+        {utilities && expanded && <div className="fb-chat-details-utilities">{utilities}</div>}
+      </header>
       {identity && <div className="fb-chat-details-person">{identity}</div>}
       {details}
     </aside>

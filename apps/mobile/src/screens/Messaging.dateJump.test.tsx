@@ -122,7 +122,7 @@ async function open() {
 }
 
 function dividerButtons() {
-  return screen.getAllByRole("button", { name: /^Jump to messages from / });
+  return screen.getAllByRole("button", { name: /^Choose a date/ });
 }
 
 async function openDateSheet() {
@@ -141,8 +141,13 @@ describe("jumping to a message's day", () => {
     const dividers = dividerButtons();
     expect(dividers).toHaveLength(2);
     expect(dividers[0]!.tagName).toBe("BUTTON");
-    expect(dividers[0]!.getAttribute("aria-label")).toBe(`Jump to messages from ${formatChatDay(DAY_ONE)}`);
-    expect(dividers[1]!.getAttribute("aria-label")).toBe(`Jump to messages from ${formatChatDay(DAY_TWO)}`);
+    // The label names the real action: a date chooser, not a direct jump.
+    expect(dividers[0]!.getAttribute("aria-label")).toBe(`Choose a date (${formatChatDay(DAY_ONE)})`);
+    expect(dividers[1]!.getAttribute("aria-label")).toBe(`Choose a date (${formatChatDay(DAY_TWO)})`);
+    for (const divider of dividers) {
+      expect(divider.getAttribute("aria-haspopup")).toBe("dialog");
+      expect(divider.className).toContain("fb-chat-day-button");
+    }
     expect(dividers[0]!.closest("li")?.className).toContain("fb-chat-day");
     // The old chip was a presentational list item; nothing role="presentation"
     // is left to hide the day from assistive tech.
@@ -157,6 +162,80 @@ describe("jumping to a message's day", () => {
     expect(within(dialog).getByRole("button", { name: "Latest" })).toHaveProperty("disabled", false);
     // A chat bound is the thread's own span; the clock's "Today" is not offered.
     expect(within(dialog).queryByRole("button", { name: "Today" })).toBeNull();
+  });
+
+  it("keeps the thread's app utilities in the open pane, never duplicated in the header", async () => {
+    // jsdom has no layout engine, so `useContentWidth` only sees the mocked
+    // measure. A wide workspace opens the third pane by default; the utilities
+    // must be reachable there instead of vanishing with the header's width.
+    localStorage.removeItem("norfold.chat.details.v1");
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 1200);
+    m.messages = [message("m1", "First day", DAY_ONE), message("m2", "Second day", DAY_TWO)];
+    await open();
+    const details = screen.getByRole("complementary", { name: "Conversation info" });
+    const header = document.querySelector<HTMLElement>(".fb-chat-header")!;
+    // Exactly one copy of each utility, and it lives in the details pane while
+    // that pane owns the width the header used to.
+    const search = await waitFor(() => {
+      const found = screen.getAllByRole("button", { name: "Search" });
+      expect(found).toHaveLength(1);
+      return found;
+    });
+    expect(details.contains(search[0]!)).toBe(true);
+    expect(within(header).queryByRole("button", { name: "Search" })).toBeNull();
+    expect(within(header).queryByRole("button", { name: "Notifications" })).toBeNull();
+    // Sync is the control the header hides, so the pane must repaint that same
+    // control: reachable in the utilities heading, mounted exactly once, and
+    // not also left behind as a second copy in the info list.
+    const retry = await waitFor(() => {
+      const found = screen.getAllByRole("button", { name: "Sync messages" });
+      expect(found).toHaveLength(1);
+      return found;
+    });
+    const paneUtilities = details.querySelector(".fb-chat-details-utilities");
+    expect(paneUtilities).toBeTruthy();
+    expect(paneUtilities!.contains(retry[0]!)).toBe(true);
+    expect(within(header).queryByRole("button", { name: "Sync messages" })).toBeNull();
+
+    // Collapsing the pane returns the utilities to the header: still one copy.
+    fireEvent.click(screen.getByRole("button", { name: "Hide conversation details" }));
+    await screen.findByRole("button", { name: "Show conversation details" });
+    expect(within(header).getAllByRole("button", { name: "Search" })).toHaveLength(1);
+    const headerSearch = screen.getAllByRole("button", { name: "Search" });
+    expect(headerSearch).toHaveLength(1);
+    const headerRetry = await waitFor(() => {
+      const found = screen.getAllByRole("button", { name: "Sync messages" });
+      expect(found).toHaveLength(1);
+      return found;
+    });
+    expect(header.contains(headerRetry[0]!)).toBe(true);
+    // The collapse above wrote this device's layout habit; leave the default
+    // for the rest of the file.
+    localStorage.removeItem("norfold.chat.details.v1");
+  });
+
+  it("makes both chat dialogs modal and the page behind them inert", async () => {
+    m.messages = [message("m1", "First day", DAY_ONE), message("m2", "Second day", DAY_TWO)];
+    await open();
+    const page = document.querySelector<HTMLElement>(".fb-chat-page");
+    expect(page).toBeTruthy();
+
+    // Jump to date is the custom sheet primitive.
+    const dateDialog = await openDateSheet();
+    expect(dateDialog.getAttribute("aria-modal")).toBe("true");
+    await waitFor(() => expect(page!.closest("[inert]")).toBeTruthy());
+    fireEvent.click(within(dateDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Jump to date" })).toBeNull());
+    await waitFor(() => expect(page!.closest("[inert]")).toBeNull());
+
+    // Search chat is the shared adaptive surface primitive.
+    fireEvent.click(screen.getByRole("button", { name: "Conversation options" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Search chat" }));
+    const search = await screen.findByRole("dialog", { name: "Search chat" });
+    expect(search.getAttribute("aria-modal")).toBe("true");
+    // React Aria's modal hides the page behind it (`aria-hidden` on a browser
+    // without the `inert` property, `inert` where it is supported).
+    await waitFor(() => expect(page!.closest("[aria-hidden='true'], [inert]")).toBeTruthy());
   });
 
   it("opens the picker on the day whose divider was pressed", async () => {
@@ -200,6 +279,10 @@ describe("jumping to a message's day", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Oldest" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(row("m1")?.querySelector(".fb-chat-message")?.className).toMatch(/fb-chat-flash-[ab]/));
+    // The bubble's static ring is the cue, so it survives reduced motion and
+    // animation-disabled surfaces; the row class is only the focus/state hook
+    // and paints no ring of its own.
+    expect(row("m1")?.className).toContain("fb-chat-jump-target");
     expect(document.activeElement).toBe(row("m1"));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Jump to date" })).toBeNull());
   });
