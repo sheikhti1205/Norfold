@@ -143,7 +143,12 @@
 .fb-chat-statusline > span { min-width:0; overflow-wrap:anywhere; }
 .fb-chat-statusline > button { flex:none; margin-inline-start:auto; min-height:48px; padding:.2rem .5rem; border:0; border-radius:.5rem; background:transparent; color:var(--fb-primary); font:inherit; font-size:.78rem; font-weight:600; text-decoration:underline; }
 .fb-chat-unread { background:var(--fb-primary); color:var(--fb-on-primary); border-radius:1rem; padding:.1rem .4rem; font-size:.75rem; font-weight:650; flex:none; }
-.fb-chat-empty { padding:2rem 1.25rem; color:var(--fb-on-surface-variant); font-size:.9rem; line-height:1.5; }
+/* An empty surface can be the route's own top edge: the wide split's empty
+   detail has no app bar above it (the header belongs to the list), so it pays
+   the status-bar cutout here. Immersive mode resolves the term to 0, where the
+   2rem is the whole inset; the list's empty state sits below its app bar, so
+   the same term is ordinary space inside that scroller, never an overlap. */
+.fb-chat-empty { padding:calc(2rem + env(safe-area-inset-top, 0px)) 1.25rem 2rem; color:var(--fb-on-surface-variant); font-size:.9rem; line-height:1.5; }
 .fb-chat-empty h2 { font-size:1.1rem; color:var(--fb-on-surface); font-weight:600; margin-bottom:.4rem; }
 .fb-chat-messages { padding:.5rem .8rem; overflow-anchor:none; scroll-padding-block:1rem; }
 .fb-chat-request { font-size:.85rem; color:var(--fb-on-surface-variant); padding:.7rem .2rem; line-height:1.5; }

@@ -43,6 +43,7 @@ const railSurface = /\.fb-rail-anchor > \.fb-nav-rail \{([^}]*)\}/.exec(navCss)?
 const pinnedSurface = /\.fb-rail-anchor > \.fb-nav-rail\[data-pinned="true"\] \{([^}]*)\}/.exec(navCss)?.[1] ?? "";
 const hoverSurface = /\.fb-rail-anchor > \.fb-nav-rail\[data-pinned="false"\]:is\(\[data-hover-expanded="true"\], :has\(:focus-visible\)\) \{([^}]*)\}/.exec(navCss)?.[1] ?? "";
 const drawerRail = /\.fb-nav-drawer-panel > \.fb-nav-rail \{([^}]*)\}/.exec(navCss)?.[1] ?? "";
+const railHeadInset = /\.fb-rail-anchor > \.fb-nav-rail > \.fb-nav-rail-head \{([^}]*)\}/.exec(navCss)?.[1] ?? "";
 const railWordmark = /\.fb-nav-wordmark \{([^}]*)\}/.exec(navCss)?.[1] ?? "";
 
 /** The `@media (min-width: 600px)` body that owns `query`, not the first one. */
@@ -266,6 +267,18 @@ describe("Option B navigation rail", () => {
     // padding and half the content box.
     expect(gutter + paddingInline + narrowContent / 2).toBe(36);
     expect(gutter + paddingInline + wideContent / 2).toBe(40);
+  });
+
+  it("moves only the in-flow rail's head clear of the status bar", () => {
+    // The page is edge-to-edge, so the in-flow rail's head starts under the
+    // status bar; the route-edge contract does not cover it. env() is 0 in
+    // immersive mode, so the same declaration is the mode gate.
+    expect(valueOf(railHeadInset, "margin-block-start")).toBe("env(safe-area-inset-top, 0px)");
+    // The drawer already carries the inset as panel padding; a head margin there
+    // would spend the same band twice.
+    expect(drawerRail).toContain("padding-block-start: calc(10px + env(safe-area-inset-top, 0px));");
+    expect(drawerRail).not.toMatch(/margin-block-start/);
+    expect(navCss).not.toMatch(/(?:^|\n)\.fb-nav-rail-head \{[^}]*margin-block-start/);
   });
 
   it("keeps the 28px mark on the icon axis inside the narrowed column", () => {

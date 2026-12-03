@@ -397,6 +397,16 @@ html.fb-reduce-motion .fb-rail-anchor:has(> .fb-nav-rail) { transition: none; }
    left-aligns the brand with those rows instead. */
 .fb-nav-rail[data-pinned="false"] .fb-nav-rail-head { justify-content: center; }
 .fb-nav-rail[data-pinned="false"]:is([data-hover-expanded="true"], :has(:focus-visible)) .fb-nav-rail-head { justify-content: flex-start; }
+/* The status bar is transparent and the page is edge-to-edge, so the in-flow
+   rail starts under it. Its head is the one rail row that sits at the physical
+   top, and it is not route chrome, so it pays the cutout itself; `env()` is 0
+   in immersive mode, which makes it the mode gate without a JS flag. Scoped
+   through `.fb-rail-anchor` on purpose: the phone drawer render is
+   `.fb-nav-drawer-panel > .fb-nav-rail` and keeps its own panel padding, so the
+   two never stack on one surface. */
+.fb-rail-anchor > .fb-nav-rail > .fb-nav-rail-head {
+  margin-block-start: env(safe-area-inset-top, 0px);
+}
 /* `justify-content` only bites when the inset column clamps this button below
    its content width: the 28px mark then stays on the icon axis instead of
    drifting 2px right. At its natural width (pinned, expanded) it changes
