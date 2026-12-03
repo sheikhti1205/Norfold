@@ -1,81 +1,143 @@
 import { PUBLIC_ORIGIN } from "../brand";
 import { getSupabase } from "./supabaseClient";
+import {
+  PREVIEW_NEGATIVE_TTL_MS,
+  PREVIEW_POSITIVE_TTL_MS,
+  PREVIEW_THROTTLED_TTL_MS,
+  clearDurablePreviewCache,
+  clearMemoryPreviewCache,
+  readDurablePreview,
+  readMemoryPreview,
+  storePreview,
+  writeMemoryPreview,
+} from "./linkPreviewCache";
 
 /**
  * Automatic server metadata for ordinary chat links, beyond the fixed YouTube
  * provider and Norfold report cards.
  *
- * A chat link fetches its preview automatically when
- * it becomes visible. The app itself never contacts the linked site: it POSTs
- * the normalized address to the Norfold metadata service, which performs the
- * bounded server-side fetch. The URL therefore never appears in a GET query and
- * this module never logs it.
+ * A chat link fetches its preview automatically when it becomes visible. The
+ * app itself never contacts the linked site: it POSTs the normalized address to
+ * the Norfold metadata service, which performs the bounded server-side fetch.
+ * The URL therefore never appears in a GET query and this module never logs it.
  *
  * The contract is frozen for this client:
  *   POST https://findbackapp.social/api/link-preview
- *   x-norfold-authorization: Bearer <current Supabase access token>
- *   {"url":"<normalized https url>"}
- *   -> 200 {"url":"<the same url>","title":string|null,
- *           "description"?:string,"siteName"?:string,"imageDataUrl"?:string,
- *           "imageWidth"?:number,"imageHeight"?:number,"iconDataUrl"?:string}
+ *   content-type: text/plain;charset=UTF-8
+ *   {"url":"<normalized https url>","token":"<current Supabase access token>"}
+ *   -> 200 {"url":"<the same url>","resolvedUrl"?:string,"kind"?:string,
+ *           "title"?:string|null,"description"?:string|null,
+ *           "siteName"?:string|null,"imageUrl"?:string|null,
+ *           "imageDataUrl"?:string|null,"imageWidth"?:number|null,
+ *           "imageHeight"?:number|null,"iconUrl"?:string|null,
+ *           "iconDataUrl"?:string|null,"fileName"?:string|null,
+ *           "byteSize"?:number|null,"contentType"?:string|null}
  *
- * `imageDataUrl` is the picture slot (thumb or banner); `iconDataUrl` is the
- * 16x16 footer logo. Both are data URLs the service produced from its own
- * bounded server-side fetch; this client never contacts the destination for
- * either, and a missing logo is simply absent.
+ * `text/plain;charset=UTF-8` is a CORS-safelisted content type, so the request
+ * is a simple request and no preflight is sent. The managed function's OPTIONS
+ * is answered by the platform without `Access-Control-Allow-*`; a preflighted
+ * call therefore fails on the phone. This single body-token form is used on
+ * every platform, including web, so there is one code path and no preflight
+ * anywhere. The token must never travel in a header and is never logged.
  *
- * The token travels in `x-norfold-authorization`, not `Authorization`: Azure
- * Static Web Apps overwrites the caller's Authorization header when it proxies
- * to managed Functions, and the custom header is the documented path.
+ * `resolvedUrl` is the destination the service actually read (for example a
+ * `pin.it/...` short link and its Pinterest pin), while `url` stays the address
+ * the caller asked about. `imageDataUrl`/`iconDataUrl` are bounded raster data
+ * URLs; `imageUrl`/`iconUrl` are the service's source addresses.
  *
- * A null title, a non-2xx answer, a timeout and an abort all fall back to the
- * same honest result: no metadata. The caller still has the original safe link.
+ * A payload is usable when its `kind` is present and not `"unknown"` and it
+ * carries at least one content field. A null title is normal: the service
+ * returns null for pages whose metadata it could not fully read, and the card
+ * can still show the description, site, file name or picture. Only a payload
+ * with no content at all is treated as unavailable.
+ *
+ * The token travels in the JSON body, not `Authorization`: Azure Static Web
+ * Apps overwrites the caller's Authorization header when it proxies to managed
+ * Functions, and the body is the preflight-free path.
+ *
+ * A non-2xx answer, a timeout and an abort all fall back to the same honest
+ * result: no metadata. The caller still has the original safe link.
  */
 
 export const LINK_PREVIEW_ENDPOINT = `${PUBLIC_ORIGIN}/api/link-preview`;
 export const LINK_PREVIEW_MAX_URL_LENGTH = 2048;
 export const LINK_PREVIEW_TIMEOUT_MS = 8_000;
 
+/** At most this many flights touch the service at once. */
+export const LINK_PREVIEW_MAX_IN_FLIGHT = 2;
+/** Request starts are spaced so a long thread cannot burst the 5-token bucket. */
+export const LINK_PREVIEW_MIN_START_GAP_MS = 300;
+/** A 429 is retried at most this many times (five attempts in total). */
+export const LINK_PREVIEW_MAX_RETRIES = 4;
+/** A hostile `Retry-After` can never make one wait longer than this. */
+export const LINK_PREVIEW_MAX_RETRY_WAIT_MS = 10_000;
+/** The whole 429 chain is bounded to roughly this long, retries included. */
+export const LINK_PREVIEW_MAX_TOTAL_MS = 45_000;
+/** The `busy` concurrency refusal asks the caller to wait one second. */
+export const LINK_PREVIEW_BUSY_WAIT_MS = 1_000;
+
 const TITLE_MAX_LENGTH = 300;
 const DESCRIPTION_MAX_LENGTH = 600;
 const SITE_NAME_MAX_LENGTH = 80;
+const FILE_NAME_MAX_LENGTH = 300;
+const CONTENT_TYPE_MAX_LENGTH = 120;
 /** Bounded data image; roughly 256 KiB of decoded bytes plus the header. */
 const IMAGE_DATA_URL_MAX_LENGTH = 350_000;
 /** The footer logo: at most 4096 base64 characters, matching the service cap. */
 const ICON_DATA_URL_MAX_LENGTH = 4096;
 const IMAGE_DIMENSION_MAX = 4096;
-const POSITIVE_TTL_MS = 24 * 60 * 60 * 1000;
-const NEGATIVE_TTL_MS = 10 * 60 * 1000;
-/** Chat threads can mention many links; this keeps one account's cache small. */
-const CACHE_LIMIT = 40;
+const RETRY_JITTER_MS = 250;
+
+export type LinkPreviewKind =
+  | "article"
+  | "video"
+  | "image"
+  | "audio"
+  | "file"
+  | "profile"
+  | "unknown";
+
+const LINK_PREVIEW_KINDS: ReadonlySet<string> = new Set<LinkPreviewKind>([
+  "article", "video", "image", "audio", "file", "profile", "unknown",
+]);
 
 export interface LinkPreview {
   /** Exactly the normalized request URL the service echoed back. */
   url: string;
-  title: string;
-  description?: string;
-  siteName?: string;
-  imageDataUrl?: string;
-  /** Declared or measured pixel size, present only as a complete pair. */
+  /** The destination the service resolved, when it differs from `url`. */
+  resolvedUrl?: string | null;
+  kind?: LinkPreviewKind;
+  /** Null is the contract's honest "no title"; other fields may still exist. */
+  title: string | null;
+  description?: string | null;
+  siteName?: string | null;
+  /** Remote source address; the card may prefer the bounded `imageDataUrl`. */
+  imageUrl?: string | null;
+  imageDataUrl?: string | null;
+  /**
+   * Declared or measured pixel size, present only as a complete pair. A null
+   * reading is normalized to "absent" rather than exposed, so a consumer can use
+   * the number directly and never has to treat a known-unknown dimension as a
+   * value.
+   */
   imageWidth?: number;
   imageHeight?: number;
+  iconUrl?: string | null;
   /** 16x16 footer logo; never used as the picture slot. */
-  iconDataUrl?: string;
+  iconDataUrl?: string | null;
+  fileName?: string | null;
+  byteSize?: number | null;
+  contentType?: string | null;
 }
 
 export interface FetchLinkPreviewOptions {
   /** Consumer cancellation. One consumer never cancels another's request. */
   signal?: AbortSignal;
   /**
-   * Explicit refresh: ignore a negative cache entry, still join a flight. The
-   * chat card has no retry control; this survives for a caller-driven refresh.
+   * Explicit refresh: ignore both cache layers, still join a flight. The chat
+   * card has no retry control; this survives for a caller-driven refresh.
    */
   force?: boolean;
-}
-
-interface CachedPreview {
-  preview: LinkPreview | null;
-  expiresAt: number;
 }
 
 interface InFlightRequest {
@@ -86,11 +148,20 @@ interface InFlightRequest {
   promise: Promise<LinkPreview | null>;
 }
 
+/**
+ * The wire outcome, not just the preview. A 429 must be cached briefly and must
+ * not be mistaken for the service's genuine "this URL has no metadata" answer.
+ */
+interface PreviewOutcome {
+  preview: LinkPreview | null;
+  /** The last answer was a bucket refusal, not a missing preview. */
+  throttled: boolean;
+}
+
 type AuthSdk = ReturnType<typeof getSupabase>;
 
 const BLOCKED_HOST_SUFFIXES = [".localhost", ".local", ".internal", ".home", ".lan", ".intranet", ".corp"];
 
-const cache = new Map<string, CachedPreview>();
 const inFlight = new Map<string, InFlightRequest>();
 
 let listening = false;
@@ -101,19 +172,29 @@ let authGeneration = 0;
  * Observe the canonical SDK only. It never signs anyone in or out and never
  * becomes a second auth owner; it fences cached and pending metadata when the
  * SDK account changes or signs out.
+ *
+ * The first identity seen after a reload is adopted without clearing: that
+ * identity is what the durable cache was written for. Only a later change, or
+ * an explicit sign-out, fences the cache.
  */
 function observeAuth(): void {
   if (listening) return;
   try {
     getSupabase().auth.onAuthStateChange((event, session) => {
       const next = session?.user.id ?? null;
-      // A SIGNED_OUT event always fences, even when the next identity is the
-      // same account: the prior session's pending work must not fill the cache.
-      if (event === "SIGNED_OUT" || next !== accountOwner) {
+      if (event === "SIGNED_OUT") {
+        // A SIGNED_OUT event always fences, even when the next identity is the
+        // same account: the prior session's pending work must not fill the cache.
         accountOwner = next;
         authGeneration += 1;
         clearPreviewState();
+        return;
       }
+      if (next === accountOwner) return;
+      const initial = accountOwner === null;
+      accountOwner = next;
+      authGeneration += 1;
+      if (!initial) clearPreviewState();
     });
     listening = true;
   } catch {
@@ -124,14 +205,19 @@ function observeAuth(): void {
 function clearPreviewState(): void {
   for (const request of inFlight.values()) request.controller.abort();
   inFlight.clear();
-  cache.clear();
+  resetStartScheduler();
+  clearMemoryPreviewCache();
+  // The durable wipe is queued; subsequent reads queue behind it. A different
+  // account also has a different key, so isolation does not depend on the wipe.
+  void clearDurablePreviewCache().catch(() => undefined);
 }
 
 function adoptOwner(accountId: string): number {
   if (accountId !== accountOwner) {
+    const initial = accountOwner === null;
     accountOwner = accountId;
     authGeneration += 1;
-    clearPreviewState();
+    if (!initial) clearPreviewState();
   }
   return authGeneration;
 }
@@ -306,78 +392,303 @@ function cleanDimension(value: unknown): number | undefined {
     : undefined;
 }
 
+function cleanByteSize(value: unknown): number | undefined {
+  return typeof value === "number"
+    && Number.isInteger(value)
+    && value >= 0
+    && value <= Number.MAX_SAFE_INTEGER
+    ? value
+    : undefined;
+}
+
+function cleanContentType(value: unknown): string | undefined {
+  const text = cleanText(value, CONTENT_TYPE_MAX_LENGTH);
+  if (text === null) return undefined;
+  return /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i.test(text) ? text : undefined;
+}
+
+/** A remote source address, https only; the card only ever gets validated data. */
+function cleanRemoteUrl(value: unknown): string | undefined {
+  const safe = safeLinkHref(typeof value === "string" ? value : "");
+  if (!safe) return undefined;
+  try {
+    return new URL(safe).protocol === "https:" ? safe : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Validate the service answer as data. React escapes every string; nothing here
  * is ever treated as markup, and the service-returned URL is never used for
- * navigation. `title:null` is the contract's honest "unavailable".
+ * navigation. A null title is allowed when another content field is present.
  */
 function parsePreviewPayload(payload: unknown, target: string): LinkPreview | null {
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
   const record = payload as Record<string, unknown>;
   if (record.url !== target) return null;
+
+  const rawKind = typeof record.kind === "string" ? record.kind : undefined;
+  if (rawKind === "unknown") return null;
+  const kind = rawKind && LINK_PREVIEW_KINDS.has(rawKind) ? (rawKind as LinkPreviewKind) : undefined;
+
   const title = cleanText(record.title, TITLE_MAX_LENGTH);
-  if (title === null) return null;
+  const description = optionalText(record.description, DESCRIPTION_MAX_LENGTH);
+  const siteName = optionalText(record.siteName, SITE_NAME_MAX_LENGTH);
+  const fileName = optionalText(record.fileName, FILE_NAME_MAX_LENGTH);
+  const imageUrl = cleanRemoteUrl(record.imageUrl);
+  const imageDataUrl = cleanImage(record.imageDataUrl);
+  const resolvedUrl = cleanRemoteUrl(record.resolvedUrl);
+
+  // A payload is usable when it carries at least one real content field. This
+  // is the fix for the HTTP 200 with `title:null` answers that used to reject
+  // the whole preview and leave a bare host chip.
+  const usable = title !== null
+    || description !== undefined
+    || siteName !== undefined
+    || fileName !== undefined
+    || imageUrl !== undefined
+    || imageDataUrl !== undefined;
+  if (!usable) return null;
+
+  const preview: LinkPreview = { url: target, title };
+  if (kind) preview.kind = kind;
+  if (resolvedUrl) preview.resolvedUrl = resolvedUrl;
+  if (description !== undefined) preview.description = description;
+  if (siteName !== undefined) preview.siteName = siteName;
+  if (imageUrl !== undefined) preview.imageUrl = imageUrl;
+  if (imageDataUrl !== undefined) preview.imageDataUrl = imageDataUrl;
+  if (fileName !== undefined) preview.fileName = fileName;
+
+  // Only a complete, in-budget pair is usable as an aspect ratio.
   const imageWidth = cleanDimension(record.imageWidth);
   const imageHeight = cleanDimension(record.imageHeight);
-  return {
-    url: target,
-    title,
-    description: optionalText(record.description, DESCRIPTION_MAX_LENGTH),
-    siteName: optionalText(record.siteName, SITE_NAME_MAX_LENGTH),
-    imageDataUrl: cleanImage(record.imageDataUrl),
-    // Only a complete, in-budget pair is usable as an aspect ratio.
-    ...(imageWidth && imageHeight ? { imageWidth, imageHeight } : {}),
-    iconDataUrl: cleanIcon(record.iconDataUrl),
-  };
+  if (imageWidth !== undefined && imageHeight !== undefined) {
+    preview.imageWidth = imageWidth;
+    preview.imageHeight = imageHeight;
+  }
+
+  const iconUrl = cleanRemoteUrl(record.iconUrl);
+  if (iconUrl !== undefined) preview.iconUrl = iconUrl;
+  const iconDataUrl = cleanIcon(record.iconDataUrl);
+  if (iconDataUrl !== undefined) preview.iconDataUrl = iconDataUrl;
+
+  const byteSize = cleanByteSize(record.byteSize);
+  if (byteSize !== undefined) preview.byteSize = byteSize;
+  const contentType = cleanContentType(record.contentType);
+  if (contentType !== undefined) preview.contentType = contentType;
+
+  return preview;
 }
 
-function trimCache(now: number): void {
-  for (const [key, entry] of cache) {
-    if (entry.expiresAt <= now) cache.delete(key);
+/* ------------------------------------------------------------------------- */
+/* Request pacing                                                            */
+/* ------------------------------------------------------------------------- */
+
+const startQueue: Array<(granted: boolean) => void> = [];
+let activeFlights = 0;
+let lastStartAt = 0;
+let startTimer: ReturnType<typeof setTimeout> | null = null;
+/** Bumped on an account fence so a pre-fence flight cannot release a new slot. */
+let pacingGeneration = 0;
+
+function pumpStartQueue(): void {
+  if (startTimer !== null) return;
+  if (startQueue.length === 0) return;
+  if (activeFlights >= LINK_PREVIEW_MAX_IN_FLIGHT) return;
+  const now = Date.now();
+  const wait = Math.max(0, lastStartAt + LINK_PREVIEW_MIN_START_GAP_MS - now);
+  if (wait > 0) {
+    startTimer = setTimeout(() => {
+      startTimer = null;
+      pumpStartQueue();
+    }, wait);
+    return;
   }
-  while (cache.size > CACHE_LIMIT) {
-    const oldest = cache.keys().next();
-    if (oldest.done) break;
-    cache.delete(oldest.value);
-  }
+  const next = startQueue.shift();
+  if (!next) return;
+  activeFlights += 1;
+  lastStartAt = Date.now();
+  next(true);
+  pumpStartQueue();
 }
 
-async function requestPreview(target: string, token: string, signal: AbortSignal): Promise<LinkPreview | null> {
-  try {
-    const response = await fetch(LINK_PREVIEW_ENDPOINT, {
-      method: "POST",
-      headers: {
-        accept: "application/json",
-        "content-type": "application/json",
-        "x-norfold-authorization": `Bearer ${token}`,
-      },
-      body: JSON.stringify({ url: target }),
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-      cache: "no-store",
-      // A redirect could hand the bearer token, and the pasted address, to a
-      // different origin. The endpoint is already the final HTTPS address, so
-      // an unexpected redirect is a failure, not something to follow.
-      redirect: "error",
-      signal,
-    });
-    // 4xx/5xx, an unsafe redirect and an offline error are all the same
-    // consumer outcome: the host-only link stays, with no retry loop.
-    if (!response.ok) return null;
-    // The whole answer is one bounded metadata object plus an optional 350k
-    // data image; anything larger is not a response this client accepts.
-    const raw = await response.text();
-    if (raw.length > IMAGE_DATA_URL_MAX_LENGTH + 8_000) return null;
-    let payload: unknown;
-    try {
-      payload = JSON.parse(raw) as unknown;
-    } catch {
-      return null;
+/**
+ * Resolves `false` when an account fence cancelled the wait: the request was
+ * never granted a slot, so its `finally` must not release someone else's.
+ */
+function acquireStartSlot(): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    startQueue.push(resolve);
+    pumpStartQueue();
+  });
+}
+
+function releaseStartSlot(): void {
+  activeFlights = Math.max(0, activeFlights - 1);
+  pumpStartQueue();
+}
+
+/** An account fence resets pacing; the old waiters are aborted by the fence. */
+function resetStartScheduler(): void {
+  if (startTimer !== null) {
+    clearTimeout(startTimer);
+    startTimer = null;
+  }
+  activeFlights = 0;
+  lastStartAt = 0;
+  pacingGeneration += 1;
+  const waiting = startQueue.splice(0, startQueue.length);
+  for (const resolve of waiting) resolve(false);
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
     }
-    return parsePreviewPayload(payload, target);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = () => {
+      if (timer !== null) clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    timer = setTimeout(finish, ms);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+
+async function readResponseText(response: Response): Promise<string | null> {
+  try {
+    return await response.text();
   } catch {
     return null;
   }
+}
+
+/** `Retry-After` is in seconds; `busy` is the concurrency refusal. */
+function retryDelayMs(response: Response, body: string | null): number {
+  const jitter = Math.floor(Math.random() * RETRY_JITTER_MS);
+  if (body !== null) {
+    try {
+      const parsed = JSON.parse(body) as { error?: unknown };
+      if (parsed && parsed.error === "busy") return LINK_PREVIEW_BUSY_WAIT_MS + jitter;
+    } catch {
+      // Not JSON; fall through to the header.
+    }
+  }
+  let seconds: number | null = null;
+  try {
+    const raw = response.headers?.get?.("retry-after") ?? null;
+    if (raw !== null) {
+      const value = Number(raw.trim());
+      if (Number.isFinite(value) && value >= 0) seconds = value;
+    }
+  } catch {
+    seconds = null;
+  }
+  const wait = seconds === null ? LINK_PREVIEW_BUSY_WAIT_MS : seconds * 1000;
+  // Jitter spreads retries, but one wait can never exceed the hard per-wait cap.
+  return Math.min(
+    Math.max(wait, LINK_PREVIEW_MIN_START_GAP_MS) + jitter,
+    LINK_PREVIEW_MAX_RETRY_WAIT_MS,
+  );
+}
+
+/**
+ * One attempt's transfer budget, then the server-driven backoff outside it.
+ *
+ * The 8 s timer covers only a single attempt's transfer (request, headers and
+ * body). A `Retry-After` wait is the server asking us to pause, not a transfer
+ * that hung, so it must not be charged against that attempt's timer — otherwise
+ * a 6 s bucket refill plus the retry transfer aborts at 8 s even though a token
+ * became available. The chain is bounded separately: at most
+ * `LINK_PREVIEW_MAX_RETRIES` retries, a single wait capped at
+ * `LINK_PREVIEW_MAX_RETRY_WAIT_MS`, and the whole chain at
+ * `LINK_PREVIEW_MAX_TOTAL_MS`.
+ */
+async function requestPreview(
+  target: string,
+  token: string,
+  signal: AbortSignal,
+): Promise<PreviewOutcome> {
+  const deadline = Date.now() + LINK_PREVIEW_MAX_TOTAL_MS;
+  let retries = 0;
+  while (!signal.aborted) {
+    // The chain ceiling is hard: no attempt may start or run past it, so a
+    // hostile `Retry-After` can never pin the request beyond ~45 s in total.
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return { preview: null, throttled: retries > 0 };
+
+    const attempt = new AbortController();
+    const forwardAbort = () => attempt.abort();
+    signal.addEventListener("abort", forwardAbort, { once: true });
+    let timedOut = false;
+    const transferTimer = setTimeout(() => {
+      timedOut = true;
+      attempt.abort();
+    }, Math.min(LINK_PREVIEW_TIMEOUT_MS, remaining));
+
+    let throttledResponse: Response | null = null;
+    let throttledBody: string | null = null;
+    try {
+      const response = await fetch(LINK_PREVIEW_ENDPOINT, {
+        method: "POST",
+        // CORS-safelisted, so no preflight; no custom headers.
+        headers: { "content-type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify({ url: target, token }),
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        cache: "no-store",
+        // A redirect could hand the token and the pasted address to a different
+        // origin. The endpoint is the final HTTPS address; a redirect is a
+        // failure, not something to follow.
+        redirect: "error",
+        signal: attempt.signal,
+      });
+
+      if (response.status === 429) {
+        throttledResponse = response;
+        throttledBody = await readResponseText(response);
+      } else if (!response.ok) {
+        // 4xx/5xx, an unsafe redirect and an offline error are all the same
+        // consumer outcome: the host-only link stays, with no retry loop.
+        return { preview: null, throttled: false };
+      } else {
+        // The whole answer is one bounded metadata object plus an optional 350k
+        // data image; anything larger is not a response this client accepts.
+        const raw = await readResponseText(response);
+        if (raw === null || raw.length > IMAGE_DATA_URL_MAX_LENGTH + 8_000) {
+          return { preview: null, throttled: false };
+        }
+        let payload: unknown;
+        try {
+          payload = JSON.parse(raw) as unknown;
+        } catch {
+          return { preview: null, throttled: false };
+        }
+        return { preview: parsePreviewPayload(payload, target), throttled: false };
+      }
+    } catch {
+      // Offline, a DNS/TLS failure, an unsafe redirect or this attempt's timeout.
+      return { preview: null, throttled: false };
+    } finally {
+      clearTimeout(transferTimer);
+      signal.removeEventListener("abort", forwardAbort);
+    }
+
+    // Only a 429 reaches here; the transfer timer is already cleared.
+    if (timedOut || !throttledResponse) return { preview: null, throttled: false };
+    const delay = retryDelayMs(throttledResponse, throttledBody);
+    // Stop at the retry ceiling or before a wait that would pass the deadline.
+    if (retries >= LINK_PREVIEW_MAX_RETRIES || Date.now() + delay >= deadline) {
+      return { preview: null, throttled: true };
+    }
+    retries += 1;
+    await sleep(delay, signal);
+  }
+  return { preview: null, throttled: false };
 }
 
 /**
@@ -420,11 +731,6 @@ async function startRequest(
 ): Promise<LinkPreview | null> {
   const key = `${owner}\u0000${target}`;
   const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, LINK_PREVIEW_TIMEOUT_MS);
   const request: InFlightRequest = {
     key,
     generation,
@@ -432,26 +738,44 @@ async function startRequest(
     consumers: 0,
     promise: Promise.resolve(null),
   };
-  request.promise = (async () => {
-    const preview = await requestPreview(target, token, controller.signal);
-    // A request cancelled because its last consumer left is not a provider
-    // failure and must not seed the negative cache.
-    if (controller.signal.aborted && !timedOut) return null;
-    const finished = await readSession(sdk);
-    if (!finished || finished.id !== owner || generation !== authGeneration) return null;
-    cache.set(key, {
-      preview,
-      expiresAt: Date.now() + (preview ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS),
-    });
-    trimCache(Date.now());
-    return preview;
-  })().finally(() => {
-    clearTimeout(timer);
-    // A late finish from an older request must never delete the current flight
-    // for the same key (for example after an account switch and a new request).
-    if (inFlight.get(key) === request) inFlight.delete(key);
-  });
   inFlight.set(key, request);
+
+  request.promise = (async () => {
+    let acquired = false;
+    const acquiredGeneration = pacingGeneration;
+    try {
+      acquired = await acquireStartSlot();
+      // An account fence cancelled the wait; never release a slot we did not get.
+      if (!acquired) return null;
+      // Every consumer may have left while this flight waited for a slot.
+      if (controller.signal.aborted) return null;
+
+      const outcome = await requestPreview(target, token, controller.signal);
+      // A request cancelled because its last consumer left is not a provider
+      // failure and must not seed the negative cache.
+      if (controller.signal.aborted) return null;
+      const finished = await readSession(sdk);
+      if (!finished || finished.id !== owner || generation !== authGeneration) return null;
+      const ttl = outcome.preview
+        ? PREVIEW_POSITIVE_TTL_MS
+        : outcome.throttled
+          // A bucket refusal is not "this URL has no metadata"; make the retry
+          // cheap on a later mount instead of poisoning the ten-minute negative.
+          ? PREVIEW_THROTTLED_TTL_MS
+          : PREVIEW_NEGATIVE_TTL_MS;
+      const expiresAt = Date.now() + ttl;
+      await storePreview(owner, target, outcome.preview, expiresAt);
+      return outcome.preview;
+    } catch {
+      return null;
+    } finally {
+      if (acquired && pacingGeneration === acquiredGeneration) releaseStartSlot();
+      // A late finish from an older request must never delete the current flight
+      // for the same key (for example after an account switch and a new request).
+      if (inFlight.get(key) === request) inFlight.delete(key);
+    }
+  })();
+
   return consume(request, signal);
 }
 
@@ -481,8 +805,16 @@ export async function fetchLinkPreview(
   const key = `${started.id}\u0000${target}`;
   const now = Date.now();
   if (!options.force) {
-    const hit = cache.get(key);
-    if (hit && hit.expiresAt > now) return hit.preview;
+    const hit = readMemoryPreview(started.id, target, now);
+    if (hit) return hit.preview;
+    const durable = await readDurablePreview(started.id, target, now);
+    if (signal?.aborted) return null;
+    if (durable) {
+      // A durable hit becomes the memory fast path for the rest of the session.
+      writeMemoryPreview(started.id, target, durable.preview, durable.expiresAt);
+      return durable.preview;
+    }
+    if (signal?.aborted) return null;
   }
 
   const shared = inFlight.get(key);

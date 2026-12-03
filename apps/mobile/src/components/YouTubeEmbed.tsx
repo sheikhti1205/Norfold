@@ -41,15 +41,30 @@ function canonicalWatchUrl(videoId: string): string {
   return `https://www.youtube.com/watch?v=${videoId}`;
 }
 
+type PosterStage = "oar" | "maxres" | "hq";
+
+const POSTER_STAGES: readonly PosterStage[] = ["oar", "maxres", "hq"];
+
+function nextPosterStage(stage: PosterStage): PosterStage | "failed" {
+  const next = POSTER_STAGES[POSTER_STAGES.indexOf(stage) + 1];
+  return next ?? "failed";
+}
+
 /**
- * The poster is addressed from the validated id on YouTube's image CDN. mq is
- * the 16:9 frame the card reserves; hq is the 4:3 fallback, cropped back to the
- * same frame by `object-fit: cover`. No provider-supplied thumbnail URL is used.
+ * The poster is addressed from the validated id on YouTube's image CDN.
+ * `oardefault` is the 540x960 vertical crop a Short needs; a horizontal video
+ * has no `oar`, so an error advances to `maxresdefault` (1280x720) and then to
+ * `hqdefault` (480x360). No provider-supplied thumbnail URL is used.
  */
-function posterSource(videoId: string, stage: "mq" | "hq") {
-  return stage === "mq"
-    ? { src: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`, width: 320, height: 180 }
-    : { src: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`, width: 480, height: 360 };
+function posterSource(videoId: string, stage: PosterStage) {
+  switch (stage) {
+    case "oar":
+      return { src: `https://i.ytimg.com/vi/${videoId}/oardefault.jpg`, width: 540, height: 960 };
+    case "maxres":
+      return { src: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`, width: 1280, height: 720 };
+    case "hq":
+      return { src: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`, width: 480, height: 360 };
+  }
 }
 
 /** Provider title accepted only as a bounded plain string, never as markup. */
@@ -125,8 +140,8 @@ function EmbedFrame({ videoId, title, autoplay = false }: {
 
 /**
  * Lite-embed player: the iframe only exists once playback is requested and
- * crossfades inside the reserved 16:9 box. It never animates continuously; a
- * YouTube player and transforms don't mix.
+ * crossfades inside the poster's reserved frame. It never animates
+ * continuously; a YouTube player and transforms don't mix.
  */
 function InlinePlayer({ videoId, autoplay = false }: { videoId: string; autoplay?: boolean }) {
   return (
@@ -146,12 +161,13 @@ function InlinePlayer({ videoId, autoplay = false }: { videoId: string; autoplay
 
 /**
  * The compact chat card fills the message media width the bubble gives it and
- * plays inline in the same 16:9 footprint, so a mentioned video never expands
- * into a wall by itself. The poster carries the provider title (two lines) and
- * the source word over one bottom scrim; a fine pointer reveals a centred play
- * control on hover and keyboard focus reveals the same control. A poster press
- * mounts the inline iframe once (never autoplay before intent) and a small
- * corner button remains for true fullscreen.
+ * plays inline in a frame that follows the poster which actually loaded: a
+ * vertical Short (`oardefault`, 9:16) is capped by height, a horizontal video
+ * keeps 16:9. The poster carries the provider title (two lines) and the source
+ * word over one bottom scrim; a fine pointer reveals a centred play control on
+ * hover and keyboard focus reveals the same control. A poster press mounts the
+ * inline iframe once (never autoplay before intent) and a small corner button
+ * remains for true fullscreen.
  *
  * `compact` is the chat bubble variant. Without it the component keeps the
  * post/editor layout: poster, in-flow watch link and a larger pop-out control.
@@ -166,7 +182,8 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [poster, setPoster] = useState<{ id: string; stage: "mq" | "hq" | "failed" } | null>(null);
+  const [poster, setPoster] = useState<{ id: string; stage: PosterStage | "failed" } | null>(null);
+  const [posterOk, setPosterOk] = useState<{ id: string; stage: PosterStage } | null>(null);
   const [meta, setMeta] = useState<{ id: string; title: string } | null>(null);
   const requestRef = useRef(0);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -176,7 +193,10 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
 
   const closeOverlay = () => setExpanded(false);
 
-  // A different video (or a cleared field) returns to the poster state.
+  // A different video (or a cleared field) returns to the poster state. The
+  // poster entries are id-keyed below, so a stale stage from the previous video
+  // is never read; no reset is needed here (and a reset could race a cached
+  // poster that already reported its load).
   useEffect(() => {
     setFailed(false);
     setPlaying(false);
@@ -260,8 +280,10 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
 
   if (!videoId) return null;
   const watchUrl = canonicalWatchUrl(videoId);
-  const posterStage = poster !== null && poster.id === videoId ? poster.stage : "mq";
+  const posterStage = poster !== null && poster.id === videoId ? poster.stage : "oar";
   const thumbnail = posterStage === "failed" ? null : posterSource(videoId, posterStage);
+  const posterReady = posterOk !== null && posterOk.id === videoId ? posterOk.stage : null;
+  const tall = posterReady === "oar";
   const metaTitle = meta !== null && meta.id === videoId ? meta.title : null;
   const title = metaTitle ?? "YouTube video";
 
@@ -271,8 +293,13 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
     setExpanded(true);
   };
 
+  const handlePosterLoad = () => {
+    if (posterStage !== "failed") setPosterOk({ id: videoId, stage: posterStage });
+  };
+
   const handlePosterError = () => {
-    setPoster({ id: videoId, stage: posterStage === "mq" ? "hq" : "failed" });
+    setPosterOk(null);
+    setPoster({ id: videoId, stage: nextPosterStage(posterStage === "failed" ? "hq" : posterStage) });
   };
 
   // The overlay owns playback while it is open. Keeping the inline iframe
@@ -360,9 +387,14 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
   if (compact) {
     return (
       <div className="fb-yt-preview" data-testid="youtube-card">
-        <div className="fb-yt-media fb-media-shape">
+        <div
+          className="fb-yt-media fb-media-shape"
+          data-frame={tall ? "9:16" : "16:9"}
+        >
           {/* The poster stays mounted while playing: its intrinsic size keeps the
-              message width stable and it is the frame the player crossfades over. */}
+              message width stable and it is the frame the player crossfades over.
+              `onLoad` records which probe stage actually painted, so the frame
+              follows the real poster instead of assuming 16:9. */}
           {thumbnail ? (
             <img
               className="fb-yt-thumb"
@@ -373,6 +405,7 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
               loading="lazy"
               decoding="async"
               referrerPolicy="no-referrer"
+              onLoad={handlePosterLoad}
               onError={handlePosterError}
             />
           ) : (
@@ -444,7 +477,7 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
             >
               {thumbnail ? (
                 <img
-                  className="absolute inset-0 h-full w-full object-cover"
+                  className="absolute inset-0 h-full w-full object-contain"
                   src={thumbnail.src}
                   alt=""
                   width={thumbnail.width}

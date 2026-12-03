@@ -47,6 +47,14 @@ function bodies(selector: string) {
   return rules.filter(rule => rule.selectors.includes(selector)).map(rule => rule.body);
 }
 
+/** One rule body by its selector text as written. `cssRules` splits a selector
+ * list on commas, so a `:has(a, b)` argument arrives as two entries; rejoining
+ * them with the same separator restores the written list. */
+function ruleBody(selector: string) {
+  return rules.filter(rule => rule.selectors.join(", ") === selector)
+    .map(rule => rule.body).join("\n");
+}
+
 /** One rule body's declarations, keyed by lowercased property name. A
  * substring search cannot tell `width` from `max-width`; this can. */
 function declarations(body: string) {
@@ -92,6 +100,28 @@ describe("chat transcript own and received gutters", () => {
 
   it("keeps the cap on the row and the bubble content-sized", () => {
     expect(chatCss).toContain(".fb-chat-line > .fb-chat-line-row { max-width:70%; }");
+    // A media card is the one non-voice exception: the card takes the lane,
+    // while prose keeps exactly the 70% measure. Both rules must coexist.
+    const mediaRowSelector = ".fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview)";
+    expect({
+      text: declarations(bodies(".fb-chat-line > .fb-chat-line-row").join("\n")).get("max-width"),
+      media: declarations(ruleBody(mediaRowSelector)).get("max-width"),
+    }).toEqual({ text: ["70%"], media: ["100%"] });
+    // The card is an inline-size container (or a poster-sized embed), so its own
+    // intrinsic width cannot be the lane's. The lane must therefore be definite
+    // at each level above it: the row, the surface and the bubble all read 100%
+    // of the box they are given.
+    expect({
+      rowCap: declarations(ruleBody(mediaRowSelector)).get("max-width"),
+      rowWidth: declarations(ruleBody(mediaRowSelector)).get("width"),
+      surfaceWidth: declarations(ruleBody(
+        `${mediaRowSelector} > .fb-chat-row-surface > .fb-chat-message-surface`)).get("width"),
+      bubbleWidth: declarations(ruleBody(`${mediaRowSelector} .fb-chat-message`)).get("width"),
+    }).toEqual({ rowCap: ["100%"], rowWidth: ["100%"], surfaceWidth: ["100%"], bubbleWidth: ["100%"] });
+    // A link-only YouTube message is the same media row: one selector list
+    // names both roots, so the card never falls back to a duplicate rule.
+    expect(chatCss).toContain(
+      ".fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview) { max-width:100%; width:100%; }");
     const surface = bodies(".fb-chat-message-surface").join("\n");
     expect(surface).toContain("width:max-content;");
     expect(surface).toContain("max-width:min(100%, 34rem);");

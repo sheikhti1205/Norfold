@@ -4,47 +4,48 @@ import {
   isAllowedPreviewIcon,
   isAllowedPreviewImage,
   normalizePreviewUrl,
+  safeLinkHref,
   type LinkPreview,
 } from "../services/linkPreview";
 import "./GenericLinkPreview.css";
 
 /**
- * One automatic generic-site preview for one already-safe chat link.
+ * One automatic shared-link card for one already-safe chat link.
  *
- * The anchor is always present and always navigates to the normalized https
- * destination, so the parent can omit the duplicate inline URL while metadata is
- * pending or unavailable. The request starts only when the card is near the
- * viewport and the document is visible; a hidden or very long transcript does
- * not eagerly contact the service for every link it contains.
+ * The card model:
  *
- * There is one fallback ladder and no empty box:
- *   1. rich card or pin — a preview payload is always shown as a card, even
- *      without a picture. A wide picture becomes a full-width banner above the
- *      copy; a square or portrait picture is a 64px thumb, or the 2:3 pin tile
- *      for a Pinterest destination or a YouTube Short;
- *   2. compact provider card — for a known login-walled, invite or mail
- *      destination whose lookup returned nothing: the provider, a subject
- *      derived from the path, and an honest "private or unavailable" note;
- *   3. compact chip — `Open link · host`, used while loading, after a failed
- *      lookup for any other host, or on the first frame before the lookup
- *      starts, so the only affordance is never a bare unlabeled host;
- *   4. plain anchor — the parent's own safe anchor for an address this module
- *      must not preview (HTTP, credentials, internal host).
+ *   1. media keeps its source aspect ratio and is never cropped (no
+ *      `object-fit: cover`, no forced 16:9 frame, no 2:3 tile);
+ *   2. the card takes all the width the bubble gives it — there is no 64px
+ *      thumb, no 120px height cap and no 235px island;
+ *   3. every card carries identity: the site icon or a neutral host letter
+ *      tile, the site name and the domain — never a fabricated brand mark;
+ *   4. a payload is shown as a card; the bare `Open link · host` chip is only
+ *      the pre-fetch state, and a lookup that returns nothing becomes the
+ *      compact honest card (`Preview unavailable`, host, `Open link`);
+ *   5. tall media is capped by scaling: `max-height: 62dvh` (48dvh above
+ *      840px), width and height auto, centred — never letterboxed, never
+ *      cropped; in a wide bubble the media moves to a 38–40% left column with
+ *      the copy beside it;
+ *   6. text never outranks the content: the title is at most two lines, the
+ *      description two (social) or three (article), one type step below the
+ *      message body.
  *
- * Shape is driven by the metadata's own aspect ratio, not by the site: a
- * ratio of at least 1.6 is a banner (bounded at 16:9), everything below that is
- * the thumb or the pin tile. The static CSS test forbids a class named after the
- * old banner, so the shape class is `fb-linkp-wide`.
+ * Media follows `imageUrl` then `imageDataUrl`; the icon follows `iconUrl`
+ * then `iconDataUrl`. A source image that fails falls back to the data copy
+ * once and then disappears — never a broken box. `referrerPolicy` is
+ * `no-referrer` and `loading` is `lazy` for every source image.
+ *
+ * Fetching is unchanged where it matters: the card asks the service once, when
+ * it first comes within 200px of the viewport while the document is visible,
+ * then disconnects. State is keyed by href, so a late answer can never paint
+ * over a newer destination, and unmounting aborts this consumer's request.
  *
  * Click-to-load embeds (Facebook posts, Pinterest pins) are allowlisted by
- * destination. They mount only after the reader activates the visible control,
- * never while scrolling, and the iframe is given no credential, cookie or
- * referrer from Norfold. A close control returns focus to the trigger.
- *
- * Invariant for the parent: whenever `isPreviewableLink(href)` is true this
- * component renders exactly one anchor. The embed controls are native buttons
- * outside that anchor, so hiding the inline URL for a previewed segment is
- * always safe.
+ * destination, mount only after the reader activates the visible control, and
+ * sit outside the anchor so a preview is always exactly one link. Invariant for
+ * the parent: whenever `isPreviewableLink(href)` is true this component renders
+ * exactly one anchor.
  */
 
 type PreviewState =
@@ -52,34 +53,59 @@ type PreviewState =
   | { kind: "ready"; url: string; preview: LinkPreview }
   | { kind: "unavailable"; url: string };
 
-/** Start slightly before the card is on screen so the row rarely reflows. */
-const VISIBILITY_MARGIN = "100px";
+/**
+ * The service owns `LinkPreview`, and is extending it with these optional
+ * fields. They are read through this narrow, all-optional view so the card
+ * keeps working with either generation of the payload; the shared type itself
+ * is never redeclared here.
+ */
+interface PreviewExtras {
+  imageUrl?: unknown;
+  iconUrl?: unknown;
+  kind?: unknown;
+  contentType?: unknown;
+  fileName?: unknown;
+  byteSize?: unknown;
+}
 
-/** A Pinterest pin is a tall 2:3 tile; the picture is capped at 280px high. */
+type RichPreview = LinkPreview & PreviewExtras;
+
+/** Ask slightly before the card is on screen so the row rarely reflows. */
+const VISIBILITY_MARGIN = "200px";
+
 const PINTEREST_HOSTS = /^(?:[a-z0-9-]+\.)*pinterest\.(?:com|co\.[a-z]{2}|[a-z]{2,3})$/i;
 const PINIMG_HOST = /^(?:[a-z0-9-]+\.)*pinimg\.com$/i;
-
-/** Facebook owns its subdomains; the base name must still end the host. */
 const FACEBOOK_HOSTS = /^(?:[a-z0-9-]+\.)*facebook\.com$/i;
 
-const INSTAGRAM_HOSTS = /^(?:[a-z0-9-]+\.)*instagram\.com$/i;
-const LINKEDIN_HOSTS = /^(?:[a-z0-9-]+\.)*linkedin\.com$/i;
 const YOUTUBE_HOSTS = /^(?:[a-z0-9-]+\.)*youtube\.com$/i;
-const X_HOSTS = /^(?:[a-z0-9-]+\.)*(?:x\.com|twitter\.com)$/i;
 
-/** A single-segment Instagram path is a profile unless it is a product page. */
-const INSTAGRAM_RESERVED = new Set([
-  "about", "accounts", "challenge", "developer", "direct", "directory",
-  "emails", "explore", "legal", "press", "reel", "reels", "stories", "tv", "web",
+/** Platforms whose shared destination is a post, not an article. */
+const SOCIAL_PLATFORMS = new Set(["Facebook", "Instagram", "Pinterest", "X", "LinkedIn"]);
+
+/** Two-label public suffixes, so `bbc.co.uk` yields B rather than C. */
+const TWO_LABEL_SUFFIXES = new Set([
+  "ac.uk", "co.in", "co.jp", "co.nz", "co.uk", "co.za", "com.au", "com.br",
+  "com.mx", "com.sg", "com.tr", "gov.uk", "ne.jp", "net.au", "org.au",
+  "org.uk", "or.jp",
 ]);
 
-const OUTLOOK_HOSTS = new Set(["outlook.live.com", "outlook.office.com"]);
+const FILE_EXTENSION_BADGES: Record<string, string> = {
+  pdf: "PDF",
+  doc: "DOC", docx: "DOC", odt: "DOC", rtf: "DOC",
+  xls: "XLS", xlsx: "XLS", ods: "XLS", csv: "XLS",
+  ppt: "PPT", pptx: "PPT", odp: "PPT", key: "PPT",
+  zip: "ZIP", rar: "ZIP", "7z": "ZIP", gz: "ZIP", tar: "ZIP",
+};
 
-/** A picture at or above this width/height ratio becomes the banner. */
-const WIDE_IMAGE_RATIO = 1.6;
-const MAX_BANNER_ASPECT_RATIO = 16 / 9;
-/** The banner's reserve box is capped at the card's max width. */
-const BANNER_MAX_WIDTH = 420;
+const PREVIEW_KINDS = new Set(["article", "image", "audio", "video", "file", "profile"]);
+
+function hostnameOf(href: string): string {
+  try {
+    return new URL(href).hostname.replace(/^www\./i, "");
+  } catch {
+    return "";
+  }
+}
 
 /**
  * The provider is known from the destination alone, so a vertical pin can never
@@ -87,19 +113,16 @@ const BANNER_MAX_WIDTH = 420;
  */
 export function isPinterestLink(href: string): boolean {
   try {
-    const host = new URL(href).hostname.toLowerCase().replace(/^www\./, "");
-    return PINTEREST_HOSTS.test(host)
-      || PINIMG_HOST.test(host)
-      || host === "pin.it";
+    const host = hostnameOf(href);
+    return PINTEREST_HOSTS.test(host) || PINIMG_HOST.test(host) || host === "pin.it";
   } catch {
     return false;
   }
 }
 
 /**
- * `youtube.com/shorts/<id>` is a portrait player and its picture is 405x720, so
- * it gets the deterministic 2:3 tile. A normal `watch?v=` link stays
- * ratio-driven: a 1280x720 video is a banner, not a pin.
+ * `youtube.com/shorts/<id>` is a portrait player and its poster is portrait, so
+ * it gets the capped 9:16 cover. A normal `watch?v=` link stays ratio-driven.
  */
 export function isYouTubeShortLink(href: string): boolean {
   try {
@@ -111,112 +134,123 @@ export function isYouTubeShortLink(href: string): boolean {
   }
 }
 
-export interface ProviderFallback {
-  /** The provider's own name, never a claim about the page's visibility. */
-  provider: string;
-  /** A short subject derived from the destination path alone. */
-  subject: string;
-  /** An invitation link reuses this shape for a real metadata answer. */
-  invite: boolean;
-}
-
-function pathSegments(url: URL): string[] {
-  return url.pathname
-    .split("/")
-    .filter((segment) => segment !== "")
-    .map((segment) => segment.toLowerCase());
-}
-
-/**
- * A login-walled, invite-only or mail destination, recognized from the URL.
- *
- * Facebook sends Open Graph only to an anonymous request; a private group and a
- * signed-in inbox send none at all. When metadata is unavailable the card can
- * still say what the destination is instead of shrinking to a bare host chip.
- * This is a description of the link, not a guess: the rendered note admits both
- * causes ("private or unavailable") and no picture is invented.
- */
-export function getProviderFallback(href: string): ProviderFallback | null {
-  const normalized = normalizePreviewUrl(href);
-  if (!normalized) return null;
-  let url: URL;
+/** A destination whose shared thing is a reel or a vertical video. */
+function isReelLink(href: string | null): boolean {
+  if (!href) return false;
   try {
-    url = new URL(normalized);
+    const path = new URL(href).pathname.toLowerCase();
+    if (/^\/shorts\/[^/]+/.test(path)) return true;
+    if (/^\/share\/r\//.test(path)) return true;
+    return /\/(?:reels?|videos)\//.test(`${path}/`);
+  } catch {
+    return false;
+  }
+}
+
+function platformOf(host: string): string | null {
+  if (FACEBOOK_HOSTS.test(host)) return "Facebook";
+  if (/^(?:[a-z0-9-]+\.)*instagram\.com$/i.test(host)) return "Instagram";
+  if (PINTEREST_HOSTS.test(host) || host === "pin.it") return "Pinterest";
+  if (/^(?:[a-z0-9-]+\.)*(?:x\.com|twitter\.com)$/i.test(host)) return "X";
+  if (/^(?:[a-z0-9-]+\.)*linkedin\.com$/i.test(host)) return "LinkedIn";
+  if (YOUTUBE_HOSTS.test(host) || host === "youtu.be") return "YouTube";
+  if (/^(?:[a-z0-9-]+\.)*whatsapp\.com$/i.test(host)) return "WhatsApp";
+  if (host === "t.me" || host === "telegram.me") return "Telegram";
+  return null;
+}
+
+/** A group invitation is a square cover with its own wording when present. */
+function inviteOf(href: string | null): { provider: string; note: string } | null {
+  if (!href) return null;
+  try {
+    const url = new URL(href);
+    const host = hostnameOf(href);
+    const first = url.pathname.split("/").filter(Boolean)[0]?.toLowerCase() ?? "";
+    if (host === "chat.whatsapp.com") {
+      return { provider: "WhatsApp", note: "Group invite · opens in WhatsApp" };
+    }
+    if ((host === "t.me" || host === "telegram.me") && (first.startsWith("+") || first === "joinchat")) {
+      return { provider: "Telegram", note: "Invite · opens in Telegram" };
+    }
+    return null;
   } catch {
     return null;
   }
-  const host = url.hostname.toLowerCase().replace(/^www\./, "");
-  const segments = pathSegments(url);
-  const first = (segments[0] ?? "").toLowerCase();
+}
 
-  if (FACEBOOK_HOSTS.test(host)) {
-    if (first === "groups") return { provider: "Facebook", subject: "Facebook group", invite: false };
-    if (segments.includes("reel") || segments.includes("reels")) {
-      return { provider: "Facebook", subject: "Facebook reel", invite: false };
-    }
-    if (first === "watch" || first === "video.php" || segments.includes("videos")) {
-      return { provider: "Facebook", subject: "Facebook video", invite: false };
-    }
-    if (first === "permalink.php" || first === "story.php" || segments.includes("posts")) {
-      return { provider: "Facebook", subject: "Facebook post", invite: false };
-    }
+/**
+ * A neutral letter derived from the host. It is deliberately not a logo: the
+ * registrable label is used when the public suffix has two labels, so
+ * `en.wikipedia.org` yields W and `bbc.co.uk` yields B.
+ */
+export function tileLetter(host: string): string {
+  const labels = host.toLowerCase().replace(/^www\./, "").split(".").filter(Boolean);
+  if (labels.length === 0) return "?";
+  const suffix = labels.slice(-2).join(".");
+  const label = TWO_LABEL_SUFFIXES.has(suffix) && labels.length >= 3
+    ? labels[labels.length - 3]!
+    : (labels[labels.length - 2] ?? labels[0]!);
+  const letter = label.replace(/[^a-z0-9]/g, "").charAt(0);
+  return (letter || "?").toUpperCase();
+}
+
+function previewKind(value: unknown): string | null {
+  return typeof value === "string" && PREVIEW_KINDS.has(value) ? value : null;
+}
+
+/**
+ * A remote media address is accepted only as a credential-free HTTPS URL on a
+ * public host. Data URLs are re-checked against the service's own allowlist.
+ */
+function safeRemoteUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const safe = safeLinkHref(value);
+  if (!safe) return null;
+  try {
+    const url = new URL(safe);
+    return url.protocol === "https:" && !url.username && !url.password ? safe : null;
+  } catch {
     return null;
   }
+}
 
-  if (INSTAGRAM_HOSTS.test(host)) {
-    if (segments.includes("reel") || segments.includes("reels")) {
-      return { provider: "Instagram", subject: "Instagram reel", invite: false };
-    }
-    if (segments.includes("tv")) return { provider: "Instagram", subject: "Instagram video", invite: false };
-    if (segments.includes("p")) return { provider: "Instagram", subject: "Instagram post", invite: false };
-    if (segments.length === 1 && !INSTAGRAM_RESERVED.has(first)) {
-      return { provider: "Instagram", subject: "Instagram profile", invite: false };
-    }
-    return null;
+function firstUnbroken(candidates: Array<string | null>, broken: ReadonlySet<string>): string | null {
+  for (const candidate of candidates) {
+    if (candidate && !broken.has(candidate)) return candidate;
   }
-
-  if (LINKEDIN_HOSTS.test(host)) {
-    if (first === "posts" || (first === "feed" && (segments[1] ?? "").toLowerCase() === "update")) {
-      return { provider: "LinkedIn", subject: "LinkedIn post", invite: false };
-    }
-    return null;
-  }
-
-  if (host === "mail.google.com") return { provider: "Gmail", subject: "Gmail message", invite: false };
-  if (OUTLOOK_HOSTS.has(host)) return { provider: "Outlook", subject: "Outlook message", invite: false };
-
-  if (host === "chat.whatsapp.com") {
-    return { provider: "WhatsApp", subject: "WhatsApp group invite", invite: true };
-  }
-  if (host === "whatsapp.com" && first === "channel") {
-    return { provider: "WhatsApp", subject: "WhatsApp channel", invite: false };
-  }
-
-  if (host === "t.me" || host === "telegram.me") {
-    if (first.startsWith("+") || first === "joinchat") {
-      return { provider: "Telegram", subject: "Telegram invite", invite: true };
-    }
-    if (segments.length >= 2) return { provider: "Telegram", subject: "Telegram post", invite: false };
-    if (segments.length === 1) return { provider: "Telegram", subject: "Telegram channel", invite: false };
-    return null;
-  }
-
-  if (X_HOSTS.test(host)) {
-    if (first === "status" || (segments[1] ?? "").toLowerCase() === "status") {
-      return { provider: "X", subject: "X post", invite: false };
-    }
-    return null;
-  }
-
-  if (PINTEREST_HOSTS.test(host)) {
-    if (first === "ideas") return { provider: "Pinterest", subject: "Pinterest idea", invite: false };
-    if (first === "pin") return null;
-    if (segments.length === 1) return { provider: "Pinterest", subject: "Pinterest profile", invite: false };
-    if (segments.length === 2) return { provider: "Pinterest", subject: "Pinterest board", invite: false };
-    return null;
-  }
-
   return null;
+}
+
+function fileNameOf(extras: PreviewExtras, url: URL | null): string {
+  const given = typeof extras.fileName === "string" ? extras.fileName.trim() : "";
+  if (given) return given;
+  const last = url?.pathname.split("/").filter(Boolean).pop() ?? "";
+  if (!last) return "";
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
+
+function fileBadgeOf(extras: PreviewExtras, fileName: string): string {
+  const type = typeof extras.contentType === "string" ? extras.contentType.toLowerCase() : "";
+  if (type.includes("pdf")) return "PDF";
+  if (type.includes("word") || type.includes("opendocument.text")) return "DOC";
+  if (type.includes("sheet") || type.includes("excel") || type.includes("spreadsheet")) return "XLS";
+  if (type.includes("presentation") || type.includes("powerpoint")) return "PPT";
+  if (type.includes("zip") || type.includes("compressed") || type.includes("archive")) return "ZIP";
+  const extension = fileName.includes(".") ? fileName.split(".").pop()!.toLowerCase() : "";
+  return FILE_EXTENSION_BADGES[extension] ?? "FILE";
+}
+
+/** `1536` is `1.5 KB`; whole values lose the `.0`. */
+function formatBytes(value: unknown): string | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
+  const trim = (amount: number) => Number(amount.toFixed(1)).toString();
+  if (value < 1024) return `${Math.round(value)} B`;
+  if (value < 1024 * 1024) return `${trim(value / 1024)} KB`;
+  return `${trim(value / (1024 * 1024))} MB`;
 }
 
 /** One allowlisted official embed; absent for every other destination. */
@@ -231,6 +265,9 @@ export interface LinkEmbed {
   height: number;
   aspectRatio: string;
 }
+
+/** The widest the embedded provider document is asked to render. */
+const EMBED_MAX_WIDTH = 420;
 
 function facebookPostPath(url: URL): boolean {
   const path = url.pathname.toLowerCase().replace(/\/+$/, "");
@@ -265,7 +302,7 @@ export function getLinkEmbed(href: string): LinkEmbed | null {
   } catch {
     return null;
   }
-  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  const host = hostnameOf(normalized);
 
   if (FACEBOOK_HOSTS.test(host) && facebookPostPath(url)) {
     return {
@@ -274,7 +311,7 @@ export function getLinkEmbed(href: string): LinkEmbed | null {
       title: "Facebook post preview",
       triggerLabel: "Preview post",
       allow: "encrypted-media; fullscreen; picture-in-picture",
-      width: BANNER_MAX_WIDTH,
+      width: EMBED_MAX_WIDTH,
       height: 525,
       aspectRatio: "4 / 5",
     };
@@ -291,7 +328,7 @@ export function getLinkEmbed(href: string): LinkEmbed | null {
         title: "Pinterest pin preview",
         triggerLabel: "Show pin",
         allow: "fullscreen",
-        width: BANNER_MAX_WIDTH,
+        width: EMBED_MAX_WIDTH,
         height: 630,
         aspectRatio: "2 / 3",
       };
@@ -301,26 +338,14 @@ export function getLinkEmbed(href: string): LinkEmbed | null {
   return null;
 }
 
-type CardShape = "chip" | "card" | "pin" | "wide" | "provider";
-
-function hostnameOf(href: string): string {
-  try {
-    return new URL(href).hostname.replace(/^www\./i, "");
-  } catch {
-    return "";
-  }
-}
-
 export function GenericLinkPreview({ href }: { href: string }) {
   const requestUrl = normalizePreviewUrl(href);
   const host = requestUrl ? hostnameOf(requestUrl) : "";
-  const pinterest = requestUrl ? isPinterestLink(requestUrl) : false;
-  const shortVideo = requestUrl ? isYouTubeShortLink(requestUrl) : false;
   const anchorRef = useRef<HTMLAnchorElement>(null);
   const requestId = useRef(0);
   const [state, setState] = useState<PreviewState | null>(null);
-  const [brokenImage, setBrokenImage] = useState<string | null>(null);
-  const [brokenIcon, setBrokenIcon] = useState<string | null>(null);
+  const [brokenMedia, setBrokenMedia] = useState<ReadonlySet<string>>(() => new Set());
+  const [brokenIcon, setBrokenIcon] = useState<ReadonlySet<string>>(() => new Set());
   const [embedOpen, setEmbedOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -335,10 +360,17 @@ export function GenericLinkPreview({ href }: { href: string }) {
     const controller = new AbortController();
     const id = ++requestId.current;
 
+    let observer: IntersectionObserver | null = null;
+    const stopObserving = () => {
+      observer?.disconnect();
+      observer = null;
+    };
+
     const begin = () => {
       if (disposed || started || !nearby) return;
       if (document.visibilityState === "hidden") return;
       started = true;
+      stopObserving();
       setState((previous) => (
         previous && previous.url === requestUrl && previous.kind === "ready"
           ? previous
@@ -349,6 +381,11 @@ export function GenericLinkPreview({ href }: { href: string }) {
         setState(preview
           ? { kind: "ready", url: requestUrl, preview }
           : { kind: "unavailable", url: requestUrl });
+      }).catch(() => {
+        // An abort on unmount, or a transport failure, is the honest empty
+        // result for this consumer — never an unhandled rejection.
+        if (disposed || requestId.current !== id) return;
+        setState({ kind: "unavailable", url: requestUrl });
       });
     };
 
@@ -357,32 +394,33 @@ export function GenericLinkPreview({ href }: { href: string }) {
     };
     document.addEventListener("visibilitychange", onVisibility);
 
-    let disconnect: (() => void) | null = null;
     if (typeof IntersectionObserver === "undefined") {
       // Older WebView and jsdom: one ordinary request once this effect runs.
       nearby = true;
       begin();
     } else {
-      const observer = new IntersectionObserver((entries) => {
-        nearby = entries.some((entry) => entry.isIntersecting);
-        if (nearby) begin();
+      observer = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        nearby = true;
+        begin();
       }, { rootMargin: VISIBILITY_MARGIN });
       observer.observe(element);
-      disconnect = () => observer.disconnect();
     }
 
     return () => {
       disposed = true;
-      disconnect?.();
+      stopObserving();
       document.removeEventListener("visibilitychange", onVisibility);
       controller.abort();
       requestId.current += 1;
     };
   }, [requestUrl]);
 
-  // A new destination is a new card; an embed opened for the old one must not
-  // stay mounted over the new metadata.
+  // A new destination is a new card: its media failures, its embed and its
+  // letter state never carry over from the previous one.
   useEffect(() => {
+    setBrokenMedia(new Set());
+    setBrokenIcon(new Set());
     setEmbedOpen(false);
     embedWasOpen.current = false;
   }, [requestUrl]);
@@ -405,121 +443,202 @@ export function GenericLinkPreview({ href }: { href: string }) {
   if (!requestUrl) return null;
 
   const current = state?.url === requestUrl ? state : null;
-  const preview = current?.kind === "ready" ? current.preview : null;
-  // Silent in-flight state: it only sets `aria-busy`; nothing extra is painted.
-  const loading = current?.kind === "loading";
-  const imageSrc = preview && preview.imageDataUrl !== brokenImage
+  const preview = current?.kind === "ready" ? (current.preview as RichPreview) : null;
+  const extras: PreviewExtras = preview ?? {};
+  const pending = current === null || current?.kind === "loading";
+
+  const remoteImage = preview ? safeRemoteUrl(extras.imageUrl) : null;
+  const dataImage = preview && typeof preview.imageDataUrl === "string"
     && isAllowedPreviewImage(preview.imageDataUrl)
     ? preview.imageDataUrl
     : null;
-  // Footer logo only. It never becomes the image slot, and a rejected or broken
-  // one simply removes itself instead of leaving a 16px hole.
-  const iconSrc = preview && preview.iconDataUrl !== brokenIcon
+  const remoteIcon = preview ? safeRemoteUrl(extras.iconUrl) : null;
+  const dataIcon = preview && typeof preview.iconDataUrl === "string"
     && isAllowedPreviewIcon(preview.iconDataUrl)
     ? preview.iconDataUrl
     : null;
-  const title = preview?.title ?? host;
-  const label = preview?.siteName ?? null;
-  const siteName = label && label !== title && label.toLowerCase() !== host.toLowerCase()
-    ? label
+  const iconSrc = firstUnbroken([remoteIcon, dataIcon], brokenIcon);
+
+  const kind = preview ? previewKind(extras.kind) : null;
+  const directAudio = kind === "audio";
+  const directVideo = kind === "video";
+  const directImage = kind === "image";
+  const file = kind === "file";
+  const playableSrc = directAudio || directVideo ? safeRemoteUrl(extras.imageUrl) : null;
+  const posterSrc = directVideo || directAudio
+    ? firstUnbroken([dataImage], brokenMedia)
     : null;
-  // The destination is always shown on a ready card so "open original" is
-  // visible even when the title repeats the host.
-  const domain = preview ? host : null;
 
-  const imageRatio = preview?.imageWidth && preview?.imageHeight
-    ? preview.imageWidth / preview.imageHeight
+  // A file URL is not an image: a direct audio/video payload uses `imageUrl`
+  // as the playable source and `imageDataUrl` only as its poster. A source that
+  // failed is treated as absent so the poster (or no media) takes over.
+  const playable = playableSrc && !brokenMedia.has(playableSrc) ? playableSrc : null;
+  const imageSrc = directAudio
+    ? null
+    : directVideo
+      ? (playable ? posterSrc : dataImage && !brokenMedia.has(dataImage) ? dataImage : null)
+      : firstUnbroken([remoteImage, dataImage], brokenMedia);
+
+  const reelLink = isReelLink(requestUrl);
+  const reelCover = Boolean(imageSrc) && (reelLink || directVideo || kind === "video");
+  const showVideo = Boolean(directVideo && playable);
+  const showAudio = Boolean(directAudio && playable);
+  const hasMedia = Boolean(imageSrc) || showVideo || showAudio;
+
+  const platform = platformOf(host);
+  const social = platform !== null && SOCIAL_PLATFORMS.has(platform);
+  const invite = inviteOf(requestUrl);
+  const profile = kind === "profile" || invite !== null;
+
+  const title = preview?.title ?? "";
+  const description = preview?.description ?? "";
+  const siteName = preview?.siteName && preview.siteName.toLowerCase() !== host.toLowerCase()
+    ? preview.siteName
     : null;
-  const provider = requestUrl ? getProviderFallback(requestUrl) : null;
-  // The compact provider card is the rung between a rich card and the chip. It
-  // appears only after the lookup has actually failed, so the loading chip is
-  // never skipped; an invitation with a real answer reuses the same shape with
-  // the provider's own title instead of the note.
-  const fallback = provider && current?.kind === "unavailable" ? provider : null;
-  const inviteCard = provider && provider.invite && preview ? provider : null;
-  const compact = fallback ?? inviteCard;
-  // Content-driven shape. A payload always yields a card; only loading and a
-  // failed lookup are the chip, unless the destination is a known provider.
-  const shape: CardShape = compact
-    ? "provider"
-    : !preview
-      ? "chip"
-      : imageSrc && imageRatio !== null && imageRatio >= WIDE_IMAGE_RATIO
-        ? "wide"
-        : (pinterest || shortVideo) && imageSrc
-          ? "pin"
-          : "card";
+  const displayName = siteName ?? platform ?? host;
+  const displayHost = host;
+  const domain = host;
 
-  const embed = preview ? getLinkEmbed(requestUrl) : null;
-  const bannerAspect = imageRatio !== null
-    ? Math.min(imageRatio, MAX_BANNER_ASPECT_RATIO)
-    : MAX_BANNER_ASPECT_RATIO;
-  // width/height reserve the same capped box the inline aspect-ratio paints,
-  // so the copy never jumps and the cap is observable without layout.
-  const bannerHeight = Math.round(BANNER_MAX_WIDTH / bannerAspect);
+  const aspectStyle = preview?.imageWidth && preview?.imageHeight
+    ? { aspectRatio: `${preview.imageWidth} / ${preview.imageHeight}` }
+    : undefined;
 
-  const footer = domain || iconSrc ? (
-    <span className="fb-linkp-footer">
-      {iconSrc ? (
-        <img
-          className="fb-linkp-icon"
-          src={iconSrc}
-          alt=""
-          width={16}
-          height={16}
-          loading="lazy"
-          decoding="async"
-          onError={() => setBrokenIcon(iconSrc)}
-        />
-      ) : null}
-      {domain ? <span className="fb-linkp-domain">{domain}</span> : null}
-    </span>
-  ) : null;
+  const sourceUrl = (() => {
+    try {
+      return new URL(requestUrl);
+    } catch {
+      return null;
+    }
+  })();
+  // The filename is the title for a direct file and for a direct audio/video
+  // payload; an ordinary page keeps the service title.
+  const wantsFileName = file || directAudio || directVideo;
+  const fileName = wantsFileName ? fileNameOf(extras, sourceUrl) : "";
+  const cardTitle = (directAudio || directVideo) && fileName ? fileName : title;
+  const fileBadge = file ? fileBadgeOf(extras, fileName) : "";
+  const fileSize = file ? formatBytes(extras.byteSize) : null;
 
-  const copy = (
-    <span className="fb-linkp-text" dir="auto">
-      {siteName ? <span className="fb-linkp-site">{siteName}</span> : null}
-      <span className="fb-linkp-title">{title}</span>
-      {preview?.description ? <span className="fb-linkp-description">{preview.description}</span> : null}
-      {footer}
+  const variant = file
+    ? "file"
+    : directAudio
+      ? "audio"
+      : directVideo
+        ? "video"
+        : directImage
+          ? "image"
+          : reelLink
+            ? "reel"
+            : social
+              ? "social"
+              : profile
+                ? "profile"
+                : "article";
+
+  const openLabel = social ? "Open post" : "Open";
+  const footerSource = social || reelLink
+    ? (platform ? `${platform} · ${domain}` : domain)
+    : domain;
+
+  const breakMedia = (src: string) => {
+    setBrokenMedia((previous) => {
+      if (previous.has(src)) return previous;
+      const next = new Set(previous);
+      next.add(src);
+      return next;
+    });
+  };
+  const breakIcon = (src: string) => {
+    setBrokenIcon((previous) => {
+      if (previous.has(src)) return previous;
+      const next = new Set(previous);
+      next.add(src);
+      return next;
+    });
+  };
+
+  const identityMark = iconSrc ? (
+    <img
+      className="fb-linkp-icon"
+      src={iconSrc}
+      alt=""
+      width={16}
+      height={16}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => breakIcon(iconSrc)}
+    />
+  ) : (
+    <span className="fb-linkp-tile" aria-hidden="true">{tileLetter(host)}</span>
+  );
+
+  const siteRow = (
+    <span className="fb-linkp-site">
+      {identityMark}
+      <span className="fb-linkp-site-name" dir="auto">{displayName}</span>
     </span>
   );
 
-  const media = shape === "wide" && imageSrc ? (
-    <img
-      className="fb-linkp-wide-image fb-media-shape"
-      src={imageSrc}
-      alt=""
-      width={BANNER_MAX_WIDTH}
-      height={bannerHeight}
-      // Reserve the height before the picture paints so the copy never jumps.
-      style={{ aspectRatio: String(bannerAspect) }}
-      loading="lazy"
-      decoding="async"
-      onError={() => setBrokenImage(imageSrc)}
+  const footer = (
+    <span className="fb-linkp-footer">
+      <span className="fb-linkp-source">
+        {social || reelLink ? identityMark : null}
+        <span className="fb-linkp-domain">{footerSource}</span>
+      </span>
+      <span className="fb-linkp-open">
+        {openLabel}
+        <span aria-hidden="true"> ›</span>
+      </span>
+    </span>
+  );
+
+  const embed = preview ? getLinkEmbed(requestUrl) : null;
+
+  const media = showVideo && playable ? (
+    <div className="fb-linkp-media fb-linkp-media-native">
+      <video
+        className="fb-linkp-thumb fb-media-shape fb-linkp-video"
+        src={playable}
+        poster={posterSrc ?? undefined}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={fileName || title || "Video"}
+        onError={() => breakMedia(playable)}
+      />
+    </div>
+  ) : showAudio && playable ? (
+    <audio
+      className="fb-linkp-audio"
+      src={playable}
+      controls
+      preload="metadata"
+      aria-label={fileName || title || "Audio"}
+      onError={() => breakMedia(playable)}
     />
-  ) : shape === "pin" && imageSrc ? (
-    <img
-      className="fb-linkp-pin-image fb-media-shape"
-      src={imageSrc}
-      alt=""
-      width={preview?.imageWidth ?? 600}
-      height={preview?.imageHeight ?? 900}
-      loading="lazy"
-      decoding="async"
-      onError={() => setBrokenImage(imageSrc)}
-    />
-  ) : shape === "card" && imageSrc ? (
-    <img
-      className="fb-linkp-thumb fb-media-shape"
-      src={imageSrc}
-      alt=""
-      width={64}
-      height={64}
-      loading="lazy"
-      decoding="async"
-      onError={() => setBrokenImage(imageSrc)}
-    />
+  ) : imageSrc ? (
+    <div className={`fb-linkp-media${reelCover ? " fb-linkp-media-cover" : ""}`}>
+      <img
+        className="fb-linkp-thumb fb-media-shape"
+        src={imageSrc}
+        alt=""
+        width={preview?.imageWidth}
+        height={preview?.imageHeight}
+        style={aspectStyle}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => breakMedia(imageSrc)}
+      />
+      {reelCover ? (
+        <span className="fb-linkp-play" aria-hidden="true">
+          <svg viewBox="0 0 24 24" focusable="false"><path d="M8 5.2l11 6.8-11 6.8V5.2z" /></svg>
+        </span>
+      ) : null}
+      {reelCover ? (
+        <span className="fb-linkp-badge">{reelLink ? "Reel" : "Video"}</span>
+      ) : null}
+    </div>
   ) : null;
 
   const embedControls = embed ? (
@@ -560,40 +679,98 @@ export function GenericLinkPreview({ href }: { href: string }) {
     )
   ) : null;
 
-  return (
-    <div className={`fb-linkp fb-linkp-${shape}`}>
-      <a
-        ref={anchorRef}
-        className={shape === "chip" ? "fb-linkp-link fb-linkp-chip-link" : "fb-linkp-link"}
-        href={requestUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-busy={loading}
-      >
-        {shape === "chip" ? (
-          <>
+  const cardClasses = ["fb-linkp", `fb-linkp-${variant}`];
+  if (!hasMedia || variant === "file") cardClasses.push("fb-linkp-hug");
+  // Only a poster/image card gets the wide-bubble side-by-side layout; a native
+  // player keeps the whole width, and a profile/invite cover keeps its own 260px
+  // square cap instead of widening into a row.
+  if (imageSrc && !showVideo && !showAudio && variant !== "profile") {
+    cardClasses.push("fb-linkp-media-card");
+  }
+
+  const body = file ? (
+    <div className="fb-linkp-body fb-linkp-file-body">
+      <div className="fb-linkp-file-row">
+        <span className="fb-linkp-file-badge" aria-hidden="true">{fileBadge}</span>
+        <span className="fb-linkp-file-info">
+          <span className="fb-linkp-file-name" dir="auto">{fileName || title || "File"}</span>
+          <span className="fb-linkp-file-meta">
+            {[fileSize, domain].filter(Boolean).join(" · ")}
+          </span>
+        </span>
+        <span className="fb-linkp-open">Open<span aria-hidden="true"> ›</span></span>
+      </div>
+    </div>
+  ) : (
+    <div className="fb-linkp-body">
+      {social || reelLink ? null : siteRow}
+      {cardTitle ? <span className="fb-linkp-title" dir="auto">{cardTitle}</span> : null}
+      {description && !reelCover && !directVideo && !directAudio
+        ? <span className="fb-linkp-description" dir="auto">{description}</span>
+        : null}
+      {invite && preview ? <span className="fb-linkp-invite">{invite.note}</span> : null}
+      {footer}
+    </div>
+  );
+
+  if (!preview) {
+    if (pending) {
+      return (
+        <div className="fb-linkp fb-linkp-chip">
+          <a
+            ref={anchorRef}
+            className="fb-linkp-link fb-linkp-chip-link"
+            href={requestUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-busy
+          >
             <span className="fb-linkp-chip-label">Open link</span>
             <span className="fb-linkp-chip-sep" aria-hidden>·</span>
             <span className="fb-linkp-domain">{host}</span>
-          </>
-        ) : shape === "provider" && compact ? (
-          <>
-            <span className="fb-linkp-provider-name">{compact.provider}</span>
-            <span className="fb-linkp-provider-title" dir="auto">{preview ? title : compact.subject}</span>
-            {preview ? footer : (
-              // Deliberately admits either cause: the link is not asserted to
-              // be private, and no thumbnail is invented for it.
-              <span className="fb-linkp-provider-note">Private or unavailable — open to view</span>
-            )}
-          </>
-        ) : (
-          <>
-            {media}
-            {copy}
-          </>
-        )}
+          </a>
+        </div>
+      );
+    }
+
+    // The lookup genuinely returned nothing. This is the honest card: a host
+    // letter tile, no invented picture, and the same single navigable anchor.
+    return (
+      <div className="fb-linkp fb-linkp-unavailable">
+        <a
+          className="fb-linkp-link"
+          href={requestUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-busy="false"
+        >
+          <span className="fb-linkp-unavailable-row">
+            <span className="fb-linkp-tile fb-linkp-tile-lg" aria-hidden="true">{tileLetter(host)}</span>
+            <span className="fb-linkp-unavailable-copy">
+              <span className="fb-linkp-unavailable-title">Preview unavailable</span>
+              <span className="fb-linkp-domain">{displayHost}</span>
+            </span>
+          </span>
+          <span className="fb-linkp-open">Open link<span aria-hidden="true"> ›</span></span>
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <div className={cardClasses.join(" ")}>
+      <a
+        ref={anchorRef}
+        className="fb-linkp-link"
+        href={requestUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-busy="false"
+      >
+        {media}
+        {body}
       </a>
-      {shape !== "chip" ? embedControls : null}
+      {embedControls}
     </div>
   );
 }

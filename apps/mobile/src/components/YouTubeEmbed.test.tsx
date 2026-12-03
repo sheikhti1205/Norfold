@@ -67,7 +67,7 @@ describe("YouTubeEmbed link safety", () => {
     expect(screen.getByRole("link", { name: "Watch on YouTube" }).getAttribute("href"))
       .toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     expect(container.querySelector("img")?.getAttribute("src"))
-      .toBe("https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg");
+      .toBe("https://i.ytimg.com/vi/dQw4w9WgXcQ/oardefault.jpg");
     // Metadata is a compact-card concern; the post/editor embed stays offline
     // until the reader presses play.
     expect(fetchMock).not.toHaveBeenCalled();
@@ -148,7 +148,7 @@ describe("YouTubeEmbed compact preview", () => {
     const poster = screen.getByTestId("youtube-poster");
     expect(poster.getAttribute("aria-label")).toBe("Play video");
     const image = container.querySelector("img");
-    expect(image?.getAttribute("src")).toBe("https://i.ytimg.com/vi/thumb000001/mqdefault.jpg");
+    expect(image?.getAttribute("src")).toBe("https://i.ytimg.com/vi/thumb000001/oardefault.jpg");
     expect(image?.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(image?.getAttribute("alt")).toBe("");
     expect(screen.getByText("YouTube video")).toBeTruthy();
@@ -163,23 +163,26 @@ describe("YouTubeEmbed compact preview", () => {
     expect(container.querySelectorAll("iframe")).toHaveLength(0);
   });
 
-  it("fills the message width with one 16:9 poster and no details row", () => {
+  it("fills the message width and frames the loaded oar poster as 9:16", () => {
     fetchMock.mockImplementation(unresolved);
     const { container } = render(<YouTubeEmbed url="https://youtu.be/poster00001" compact />);
     const card = screen.getByTestId("youtube-card");
     // The poster is the whole card: nothing sits below it.
     expect(card.children).toHaveLength(1);
-    const media = container.querySelector(".fb-yt-media");
+    const media = container.querySelector(".fb-yt-media") as HTMLElement;
     expect(media).toBe(card.firstElementChild);
-    expect(media?.className).toBe("fb-yt-media fb-media-shape");
+    expect(media.className).toBe("fb-yt-media fb-media-shape");
+    // The frame is not assumed 9:16 before the vertical crop paints.
+    expect(media.getAttribute("data-frame")).toBe("16:9");
     const image = container.querySelector("img");
-    expect(image?.getAttribute("width")).toBe("320");
-    expect(image?.getAttribute("height")).toBe("180");
-    const width = Number(image?.getAttribute("width"));
-    const height = Number(image?.getAttribute("height"));
-    expect(width / height).toBeCloseTo(16 / 9, 5);
+    expect(image?.getAttribute("src")).toBe("https://i.ytimg.com/vi/poster00001/oardefault.jpg");
+    expect(image?.getAttribute("width")).toBe("540");
+    expect(image?.getAttribute("height")).toBe("960");
     expect(image?.getAttribute("loading")).toBe("lazy");
     expect(image?.getAttribute("decoding")).toBe("async");
+
+    fireEvent.load(image ?? document.createElement("img"));
+    expect(media.getAttribute("data-frame")).toBe("9:16");
   });
 
   it("mounts the inline player on the poster press and never opens the overlay", async () => {
@@ -247,14 +250,24 @@ describe("YouTubeEmbed compact preview", () => {
     expect(source.getAttribute("href")).toBe("https://www.youtube.com/watch?v=compact0001");
   });
 
-  it("falls back to the 4:3 poster once, then states the preview is unavailable", () => {
+  it("probes oar, falls back to maxres, then hq, then states the preview is unavailable", () => {
     fetchMock.mockImplementation(unresolved);
     const { container } = render(<YouTubeEmbed url="https://youtu.be/thumb000002" compact />);
-    const mq = container.querySelector("img");
-    expect(mq?.getAttribute("src")).toBe("https://i.ytimg.com/vi/thumb000002/mqdefault.jpg");
-    expect(mq?.getAttribute("width")).toBe("320");
+    const media = container.querySelector(".fb-yt-media") as HTMLElement;
+    const oar = container.querySelector("img");
+    expect(oar?.getAttribute("src")).toBe("https://i.ytimg.com/vi/thumb000002/oardefault.jpg");
+    expect(oar?.getAttribute("width")).toBe("540");
+    expect(oar?.getAttribute("height")).toBe("960");
+    // A missing vertical crop means a horizontal video: keep the 16:9 frame.
+    expect(media.getAttribute("data-frame")).toBe("16:9");
 
-    fireEvent.error(mq ?? document.createElement("img"));
+    fireEvent.error(oar ?? document.createElement("img"));
+    const maxres = container.querySelector("img");
+    expect(maxres?.getAttribute("src")).toBe("https://i.ytimg.com/vi/thumb000002/maxresdefault.jpg");
+    expect(maxres?.getAttribute("width")).toBe("1280");
+    expect(maxres?.getAttribute("height")).toBe("720");
+
+    fireEvent.error(maxres ?? document.createElement("img"));
     const hq = container.querySelector("img");
     expect(hq?.getAttribute("src")).toBe("https://i.ytimg.com/vi/thumb000002/hqdefault.jpg");
     expect(hq?.getAttribute("width")).toBe("480");
@@ -262,8 +275,20 @@ describe("YouTubeEmbed compact preview", () => {
     fireEvent.error(hq ?? document.createElement("img"));
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("Preview unavailable")).toBeTruthy();
+    expect(media.getAttribute("data-frame")).toBe("16:9");
     expect(screen.getByRole("link", { name: "Open on YouTube" }).getAttribute("href"))
       .toBe("https://www.youtube.com/watch?v=thumb000002");
+  });
+
+  it("keeps the 16:9 frame when only the maxres fallback paints", () => {
+    fetchMock.mockImplementation(unresolved);
+    const { container } = render(<YouTubeEmbed url="https://youtu.be/horiz000001" compact />);
+    const media = container.querySelector(".fb-yt-media") as HTMLElement;
+    fireEvent.error(container.querySelector("img") ?? document.createElement("img"));
+    const maxres = container.querySelector("img");
+    expect(maxres?.getAttribute("src")).toBe("https://i.ytimg.com/vi/horiz000001/maxresdefault.jpg");
+    fireEvent.load(maxres ?? document.createElement("img"));
+    expect(media.getAttribute("data-frame")).toBe("16:9");
   });
 
   it("requests only the canonical watch URL from the fixed oEmbed endpoint", async () => {

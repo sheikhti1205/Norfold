@@ -72,12 +72,49 @@ describe("YouTubeEmbed compact press targets", () => {
     expect(px(expand, "height")).toBeGreaterThanOrEqual(48);
   });
 
-  it("makes the whole reserved frame the play target", () => {
+  it("makes the whole frame the play target", () => {
     const poster = bodies(".fb-yt-poster");
     expect(poster).toContain("position: absolute;");
     expect(poster).toContain("inset: 0;");
-    const media = bodies(".fb-yt-media");
-    expect(media).toContain("aspect-ratio: 16 / 9;");
+  });
+
+  it("frames the card from the probe, not from a hard-coded 16:9 card", () => {
+    // 16:9 is only the pre-probe / horizontal arm; the oar arm is 9:16.
+    expect(bodies(".fb-yt-media")).toContain("aspect-ratio: 16 / 9;");
+    const tall = bodies('.fb-yt-media[data-frame="9:16"]');
+    expect(tall).toContain("aspect-ratio: 9 / 16;");
+    expect(tall).toContain("width: min(100%, calc(62dvh * 9 / 16));");
+    expect(tall).toContain("margin-inline: auto;");
+  });
+
+  it("caps tall media by scaling and never crops the poster", () => {
+    expect(bodies(".fb-yt-media")).toContain("max-height: 62dvh;");
+    const thumb = bodies(".fb-yt-thumb");
+    expect(thumb).toContain("object-fit: contain;");
+    expect(thumb).not.toContain("object-fit: cover;");
+    expect(thumb).toContain("width: 100%;");
+    expect(thumb).toContain("height: 100%;");
+    // No crop anywhere in the card poster path.
+    expect(previewCss).not.toMatch(/object-fit\s*:\s*cover/);
+  });
+
+  it("never caps the card at a fixed pixel width", () => {
+    for (const selector of [".fb-yt-preview", ".fb-yt-media", ".fb-yt-thumb"]) {
+      const body = bodies(selector);
+      expect(body).not.toMatch(/(?:^|[;\s])width\s*:\s*-?[\d.]+px/);
+      expect(body).not.toMatch(/(?:^|[;\s])max-width\s*:\s*-?[\d.]+px/);
+      expect(body).not.toMatch(/(?:^|[;\s])min-width\s*:\s*-?[\d.]+px/);
+    }
+    // The preview itself no longer carries a floor or a cap: the bubble owns
+    // the width. Only the no-poster empty state keeps a clamped floor.
+    expect(bodies(".fb-yt-preview")).not.toContain("min-inline-size");
+  });
+
+  it("keeps a usable frame when every poster stage fails", () => {
+    // No in-flow poster means the `max-content` bubble has nothing to size the
+    // frame; the empty state keeps a floor, clamped by the container.
+    expect(bodies(".fb-yt-media:not(:has(> .fb-yt-thumb))"))
+      .toContain("min-width: min(100%, 12rem);");
   });
 
   it("reserves metadata space without clipping a long title", () => {

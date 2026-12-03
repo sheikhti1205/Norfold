@@ -193,6 +193,18 @@
    longer paint as one line, so only a voice row gets the width its own
    transport needs. Every other bubble keeps the 70% measure. */
 .fb-chat-line > .fb-chat-line-row:has(.fb-chat-message-voice) { max-width:100%; }
+/* A row holding a picture card or a YouTube embed is a media surface, not
+   prose: it earns the lane's width the same way a voice row earns the width
+   its transport needs. A text bubble keeps the 70% measure above; only the
+   row holding such a card is released. */
+.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview) { max-width:100%; width:100%; }
+/* An inline-size query container reports no intrinsic inline width, and a
+   poster-backed embed only reports the picture it happens to carry; either way
+   a `max-content` bubble stops short of the lane. Give the lane a definite
+   width from the outside, down the levels between the row and the card, rather
+   than asking their max-content, which circles back to the card's own size. */
+.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview) > .fb-chat-row-surface > .fb-chat-message-surface { width:100%; }
+.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview) .fb-chat-message { width:100%; }
 /* The message menu control lives in the bubble's own top-inline-end corner.
    Its button is a transparent 48px square, the project's house minimum for a
    press target, anchored flush inside the bubble so the whole target sits

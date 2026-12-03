@@ -125,6 +125,27 @@ function payload(result) {
   return JSON.parse(result.body);
 }
 
+// The frozen payload skeleton every response carries, so a test names only the
+// fields it cares about without losing the rest of the contract.
+const BASE_FIELDS = {
+  kind: 'article',
+  title: null,
+  description: null,
+  siteName: null,
+  imageUrl: null,
+  imageDataUrl: null,
+  imageWidth: null,
+  imageHeight: null,
+  iconUrl: null,
+  iconDataUrl: null,
+  fileName: null,
+  byteSize: null,
+  contentType: null,
+};
+function previewBody(url, extra = {}) {
+  return { url, resolvedUrl: url, ...BASE_FIELDS, ...extra };
+}
+
 test('representative preview returns the frozen success shape and no caller headers reach the target', async () => {
   const server = createServer(
     () => [{ address: PUBLIC_V4, family: 4 }],
@@ -137,7 +158,7 @@ test('representative preview returns the frozen success shape and no caller head
   const result = await handler.handle(post('https://example.com/'), config);
   assert.equal(result.status, 200);
   const body = payload(result);
-  assert.deepEqual(Object.keys(body).sort(), ['description', 'imageDataUrl', 'imageHeight', 'imageWidth', 'siteName', 'title', 'url']);
+  assert.deepEqual(Object.keys(body).sort(), ['byteSize', 'contentType', 'description', 'fileName', 'iconDataUrl', 'iconUrl', 'imageDataUrl', 'imageHeight', 'imageUrl', 'imageWidth', 'kind', 'resolvedUrl', 'siteName', 'title', 'url']);
   assert.equal(body.url, 'https://example.com/');
   assert.equal(body.title, 'Example');
   assert.equal(body.description, 'A description');
@@ -212,7 +233,10 @@ test('the custom x-norfold-authorization header alone authenticates with the fro
   assert.equal(request.headers.authorization, undefined);
   const result = await handler.handle(request, config);
   assert.equal(result.status, 200);
-  assert.deepEqual(payload(result), { url: 'https://custom.example.com/', title: 'Custom header' });
+  assert.deepEqual(payload(result), previewBody('https://custom.example.com/', {
+    title: 'Custom header',
+    contentType: 'text/html',
+  }));
   assert.equal(server.state.requests.length, 1);
 });
 
@@ -227,7 +251,10 @@ test('a plain Authorization header remains an accepted fallback', async () => {
   request.headers.authorization = 'Bearer good';
   const result = await handler.handle(request, config);
   assert.equal(result.status, 200);
-  assert.deepEqual(payload(result), { url: 'https://fallback.example.com/', title: 'Fallback header' });
+  assert.deepEqual(payload(result), previewBody('https://fallback.example.com/', {
+    title: 'Fallback header',
+    contentType: 'text/html',
+  }));
   assert.equal(server.state.requests.length, 1);
 });
 
@@ -325,7 +352,10 @@ test("the project's own origin previews through the same bounded chain", async (
 
   const own = await handler.handle(post('https://findbackapp.social/chats'), config);
   assert.equal(own.status, 200);
-  assert.deepEqual(payload(own), { url: 'https://findbackapp.social/chats', title: 'Norfold chats' });
+  assert.deepEqual(payload(own), previewBody('https://findbackapp.social/chats', {
+    title: 'Norfold chats',
+    contentType: 'text/html',
+  }));
   assert.equal(server.state.requests.length, 1);
   assert.equal(server.state.requests[0].options.hostname, 'findbackapp.social');
   assert.equal(server.state.requests[0].options.path, '/chats');
@@ -335,7 +365,7 @@ test("the project's own origin previews through the same bounded chain", async (
   // The exemption is one exact hostname: a redirect into a product subdomain
   // is revalidated per hop and still refused.
   const redirect = await handler.handle(post('https://findbackapp.social/go'), config);
-  assert.deepEqual(payload(redirect), { url: 'https://findbackapp.social/go', title: null });
+  assert.deepEqual(payload(redirect), previewBody('https://findbackapp.social/go', { kind: 'unknown' }));
   assert.equal(server.state.requests.length, 2);
 
   // Any other product hostname stays rejected before DNS.
@@ -373,7 +403,7 @@ test('private, mixed, mapped, NAT64 and special IPv6 answers are refused as a wh
     if (hostname === 'public6.example.com') continue;
     const result = await handler.handle(post(`https://${hostname}/`), config);
     assert.equal(result.status, 200, hostname);
-    assert.deepEqual(payload(result), { url: `https://${hostname}/`, title: null }, hostname);
+    assert.deepEqual(payload(result), previewBody(`https://${hostname}/`, { kind: 'unknown' }), hostname);
   }
   assert.equal(server.state.requests.length, 0);
 
@@ -423,13 +453,13 @@ test('redirects are followed at most three times, each hop revalidated with fres
   assert.equal(server.state.requests.length, 2);
 
   const privateHop = await handler.handle(post('https://private-hop.example.com/'), config);
-  assert.deepEqual(payload(privateHop), { url: 'https://private-hop.example.com/', title: null });
+  assert.deepEqual(payload(privateHop), previewBody('https://private-hop.example.com/', { kind: 'unknown' }));
   const internalHop = await handler.handle(post('https://internal-hop.example.com/'), config);
-  assert.deepEqual(payload(internalHop), { url: 'https://internal-hop.example.com/', title: null });
+  assert.deepEqual(payload(internalHop), previewBody('https://internal-hop.example.com/', { kind: 'unknown' }));
   assert.equal(server.state.requests.length, 4);
 
   const chain = await handler.handle(post('https://chain.example.com/1'), config);
-  assert.deepEqual(payload(chain), { url: 'https://chain.example.com/1', title: null });
+  assert.deepEqual(payload(chain), previewBody('https://chain.example.com/1', { kind: 'unknown' }));
   assert.equal(server.state.requests.length, 8);
 });
 
@@ -521,19 +551,19 @@ test('a private or failing image is omitted without losing the title', async () 
   const privateImage = await handler.handle(post('https://keep.example.com/private'), config);
   const privateBody = payload(privateImage);
   assert.equal(privateBody.title, 'Keep private image');
-  assert.equal(privateBody.imageDataUrl, undefined);
+  assert.equal(privateBody.imageDataUrl, null);
   assert.equal(server.state.requests.length, 1);
 
   const missing = await handler.handle(post('https://keep.example.com/missing'), config);
   const missingBody = payload(missing);
   assert.equal(missingBody.title, 'Keep missing image');
-  assert.equal(missingBody.imageDataUrl, undefined);
+  assert.equal(missingBody.imageDataUrl, null);
 
   const before = server.state.requests.length;
   const redirect = await handler.handle(post('https://keep.example.com/follow'), config);
   const redirectBody = payload(redirect);
   assert.equal(redirectBody.title, 'Keep private redirect');
-  assert.equal(redirectBody.imageDataUrl, undefined);
+  assert.equal(redirectBody.imageDataUrl, null);
   // HTML plus the public redirect hop only; the private target is never dialled.
   assert.equal(server.state.requests.length, before + 2);
 });
@@ -557,7 +587,7 @@ test('the footer icon is fetched in the same chain, capped at 4 KiB and never fa
   assert.match(ok.iconDataUrl, /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/);
   assert.ok(ok.iconDataUrl.length <= 4096, String(ok.iconDataUrl.length));
   // The logo is never the picture slot.
-  assert.equal(ok.imageDataUrl, undefined);
+  assert.equal(ok.imageDataUrl, null);
   assert.equal(server.state.requests[1].options.path, '/favicon.png');
   assert.match(server.state.requests[1].options.headers.accept, /image\/png/);
 
@@ -565,20 +595,20 @@ test('the footer icon is fetched in the same chain, capped at 4 KiB and never fa
   const before = server.state.requests.length;
   const huge = payload(await handler.handle(post('https://logo.example.com/huge'), config));
   assert.equal(huge.title, 'Huge logo');
-  assert.equal(huge.iconDataUrl, undefined);
+  assert.equal(huge.iconDataUrl, null);
   assert.equal(server.state.requests.length, before + 2);
 
   // A private icon target is never dialled.
   const beforePrivate = server.state.requests.length;
   const priv = payload(await handler.handle(post('https://logo.example.com/private'), config));
   assert.equal(priv.title, 'Private logo');
-  assert.equal(priv.iconDataUrl, undefined);
+  assert.equal(priv.iconDataUrl, null);
   assert.equal(server.state.requests.length, beforePrivate + 1);
 
   // A missing icon leaves the text-only preview untouched.
   const missing = payload(await handler.handle(post('https://logo.example.com/missing'), config));
   assert.equal(missing.title, 'Missing logo');
-  assert.equal(missing.iconDataUrl, undefined);
+  assert.equal(missing.iconDataUrl, null);
   assert.doesNotMatch(JSON.stringify(missing), /data:image|logo\.png/);
 });
 
@@ -601,15 +631,27 @@ test('oversize, misleading, compressed and attachment responses degrade to unava
   for (const hostname of ['oversize.example.com/declared', 'oversize.example.com/stream', 'oversize.example.com/chunked', 'gzip.example.com/', 'attach.example.com/', 'pdf.example.com/']) {
     const result = await handler.handle(post(`https://${hostname}`), config);
     assert.equal(result.status, 200, hostname);
-    assert.deepEqual(payload(result), { url: `https://${hostname}`, title: null }, hostname);
+    const body = payload(result);
+    assert.equal(body.url, `https://${hostname}`, hostname);
+    assert.equal(body.title, null, hostname);
   }
+
+  // An attachment and a file type are classified from their headers; neither
+  // body is ever read.
+  const attachment = payload(await handler.handle(post('https://attach.example.com/'), config));
+  assert.equal(attachment.kind, 'file');
+  assert.equal(attachment.fileName, 'x.html');
+  assert.equal(attachment.contentType, 'text/html');
+  const pdf = payload(await handler.handle(post('https://pdf.example.com/'), config));
+  assert.equal(pdf.kind, 'file');
+  assert.equal(pdf.contentType, 'application/pdf');
 
   const chunked = await handler.handle(post('https://ok.example.com/chunked'), config);
   assert.equal(payload(chunked).title, 'Chunked ok');
 
   const started = Date.now();
   const slow = await handler.handle(post('https://slow.example.com/'), config);
-  assert.deepEqual(payload(slow), { url: 'https://slow.example.com/', title: null });
+  assert.deepEqual(payload(slow), previewBody('https://slow.example.com/', { kind: 'unknown' }));
   assert.ok(Date.now() - started < 2000);
 });
 
@@ -631,7 +673,7 @@ test('the request body is bounded and has exactly one string url key', async () 
   const malformed = await handler.handle(post(null, { raw: '{' }), config);
   assert.equal(malformed.status, 400);
 
-  const wrongType = await handler.handle(post('https://example.com/', { headers: { 'content-type': 'text/plain' } }), config);
+  const wrongType = await handler.handle(post('https://example.com/', { headers: { 'content-type': 'application/xml' } }), config);
   assert.equal(wrongType.status, 415);
 
   const declaredTooLarge = await handler.handle(post(null, { raw: '{"url":"https://example.com/"}', headers: { 'content-length': '5000' } }), config);
@@ -733,7 +775,7 @@ test('negative results are cached for ten minutes and then retried', async () =>
   );
   const handler = build(server, { now, limits: { rateCapacity: 1000 } });
   const first = await handler.handle(post('https://gone.example.com/'), config);
-  assert.deepEqual(payload(first), { url: 'https://gone.example.com/', title: null });
+  assert.deepEqual(payload(first), previewBody('https://gone.example.com/', { kind: 'unknown' }));
   assert.equal(server.state.requests.length, 1);
 
   time += 9 * 60 * 1000;
@@ -832,7 +874,7 @@ test('every target failure is neutral and never reflects the URL or token', asyn
   const handler = build(server, { limits: { rateCapacity: 1000 } });
   const result = await handler.handle(post('https://secret.example.com/private-path?token=leak'), config);
   assert.equal(result.status, 200);
-  assert.deepEqual(payload(result), { url: 'https://secret.example.com/private-path?token=leak', title: null });
+  assert.deepEqual(payload(result), previewBody('https://secret.example.com/private-path?token=leak', { kind: 'unknown' }));
   assert.doesNotMatch(result.body, /error|stack|FetchError|Bearer good/);
 
   const unauthorizedRequest = post('https://secret.example.com/x', { headers: { authorization: 'Bearer topsecret' } });

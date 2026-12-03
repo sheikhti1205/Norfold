@@ -1,15 +1,23 @@
 /* global AbortController, URL, setTimeout, clearTimeout */
 'use strict';
 
-// Automatic link metadata service. It accepts one HTTPS URL authenticated by
-// `x-norfold-authorization: Bearer <Supabase access token>`, with a plain
-// `Authorization` header accepted as a fallback. The custom header is the
-// caller-facing contract because Azure Static Web Apps overwrites
-// `Authorization` when it proxies to managed Functions. The service performs
-// its own bounded fetch and answers with a small title/description/site-name
-// payload plus an optional bounded data image. Plaintext only: it never runs
-// page JavaScript, never forwards caller headers, never logs or reflects a
-// token, and never echoes a URL in an error body.
+// Automatic link metadata service. It accepts one HTTPS URL with a Supabase
+// access token in either of two transports:
+//
+//   - `x-norfold-authorization: Bearer <token>` (with plain `Authorization` as a
+//     fallback), the original contract. The custom header exists because Azure
+//     Static Web Apps overwrites `Authorization` when it proxies to managed
+//     Functions;
+//   - a CORS-safelisted `Content-Type: text/plain` body `{ "url", "token" }`,
+//     which a native webview can POST without an OPTIONS preflight. The header,
+//     when present, always wins over `body.token`.
+//
+// The service performs its own bounded fetch and answers with a small preview
+// payload plus an optional bounded data image. A shared link that is not HTML is
+// classified from its response headers only (image, audio, video or file) and is
+// never buffered. Plaintext only: it never runs page JavaScript, never forwards
+// caller headers, never logs or reflects a token, and never echoes a URL in an
+// error body.
 
 const { Buffer } = require('node:buffer');
 const { createHash } = require('node:crypto');
@@ -49,9 +57,58 @@ const IMAGE_MAX_PIXELS = 16 * 1024 * 1024;
 // characters is the client's cap, and an icon directory entry is at most 256px.
 const ICON_DATA_URL_MAX_LENGTH = 4096;
 const ICON_MAX_DIMENSION = 256;
+const FILE_NAME_MAX_LENGTH = 200;
 
 const POSITIVE_TTL_MS = 24 * 60 * 60 * 1000;
 const NEGATIVE_TTL_MS = 10 * 60 * 1000;
+
+// The preflight-free transport is a plain-text body carrying JSON. The same
+// JSON is still accepted as `application/json`; every other type is 415.
+const BODY_CONTENT_TYPE = /^(?:application\/json|text\/plain)(?:\s*;|$)/i;
+const TOKEN = /^[A-Za-z0-9\-._~+/]+=*$/;
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{5,32}$/;
+
+const HTML_CONTENT_TYPES = new Set(['text/html', 'application/xhtml+xml']);
+// The classes a direct media/file URL can land in. The value is the preview
+// `kind`; anything outside these is a `file` (the honest catch-all).
+const IMAGE_CONTENT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
+const PROFILE_HOSTS = new Set(['chat.whatsapp.com', 'wa.me', 't.me', 'telegram.me']);
+const YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com',
+  'youtu.be',
+]);
+
+// Hosts whose media URLs are signed, expiring or referer-guarded, so an <img>
+// pointing at them can stop working after the payload is cached. These keep the
+// inline data URL in the lean (body-token) response. Everything else gets the
+// source URL only; the installed app (header auth) still receives an inline copy
+// for every host exactly as it did before.
+//
+// Deliberately NOT on the list: pinimg.com (Pinterest), ytimg.com (YouTube),
+// googleusercontent.com and ordinary favicon hosts. Those serve stable,
+// hotlink-friendly bytes.
+const INLINE_DATA_HOSTS = [
+  'cdninstagram.com',
+  'fbcdn.net',
+  'tiktokcdn.com',
+  'tiktokcdn-us.com',
+  'tiktokcdn-eu.com',
+  'twimg.com',
+  'licdn.com',
+];
+
+// The cache stores one canonical payload per account+URL, computed with the
+// inline data URLs the installed app needs. `all` (header transport) serves it
+// unchanged; `blocked` (preflight-free body-token transport) serves source URLs
+// only, keeping the inline copy just for INLINE_DATA_HOSTS. The two transports
+// therefore share one cache entry and one in-flight fetch.
+const INLINE_ALL = 'all';
+const INLINE_BLOCKED = 'blocked';
 
 const DEFAULT_LIMITS = {
   wallMs: WALL_TIMEOUT_MS,
@@ -82,6 +139,19 @@ function readHeader(request, name) {
   return undefined;
 }
 
+/** The same lookup for a target response's headers, always as a string. */
+function headerValue(headers, name) {
+  if (!headers || typeof headers !== 'object') return null;
+  const wanted = name.toLowerCase();
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() !== wanted) continue;
+    const value = headers[key];
+    if (Array.isArray(value)) return value.length > 0 && value[0] !== undefined ? String(value[0]) : null;
+    return value === undefined || value === null ? null : String(value);
+  }
+  return null;
+}
+
 function baseHeaders() {
   return {
     'Cache-Control': 'no-store, max-age=0',
@@ -95,6 +165,11 @@ function corsHeaders(origin) {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-norfold-authorization, sentry-trace, baggage',
+    // A cross-origin caller can read a response header only when it is
+    // exposed. The native app's 429 backoff reads `retry-after`; without this
+    // it is invisible to JS and the client falls back to a blind one-second
+    // wait. Emitted everywhere a CORS grant is, never on the origin-null path.
+    'Access-Control-Expose-Headers': 'Retry-After',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',
   };
@@ -119,12 +194,188 @@ function cleanText(value, maxLength) {
 }
 
 function cacheKey(accountId, url) {
-  return createHash('sha256').update(accountId).update('\n').update(url).digest('hex');
+  return createHash('sha256')
+    .update(accountId)
+    .update('\n')
+    .update(url)
+    .digest('hex');
 }
 
 /** A declared pixel dimension the picture budget can carry. */
 function cleanDimension(value) {
   return Number.isInteger(value) && value > 0 && value <= IMAGE_MAX_DIMENSION ? value : null;
+}
+
+function hostOf(value) {
+  if (typeof value !== 'string' || value === '') return null;
+  try {
+    return new URL(value).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function isInlineDataHost(hostname) {
+  if (typeof hostname !== 'string' || hostname === '') return false;
+  for (const host of INLINE_DATA_HOSTS) {
+    if (hostname === host || hostname.endsWith(`.${host}`)) return true;
+  }
+  return false;
+}
+
+function isYouTubeHost(hostname) {
+  return typeof hostname === 'string' && YOUTUBE_HOSTS.has(hostname);
+}
+
+function isProfileHost(hostname) {
+  return typeof hostname === 'string' && PROFILE_HOSTS.has(hostname);
+}
+
+/** Canonical form for a YouTube link, used only as `resolvedUrl`. */
+function normalizeYouTubeUrl(href) {
+  let url;
+  try {
+    url = new URL(href);
+  } catch {
+    return href;
+  }
+  if (url.hostname.toLowerCase() === 'youtu.be') {
+    const id = url.pathname.replace(/^\/+/, '').split('/')[0];
+    return YOUTUBE_ID.test(id) ? `https://www.youtube.com/watch?v=${id}` : url.href;
+  }
+  if (url.pathname === '/watch') {
+    const id = url.searchParams.get('v');
+    if (id && YOUTUBE_ID.test(id)) return `https://www.youtube.com/watch?v=${id}`;
+  }
+  // Shorts and live keep their path; tracking query and hash are dropped.
+  url.search = '';
+  url.hash = '';
+  return url.href;
+}
+
+/** The frozen payload skeleton. Every response carries every field. */
+function emptyPayload(url) {
+  return {
+    url,
+    resolvedUrl: url,
+    kind: 'unknown',
+    title: null,
+    description: null,
+    siteName: null,
+    imageUrl: null,
+    imageDataUrl: null,
+    imageWidth: null,
+    imageHeight: null,
+    iconUrl: null,
+    iconDataUrl: null,
+    fileName: null,
+    byteSize: null,
+    contentType: null,
+  };
+}
+
+/** A failed fetch still classifies by host: an invite is an invite, a video a video. */
+function fallbackPayload(url) {
+  const payload = emptyPayload(url);
+  const host = hostOf(url);
+  if (isProfileHost(host)) {
+    payload.kind = 'profile';
+  } else if (isYouTubeHost(host)) {
+    payload.kind = 'video';
+    payload.resolvedUrl = normalizeYouTubeUrl(url);
+  }
+  return payload;
+}
+
+function kindFromContentType(contentType) {
+  if (IMAGE_CONTENT_TYPES.has(contentType)) return 'image';
+  if (contentType.startsWith('audio/')) return 'audio';
+  if (contentType.startsWith('video/')) return 'video';
+  return 'file';
+}
+
+function decodePercent(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function cleanFileName(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  if (trimmed === '') return null;
+  const segment = trimmed.split(/[\\/]/).pop().trim();
+  if (segment === '') return null;
+  return segment.length > FILE_NAME_MAX_LENGTH ? segment.slice(0, FILE_NAME_MAX_LENGTH) : segment;
+}
+
+/** Split a header value on `;` while respecting a quoted parameter value. */
+function dispositionParams(value) {
+  const params = [];
+  let current = '';
+  let quoted = false;
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
+    if (character === '"') {
+      quoted = !quoted;
+      current += character;
+      continue;
+    }
+    if (character === ';' && !quoted) {
+      params.push(current);
+      current = '';
+      continue;
+    }
+    current += character;
+  }
+  params.push(current);
+  return params;
+}
+
+/** RFC 5987 `filename*=charset'lang'value` first, then `filename=`. */
+function fileNameFromDisposition(value) {
+  if (typeof value !== 'string' || value === '') return null;
+  let extended = null;
+  let plain = null;
+  for (const param of dispositionParams(value).slice(1)) {
+    const equals = param.indexOf('=');
+    if (equals < 0) continue;
+    const key = param.slice(0, equals).trim().toLowerCase();
+    let raw = param.slice(equals + 1).trim();
+    if (key === 'filename*') {
+      const first = raw.indexOf("'");
+      const second = first < 0 ? -1 : raw.indexOf("'", first + 1);
+      if (first >= 0 && second > first) raw = raw.slice(second + 1);
+      extended = decodePercent(raw);
+    } else if (key === 'filename') {
+      if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+        raw = raw.slice(1, -1).replace(/\\(.)/g, '$1');
+      }
+      plain = raw;
+    }
+  }
+  return cleanFileName(extended) || cleanFileName(plain);
+}
+
+function lastPathSegment(href) {
+  let url;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  const segments = url.pathname.split('/').filter((segment) => segment !== '');
+  if (segments.length === 0) return null;
+  return cleanFileName(decodePercent(segments[segments.length - 1]));
+}
+
+function byteSizeOf(headers) {
+  const raw = headerValue(headers, 'content-length');
+  if (raw === null || !/^\d+$/.test(raw)) return null;
+  const size = Number(raw);
+  return Number.isSafeInteger(size) && size >= 0 ? size : null;
 }
 
 async function readBoundedFetchText(response, maxBytes) {
@@ -283,23 +534,30 @@ function createLinkPreviewHandler(deps = {}) {
     }
   }
 
+  /**
+   * Spend one token. A refusal returns the whole seconds until one token is
+   * back, so every 429 can carry an honest `Retry-After`.
+   */
   function consumeRate(accountId, time) {
     pruneBuckets(time);
     const existing = buckets.get(accountId);
     if (!existing) {
       buckets.set(accountId, { tokens: limits.rateCapacity - 1, updated: time });
-      return true;
+      return { allowed: true };
     }
     const elapsed = Math.max(0, time - existing.updated);
     const tokens = Math.min(limits.rateCapacity, existing.tokens + elapsed * limits.rateRefillPerMs);
     if (tokens < 1) {
       existing.tokens = tokens;
       existing.updated = time;
-      return false;
+      const perMs = limits.rateRefillPerMs;
+      const waitMs = perMs > 0 ? (1 - tokens) / perMs : 0;
+      const seconds = perMs > 0 && Number.isFinite(waitMs) ? Math.ceil(waitMs / 1000) : 60;
+      return { allowed: false, retryAfterSeconds: Math.max(1, Math.min(3600, seconds)) };
     }
     existing.tokens = tokens - 1;
     existing.updated = time;
-    return true;
+    return { allowed: true };
   }
 
   function acquireSlot() {
@@ -312,7 +570,7 @@ function createLinkPreviewHandler(deps = {}) {
     active = Math.max(0, active - 1);
   }
 
-  async function readTarget(target, kind, phaseMs, deadline, blockedHosts, allowedHosts) {
+  async function readTarget(target, kind, phaseMs, deadline, blockedHosts, allowedHosts, allowEmptyBody) {
     const phaseDeadline = Math.min(deadline, now() + phaseMs);
     let current = target;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -345,36 +603,76 @@ function createLinkPreviewHandler(deps = {}) {
         continue;
       }
       if (response.status < 200 || response.status > 299) return null;
-      if (!response.body) return null;
+      // The page fetch may legitimately have no body: a non-HTML type has
+      // already been dropped by the fetcher and is classified from these
+      // headers. A picture/icon fetch still needs its bytes.
+      if (!response.body && !allowEmptyBody) return null;
       return {
-        body: response.body,
-        contentType: response.contentType,
+        body: response.body || null,
+        contentType: typeof response.contentType === 'string' ? response.contentType : '',
+        headers: response.headers || {},
         finalUrl: current.href,
       };
     }
     return null;
   }
 
-  async function buildPreview(target, deadline, blockedHosts, allowedHosts, parser) {
-    const html = await readTarget(target, 'html', limits.htmlMs, deadline, blockedHosts, allowedHosts);
-    if (!html) return null;
-    let metadata;
-    try {
-      metadata = parser.extractMetadata(html.body, { contentType: html.contentType, finalUrl: html.finalUrl });
-    } catch {
-      return null;
-    }
-    if (!metadata || typeof metadata !== 'object') return null;
-    const title = cleanText(metadata.title, TITLE_MAX_LENGTH);
-    // A missing title is the contract's honest "unavailable": do not keep a
-    // half-filled preview whose only content is a description.
-    if (!title) return null;
+  /** A non-HTML response, classified from headers only. No body was read. */
+  function buildNonHtmlPreview(target, page) {
+    const payload = emptyPayload(target.href);
+    payload.resolvedUrl = page.finalUrl || target.href;
+    const contentType = page.contentType || '';
+    const disposition = headerValue(page.headers, 'content-disposition');
+    const attachment = typeof disposition === 'string' && /\battachment\b/i.test(disposition);
+    payload.contentType = contentType === '' ? null : contentType;
+    if (attachment) payload.kind = 'file';
+    else if (contentType === '') payload.kind = 'unknown';
+    else payload.kind = kindFromContentType(contentType);
+    if (payload.kind === 'image') payload.imageUrl = payload.resolvedUrl;
+    payload.fileName = fileNameFromDisposition(disposition) || lastPathSegment(payload.resolvedUrl);
+    payload.byteSize = byteSizeOf(page.headers);
+    return payload;
+  }
 
-    const payload = { url: target.href, title };
+  async function buildHtmlPreview(target, page, deadline, blockedHosts, allowedHosts, parser) {
+    let metadata = {};
+    if (page.body) {
+      try {
+        const extracted = parser.extractMetadata(page.body, {
+          contentType: page.contentType,
+          finalUrl: page.finalUrl,
+        });
+        if (extracted && typeof extracted === 'object') metadata = extracted;
+      } catch {
+        metadata = {};
+      }
+    }
+
+    const payload = emptyPayload(target.href);
+    payload.resolvedUrl = page.finalUrl || target.href;
+    payload.contentType = page.contentType || 'text/html';
+    // A page with no usable metadata is still an honest article: the client
+    // decides what to show instead of the server inventing a title.
+    payload.title = cleanText(metadata.title, TITLE_MAX_LENGTH);
     const description = cleanText(metadata.description, DESCRIPTION_MAX_LENGTH);
     if (description) payload.description = description;
     const siteName = cleanText(metadata.siteName, SITE_NAME_MAX_LENGTH);
     if (siteName) payload.siteName = siteName;
+
+    const targetHost = hostOf(target.href);
+    const finalHost = hostOf(payload.resolvedUrl);
+    const youtube = isYouTubeHost(finalHost) || isYouTubeHost(targetHost);
+    if (isProfileHost(finalHost) || isProfileHost(targetHost)) {
+      payload.kind = 'profile';
+    } else if (youtube) {
+      payload.kind = 'video';
+      payload.resolvedUrl = normalizeYouTubeUrl(
+        isYouTubeHost(finalHost) ? payload.resolvedUrl : target.href,
+      );
+    } else {
+      payload.kind = 'article';
+    }
+
     const declaredWidth = cleanDimension(metadata.imageWidth);
     const declaredHeight = cleanDimension(metadata.imageHeight);
     // A declared Open Graph pair is authoritative: it describes the picture the
@@ -386,16 +684,25 @@ function createLinkPreviewHandler(deps = {}) {
     }
 
     if (typeof metadata.imageUrl === 'string' && metadata.imageUrl !== '') {
+      payload.imageUrl = metadata.imageUrl;
+      // Every canonical entry attempts the inline copy: that is what the
+      // installed app reads whichever transport asked first, and the lean
+      // transport drops it in presentPreview(). A relative image URL resolves
+      // against the final page URL, so there is no host shortcut here.
       const imageRemaining = deadline - now();
       if (imageRemaining > 0) {
         let imageTarget = null;
         try {
-          imageTarget = normalizeTarget(new URL(metadata.imageUrl, html.finalUrl).href, blockedHosts, allowedHosts);
+          imageTarget = normalizeTarget(
+            new URL(metadata.imageUrl, page.finalUrl).href,
+            blockedHosts,
+            allowedHosts,
+          );
         } catch {
           imageTarget = null;
         }
         if (imageTarget) {
-          const image = await readTarget(imageTarget, 'image', limits.imageMs, deadline, blockedHosts, allowedHosts);
+          const image = await readTarget(imageTarget, 'image', limits.imageMs, deadline, blockedHosts, allowedHosts, false);
           if (image) {
             let info = null;
             try {
@@ -430,16 +737,21 @@ function createLinkPreviewHandler(deps = {}) {
     // It is decoration, so every failure here (missing, private host, non-image,
     // oversized) leaves the preview exactly as it was.
     if (typeof metadata.iconUrl === 'string' && metadata.iconUrl !== '') {
+      payload.iconUrl = metadata.iconUrl;
       const iconRemaining = deadline - now();
       if (iconRemaining > 0) {
         let iconTarget = null;
         try {
-          iconTarget = normalizeTarget(new URL(metadata.iconUrl, html.finalUrl).href, blockedHosts, allowedHosts);
+          iconTarget = normalizeTarget(
+            new URL(metadata.iconUrl, page.finalUrl).href,
+            blockedHosts,
+            allowedHosts,
+          );
         } catch {
           iconTarget = null;
         }
         if (iconTarget) {
-          const icon = await readTarget(iconTarget, 'image', limits.iconMs, deadline, blockedHosts, allowedHosts);
+          const icon = await readTarget(iconTarget, 'image', limits.iconMs, deadline, blockedHosts, allowedHosts, false);
           if (icon) {
             let info = null;
             try {
@@ -460,6 +772,38 @@ function createLinkPreviewHandler(deps = {}) {
             }
           }
         }
+      }
+    }
+    return payload;
+  }
+
+  async function buildPreview(target, deadline, blockedHosts, allowedHosts, parser) {
+    const page = await readTarget(target, 'html', limits.htmlMs, deadline, blockedHosts, allowedHosts, true);
+    if (!page) return null;
+    const contentType = page.contentType || '';
+    const disposition = headerValue(page.headers, 'content-disposition');
+    const attachment = typeof disposition === 'string' && /\battachment\b/i.test(disposition);
+    if (attachment) return buildNonHtmlPreview(target, page);
+    if (page.body === null && contentType === '') return buildNonHtmlPreview(target, page);
+    if (contentType !== '' && !HTML_CONTENT_TYPES.has(contentType)) return buildNonHtmlPreview(target, page);
+    return buildHtmlPreview(target, page, deadline, blockedHosts, allowedHosts, parser);
+  }
+
+  /**
+   * Shape the one cached payload for the transport that asked for it. The full
+   * payload (with inline data URLs) is what the installed app has always read;
+   * the body-token transport gets source URLs except for hosts whose media is
+   * signed/expiring and cannot be hotlinked.
+   */
+  function presentPreview(preview, inlineMode, url) {
+    if (!preview) return fallbackPayload(url);
+    const payload = { ...preview };
+    if (inlineMode !== INLINE_ALL) {
+      if (payload.imageDataUrl !== null && !isInlineDataHost(hostOf(payload.imageUrl))) {
+        payload.imageDataUrl = null;
+      }
+      if (payload.iconDataUrl !== null && !isInlineDataHost(hostOf(payload.iconUrl))) {
+        payload.iconDataUrl = null;
       }
     }
     return payload;
@@ -497,8 +841,10 @@ function createLinkPreviewHandler(deps = {}) {
     // A GET-style query proxy is not part of the contract.
     if (query !== '') return jsonResponse(400, { error: 'invalid_request' }, origin);
 
+    // `text/plain` is CORS-safelisted, so the native client's POST needs no
+    // preflight. The original JSON type stays; everything else is 415.
     const contentType = readHeader(req, 'content-type');
-    if (!contentType || !/^application\/json\b/i.test(String(contentType))) {
+    if (!contentType || !BODY_CONTENT_TYPE.test(String(contentType))) {
       return jsonResponse(415, { error: 'unsupported_media_type' }, origin);
     }
 
@@ -510,7 +856,9 @@ function createLinkPreviewHandler(deps = {}) {
 
     const rawBody = typeof req.rawBody === 'string'
       ? req.rawBody
-      : (typeof req.body === 'string' ? req.body : (Buffer.isBuffer(req.body) ? req.body.toString('utf8') : null));
+      : (Buffer.isBuffer(req.rawBody)
+        ? req.rawBody.toString('utf8')
+        : (typeof req.body === 'string' ? req.body : (Buffer.isBuffer(req.body) ? req.body.toString('utf8') : null)));
     if (rawBody !== null && Buffer.byteLength(rawBody) > MAX_BODY_BYTES) {
       return jsonResponse(413, { error: 'payload_too_large' }, origin);
     }
@@ -540,35 +888,63 @@ function createLinkPreviewHandler(deps = {}) {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return jsonResponse(400, { error: 'invalid_request' }, origin);
     }
-    const keys = Object.keys(parsed);
-    if (keys.length !== 1 || keys[0] !== 'url' || typeof parsed.url !== 'string') {
+    // Exactly the contract's shape: `url` is required, `token` is the optional
+    // preflight-free credential. Nothing else is accepted.
+    for (const key of Object.keys(parsed)) {
+      if (key !== 'url' && key !== 'token') return jsonResponse(400, { error: 'invalid_request' }, origin);
+    }
+    if (typeof parsed.url !== 'string') return jsonResponse(400, { error: 'invalid_request' }, origin);
+    if (parsed.token !== undefined && typeof parsed.token !== 'string') {
       return jsonResponse(400, { error: 'invalid_request' }, origin);
     }
 
     if (!validConfig(config)) return jsonResponse(503, { error: 'unavailable' }, origin);
 
-    // The custom header wins; `Authorization` stays as a fallback for a direct
-    // local call or a proxy that still forwards it.
-    const authorization = readHeader(req, AUTH_HEADER) ?? readHeader(req, 'authorization');
-    const bearer = typeof authorization === 'string'
-      ? /^Bearer\s+([A-Za-z0-9\-._~+/]+=*)$/i.exec(authorization.trim())
-      : null;
-    if (!bearer) return jsonResponse(401, { error: 'unauthorized' }, origin);
+    // The header, when present, is the contract: `x-norfold-authorization`
+    // first, then `Authorization` as a fallback for a direct local call or a
+    // proxy that still forwards it. Only when neither header is present does
+    // `body.token` authenticate. The token is never logged or echoed.
+    let headerAuthorization;
+    let headerPresent = false;
+    const customHeader = readHeader(req, AUTH_HEADER);
+    if (customHeader !== undefined) {
+      headerPresent = true;
+      headerAuthorization = customHeader;
+    } else {
+      const plainHeader = readHeader(req, 'authorization');
+      if (plainHeader !== undefined) {
+        headerPresent = true;
+        headerAuthorization = plainHeader;
+      }
+    }
 
-    const auth = deps.auth || ((token, cfg, context) => defaultAuth(token, cfg, context));
+    let token = null;
+    let inlineMode = INLINE_BLOCKED;
+    if (headerPresent) {
+      // The installed app uses the header and reads `imageDataUrl`; it keeps
+      // today's fully inline payload.
+      inlineMode = INLINE_ALL;
+      const bearer = typeof headerAuthorization === 'string'
+        ? /^Bearer\s+([A-Za-z0-9\-._~+/]+=*)$/i.exec(headerAuthorization.trim())
+        : null;
+      if (!bearer) return jsonResponse(401, { error: 'unauthorized' }, origin);
+      token = bearer[1];
+    } else if (typeof parsed.token === 'string' && TOKEN.test(parsed.token)) {
+      token = parsed.token;
+    } else {
+      return jsonResponse(401, { error: 'unauthorized' }, origin);
+    }
+
+    const auth = deps.auth || ((value, cfg, context) => defaultAuth(value, cfg, context));
     let accountId = null;
     try {
-      accountId = await auth(bearer[1], config, { deadline, now, timers, limits, fetchImpl });
+      accountId = await auth(token, config, { deadline, now, timers, limits, fetchImpl });
     } catch {
       accountId = null;
     }
     if (typeof accountId !== 'string' || !UUID.test(accountId)) {
       return jsonResponse(401, { error: 'unauthorized' }, origin);
     }
-
-    // Authentication and the token bucket run before the cache, so a cached
-    // result can never be read by an unauthenticated or over-quota caller.
-    if (!consumeRate(accountId, now())) return jsonResponse(429, { error: 'rate_limited' }, origin);
 
     let blockedHosts = null;
     try {
@@ -593,9 +969,12 @@ function createLinkPreviewHandler(deps = {}) {
     if (!target) return jsonResponse(400, { error: 'invalid_url' }, origin);
 
     const key = cacheKey(accountId, target.href);
+    // Authentication always runs first so a cached result can never be read by
+    // an unauthenticated caller. The token bucket does not: a cache hit reuses
+    // work already paid for and must not spend a token.
     const cached = cacheGet(key);
     if (cached !== undefined) {
-      return jsonResponse(200, cached || { url: target.href, title: null }, origin);
+      return jsonResponse(200, presentPreview(cached, inlineMode, target.href), origin);
     }
 
     let parser;
@@ -605,13 +984,24 @@ function createLinkPreviewHandler(deps = {}) {
       return jsonResponse(503, { error: 'unavailable' }, origin);
     }
 
+    // A request for the same account and URL joins the chain already running;
+    // only the leader dials out, and the joiners spend no token either.
     const existingFlight = flights.get(key);
     if (existingFlight) {
       const shared = await existingFlight;
-      return jsonResponse(200, shared || { url: target.href, title: null }, origin);
+      return jsonResponse(200, presentPreview(shared, inlineMode, target.href), origin);
     }
 
-    if (!acquireSlot()) return jsonResponse(429, { error: 'busy' }, origin);
+    const rate = consumeRate(accountId, now());
+    if (!rate.allowed) {
+      return jsonResponse(429, { error: 'rate_limited' }, origin, {
+        'Retry-After': String(rate.retryAfterSeconds),
+      });
+    }
+
+    if (!acquireSlot()) {
+      return jsonResponse(429, { error: 'busy' }, origin, { 'Retry-After': '2' });
+    }
 
     const flight = (async () => {
       try {
@@ -625,7 +1015,7 @@ function createLinkPreviewHandler(deps = {}) {
     })();
     flights.set(key, flight);
     const preview = await flight;
-    return jsonResponse(200, preview || { url: target.href, title: null }, origin);
+    return jsonResponse(200, presentPreview(preview, inlineMode, target.href), origin);
   }
 
   function stats() {

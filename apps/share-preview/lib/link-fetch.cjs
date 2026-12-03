@@ -30,6 +30,10 @@ const MAX_HEADER_BYTES = 8192;
 // `accept-language` is sent on the HTML request only (see fetchOnce).
 const USER_AGENT = 'Mozilla/5.0 (compatible; NorfoldLinkPreview/1.0; +https://findbackapp.social)';
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
+// A page request is HTML first, but a shared link may point straight at a file.
+// The accept header therefore admits anything; only an HTML response is ever
+// buffered, every other type is classified from its headers and dropped.
+const HTML_CONTENT_TYPES = new Set(['text/html', 'application/xhtml+xml']);
 
 const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.test', '.invalid', '.example', '.onion'];
 const BLOCKED_EXACT = new Set(['localhost']);
@@ -208,7 +212,7 @@ function createLinkFetcher(options = {}) {
     const maxBytes = kind === 'image' ? IMAGE_MAX_BYTES : HTML_MAX_BYTES;
     const accept = kind === 'image'
       ? 'image/jpeg, image/png, image/webp'
-      : 'text/html, application/xhtml+xml';
+      : 'text/html, application/xhtml+xml, */*;q=0.8';
     const timeoutMs = settings.timeoutMs;
     const dnsTimeoutMs = Math.min(typeof settings.dnsTimeoutMs === 'number' ? settings.dnsTimeoutMs : DNS_TIMEOUT_MS, timeoutMs);
     const signal = settings.signal;
@@ -295,10 +299,17 @@ function createLinkFetcher(options = {}) {
               return;
             }
 
+            const contentType = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+            // A response the caller must classify, never buffer. The headers are
+            // kept so the caller can read content-type, content-disposition and
+            // content-length without ever touching a non-HTML body.
+            const headersOnly = () => {
+              try { res.destroy(); } catch { /* nothing to release */ }
+              succeed({ status, headers, body: null, redirect: false, contentType });
+            };
             const disposition = String(headers['content-disposition'] || '');
             if (/attachment/i.test(disposition)) {
-              try { res.destroy(); } catch { /* nothing to release */ }
-              succeed({ status, headers, body: null, redirect: false, contentType: '' });
+              headersOnly();
               return;
             }
             // Compressed bodies are refused rather than buffered: the wire and
@@ -306,28 +317,23 @@ function createLinkFetcher(options = {}) {
             // a documented functionality gap, not an unbounded read.
             const encoding = String(headers['content-encoding'] || '').trim().toLowerCase();
             if (encoding !== '' && encoding !== 'identity') {
-              try { res.destroy(); } catch { /* nothing to release */ }
-              succeed({ status, headers, body: null, redirect: false, contentType: '' });
+              headersOnly();
               return;
             }
-            const contentType = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase();
             if (contentType !== '') {
-              if (kind === 'html' && contentType !== 'text/html' && contentType !== 'application/xhtml+xml') {
-                try { res.destroy(); } catch { /* nothing to release */ }
-                succeed({ status, headers, body: null, redirect: false, contentType });
+              if (kind === 'html' && !HTML_CONTENT_TYPES.has(contentType)) {
+                headersOnly();
                 return;
               }
               if (kind === 'image' && !contentType.startsWith('image/')) {
-                try { res.destroy(); } catch { /* nothing to release */ }
-                succeed({ status, headers, body: null, redirect: false, contentType });
+                headersOnly();
                 return;
               }
             }
             if (headers['content-length'] !== undefined) {
               const declared = Number(headers['content-length']);
               if (!Number.isFinite(declared) || declared < 0 || declared > maxBytes) {
-                try { res.destroy(); } catch { /* nothing to release */ }
-                succeed({ status, headers, body: null, redirect: false, contentType });
+                headersOnly();
                 return;
               }
             }

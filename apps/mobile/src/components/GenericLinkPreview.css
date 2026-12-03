@@ -1,39 +1,48 @@
-/* Automatic generic-site link preview inside a chat bubble.
-   The message bubble is the only surface here: this block paints no outer card.
-   Five shapes, chosen from the payload (never the site):
-     .fb-linkp-card     a 64px square picture beside the copy (the default);
-     .fb-linkp-wide     a content-driven wide picture as a reserved-aspect
-                        banner above the copy;
-     .fb-linkp-pin      a deterministic 2:3 tile for a Pinterest pin or a
-                        YouTube Short, capped at 280px high;
-     .fb-linkp-provider a compact provider card for a known login-walled,
-                        invite or mail destination whose lookup returned
-                        nothing: name, path-derived subject, honest note;
-     .fb-linkp-chip     `Open link · host`, used only while loading or after a
-                        failure for any other host.
-   A ready payload is always a card, wide card, pin or invite card; the chip is
-   never a substitute for metadata that arrived, and the provider card never
-   invents a picture. Every shape is bounded.
+/* Automatic shared-link card inside a chat bubble.
+   The bubble is the surface: this block paints no outer card, no border and no
+   shadow. Six rules drive every declaration here:
+     1. media keeps its source aspect ratio and is never cropped: no
+        `object-fit: cover`, no forced 16:9 frame, no 2:3 tile;
+     2. the card takes the width the bubble gives it — there is no 64px thumb,
+        no 120px height cap and no 235px island. A text-only card may hug;
+     3. identity is always present: a site icon or a neutral host letter tile,
+        the site name and the domain;
+     4. a payload is a card. The bare chip is only the pre-fetch state and an
+        empty lookup becomes the honest `Preview unavailable` card;
+     5. tall media is capped by scaling, not cropping: `max-height: 62dvh`
+        (`48dvh` from 840px), `width: auto; height: auto`, centred. In a bubble
+        at least 420px wide the media moves to a 38–40% left column and the copy
+        sits beside it, so an image spends horizontal space instead of
+        shrinking;
+     6. text never outranks the content: title 2 lines, description 2 lines on
+        social and 3 on articles, one type step below the message body.
    The anchor is the whole content and always navigates to the normalized
-   destination. The 16px logo lives in the footer only, immediately before the
-   domain. Click-to-load embeds sit outside the anchor as native buttons. */
+   destination. Click-to-load embeds sit outside the anchor as native buttons.
+   NOTE: `.fb-linkp-thumb` is the shared media-shape hook pinned by
+   `design/mediaShape.ownership.test.ts`; it is the media element itself now,
+   not the retired 64px square. */
+
 .fb-linkp {
-  display: flex;
-  flex-direction: column;
-  width: max-content;
-  max-width: min(420px, 100%);
+  display: block;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
   margin: 0;
   padding: 0;
   color: inherit;
 }
 
-/* One row, never a wrapping one: the copy column must stay beside the thumb
-   instead of dropping beneath it and leaving a tall, near-empty card. */
+/* Rule 2: a text-only card is allowed to hug its own content. */
+.fb-linkp-hug {
+  width: max-content;
+}
+
+/* One column, never a wrapping row: media above copy, or media beside it under
+   the container query below. */
 .fb-linkp-link {
   display: flex;
-  flex-direction: row;
-  align-items: center;
+  flex-direction: column;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
   color: inherit;
@@ -42,33 +51,397 @@
 }
 
 .fb-linkp-link:hover .fb-linkp-title,
-.fb-linkp-link:hover .fb-linkp-provider-title,
 .fb-linkp-link:focus-visible .fb-linkp-title,
-.fb-linkp-link:focus-visible .fb-linkp-provider-title {
+.fb-linkp-link:hover .fb-linkp-file-name,
+.fb-linkp-link:focus-visible .fb-linkp-file-name {
   text-decoration: underline;
   text-underline-offset: .15em;
 }
 
 .fb-linkp-link:active {
-  opacity: .9;
+  opacity: .92;
 }
 
 .fb-linkp-link:focus-visible {
   outline: 2px solid var(--fb-focus);
   outline-offset: 2px;
-  border-radius: .45rem;
+  border-radius: .75rem;
 }
 
-/* The compact chip is the honest fallback: still one anchor, still labelled
-   with the destination host, never an empty box waiting for metadata. */
+/* Rule 5: the media wrapper centres a narrower picture instead of painting a
+   letterbox strip; the surface behind it is the bubble's own. */
+.fb-linkp-media {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.fb-linkp-media-cover {
+  position: relative;
+}
+
+/* Rule 1 and 5 in one rule: true source ratio, scaled down by a height cap,
+   never cropped. `width`/`height` auto let the intrinsic aspect ratio (or the
+   explicit aspect-ratio style) decide; the max-height does the capping. */
+.fb-linkp-thumb {
+  display: block;
+  flex: none;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 62dvh;
+  background: transparent;
+}
+
+/* A native player is the medium: it takes the card width and the same cap. */
+.fb-linkp-video {
+  width: 100%;
+  height: auto;
+}
+
+.fb-linkp-audio {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  border-radius: var(--fb-media-radius, 1.125rem);
+}
+
+/* The play control is decorative: the whole card is the link that opens the
+   reel, so this never becomes a second control or a second accessible name. */
+.fb-linkp-play {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / .5);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .15);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.fb-linkp-play svg {
+  width: 24px;
+  height: 24px;
+  fill: #fff;
+}
+
+.fb-linkp-badge {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-start: 10px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: rgb(0 0 0 / .55);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+/* Rule 6: the body is a quiet column under (or beside) the media. */
+.fb-linkp-body {
+  display: flex;
+  flex-direction: column;
+  gap: .125rem;
+  width: 100%;
+  min-width: 0;
+  padding-top: .5rem;
+  overflow-wrap: anywhere;
+}
+
+.fb-linkp-hug .fb-linkp-body {
+  width: auto;
+}
+
+/* Rule 3: the identity row. The icon is 16px; no icon becomes a neutral letter
+   tile derived from the host, never an invented brand mark. */
+.fb-linkp-site {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  min-width: 0;
+  max-width: 100%;
+  font-size: .75rem;
+  line-height: 1.1;
+  color: color-mix(in srgb, currentColor 66%, transparent);
+}
+
+.fb-linkp-site-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fb-linkp-icon {
+  flex: none;
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: .1875rem;
+  object-fit: contain;
+  object-position: center;
+}
+
+.fb-linkp-tile {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: .25rem;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: .625rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.fb-linkp-tile-lg {
+  width: 2rem;
+  height: 2rem;
+  border-radius: .5rem;
+  font-size: .8125rem;
+}
+
+/* Rule 6: two lines, one type step below the message body. */
+.fb-linkp-title {
+  display: -webkit-box;
+  font-size: .9375rem;
+  line-height: 1.33;
+  font-weight: 600;
+  color: inherit;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.fb-linkp-description {
+  display: -webkit-box;
+  font-size: .8125rem;
+  line-height: 1.38;
+  color: color-mix(in srgb, currentColor 78%, transparent);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* An article may spend one more line on its description; social stays at two. */
+.fb-linkp-article .fb-linkp-description {
+  -webkit-line-clamp: 3;
+}
+
+.fb-linkp-invite {
+  font-size: .75rem;
+  line-height: 1.25;
+  color: color-mix(in srgb, currentColor 76%, transparent);
+}
+
+/* Rule 3 again: the domain is the only URL-looking text, never the query. */
+.fb-linkp-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: .25rem;
+  font-size: .6875rem;
+  line-height: 1.15;
+  color: color-mix(in srgb, currentColor 76%, transparent);
+}
+
+.fb-linkp-source {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fb-linkp-domain {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fb-linkp-open {
+  flex: none;
+  white-space: nowrap;
+  font-weight: 600;
+  color: color-mix(in srgb, currentColor 88%, transparent);
+}
+
+/* A typed file row: a text badge derived from the type, the name, the size and
+   the host. No fake thumbnail is ever drawn for a file. */
+.fb-linkp-file-row {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  min-width: 0;
+}
+
+.fb-linkp-file-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: .5rem;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: .625rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+  line-height: 1;
+}
+
+.fb-linkp-file-info {
+  display: flex;
+  flex-direction: column;
+  gap: .125rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fb-linkp-file-name {
+  display: -webkit-box;
+  font-size: .875rem;
+  line-height: 1.25;
+  font-weight: 600;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.fb-linkp-file-meta {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: .75rem;
+  line-height: 1.2;
+  color: color-mix(in srgb, currentColor 76%, transparent);
+}
+
+/* A profile or invitation cover is square-ish and capped at 260px, so it never
+   owns the thread on its own. */
+.fb-linkp-profile {
+  max-width: 260px;
+}
+
+.fb-linkp-profile .fb-linkp-thumb {
+  max-height: 260px;
+}
+
+/* Rule 2: an image card uses the full measured column and is the query
+   container for the wide-bubble switch below. `container-type: inline-size`
+   reports a zero intrinsic inline size, and the chat bubble is a max-content
+   surface, so a bubble holding only this card could collapse around its
+   receipt row; the `:has` floor under this rule restores the measured width for
+   exactly that one case. */
+.fb-linkp-media-card {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+/* A link-only bubble has no prose to widen it and the contained card reports no
+   intrinsic width, so give that one case a definite, small-viewport-safe floor.
+   This mirrors the receipt-row rule the bubble already uses for a lone chip. */
+.fb-chat-message:not(:has(> .fb-chat-message-text)) .fb-linkp-media-card {
+  min-width: min(17rem, 100vw - 3rem);
+}
+
+/* Rule 5, wide bubble: the media spends width instead of shrinking. */
+@container (min-width: 420px) {
+  .fb-linkp-media-card .fb-linkp-link {
+    display: grid;
+    grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+    align-items: start;
+    column-gap: .75rem;
+  }
+
+  .fb-linkp-media-card .fb-linkp-media {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .fb-linkp-media-card .fb-linkp-body {
+    grid-column: 2;
+    grid-row: 1;
+    padding-top: 0;
+  }
+}
+
+/* Rule 5, desktop: the same true-ratio cap, lower so a tall post leaves the
+   conversation visible around it. */
+@media (min-width: 840px) {
+  .fb-linkp-thumb {
+    max-height: 48dvh;
+  }
+}
+
+/* Honest card: the lookup returned nothing. One anchor, a host letter tile,
+   the host and an explicit Open link — still no invented picture. */
+.fb-linkp-unavailable {
+  width: max-content;
+}
+
+.fb-linkp-unavailable .fb-linkp-link {
+  gap: .375rem;
+  min-height: 44px;
+}
+
+.fb-linkp-unavailable-row {
+  display: flex;
+  align-items: flex-start;
+  gap: .625rem;
+  min-width: 0;
+}
+
+.fb-linkp-unavailable-copy {
+  display: flex;
+  flex-direction: column;
+  gap: .125rem;
+  min-width: 0;
+}
+
+.fb-linkp-unavailable-title {
+  font-size: .8125rem;
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+.fb-linkp-unavailable .fb-linkp-open {
+  align-self: flex-start;
+}
+
+/* The pre-fetch state: one labelled, navigable chip. It is never a substitute
+   for a payload that arrived. */
 .fb-linkp-chip {
-  max-width: min(420px, 100%);
+  width: max-content;
+  max-width: 100%;
 }
 
 .fb-linkp-chip-link {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: .4rem;
+  width: auto;
   min-height: 44px;
   max-width: 100%;
   padding: 0 .65rem;
@@ -92,221 +465,6 @@
 .fb-linkp-chip-sep {
   flex: none;
   color: color-mix(in srgb, currentColor 55%, transparent);
-}
-
-/* A known login-walled, invite or mail destination whose lookup returned
-   nothing: a compact bordered card instead of the bare host chip. It carries no
-   picture, and the note admits either cause rather than asserting privacy. */
-.fb-linkp-provider {
-  width: min(320px, 100%);
-}
-
-.fb-linkp-provider .fb-linkp-link {
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: center;
-  gap: .125rem;
-  min-height: 44px;
-  padding: .5rem .65rem;
-  border: 1px solid var(--fb-outline-variant);
-  border-radius: .75rem;
-}
-
-.fb-linkp-provider .fb-linkp-link:hover,
-.fb-linkp-provider .fb-linkp-link:focus-visible {
-  border-color: color-mix(in srgb, currentColor 42%, transparent);
-}
-
-.fb-linkp-provider-name {
-  font-size: .75rem;
-  line-height: 1.1;
-  color: color-mix(in srgb, currentColor 66%, transparent);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.fb-linkp-provider-title {
-  display: -webkit-box;
-  font-size: .875rem;
-  line-height: 1.2;
-  font-weight: 600;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.fb-linkp-provider-note {
-  font-size: .6875rem;
-  line-height: 1.2;
-  color: color-mix(in srgb, currentColor 76%, transparent);
-}
-
-/* The default card is bounded: 64px media plus a two-line title and a two-line
-   description never grows past 120px. A card that offers an embed lifts the cap
-   so its trigger and frame are never clipped. */
-.fb-linkp-card {
-  max-height: 120px;
-}
-
-.fb-linkp-card:has(.fb-linkp-embed-trigger),
-.fb-linkp-card:has(.fb-linkp-embed),
-.fb-linkp-pin:has(.fb-linkp-embed-trigger),
-.fb-linkp-pin:has(.fb-linkp-embed) {
-  max-height: none;
-}
-
-/* Decorative: the title carries the meaning, so the picture never adds a second
-   accessible name. The shared media token owns the silhouette; a 64px inline
-   thumb reads the same token at its own 12px step. */
-.fb-linkp-thumb {
-  --fb-media-radius: .75rem;
-  flex: none;
-  display: block;
-  width: 64px;
-  height: 64px;
-  margin-inline-end: 10px;
-  object-fit: cover;
-  object-position: center;
-}
-
-/* A wide picture is a banner: the reserved aspect-ratio is set inline from the
-   metadata, so the copy never jumps while the picture paints. The picture is
-   cropped to the box rather than letter-boxed. */
-.fb-linkp-wide {
-  width: 100%;
-}
-
-.fb-linkp-wide .fb-linkp-link {
-  flex-direction: column;
-  align-items: stretch;
-  width: 100%;
-  gap: .5rem;
-}
-
-.fb-linkp-wide-image {
-  --fb-media-radius: .75rem;
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  object-position: center;
-}
-
-.fb-linkp-wide .fb-linkp-text {
-  flex: none;
-  width: 100%;
-}
-
-/* A Pinterest pin or a YouTube Short is a tall 2:3 tile, never a wide strip.
-   The fixed card width makes the picture 186x279 at its largest, inside the
-   280px height cap. */
-.fb-linkp-pin {
-  width: 186px;
-  max-width: 100%;
-  max-height: 400px;
-}
-
-.fb-linkp-pin .fb-linkp-link {
-  flex-direction: column;
-  align-items: stretch;
-  gap: .375rem;
-}
-
-.fb-linkp-pin-image {
-  --fb-media-radius: .75rem;
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  height: auto;
-  aspect-ratio: 2 / 3;
-  object-fit: cover;
-  object-position: center;
-}
-
-.fb-linkp-pin .fb-linkp-text {
-  flex: none;
-  width: 100%;
-}
-
-/* `flex: 1 1 0` with a zero minimum lets the copy column take exactly the space
-   beside the thumb; it never wraps under it. */
-.fb-linkp-text {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: .125rem;
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-/* Site name, title, description, footer: one ordered column, no invented row. */
-.fb-linkp-site {
-  display: block;
-  font-size: .75rem;
-  line-height: 1.1;
-  color: color-mix(in srgb, currentColor 66%, transparent);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.fb-linkp-title {
-  display: -webkit-box;
-  font-size: .875rem;
-  line-height: 1.2;
-  font-weight: 600;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.fb-linkp-description {
-  display: -webkit-box;
-  font-size: .6875rem;
-  line-height: 1.2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  color: color-mix(in srgb, currentColor 76%, transparent);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-/* The footer is the only place the logo appears, and it appears immediately
-   before the destination. With no logo it is the domain alone: no gap, no box. */
-.fb-linkp-footer {
-  display: flex;
-  align-items: center;
-  gap: .25rem;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.fb-linkp-icon {
-  flex: none;
-  display: block;
-  width: 16px;
-  height: 16px;
-  border-radius: .1875rem;
-  object-fit: contain;
-  object-position: center;
-}
-
-/* The destination is the only URL-looking text, and it is the host only: the
-   query string and fragment never appear in the bubble. */
-.fb-linkp-domain {
-  min-width: 0;
-  max-width: 100%;
-  font-size: .6875rem;
-  line-height: 1.1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: color-mix(in srgb, currentColor 76%, transparent);
 }
 
 /* Click-to-load embed: one native button, then an in-card frame. Both controls
