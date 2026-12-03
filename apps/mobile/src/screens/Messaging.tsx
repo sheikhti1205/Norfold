@@ -4608,12 +4608,12 @@ export function ThreadSession({
     <div className="fb-chat-messages" ref={scroll}>
       <p className="fb-chat-sync" role="status">{sendStatus ?? (chat.status === "offline" ? "Messages are saved here and will send when you reconnect." : "")}</p>
       {!loaded && <p role="status" className="fb-chat-secondary">Opening messages…</p>}
-      {loaded && messages.length === 0 && <p className="fb-chat-empty">{view?.request === "INCOMING" ? "A new message request."
-        : "Say hello and explain why you’d like to message."}</p>}
+      {loaded && messages.length === 0 && view?.mode === "CONNECTED"
+        && <p className="fb-chat-empty">You’re connected. Say hello.</p>}
       {view?.mode === "REQUEST" && <div className="fb-chat-request">
-        <p>{view.request === "INCOMING" ? "Reply to accept this request, or accept it below. Photos and read receipts stay off until then."
-          : view.request === "OUTGOING" ? "Request sent. You can add another message while you wait."
-            : "Send a text message to start a request."}</p>
+        <p>{view.request === "INCOMING" ? "Wants to message you. Reply or accept below — photos and read receipts stay off until then."
+          : view.request === "OUTGOING" ? "Request sent. They see your message once they accept — you can add more text meanwhile."
+            : "Send a message to ask to connect. Photos, voice and files unlock once they accept."}</p>
         {view.request === "INCOMING" && <div className="fb-chat-actions">
           <button type="button" disabled={busy || !current || view.ownBlocked} onClick={() => void relationship("accept")}>Accept</button>
           <button type="button" disabled={busy || !current} onClick={() => void relationship("decline")}>Decline</button>
