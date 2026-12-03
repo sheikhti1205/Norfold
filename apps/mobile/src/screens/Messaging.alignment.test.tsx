@@ -219,4 +219,30 @@ describe("the chat jump control", () => {
     expect(messagingTsx).toContain('className="fb-chat-jump-row"');
     expect(messagingTsx).toContain('className="fb-chat-jump" aria-label="Jump to latest message"');
   });
+
+  it("overlays the transcript instead of reserving a row of its own", () => {
+    const row = declarations(bodies(".fb-chat-jump-row").join("\n"));
+    // The defect: an in-flow `flex:none` row with padding reserved 52px inside
+    // the message viewport (48px target + 4px padding) and shortened the
+    // scroller. The overlay must take no space in that flex column.
+    expect(row.get("position")).toEqual(["absolute"]);
+    expect(row.get("pointer-events")).toEqual(["none"]);
+    expect(row.get("inset-block-end")).toEqual([".5rem"]);
+    expect(row.get("inset-inline-end")).toEqual([".9rem"]);
+    expect(row.get("z-index")).toEqual(["6"]);
+    expect(row.get("padding")).toEqual(["0"]);
+    expect(row.get("margin")).toEqual(["0"]);
+    expect(row.has("flex")).toBe(false);
+    expect(row.has("background")).toBe(false);
+    // The overlay is exactly the 48px target square, so it never widens across
+    // the transcript and never blocks a message control outside that square.
+    expect(row.get("width")).toEqual(["48px"]);
+    expect(row.get("height")).toEqual(["48px"]);
+    // Only the button takes pointers; the rest of the row passes scrolls through.
+    expect(declarations(bodies(".fb-chat-jump").join("\n")).get("pointer-events")).toEqual(["auto"]);
+    // The glyph may take a shadow against a photo; the button still paints
+    // nothing, so no disc, fill, border or scrim comes back.
+    const glyph = declarations(bodies(".fb-chat-jump svg").join("\n"));
+    expect(glyph.get("filter")).toEqual(["drop-shadow(0 1px 2px rgb(0 0 0 / .35))"]);
+  });
 });

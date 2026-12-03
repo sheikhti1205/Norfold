@@ -833,15 +833,34 @@ a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:under
   .fb-chat-message-options { display: none; }
 }
 
-/* The jump control has its own row below the scroller, so it cannot cover a
-   message or a growing composer. */
-.fb-chat-jump-row { display:flex; justify-content:flex-end; flex:none; padding:0 .9rem .25rem; }
+/* The jump control floats over the transcript: the message viewport is its
+   nearest positioned ancestor and ends at the composer stack's top edge. It
+   used to be an in-flow row in that flex column, so it reserved 52px (the 48px
+   target plus 4px of padding) and pushed the scroller's bottom up — the bar the
+   owner reported. It is now an absolute overlay, exactly the target square at
+   the viewport's end, 8px above its bottom, and transparent to pointers so only
+   the button is a target. The composer and its send button live below the
+   viewport, so the control can never cover them. */
+.fb-chat-jump-row {
+  position:absolute;
+  inset-block-end:.5rem;
+  inset-inline-end:.9rem;
+  z-index:6;
+  width:48px;
+  height:48px;
+  margin:0;
+  padding:0;
+  pointer-events:none;
+}
 .fb-chat-jump {
   display:flex; align-items:center; justify-content:center;
   min-width:48px; min-height:48px; border-radius:999px;
   background:transparent; color:var(--fb-on-surface);
-  border:0; box-shadow:none; z-index:6;
+  border:0; box-shadow:none; pointer-events:auto;
 }
+/* The glyph can now land on any message pixel, including a photo. A 1px drop
+   shadow keeps it legible and paints no disc, fill or scrim around the target. */
+.fb-chat-jump svg { filter: drop-shadow(0 1px 2px rgb(0 0 0 / .35)); }
 .fb-chat-jump:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
 /* Emoji-only messages scale the glyphs, not the bubble or the surrounding row.
    `.fb-chat-message p` is (0,1,1) and would otherwise discard both declarations.
