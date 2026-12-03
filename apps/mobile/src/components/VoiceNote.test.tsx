@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { VoiceMessagePlayer, VoiceRecordingPanel } from "./VoiceNote";
+import { liveBarCount, liveBars, VoiceMessagePlayer, VoiceRecordingPanel } from "./VoiceNote";
 
 afterEach(cleanup);
 const peaks = [0, .25, 1, .5, 0];
@@ -128,35 +128,38 @@ describe("delivered voice note", () => {
 });
 
 describe("recorder waveform and clocks", () => {
-  const cases: Array<[number, number, string, string]> = [
-    [0, 0, "0:00", "5:00 left"],
-    [60_000, 9, "1:00", "4:00 left"],
-    [240_000, 37, "4:00", "1:00 left"],
-    [300_000, 46, "5:00", "0:00 left"],
+  const cases: Array<[number, string, string]> = [
+    [0, "0:00", "5:00 left"],
+    [60_000, "1:00", "4:00 left"],
+    [240_000, "4:00", "1:00 left"],
+    [300_000, "5:00", "0:00 left"],
   ];
-  for (const [elapsed, filled, left, right] of cases) {
-    it(`fills ${filled} of 46 bars at ${elapsed}ms with elapsed and remaining labels`, () => {
+  for (const [elapsed, left, right] of cases) {
+    it(`keeps the ${elapsed}ms clocks and no second track`, () => {
       const { container } = render(<VoiceRecordingPanel phase="recording" peaks={peaks}
         elapsedMs={elapsed} captureElapsedMs={elapsed} percent={0} playing={false}
         onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+      // jsdom has no layout, so the measured lane falls back to 46 bars.
       expect(bars(container)).toHaveLength(46);
       expect(container.querySelector(".fb-chat-voice-seek")).toBeNull();
       expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(0);
       expect(container.querySelector(".fb-chat-voice-progress")).toBeNull();
       expect(container.querySelectorAll(".fb-voice-capture-fill")).toHaveLength(0);
       expect(container.querySelectorAll(".fb-voice-capture-mark")).toHaveLength(0);
-      expect(playedBars(container)).toBe(filled);
+      // The lane fills over its first ten seconds and stays full for the take.
+      expect(playedBars(container)).toBe(elapsed === 0 ? 0 : 46);
       expect(container.textContent).toContain(left);
       expect(container.textContent).toContain(right);
     });
   }
 
-  it("uses the five-minute ceiling but never sends on its own", () => {
+  it("uses the five-minute ceiling, fills the lane and never sends on its own", () => {
     const send = vi.fn();
     const { container } = render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={300_000}
       captureElapsedMs={300_000} percent={0} playing={false}
       onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={send} />);
     expect(container.querySelector(".fb-chat-voice-progress")).toBeNull();
+    // The full lane is the ten-second window, not a spread across five minutes.
     expect(playedBars(container)).toBe(46);
     expect(container.querySelector(".fb-voice-panel-remaining")).toBeNull();
     expect(send).not.toHaveBeenCalled();
@@ -170,11 +173,8 @@ describe("recorder waveform and clocks", () => {
     const { container } = render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={95_000}
       captureElapsedMs={95_000} percent={75} playing={false}
       onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
-    expect(playedBars(container)).toBe(15);
-    // The measured levels, not a uniform shape: 95s across the window places
-    // the five readings in these bars.
-    expect(bars(container)[2]?.style.height).toBe("8px");
-    expect(bars(container)[5]?.style.height).toBe("20px");
+    // Past ten seconds the lane is full and only its content slides.
+    expect(playedBars(container)).toBe(46);
     expect(container.textContent).toContain("1:35");
     expect(container.textContent).toContain("3:25 left");
   });
@@ -183,7 +183,7 @@ describe("recorder waveform and clocks", () => {
     const { container } = render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={61_000}
       percent={0} playing={false} onPreview={noop} onPause={noop}
       onResume={noop} onDiscard={noop} onSend={noop} />);
-    expect(playedBars(container)).toBe(9);
+    expect(playedBars(container)).toBe(46);
     expect(container.textContent).toContain("1:01");
     expect(container.textContent).toContain("3:59 left");
   });
@@ -417,18 +417,19 @@ describe("recorder waveform and transport", () => {
       .map((button) => button.getAttribute("aria-label"));
   }
 
-  it("draws the player's 46 bars while recording and never a seek input", () => {
+  it("draws the live lane from the measured bars and never a seek input", () => {
     render(<VoiceRecordingPanel phase="recording" peaks={peaks} elapsedMs={60_000}
       captureElapsedMs={60_000} percent={0} playing={false}
       onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
     const panel = screen.getByRole("group", { name: "Recording voice message" });
-    expect(panel.querySelector(".fb-chat-voice-wave")).toBeTruthy();
+    // jsdom has no layout, so the unmeasured lane keeps the 46-bar fallback.
+    expect(panel.querySelector(".fb-chat-voice-wave-live")).toBeTruthy();
     expect(panel.querySelectorAll(".fb-chat-voice-bar")).toHaveLength(46);
     expect(panel.querySelector(".fb-chat-voice-seek")).toBeNull();
     expect(panel.querySelector(".fb-chat-voice-dot")).toBeTruthy();
   });
 
-  it("grows the played bars left to right as the take records", () => {
+  it("grows the played bars left to right over the first ten seconds", () => {
     function painted(elapsedMs: number): number[] {
       const { container, unmount } = render(<VoiceRecordingPanel phase="recording" peaks={peaks}
         elapsedMs={elapsedMs} captureElapsedMs={elapsedMs} percent={0} playing={false}
@@ -439,7 +440,9 @@ describe("recorder waveform and transport", () => {
       return indexes;
     }
     expect(painted(0)).toEqual([]);
-    expect(painted(60_000)).toEqual(Array.from({ length: 9 }, (_, index) => index));
+    expect(painted(5_000)).toEqual(Array.from({ length: 23 }, (_, index) => index));
+    expect(painted(10_000)).toHaveLength(46);
+    // After the window is full the lane stays full while its content slides.
     expect(painted(300_000)).toHaveLength(46);
   });
 
@@ -486,6 +489,136 @@ describe("recorder waveform and transport", () => {
       onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
     expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(1);
     expect(container.querySelector(".fb-chat-voice-progress")).toBeTruthy();
+  });
+});
+
+describe("live waveform geometry", () => {
+  /** jsdom has no layout and no ResizeObserver; this fake reports the lane
+   * width the waveform observes, exactly as the browser drives it. */
+  class LiveLaneObserver {
+    static instances: LiveLaneObserver[] = [];
+    readonly callback: ResizeObserverCallback;
+    private target: Element | null = null;
+
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback;
+      LiveLaneObserver.instances.push(this);
+    }
+
+    observe(target: Element): void { this.target = target; }
+    unobserve(): void {}
+    disconnect(): void { this.target = null; }
+
+    report(width: number): void {
+      this.callback(
+        [{ target: this.target, contentRect: { width } } as unknown as ResizeObserverEntry],
+        this as unknown as ResizeObserver,
+      );
+    }
+  }
+
+  it("fills half the lane at five seconds and all of it at ten", () => {
+    function filled(elapsedMs: number): number {
+      const { container, unmount } = render(<VoiceRecordingPanel phase="recording" peaks={peaks}
+        elapsedMs={elapsedMs} captureElapsedMs={elapsedMs} percent={0} playing={false}
+        onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+      const count = container.querySelectorAll(".fb-chat-voice-bar.is-played").length;
+      unmount();
+      return count;
+    }
+    expect(filled(5_000)).toBe(23);
+    expect(filled(10_000)).toBe(46);
+  });
+
+  it("keeps a silent take at the base line across a 200-bar lane", () => {
+    LiveLaneObserver.instances = [];
+    vi.stubGlobal("ResizeObserver", LiveLaneObserver);
+    try {
+      const { container } = render(<VoiceRecordingPanel phase="recording" peaks={[0, 0, 0, 0, 0]}
+        elapsedMs={10_000} captureElapsedMs={10_000} percent={0} playing={false}
+        onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+      const observer = LiveLaneObserver.instances[0];
+      if (!observer) throw new Error("the live lane did not observe its width");
+      act(() => observer.report(800));
+      // Silence paints the whole lane at the 4px base line; no bar is missing.
+      expect(bars(container)).toHaveLength(200);
+      expect(container.querySelectorAll(".fb-chat-voice-bar.is-played")).toHaveLength(200);
+      for (const bar of bars(container)) expect(bar.style.height).toBe("4px");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows only the newest ten seconds once the first ten have filled", () => {
+    // 30s of a 120ms tick = 250 readings: the first 166 end before the sliding
+    // 20–30s window, and the reading that straddles it is already quiet.
+    const samples = Array.from({ length: 250 }, (_, index) => (index < 166 ? 1 : 0.05));
+    const { container } = render(<VoiceRecordingPanel phase="recording" peaks={samples}
+      elapsedMs={30_000} captureElapsedMs={30_000} percent={0} playing={false}
+      onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+    const heights = bars(container).map((bar) => bar.style.height);
+    expect(heights).toHaveLength(46);
+    // 0.05 maps to the 5px height; no old loud reading leaks into the window.
+    expect(new Set(heights)).toEqual(new Set(["5px"]));
+  });
+
+  it("paints each reading across its whole tick interval", () => {
+    // A short reading owns only the slots its 1s tick overlaps.
+    expect(liveBars([1], 1_000, 10_000, 8)).toEqual([1, 0, 0, 0, 0, 0, 0, 0]);
+    // Two readings tile their own halves of the window; no slot is skipped.
+    expect(liveBars([0.2, 0.8], 10_000, 10_000, 4)).toEqual([0.2, 0.2, 0.8, 0.8]);
+    expect(liveBars(null, 5_000, 10_000, 4)).toEqual([0, 0, 0, 0]);
+    // A reading whose interval ends before the window slides in stays out.
+    const old = Array.from({ length: 250 }, (_, index) => (index < 166 ? 1 : 0.5));
+    expect(liveBars(old, 30_000, 10_000, 1)).toEqual([0.5]);
+  });
+
+  it("keeps a 200-bar lane continuous from 120ms readings", () => {
+    // A full ten-second take emits 83 readings. Under the interval rule they
+    // tile the lane, so every slot has a real reading instead of a dashed gap.
+    const readings = Array.from({ length: 83 }, () => 0.5);
+    const lane = liveBars(readings, 10_000, 10_000, 200);
+    expect(lane).toHaveLength(200);
+    expect(lane.every((height) => height > 0)).toBe(true);
+    // Zero peaks still cover every slot; the result is a flat base line.
+    const silent = liveBars(Array.from({ length: 83 }, () => 0), 10_000, 10_000, 200);
+    expect(silent.every((height) => height === 0)).toBe(true);
+  });
+
+  it("paints a silent reading across its slots instead of leaving a gap", () => {
+    // Each of the three readings owns a third of the lane: loud, silent, loud.
+    // The middle slots are painted as the 0 base line, not left uncovered.
+    expect(liveBars([0.6, 0, 0.6], 10_000, 10_000, 6))
+      .toEqual([0.6, 0.6, 0, 0, 0.6, 0.6]);
+  });
+
+  it("computes the bar count from width with min, max and fallback", () => {
+    expect(liveBarCount(0)).toBe(46);
+    expect(liveBarCount(Number.NaN)).toBe(46);
+    expect(liveBarCount(60)).toBe(24);
+    expect(liveBarCount(400)).toBe(100);
+    expect(liveBarCount(4_000)).toBe(200);
+  });
+
+  it("changes the bar count when the measured lane width changes", () => {
+    LiveLaneObserver.instances = [];
+    vi.stubGlobal("ResizeObserver", LiveLaneObserver);
+    try {
+      const { container, unmount } = render(<VoiceRecordingPanel phase="recording" peaks={peaks}
+        elapsedMs={1_000} captureElapsedMs={1_000} percent={0} playing={false}
+        onPreview={noop} onPause={noop} onResume={noop} onDiscard={noop} onSend={noop} />);
+      // No layout in jsdom: the first measurement is 0 and keeps the fallback.
+      expect(bars(container)).toHaveLength(46);
+      const observer = LiveLaneObserver.instances[0];
+      if (!observer) throw new Error("the live lane did not observe its width");
+      act(() => observer.report(400));
+      expect(bars(container)).toHaveLength(100);
+      act(() => observer.report(200));
+      expect(bars(container)).toHaveLength(50);
+      unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -541,6 +674,20 @@ describe("voice-note compact and motion contract", () => {
     expect(css).not.toMatch(/fb-voice-panel-(bar|bars|waveform)\b/);
     // The old flat 3px delivered-note track is gone; only the paused preview keeps it.
     expect(css).not.toMatch(/fb-chat-voice-track|fb-chat-voice-cursor|fb-voice-capture-/);
+  });
+
+  it("lets the live lane own the panel width while the delivered track stays 182px", () => {
+    // The delivered note is still the fixed 46-bar track.
+    expect(ruleBody(".fb-chat-voice-wave")).toMatch(/width:182px/);
+    // The live modifier removes that fixed width and grows into the lane.
+    const live = ruleBody(".fb-chat-voice-wave-live") ?? "";
+    expect(live).toMatch(/flex:1 1 auto/);
+    expect(live).not.toMatch(/width:182px/);
+    expect(ruleBody(".fb-voice-panel-wave")).toMatch(/flex:1 1 auto/);
+    // Bars stay exactly 2px wide with 2px gaps in both tracks.
+    expect(ruleBody(".fb-chat-voice-bar")).toMatch(/width:2px/);
+    expect(ruleBody(".fb-chat-voice-bars")).toMatch(/gap:2px/);
+    expect(ruleBody(".fb-chat-voice-bars")).toMatch(/justify-content:flex-start/);
   });
 
   it("keeps the delivered note on one 64px row with no second line of chrome", () => {

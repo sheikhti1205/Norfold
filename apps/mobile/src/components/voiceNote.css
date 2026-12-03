@@ -1,8 +1,9 @@
 /* One compact voice system. The delivered note is a single 64px transport row:
    a 36px circular control, a fixed 46-bar waveform (2px bars, 2px gaps, 182px)
    and one countdown, with a per-bar recolour for progress. The recording panel
-   draws the same 46-bar track from the live capture — its fill is the progress —
-   and keeps the flat scrub bar for the paused preview only. */
+   grows the same bars across the whole lane between its controls — ten seconds
+   fills it, then the newest ten seconds slide through it — and keeps the flat
+   scrub bar for the paused preview only. */
 .fb-chat-voice { display:flex; flex-direction:column; width:max-content; max-width:100%; min-width:0; }
 .fb-chat-voice-row { display:flex; align-items:center; gap:.25rem; min-width:0; min-height:64px; }
 .fb-chat-voice-toggle { position:relative; display:grid; place-items:center; flex:none;
@@ -14,7 +15,9 @@
 .fb-chat-voice-toggle:disabled, .fb-voice-panel button:disabled { opacity:.45; }
 /* 46 × 2px bars + 45 × 2px gaps = 182px, inside a 48px press band. */
 .fb-chat-voice-wave { position:relative; display:flex; align-items:center; flex:none; width:182px; height:48px; }
-.fb-chat-voice-bars { display:flex; align-items:center; justify-content:space-between; gap:2px; width:100%; height:20px; }
+/* Left-aligned so every gap stays exactly 2px: the delivered track is already
+   exactly 182px, and the live lane measures its own bar count to fit. */
+.fb-chat-voice-bars { display:flex; align-items:center; justify-content:flex-start; gap:2px; width:100%; height:20px; }
 .fb-chat-voice-bar { flex:none; width:2px; border-radius:2px;
   background:color-mix(in srgb,currentColor 28%,transparent); }
 .fb-chat-voice-bar.is-played { background:var(--fb-primary); }
@@ -74,10 +77,13 @@
 .fb-voice-panel-actions .fb-voice-panel-resume { background:var(--fb-primary-container);
   color:var(--fb-on-primary-container); border-radius:50%; }
 .fb-voice-panel-send { background:var(--fb-primary); color:var(--fb-on-primary); }
-/* The track lane: the live dot and the player's 46 bars while recording; the
+/* The track lane: the live dot and a full-width waveform while recording; the
    review scrub stands in the same lane without a seek. */
 .fb-voice-panel-body { display:flex; align-items:center; flex:1 1 auto; min-width:0; }
-.fb-voice-panel-wave { display:flex; align-items:center; min-width:0; }
+.fb-voice-panel-wave { display:flex; align-items:center; flex:1 1 auto; min-width:0; }
+/* The live take owns every pixel between the controls. The delivered note above
+   keeps its fixed 182px track. */
+.fb-chat-voice-wave-live { flex:1 1 auto; width:auto; min-width:0; }
 /* One clock in the delivered note's typography, under the track and aligned to
    the panel's own end edge. */
 .fb-voice-panel-clock { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:flex-end;

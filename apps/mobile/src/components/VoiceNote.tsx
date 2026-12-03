@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { AlertTriangle, LoaderCircle, Mic, Pause, Play, SendHorizontal, Trash2 } from "lucide-react";
 import { VOICE_MAX_MS } from "../services/messaging/voice";
 import { formatVoiceDuration } from "../services/messaging/voicePlayback";
@@ -11,6 +11,14 @@ export const VOICE_WAVEFORM_BARS = 46;
 const VOICE_BAR_BASE = 4;
 /** The tallest bar at full amplitude. */
 const VOICE_BAR_MAX = 20;
+/** Bars stay 2px wide with a 2px gap, so one lane slot is 4px. */
+const VOICE_BAR_GAP = 2;
+const VOICE_BAR_PITCH = 4;
+/** The live take fills this window before the lane starts sliding. */
+export const VOICE_LIVE_WINDOW_MS = 10_000;
+/** A narrow phone still shows a waveform; a wide desktop stays bounded. */
+const VOICE_LIVE_MIN_BARS = 24;
+const VOICE_LIVE_MAX_BARS = 200;
 
 /** One bounded whole-number percentage for the recorder bar and its ARIA value. */
 function boundedPercent(value: number): number {
@@ -26,6 +34,16 @@ function safeMillis(value: number | undefined): number {
 function clampMillis(value: number, max: number): number {
   if (!Number.isFinite(value) || max <= 0) return 0;
   return Math.min(max, Math.max(0, Math.round(value)));
+}
+
+/** Bars that fit a measured lane: one 2px bar plus one 2px gap per slot,
+ * bounded so a narrow phone still shows a waveform and a wide desktop stays
+ * bounded. Width 0 or unmeasurable (jsdom, a hidden pane) keeps the delivered
+ * note's 46 bars as the deterministic fallback. */
+export function liveBarCount(width: number): number {
+  if (!Number.isFinite(width) || width <= 0) return VOICE_WAVEFORM_BARS;
+  const fitting = Math.floor((width + VOICE_BAR_GAP) / VOICE_BAR_PITCH);
+  return Math.min(VOICE_LIVE_MAX_BARS, Math.max(VOICE_LIVE_MIN_BARS, fitting));
 }
 
 /** One whole-second timeline for the recorder's two clocks, so elapsed plus
@@ -72,11 +90,13 @@ function playedBars(positionMs: number, durationMs: number): number {
     : 0;
 }
 
-/** The one 46-bar track, shared by the delivered note and the live take. The
- * bars are the visible track and their colour is the progress. */
-function VoiceBars({ peaks, filled }: { peaks: readonly number[] | null; filled: number }) {
+/** One bars track: the delivered note's fixed 46, and the live take's measured
+ * count. The bars are the visible track and their colour is the progress. */
+function VoiceBars({ peaks, filled, count = VOICE_WAVEFORM_BARS }: {
+  peaks: readonly number[] | null; filled: number; count?: number;
+}) {
   return <span className="fb-chat-voice-bars" aria-hidden="true">
-    {Array.from({ length: VOICE_WAVEFORM_BARS }, (_, index) => (
+    {Array.from({ length: count }, (_, index) => (
       <span key={index} className={index < filled ? "fb-chat-voice-bar is-played" : "fb-chat-voice-bar"}
         style={{ height: `${voiceBarHeight(peaks?.[index] ?? 0)}px` }} />
     ))}
@@ -144,24 +164,58 @@ function VoiceWaveform({ peaks, positionMs, durationMs, onSeek, disabled }: {
   </span>;
 }
 
-/** The live take's 46-bar track. Each bar owns one slice of the window the take
- * is filling, so a bar only carries a height once the microphone has passed it
- * and the waveform grows left to right while recording. One reading per tick,
- * so the spacing follows the capture clock. */
-function liveBars(peaks: readonly number[] | null | undefined, elapsedMs: number, totalMs: number): number[] {
-  const bars = Array.from({ length: VOICE_WAVEFORM_BARS }, () => 0);
+/** The live take's lane, left to right. `windowMs` is the fixed scale of the
+ * lane, so the take fills it over its first ten seconds; every bar carries only
+ * readings that overlap that slice. After ten seconds the same window slides,
+ * so the lane shows the newest ten seconds at full width. Each reading stands
+ * for its whole tick interval `[index * step, (index + 1) * step)`, so the slots
+ * it covers are painted together and the lane stays continuous; no reading in
+ * the visible window is dropped, repeated or invented, and a slot with no
+ * covering reading stays at the base line. Returns exactly `barCount` 0–1
+ * heights. */
+export function liveBars(
+  peaks: readonly number[] | null | undefined,
+  elapsedMs: number,
+  windowMs: number,
+  barCount: number,
+): number[] {
+  const count = Math.max(0, Math.floor(barCount));
+  const bars = Array.from({ length: count }, () => 0);
   const elapsed = safeMillis(elapsedMs);
-  const total = safeMillis(totalMs);
-  if (!peaks || peaks.length === 0 || elapsed === 0 || total === 0) return bars;
+  const window = safeMillis(windowMs) || VOICE_LIVE_WINDOW_MS;
+  if (count === 0 || !peaks || peaks.length === 0 || elapsed === 0) return bars;
+  const windowStart = Math.max(0, elapsed - window);
   const step = elapsed / peaks.length;
-  const slice = total / VOICE_WAVEFORM_BARS;
+  const slotMs = window / count;
   for (let index = 0; index < peaks.length; index += 1) {
     const peak = peaks[index];
     if (typeof peak !== "number" || !Number.isFinite(peak)) continue;
-    const slot = Math.min(VOICE_WAVEFORM_BARS - 1, Math.floor((index * step) / slice));
-    if (peak > (bars[slot] ?? 0)) bars[slot] = peak;
+    // One reading is the measurement for its whole tick, not a point sample:
+    // every slot its interval overlaps carries that height, with the maximum
+    // winning wherever two readings share a slot.
+    const start = index * step;
+    const end = (index + 1) * step;
+    if (end <= windowStart) continue;
+    const value = Math.min(1, Math.max(0, peak));
+    // The tolerance keeps an interval that ends exactly on a slot boundary out
+    // of the next slot when the division lands a few ulps past the integer.
+    const firstSlot = Math.max(0, Math.floor((start - windowStart) / slotMs + 1e-9));
+    const lastSlot = Math.min(count - 1, Math.ceil((end - windowStart) / slotMs - 1e-9) - 1);
+    for (let slot = firstSlot; slot <= lastSlot; slot += 1) {
+      if (value > (bars[slot] ?? 0)) bars[slot] = value;
+    }
   }
   return bars;
+}
+
+/** How much of the live lane the take has reached: half at five seconds, full
+ * at ten, and full for the rest of the take while the samples slide. */
+function liveFilledBars(elapsedMs: number, windowMs: number, barCount: number): number {
+  const elapsed = safeMillis(elapsedMs);
+  const window = safeMillis(windowMs) || VOICE_LIVE_WINDOW_MS;
+  const count = Math.max(0, Math.floor(barCount));
+  if (count === 0 || elapsed === 0) return 0;
+  return Math.min(count, Math.max(1, Math.round((Math.min(elapsed, window) / window) * count)));
 }
 
 export type VoiceBubbleState = "idle" | "loading" | "ready" | "failed" | "missing" | "unavailable";
@@ -246,10 +300,10 @@ function captureRemaining(captureElapsedMs: number, captureLimitMs: number) {
 }
 
 /** Replaces (never stacks above) the text composer with the same transport the
- * delivered note uses: discard, a player-sized toggle, the 46-bar live waveform
- * with the elapsed/remaining clock beneath it, and send. The paused preview
- * swaps the waveform for its scrub bar. The five-minute ceiling still opens
- * review; it never sends. */
+ * delivered note uses: discard, a player-sized toggle, a live waveform that owns
+ * the lane between the controls with the elapsed/remaining clock beneath it, and
+ * send. The paused preview swaps the waveform for its scrub bar. The five-minute
+ * ceiling still opens review; it never sends. */
 export function VoiceRecordingPanel(props: {
   phase: "recording" | "pausing" | "review";
   /** Live 0–1 levels from the recorder, one per tick; the take's waveform. */
@@ -300,11 +354,35 @@ export function VoiceRecordingPanel(props: {
   const progress = total > 0 ? (position / total) * 100 : 0;
   const finalMinute = review ? false : capture.finalMinute;
   const clock = voiceClock(position, total);
-  // The live take's 46 bars are positioned against the five-minute window, so
-  // the bars it has already reached carry the measured peaks and the unplayed
-  // remainder stays at the base line.
-  const live = review ? null : liveBars(props.peaks, capture.elapsed, capture.limit);
-  const filled = review ? 0 : playedBars(capture.elapsed, capture.limit);
+  // The live lane owns the width it is given; its bar count follows that
+  // measurement, so a phone and a desktop keep the same 2px rhythm instead of
+  // stretching the delivered note's fixed 46-bar track. No measurement or a 0
+  // width keeps the deterministic 46-bar fallback.
+  const lane = useRef<HTMLSpanElement | null>(null);
+  const [laneBars, setLaneBars] = useState(VOICE_WAVEFORM_BARS);
+  useEffect(() => {
+    const node = lane.current;
+    if (!node) { setLaneBars(VOICE_WAVEFORM_BARS); return; }
+    const apply = (width: number) => setLaneBars(liveBarCount(width));
+    const measure = () => apply(node.getBoundingClientRect().width || node.clientWidth);
+    measure();
+    // Without ResizeObserver (jsdom, an older WebView) the viewport resize is
+    // the only reflow signal; the first measurement above is still authoritative.
+    if (typeof ResizeObserver !== "function") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries?.[0];
+      if (entry) apply(entry.contentRect.width);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [review]);
+  // The live take is scaled to its first ten seconds; after that the same
+  // window slides so only the newest ten seconds stay visible.
+  const live = review ? null : liveBars(props.peaks, capture.elapsed, VOICE_LIVE_WINDOW_MS, laneBars);
+  const filled = review ? 0 : liveFilledBars(capture.elapsed, VOICE_LIVE_WINDOW_MS, laneBars);
   // One polite notice per phase change, never per tick.
   const status = sending ? "Sending voice message"
     : review ? "Recording paused. Preview, resume or send."
@@ -333,8 +411,8 @@ export function VoiceRecordingPanel(props: {
               text={`${clock.elapsed} of ${clock.total}, ${clock.left}`} />
           : <span className="fb-voice-panel-wave">
               <span className="fb-chat-voice-dot" aria-hidden="true" />
-              <span className="fb-chat-voice-wave" aria-hidden="true">
-                <VoiceBars peaks={live} filled={filled} />
+              <span className="fb-chat-voice-wave fb-chat-voice-wave-live" aria-hidden="true" ref={lane}>
+                <VoiceBars peaks={live} filled={filled} count={laneBars} />
               </span>
             </span>}
       </span>
