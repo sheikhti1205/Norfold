@@ -16,7 +16,6 @@ import { RoleOfferNotice } from "./RoleOfferNotice";
 import { NavDrawerProvider } from "./navDrawer";
 import { AccountMenu } from "./AccountMenu";
 import { BrandMark } from "./BrandMark";
-import { NavOutsideBrand } from "./NavOutsideBrand";
 import { useHoverLabel } from "./HoverLabel";
 import { SettingsWindow } from "./SettingsWindow";
 import { OverlayDepthProvider } from "./overlayFoundation";
@@ -32,6 +31,7 @@ import {
   motionSprings,
   pressFeedback,
 } from "./uiMotion";
+import "./navOutsideBrand.css";
 import "./Shell.nav.css";
 
 /** Router link with framer press gestures (motion pass: always animated). */
@@ -113,13 +113,14 @@ function settingsPathFromHref(href: string | null): string | null {
 /**
  * Surfaces designed for a wide canvas (§1/§2/§21).
  *
- * The shell used to clamp every screen to a 448px phone column. The feed
- * surfaces now use the canvas and grow more masonry columns; every other route
- * keeps the readable column so a tablet does not stretch paragraphs. A route
- * joins this set when it has actually been laid out for wide viewports — no
- * screen ever gets a wide layout nobody designed.
+ * The shell used to clamp every screen to a 448px phone column. These routes now
+ * use the canvas: the feed grows more masonry columns, and Insights fills the
+ * workspace with its own prose cap rather than a second shell column. Every
+ * other route keeps the readable column so a tablet does not stretch
+ * paragraphs. A route joins this set when it has actually been laid out for
+ * wide viewports — no screen ever gets a wide layout nobody designed.
  */
-const WIDE_CANVAS = ["/", "/search", "/chats", "/connections", "/my"];
+const WIDE_CANVAS = ["/", "/search", "/chats", "/connections", "/my", "/insights"];
 
 /** The document never scrolls: routes own the bounded viewport scroller. */
 export function Shell() {
@@ -481,16 +482,15 @@ export function Shell() {
             container: one paint, one nav, no intermediate geometry. Route
             hide/show inside a layout still animates because that key is
             stable. */}
-        {/* The rail and the app name that reads just outside it are one
-            shell-owned box. The anchor is the flex item, so the name adds no
-            column, no row and no height; it is positioned from the rail's own
-            box instead of a route header's padding and therefore cannot move
-            between screens. */}
+        {/* The rail's shell-owned box. The anchor is the flex item, so the
+            frame, its 4px inline gutter and the shared 8px foot are painted
+            from the rail's own box instead of a route header's padding and
+            therefore cannot move between screens. The wordmark lives inside the
+            expanded panel (Shell.nav.css); nothing is reserved beside it. */}
         <div className="fb-rail-anchor">
           <AnimatePresence key={`fb-rail-boundary-${navLayout}`} initial={false}>
             {showNav && inlineRail && <PrimaryNav key="fb-rail-nav" layout="rail" onOpenSettings={openSettingsWindow} fullscreen={fullscreen} />}
           </AnimatePresence>
-          <NavOutsideBrand />
         </div>
         <main
           ref={mainRef}
@@ -517,7 +517,7 @@ export function Shell() {
             {/* One top bar per route: the route owns it (AppBar / HomeTopBar /
                 SettingsPage / the conversation header). The shell never stacks
                 a second global utility strip above it; the only brand it paints
-                is the name beside the rail. */}
+                is the wordmark inside the expanded rail panel. */}
             <div className="min-h-0 flex-1"><RouteTransition /></div>
           </div>
         </main>
@@ -943,10 +943,9 @@ export function PrimaryNav({
           </> : <>
             {/* The app mark is the expand/collapse control
                 and sits in the head at every width. The wordmark joins it only
-                when the panel is named; collapsed, the shell paints the app
-                name once just outside this column (`NavOutsideBrand` inside
-                `Shell`'s rail anchor), never in a route header and never
-                squeezed into the icon rail.
+                when the panel is named (pinned, hover- or focus-expanded);
+                collapsed, the rail shows only its mark, never a reserved strip
+                beside it.
                 aria-pressed keeps the control a stateful toggle for assistive
                 tech and existing tests. */}
             <button

@@ -108,11 +108,10 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
 .fb-nav-create:focus-visible, .fb-nav-link:focus-visible {
   outline: 3px solid var(--fb-focus); outline-offset: 2px;
 }
-/* Canonical rail geometry. The column and the app name painted outside it read
-   the same numbers, so the name can never drift to a route's own content
-   origin. `--fb-rail-head-center` is the vertical centre of the head's 48px
-   brand row (8px rail padding plus half the row) and follows the same padding
-   tiers as the rail itself. */
+/* Canonical rail geometry. `--fb-rail-head-center` is the vertical centre of
+   the head's 48px brand row (8px rail padding plus half the row) and follows
+   the same padding tiers as the rail itself. The wordmark lives inside the
+   expanded panel, so no outside strip or route reads this geometry. */
 .fb-nav-rail,
 .fb-app-viewport {
   --fb-rail-collapsed: 64px;
@@ -430,33 +429,11 @@ html.fb-reduce-motion .fb-rail-anchor:has(> .fb-nav-rail) { transition: none; }
   color: var(--fb-on-surface); white-space: nowrap;
 }
 /* The head carries the app mark at every width. The wordmark only joins it in
-   a panel wide enough to hold both: collapsed, the shell paints the app name
-   once just outside this column (`NavOutsideBrand` in the shell's rail
-   anchor), never squeezed into the icon rail.
+   a panel wide enough to hold both (pinned, hover- or focus-expanded);
+   collapsed, the rail shows only its mark and reserves no strip beside it.
    The toggle still names its state for assistive tech. */
 .fb-nav-rail[data-pinned="false"] .fb-nav-wordmark { display: none; }
 .fb-nav-rail[data-pinned="false"]:is([data-hover-expanded="true"], :has(:focus-visible)) .fb-nav-wordmark { display: inline; }
-/* Outside wordmark: the shell paints the app name in one fixed place beside the
-   rail head (`.fb-rail-anchor` in Shell.tsx) while the column is an unnamed
-   icon strip. It is not a route header's copy: every route reads the same
-   physical position, so switching screens never moves it and a route's own
-   content origin cannot drag it into the canvas. Once the panel names itself -
-   pinned, hover- or focus-expanded - the wordmark sits inside it beside the
-   mark and the outside copy yields, so the name is never on screen twice.
-   Hover and focus already widen the column over the page, so that copy only
-   becomes invisible: header clearance stays, so titles do not jump while the
-   pointer crosses the rail. */
-.fb-app-viewport:has(.fb-nav-rail[data-hover-expanded="true"]) .fb-nav-outside-brand,
-.fb-app-viewport:has(.fb-nav-rail[data-pinned="false"] :focus-visible) .fb-nav-outside-brand {
-  visibility: hidden;
-}
-/* Pinned is a real column change: <main> has already reflowed beside the wider
-   panel, so the space the outside copy held goes back to the route title. The
-   phone drawer is named the same way, and dropping the copy behind its backdrop
-   keeps the open overlay from showing the name twice. */
-.fb-app-viewport:has(.fb-nav-rail[data-pinned="true"]) .fb-nav-outside-brand {
-  display: none;
-}
 .fb-nav-rail[data-pinned="true"] {
   width: calc(var(--fb-rail-w, 192px) + var(--fb-rail-cutout));
   padding: 10px;
@@ -647,15 +624,3 @@ html.fb-reduce-motion .fb-nav-drawer-trigger[data-pinned="true"] { animation: no
 }
 .fb-nav-drawer-close:hover { background: var(--fb-surface-container); }
 .fb-nav-drawer-close:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
-
-/* The outside name reserves a 5rem band beside the column (navOutsideBrand.css),
-   so the hover/focus overlay has to cancel its 132px of extra width AND keep
-   that band: 196 - 52 = 144 = the 64px column + 5rem, and <main> never moves
-   while the panel is open. Below 900px no name is painted, so the plain
-   cancellation above stays exactly as it was. */
-@media (min-width: 900px) {
-  .fb-rail-anchor:has(> .fb-nav-rail[data-pinned="false"][data-hover-expanded="true"]),
-  .fb-rail-anchor:has(> .fb-nav-rail[data-pinned="false"] :focus-visible) {
-    margin-inline-end: calc(5rem + var(--fb-rail-collapsed) - var(--fb-rail-expanded));
-  }
-}

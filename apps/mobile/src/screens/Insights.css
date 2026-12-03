@@ -11,9 +11,18 @@
   display: flex;
   flex-direction: column;
   gap: 1.75rem;
-  max-width: 44rem;
+  /* Insights is a wide-canvas route: the body fills the workspace instead of
+     sitting in the shell's readable column, which left large empty bands on a
+     desktop. Prose below keeps its own measure so lines stay readable. */
+  max-width: 72rem;
   margin-inline: auto;
   padding: 1.25rem 1rem 2rem;
+}
+
+/* Readable measure for prose only: the stats grid and the chart/report rows
+   use the full body width. */
+.fb-insights-body :is(h2, p) {
+  max-width: 44rem;
 }
 
 .fb-insights-body h2 {

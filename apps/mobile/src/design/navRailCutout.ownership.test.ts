@@ -118,9 +118,12 @@ describe("side rail and the horizontal cutout", () => {
       expect(margin, name).toBe("calc(var(--fb-rail-collapsed) - var(--fb-rail-expanded))");
       expect(margin, name).not.toContain("--fb-rail-cutout");
     }
-    // The 900px arm keeps the 5rem name band and the same plain difference.
-    expect(wideCancel).toBe("calc(5rem + var(--fb-rail-collapsed) - var(--fb-rail-expanded))");
-    expect(wideCancel).not.toContain("--fb-rail-cutout");
+    // No separate 900px band arm remains: the plain difference is the only
+    // hover cancellation, and nothing is reserved beside the column.
+    expect(wideCancel).toBe("");
+    expect(nav).not.toMatch(/@media \(min-width: 900px\)/);
+    expect(nav).not.toMatch(/margin-inline-end:\s*5rem/);
+    expect(nav).not.toMatch(/5rem \+ var\(--fb-rail/);
   });
 
   it("pads the viewport's physical right edge only", () => {
@@ -142,9 +145,8 @@ describe("side rail and the horizontal cutout", () => {
       railPinned,
       drawerRail,
       viewport,
-      wideCancel,
     ].filter(Boolean);
-    expect(rules).toHaveLength(10);
+    expect(rules).toHaveLength(9);
     for (const body of rules) {
       // The measured phone's 44 / 43 / 119 must never be hard-coded: a centre
       // punch-hole, a corner hole and a double camera all resolve differently.

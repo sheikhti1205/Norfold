@@ -971,8 +971,8 @@ describe("Shell adaptive navigation", () => {
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const main = screen.getByRole("main");
     expect(nav.className).not.toMatch(/fixed|absolute/);
-    // The rail and the shell-owned name share one anchor box, and that box is
-    // the rail's flex item: the name takes no column of its own and no height.
+    // The rail's shell-owned anchor box is the rail's flex item, so the frame
+    // and gutter are painted from it rather than a route header.
     const anchor = nav.parentElement;
     expect(anchor?.className).toContain("fb-rail-anchor");
     expect(anchor?.parentElement?.className).toContain("flex-row");
@@ -1017,28 +1017,28 @@ describe("Shell adaptive navigation", () => {
     expect(screen.queryByRole("button", { name: "Open navigation" })).toBeNull();
   });
 
-  it("anchors the app name to the rail head instead of a route's own top row", () => {
+  it("paints no app name outside the rail column", () => {
     setWidth(800);
     stubMatchMedia(true);
     storeNavLayout("rail");
     renderShell("/brand");
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const anchor = document.querySelector(".fb-rail-anchor");
-    const brand = document.querySelector(".fb-nav-outside-brand");
     expect(anchor).not.toBeNull();
-    expect(brand?.textContent).toBe("Norfold");
-    // One physical owner: the name is the rail's sibling inside the shell's
-    // anchor, not a copy a route header positions with its own padding.
+    // The collapsed rail shows only its mark; the wordmark exists once, inside
+    // the rail panel, and never in a strip beside the column.
+    expect(document.querySelector(".fb-nav-outside-brand")).toBeNull();
+    const wordmarks = document.querySelectorAll(".fb-nav-wordmark");
+    expect(wordmarks).toHaveLength(1);
+    expect(nav.contains(wordmarks[0])).toBe(true);
     expect(anchor!.querySelector(".fb-nav-rail")).toBe(nav);
-    expect(anchor!.contains(brand)).toBe(true);
-    expect(screen.getByRole("main").contains(brand)).toBe(false);
     // The route still owns its one top row, and that row carries no copy.
     const bar = screen.getByTestId("app-bar");
-    expect(bar.querySelector(".fb-nav-outside-brand")).toBeNull();
+    expect(bar.textContent).not.toContain("Norfold");
     expect(within(bar).getByRole("heading", { name: "Brand route" })).toBeTruthy();
   });
 
-  it("keeps the same name node through a route change", () => {
+  it("keeps the same rail wordmark node through a route change", () => {
     // 900px keeps the rail on a chat thread too (`showNav` needs the medium
     // breakpoint there), so the chat state is observable without a drawer.
     setWidth(900);
@@ -1051,24 +1051,22 @@ describe("Shell adaptive navigation", () => {
             <Route index element={<Link to="/brand">Open brand route</Link>} />
             <Route path="/brand" element={<><AppBar title="Brand route" utilities={false} /><Link to="/chats/c-1">Open thread</Link></>} />
             {/* A matched chat route keeps the shell layout mounted, so the
-                name's node identity can be observed across both screens. */}
+                wordmark's node identity can be observed across both screens. */}
             <Route path="/chats/:id" element={<p>Chat thread</p>} />
           </Route></Routes>
         </MemoryRouter>
       </HoverLabelProvider>,
     );
-    const brand = document.querySelector(".fb-nav-outside-brand");
-    expect(brand?.textContent).toBe("Norfold");
+    const wordmark = document.querySelector(".fb-nav-wordmark");
+    expect(wordmark?.textContent).toBe("Norfold");
     fireEvent.click(screen.getByRole("link", { name: "Open brand route" }));
-    // The shell anchor is outside the routed tree, so navigation cannot move,
-    // remount or duplicate the name.
-    expect(document.querySelector(".fb-nav-outside-brand")).toBe(brand);
-    expect(document.querySelectorAll(".fb-nav-outside-brand")).toHaveLength(1);
-    // The chat routes keep that same one name; only their secondary chrome
-    // reserves the band.
+    // The rail is shell-owned, so navigation cannot move, remount or duplicate
+    // its wordmark.
+    expect(document.querySelector(".fb-nav-wordmark")).toBe(wordmark);
+    expect(document.querySelectorAll(".fb-nav-wordmark")).toHaveLength(1);
     fireEvent.click(screen.getByRole("link", { name: "Open thread" }));
-    expect(document.querySelector(".fb-nav-outside-brand")).toBe(brand);
-    expect(document.querySelectorAll(".fb-nav-outside-brand")).toHaveLength(1);
+    expect(document.querySelector(".fb-nav-wordmark")).toBe(wordmark);
+    expect(document.querySelectorAll(".fb-nav-wordmark")).toHaveLength(1);
   });
 
   it("renders no outside name without an in-flow rail", () => {
@@ -1164,16 +1162,16 @@ describe("Shell adaptive navigation", () => {
       expect(rail.width).toBe("calc(var(--fb-rail-collapsed) + var(--fb-rail-cutout))");
       expect(rail.getPropertyValue("--fb-rail-collapsed").trim()).toBe("64px");
       expect(rail.getPropertyValue("--fb-rail-expanded").trim()).toBe("196px");
-      // The head keeps the app mark at every width. Collapsed, the name is not
-      // squeezed into the icon column: it is painted outside the rail instead.
+      // The head keeps the app mark at every width. Collapsed, only the mark
+      // shows; the wordmark is hidden in place, never painted outside the rail.
       const collapsedWordmark = nav.querySelector(".fb-nav-wordmark");
       const collapsedMark = nav.querySelector(".fb-nav-brand-mark");
       expect(collapsedWordmark).toBeTruthy();
       expect(collapsedMark).toBeTruthy();
       expect(getComputedStyle(collapsedWordmark as HTMLElement).display).toBe("none");
       expect(getComputedStyle(collapsedMark as HTMLElement).display).not.toBe("none");
-      // The outside name reads its vertical anchor from the same head geometry:
-      // 8px rail padding plus half of the 48px head, declared once.
+      // The head centre is the head's own geometry: 8px rail padding plus half
+      // of the 48px head, declared once.
       expect(rail.getPropertyValue("--fb-rail-head-center").trim()).toBe("32px");
       // Positioned only so the resize handle can anchor to the rail's inner
       // edge. It stays an in-flow flex column (never fixed/absolute), which is
@@ -1193,8 +1191,7 @@ describe("Shell adaptive navigation", () => {
       expect(moreStyle.minHeight).toBe("48px");
       expect(moreStyle.flexDirection).toBe("column");
       expect(more.querySelector(".fb-nav-label")?.className).toContain("sr-only");
-      // Pinned, the same head names the app beside the mark, so the outside
-      // copy is free to yield and the name never appears twice.
+      // Pinned, the same head names the app beside the mark.
       fireEvent.click(within(nav).getByRole("button", { name: "Expand navigation" }));
       const pinned = screen.getByRole("navigation", { name: "Primary" });
       expect(getComputedStyle(pinned.querySelector(".fb-nav-wordmark") as HTMLElement).display).not.toBe("none");

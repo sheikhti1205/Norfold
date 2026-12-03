@@ -1,72 +1,10 @@
-/* The shell owns the name beside the collapsed rail, aligned to its mark. */
+/* The shell owns the rail's column: the frame, its 4px inline gutter and the
+   shared 8px foot. The wordmark lives inside the expanded rail panel
+   (Shell.nav.css); the collapsed column shows only its mark, so nothing is
+   reserved between the rail and <main>. */
 .fb-rail-anchor {
   position: relative;
   display: flex;
   flex: none;
   min-width: 0;
-}
-.fb-nav-outside-label {
-  flex: none;
-  font-size: 1.125rem;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-  color: var(--fb-on-surface);
-  white-space: nowrap;
-}
-.fb-nav-outside-brand {
-  position: absolute;
-  inset-inline-start: 100%;
-  top: var(--fb-rail-head-center, 28px);
-  transform: translateY(-50%);
-  margin-inline-start: 7px;
-  padding-inline: 3px;
-  border-radius: 4px;
-  background: var(--fb-surface);
-  z-index: 31;
-  pointer-events: none;
-  max-inline-size: calc(5rem - 7px);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* The name is painted only where the shell can give it a band of its own.
-   Below 900px the rail's own mark is the brand: a 64px column has no room for
-   a 77px wordmark, and borrowing it from the route is what put the name on top
-   of the chat panel (owner 2026-12-01). */
-@media (max-width: 899.98px) {
-  .fb-nav-outside-brand { display: none; }
-}
-/* The reservation belongs to the shell, not to a route header: <main> starts
-   after the rail AND the 5rem the name occupies, so no rail element can ever
-   overlap the route. 5rem is the name's measured single-line box (about 77px)
-   rounded up to the next quarter rem, so a 20px root scales the band with it.
-   The column keeps its 64/72px budget; the band is added beside it, never
-   inside it, and the name is positioned from the column's own edge. The
-   hover/focus overlay keeps the same band in Shell.nav.css, so <main> never
-   moves while the panel is open. */
-@media (min-width: 900px) {
-  .fb-rail-anchor:has(> .fb-nav-rail[data-pinned="false"]) {
-    margin-inline-end: 5rem;
-  }
-}
-/* Home's search field occupies the band itself; the name yields rather than
-   painting over the field. The band stays reserved, so opening the field never
-   reflows the page. */
-.fb-app-viewport:has(.fb-home-search-field) .fb-nav-outside-brand {
-  display: none;
-}
-/* The collapsed conversation list is a rail of people, and it is its own brand:
-   while that rail is the pane, the outside wordmark is not drawn and its 5rem
-   band is released, so the thread gains the width the name held. `:has()` reads
-   the rail the list renders, not a route class, so the rule disappears the
-   moment the list expands again. Shell.nav.css still owns the named panel
-   (pinned, hover- or focus-expanded): this only removes a duplicate name beside
-   an already-branded rail. */
-.fb-app-viewport:has(.fb-split-list > .fb-chat-rail) .fb-nav-outside-brand {
-  display: none;
-}
-@media (min-width: 900px) {
-  .fb-app-viewport:has(.fb-split-list > .fb-chat-rail) .fb-rail-anchor:has(> .fb-nav-rail[data-pinned="false"]) {
-    margin-inline-end: 0;
-  }
 }

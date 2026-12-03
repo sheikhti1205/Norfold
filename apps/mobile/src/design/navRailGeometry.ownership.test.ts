@@ -22,15 +22,13 @@ import { describe, expect, it } from "vitest";
  * frame (64/56, 72/64, 192/184, 196/188). Four pixels of frame plus the
  * existing 6px rail padding still gives 44/52px of content, the 32/36px icon
  * axis and the 44px target; no top inset keeps the 32px head centre. The
- * outside name and the in-rail copy share one 1.125rem/700 wordmark - the same
- * size as an AppBar screen title, because the owner rejected a name smaller
- * than the Chat title - and the name's reservation is 5rem: its measured
- * single-line box (about 77px) rounded up to the next quarter rem, so 20px
- * text scales the band with it. The name paints only from 900px up and reserves
- * its band outside <main>, so no route header needs a compensation.
- * The phone drawer sits outside `.fb-rail-anchor`, so its full width and own
- * border are untouched. Rendered geometry remains the lead's deployed-browser
- * acceptance item.
+ * in-rail wordmark is 1.125rem/700 - the same size as an AppBar screen title,
+ * because the owner rejected a name smaller than the Chat title. Collapsed, the
+ * rail shows only its mark; the wordmark joins the head only when the panel is
+ * named (pinned, hover- or focus-expanded), and no strip is reserved beside the
+ * column. The phone drawer sits outside `.fb-rail-anchor`, so its full width
+ * and own border are untouched. Rendered geometry remains the lead's
+ * deployed-browser acceptance item.
  */
 const navCss = readFileSync(new URL("../components/Shell.nav.css", import.meta.url), "utf8");
 const outsideCss = readFileSync(new URL("../components/navOutsideBrand.css", import.meta.url), "utf8");
@@ -45,7 +43,6 @@ const pinnedSurface = /\.fb-rail-anchor > \.fb-nav-rail\[data-pinned="true"\] \{
 const hoverSurface = /\.fb-rail-anchor > \.fb-nav-rail\[data-pinned="false"\]:is\(\[data-hover-expanded="true"\], :has\(:focus-visible\)\) \{([^}]*)\}/.exec(navCss)?.[1] ?? "";
 const drawerRail = /\.fb-nav-drawer-panel > \.fb-nav-rail \{([^}]*)\}/.exec(navCss)?.[1] ?? "";
 const railWordmark = /\.fb-nav-wordmark \{([^}]*)\}/.exec(navCss)?.[1] ?? "";
-const outsideLabel = /\.fb-nav-outside-label \{([^}]*)\}/.exec(outsideCss)?.[1] ?? "";
 
 /** The `@media (min-width: 600px)` body that owns `query`, not the first one. */
 function desktopBody(css: string, query: string) {
@@ -250,7 +247,7 @@ describe("R19-4 inset navigation rail", () => {
     expect(navCss).toMatch(/\.fb-nav-rail\[data-pinned="false"\] \.fb-nav-rail-head \{[^}]*justify-content: center;/);
   });
 
-  it("keeps the 32px head centre and the outside name's box", () => {
+  it("keeps the 32px head centre and the anchor's flex box", () => {
     expect(navCss).toMatch(/--fb-rail-head-center: 32px;/);
     expect(navCss).toMatch(/\.fb-nav-rail-head \{[^}]*min-height: 48px;/);
     // No block inset at all: the head centre stays 8px rail padding plus half
@@ -259,58 +256,48 @@ describe("R19-4 inset navigation rail", () => {
     expect(frame.top).toBe("0px");
     expect(frame.bottom).toBe("0px");
     expect(railColumn).not.toMatch(/padding-top|padding-block-start/);
-    expect(outsideCss).toMatch(/\.fb-nav-outside-brand \{[^}]*inset-inline-start: 100%;[^}]*top: var\(--fb-rail-head-center, 28px\);[^}]*margin-inline-start: 7px;/);
     expect(outsideCss).toMatch(/\.fb-rail-anchor \{[^}]*min-width: 0;/);
     expect(outsideCss).not.toMatch(/\.fb-rail-anchor \{[^}]*padding/);
   });
 
   it("keeps one 1.125rem wordmark matching the AppBar title", () => {
     expect(railWordmark).toContain("font-size: 1.125rem;");
-    expect(outsideLabel).toContain("font-size: 1.125rem;");
     expect(railWordmark).not.toContain("font-size: 1rem;");
-    expect(outsideLabel).not.toContain("font-size: 1rem;");
     expect(railWordmark).toContain("font-weight: 700;");
-    expect(outsideLabel).toContain("font-weight: 700;");
     expect(railWordmark).toContain("letter-spacing: -0.02em;");
-    expect(outsideLabel).toContain("letter-spacing: -0.02em;");
     expect(railWordmark).toContain("line-height: 1.2;");
-    expect(outsideLabel).toContain("line-height: 1.2;");
-    expect(outsideLabel).not.toContain("0.9375rem");
     // Parity is with the title's size, not its weight: 1.125rem is 18px at a
     // 16px root. The name keeps its own 700 so it still reads as a wordmark.
     const appBarCss = readFileSync(new URL("../components/appBar.css", import.meta.url), "utf8");
     expect(appBarCss).toMatch(/\.fb-app-bar-title :is\(h1, h2\) \{[^}]*font-size: 1\.125rem;/);
   });
 
-  it("reserves one band beside the rail and paints the name only when it fits", () => {
-    // The name has a band of its own: <main> starts after the 64/72px column
-    // AND the 5rem wordmark, so no route header needs a compensating inset and
-    // no rail element can paint over the route.
-    expect(outsideCss).toMatch(/@media \(max-width: 899\.98px\) \{\s*\.fb-nav-outside-brand \{ display: none; \}/);
-    expect(outsideCss).toMatch(/@media \(min-width: 900px\) \{\s*\.fb-rail-anchor:has\(> \.fb-nav-rail\[data-pinned="false"\]\) \{\s*margin-inline-end: 5rem;/);
-    // Hover/focus widens the column by 132px; the shell cancels exactly that and
-    // keeps the band, so <main> never moves while the panel is open.
-    expect(navCss).toMatch(/margin-inline-end: calc\(5rem \+ var\(--fb-rail-collapsed\) - var\(--fb-rail-expanded\)\)/);
-    // The old per-route compensation would now double the band.
+  it("reserves no strip beside the rail", () => {
+    // The wordmark lives inside the expanded panel; the collapsed column is
+    // followed directly by <main>, one gutter after the rail.
+    expect(outsideCss).not.toContain("fb-nav-outside-brand");
+    expect(outsideCss).not.toMatch(/margin-inline-end:\s*5rem/);
+    expect(navCss).not.toMatch(/margin-inline-end:\s*5rem/);
+    expect(navCss).not.toMatch(/5rem \+ var\(--fb-rail/);
+    expect(navCss).not.toMatch(/@media \(min-width: 900px\)/);
+    // Hover/focus widens the column by 132px; the shell cancels exactly that, so
+    // <main> never moves while the panel overlays.
+    expect(hoverColumn).toContain("margin-inline-end: calc(var(--fb-rail-collapsed) - var(--fb-rail-expanded));");
     expect(outsideCss).not.toContain("--fb-reader-gutter");
-    expect(outsideCss).not.toMatch(/padding-inline-start: max\(0\.75rem, 5rem\)/);
     expect(outsideCss).not.toMatch(/\.fb-notification-header/);
     expect(outsideCss).not.toMatch(/\.fb-saved-reports-header/);
     expect(outsideCss).not.toMatch(/\.fb-settings-sticky/);
-    expect(outsideCss).not.toMatch(/\.fb-chat-rail-header/);
-    expect(outsideCss).not.toMatch(/\.fb-chat-header \{\s*padding-inline-start/);
-    expect(outsideCss).toMatch(/\.fb-nav-outside-brand \{[^}]*max-inline-size: calc\(5rem - 7px\);[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;/);
-    expect(outsideCss).toMatch(/\.fb-nav-outside-brand \{[^}]*pointer-events: none;/);
     expect(outsideCss).not.toContain("--fb-outside-band");
     expect(outsideCss).not.toMatch(/\.fb-rail-anchor[^{}]*::after/);
     expect(outsideCss).not.toMatch(/> main \{\s*padding-block-start/);
   });
 
-  it("yields the wordmark and its 5rem band while the collapsed chat rail is present", () => {
-    // The rail head is the brand while the conversation list is collapsed; the
-    // outside name is not drawn and its band returns to the thread.
-    expect(outsideCss).toMatch(/\.fb-app-viewport:has\(\.fb-split-list > \.fb-chat-rail\) \.fb-nav-outside-brand \{\s*display: none;/);
-    expect(outsideCss).toMatch(/@media \(min-width: 900px\) \{[\s\S]*?\.fb-app-viewport:has\(\.fb-split-list > \.fb-chat-rail\) \.fb-rail-anchor:has\(> \.fb-nav-rail\[data-pinned="false"\]\) \{\s*margin-inline-end: 0;/);
+  it("keeps no outside-name or chat-rail band exception", () => {
+    // The collapsed conversation list no longer swaps a duplicate name: there is
+    // no outside name to yield, so its old band exception is gone too.
+    expect(outsideCss).not.toContain("fb-split-list");
+    expect(outsideCss).not.toContain("fb-chat-rail");
+    expect(outsideCss).not.toMatch(/\.fb-chat-rail-header/);
     // No new named wordmark or header copy was introduced under the rail.
     expect(outsideCss).not.toMatch(/\.fb-chat-rail-header \.fb-nav/);
   });
