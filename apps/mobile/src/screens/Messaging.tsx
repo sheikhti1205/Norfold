@@ -4366,7 +4366,7 @@ export function ThreadSession({
   const confirmationTitle = sheet === "end" ? "Unfriend?" : sheet === "unsend" ? "Unsend message?" : sheet === "clear" ? "Clear chat for me?" : "Delete for me?";
   // One action list, rendered in the wide third pane and in the compact sheet.
   const conversationInfo = <div className="fb-chat-sheet">
-    {person?.username && <Link className="fb-chat-info-row" to={`/u/${encodeURIComponent(person.username)}`}><UserRound size={20} aria-hidden="true" /><span>View profile</span></Link>}
+    {person?.username && <Link className="fb-chat-info-row" to={`/u/${encodeURIComponent(person.username)}?conversation=${encodeURIComponent(conversationId)}`}><UserRound size={20} aria-hidden="true" /><span>View profile</span></Link>}
     <button type="button" className="fb-chat-info-row" onClick={() => setSheet("search")}><Search size={20} aria-hidden="true" /><span>Search chat</span></button>
     <button type="button" className="fb-chat-info-row" onClick={() => setSheet("media")}><Images size={20} aria-hidden="true" /><span>Media</span></button>
     {presentationView?.mode === "CONNECTED" && !presentationView.ownBlocked && !presentationView.ownDeclined

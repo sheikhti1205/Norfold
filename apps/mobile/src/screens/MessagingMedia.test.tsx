@@ -33,6 +33,7 @@ const m = vi.hoisted(() => {
 vi.mock("../auth", () => ({ useAuth: () => ({ user: { id: "account" } }) }));
 vi.mock("../services/accountLabels", () => ({ fetchAccountIdentities: async () => new Map([
   ["localized-peer", { id: "localized-peer", username: "rowan", displayName: "Rowan Lee" }],
+  ["peer", { id: "peer", username: "peer" }],
 ]), readCachedAccountIdentities: () => new Map() }));
 vi.mock("../services/people", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/people")>()),
@@ -509,6 +510,11 @@ it("collapses desktop conversation details without replacing the transcript or d
   await open();
   const details = screen.getByRole("complementary", { name: "Conversation info" });
   expect(within(details).getByRole("button", { name: "Search chat" })).toBeTruthy();
+  // The profile row keeps the conversation context the profile page
+  // revalidates, so it lands on the private sections instead of the
+  // public-only profile.
+  const profileLink = await within(details).findByRole("link", { name: "View profile" });
+  expect(profileLink.getAttribute("href")).toBe("/u/peer?conversation=chat");
   const field = screen.getByRole("textbox", { name: "Message" });
   fireEvent.change(field, { target: { value: "Keep this draft" } });
   const transcript = screen.getByRole("list", { name: "Messages" });

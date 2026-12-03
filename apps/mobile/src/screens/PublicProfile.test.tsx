@@ -11,7 +11,7 @@ const { fetchPublicProfileMock, fetchFeedMock, authState, submitReport, fetchRep
   submitReport: vi.fn(),
   fetchReputationTierMock: vi.fn().mockResolvedValue("NORMAL"),
   messagingState: { accountId: "reader", status: "ready", localReady: true, revision: 1,
-    currentProjections: {} as Record<string, unknown>, displayProjections: undefined as Record<string, unknown> | null | undefined,
+    currentProjections: {} as Record<string, unknown> | null, displayProjections: undefined as Record<string, unknown> | null | undefined,
     conversations: [] as unknown[] },
 }));
 vi.mock("../auth", () => ({ useAuth: () => ({ user: authState.user }), useOptionalAuth: () => ({ user: authState.user }) }));
@@ -87,6 +87,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   authState.user = { id: "reader" };
   messagingState.currentProjections = {};
+  messagingState.displayProjections = undefined;
   submitReport.mockResolvedValue({ reportId: "receipt" });
   fetchPublicProfileMock.mockResolvedValue(profile);
   fetchFeedMock.mockResolvedValue({ items: [post], nextCursor: null, total: 1 });
@@ -346,5 +347,26 @@ describe("PublicProfile", () => {
     // The conversation surface's overflow is the page's only safety owner.
     expect(screen.queryByRole("button", { name: "More profile actions" })).toBeNull();
     expect(screen.getByRole("button", { name: "More conversation actions" })).toBeTruthy();
+  });
+
+  it("keeps the conversation sections while a full pass holds no live projection", async () => {
+    // The runtime clears `currentProjections` at the start of every full pass
+    // while it keeps the accepted presentation. Without the display fallback
+    // the private sections unmount and remount on an idle page.
+    messagingState.currentProjections = null;
+    messagingState.displayProjections = { chat: {
+      conversationId: "chat", peerId: "u2", mode: "CONNECTED", request: "NONE", requestEpoch: null,
+      ownBlocked: false, ownHidden: false, ownDeclined: false, ownMuted: false, revision: 1,
+    } };
+    render(
+      <MemoryRouter initialEntries={["/u/owner?conversation=chat"]}>
+        <Routes>
+          <Route path="/u/:username" element={<PublicProfile />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("region", { name: "Conversation actions" })).toBeTruthy();
+    expect(document.querySelector(".fb-conversation-info")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Unfriend" })).toHaveLength(1);
   });
 });

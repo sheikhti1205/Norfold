@@ -143,7 +143,7 @@ function PublicProfileSession({ username }: { username: string }) {
   }
 
   const projection = rawConversation && user && chat.accountId === user.id && chat.status === "ready"
-    ? chat.currentProjections?.[rawConversation] : undefined;
+    ? (chat.currentProjections?.[rawConversation] ?? chat.displayProjections?.[rawConversation]) : undefined;
   const conversation = projection && profile && rawConversation && projection.peerId === profile.id
     && projection.conversationId === rawConversation && !projection.ownBlocked ? rawConversation : undefined;
 
