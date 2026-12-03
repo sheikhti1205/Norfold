@@ -450,7 +450,10 @@ describe("R19 chat links and previews", () => {
     expect(document.querySelector("iframe")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Play video" }));
     const player = await screen.findByTitle("Embedded YouTube video");
-    expect(player.getAttribute("src")).toBe("https://www.youtube.com/embed/dQw4w9WgXcQ");
+    // The compact card plays inline after the press: validated id plus autoplay
+    // and playsinline, never a raw pasted URL.
+    expect(player.getAttribute("src"))
+      .toBe("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&playsinline=1");
   });
 
   it("leaves an unsafe scheme as plain text", async () => {

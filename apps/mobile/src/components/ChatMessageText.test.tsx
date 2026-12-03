@@ -232,31 +232,32 @@ describe("ChatMessageText", () => {
     expect(container.querySelector("p")?.textContent).toBe(body);
   });
 
-  it("opens the YouTube overlay only after a deliberate press and hides its raw URL", async () => {
+  it("plays the YouTube card inline only after a deliberate press and hides its raw URL", async () => {
     stubProvider();
     const body = `Watch ${video} now`;
     const { container } = render(frame(<ChatMessageText body={body} renderReportPreview={() => null} />));
 
     expect(container.querySelector("p")?.textContent).toBe("Watch now");
-    // The card may state its own title and host; the pasted URL is not in the prose.
+    // The card may state its own title and source; the pasted URL is not in the prose.
     expect(container.querySelector(".fb-chat-message-text a")).toBeNull();
     expect(screen.queryByText(video)).toBeNull();
     expect(container.querySelector("iframe")).toBeNull();
-    // Poster, play control, fallback title and domain; no invented description.
+    // Poster, play control, fallback title and source; no invented description.
     expect(screen.getByTestId("youtube-poster")).toBeTruthy();
     expect(screen.getByText("YouTube video")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "YouTube" }).getAttribute("href"))
+    expect(screen.getByRole("link", { name: "Open on YouTube" }).getAttribute("href"))
       .toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     expect(screen.queryByText(/description/i)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Play video" }));
-    expect(await screen.findByRole("dialog", { name: "Video player" })).toBeTruthy();
+    // The press mounts the player inside the card, not in the full-screen portal.
+    expect(screen.queryByRole("dialog", { name: "Video player" })).toBeNull();
+    expect(screen.queryByTestId("youtube-overlay")).toBeNull();
     const player = await screen.findByTitle("Embedded YouTube video");
-    expect(player.getAttribute("src")).toBe("https://www.youtube.com/embed/dQw4w9WgXcQ");
+    expect(player.getAttribute("src"))
+      .toBe("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&playsinline=1");
     expect(player.getAttribute("allow")).toBe("autoplay; encrypted-media; picture-in-picture");
-
-    fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Video player" })).toBeNull());
+    expect(screen.queryByTestId("youtube-poster")).toBeNull();
   });
 
   it("renders one player for repeated video links instead of their URLs", () => {

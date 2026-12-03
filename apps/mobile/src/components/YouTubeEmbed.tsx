@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { extractYouTubeId } from "@norfold/shared";
@@ -92,14 +92,28 @@ async function fetchYouTubeTitle(videoId: string, signal: AbortSignal): Promise<
 }
 
 /**
- * One iframe factory. The source is always built from the validated 11-char
- * id and the fixed embed origin: a raw pasted URL never reaches `src`.
+ * The embed source is always the fixed origin plus the validated 11-char id: a
+ * raw pasted URL never reaches `src`, and an embedded watch page can only ever
+ * carry the single video (never a `playlist`/`list` parameter).
+ *
+ * `autoplay=1&playsinline=1` belongs to the inline chat player only. It is set
+ * when the iframe mounts, which happens after the press, so nothing autoplays
+ * before the reader asks for it.
  */
-function EmbedFrame({ videoId, title }: { videoId: string; title: string }) {
+function embedSource(videoId: string, autoplay: boolean): string {
+  const base = `https://www.youtube.com/embed/${videoId}`;
+  return autoplay ? `${base}?autoplay=1&playsinline=1` : base;
+}
+
+function EmbedFrame({ videoId, title, autoplay = false }: {
+  videoId: string;
+  title: string;
+  autoplay?: boolean;
+}) {
   return (
     <iframe
       className="h-full w-full"
-      src={`https://www.youtube.com/embed/${videoId}`}
+      src={embedSource(videoId, autoplay)}
       title={title}
       allow="autoplay; encrypted-media; picture-in-picture"
       allowFullScreen
@@ -109,38 +123,43 @@ function EmbedFrame({ videoId, title }: { videoId: string; title: string }) {
   );
 }
 
-/** The compact title clamp lives in the component so the line count is bounded. */
-const compactTitleStyle: CSSProperties = {
-  display: "-webkit-box",
-  WebkitBoxOrient: "vertical",
-  WebkitLineClamp: 2,
-  overflow: "hidden",
-};
-
 /**
- * The poster frame keeps the shared media shape but at the chat thumb's own
- * 12px step; the width stays fixed so the row cannot grow with the bubble.
+ * Lite-embed player: the iframe only exists once playback is requested and
+ * crossfades inside the reserved 16:9 box. It never animates continuously; a
+ * YouTube player and transforms don't mix.
  */
-const compactPosterStyle = {
-  width: 112,
-  flex: "none",
-  "--fb-media-radius": ".75rem",
-} as CSSProperties;
+function InlinePlayer({ videoId, autoplay = false }: { videoId: string; autoplay?: boolean }) {
+  return (
+    <motion.div
+      key="player"
+      className="absolute inset-0"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={playerTransition}
+      data-testid="youtube-player"
+    >
+      <EmbedFrame videoId={videoId} title="Embedded YouTube video" autoplay={autoplay} />
+    </motion.div>
+  );
+}
 
 /**
- * Lite-embed pattern: a real poster holds the 16:9 area and the iframe only
- * mounts once playback is requested, crossfading in. The iframe never animates
- * continuously, a YouTube player and transforms don't mix.
+ * The compact chat card fills the message media width the bubble gives it and
+ * plays inline in the same 16:9 footprint, so a mentioned video never expands
+ * into a wall by itself. The poster carries the provider title (two lines) and
+ * the source word over one bottom scrim; a fine pointer reveals a centred play
+ * control on hover and keyboard focus reveals the same control. A poster press
+ * mounts the inline iframe once (never autoplay before intent) and a small
+ * corner button remains for true fullscreen.
  *
- * `compact` is the chat bubble variant: one bounded row with the poster, the
- * provider title and the domain. The poster is a play control that opens the
- * full-screen overlay; the transcript itself never embeds an iframe, so a single
- * link message cannot reserve a large player area. Without it the component
- * keeps the post/editor layout.
+ * `compact` is the chat bubble variant. Without it the component keeps the
+ * post/editor layout: poster, in-flow watch link and a larger pop-out control.
  *
- * The overlay is a portal above the app: dim scrim, close control, Escape,
- * hardware/browser Back (through the shared back interceptor), focus moved in
- * and returned to the trigger, and click-to-play (no autoplay with sound).
+ * The fullscreen overlay is a portal above the app: dim scrim, close control,
+ * Escape, hardware/browser Back (through the shared back interceptor), focus
+ * moved in and returned to the trigger, and click-to-play (no autoplay with
+ * sound). It is opt-in and never the default path.
  */
 export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: boolean }) {
   const videoId = extractYouTubeId(url);
@@ -256,19 +275,11 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
     setPoster({ id: videoId, stage: posterStage === "mq" ? "hq" : "failed" });
   };
 
-  const player = playing && !expanded ? (
-    <motion.div
-      key="player"
-      className="absolute inset-0"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={playerTransition}
-      data-testid="youtube-player"
-    >
-      <EmbedFrame videoId={videoId} title="Embedded YouTube video" />
-    </motion.div>
-  ) : null;
+  // The overlay owns playback while it is open. Keeping the inline iframe
+  // mounted would stream the same video twice: YouTube has no cross-frame
+  // pause, so both players keep audio running. The inline frame unmounts and
+  // comes back from the poster when the overlay closes.
+  const player = playing && !expanded ? <InlinePlayer videoId={videoId} /> : null;
 
   const overlay = createPortal(
     <AnimatePresence>
@@ -326,7 +337,7 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
         <div className="fb-yt-preview fb-yt-blocked">
           <span>Playback is blocked here.</span>
           <a className="fb-yt-domain" href={watchUrl} target="_blank" rel="noopener noreferrer">
-            YouTube
+            Open on YouTube
           </a>
         </div>
       );
@@ -348,43 +359,65 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
 
   if (compact) {
     return (
-      <div className="fb-yt-preview" style={{ maxHeight: "7rem" }}>
-        <div className="flex min-w-0 items-start gap-2">
-          <div className="fb-yt-media fb-media-shape" style={compactPosterStyle}>
-            <button
-              type="button"
-              className="fb-yt-poster"
-              onClick={openOverlay}
-              aria-label="Play video"
-              data-testid="youtube-poster"
-            >
-              {thumbnail ? (
-                <img
-                  className="fb-yt-thumb"
-                  src={thumbnail.src}
-                  alt=""
-                  width={thumbnail.width}
-                  height={thumbnail.height}
-                  loading="lazy"
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  onError={handlePosterError}
-                />
-              ) : (
-                <span className="fb-yt-fallback">Preview unavailable</span>
-              )}
-              {thumbnail ? <span className="fb-yt-scrim" aria-hidden /> : null}
-              <span className="fb-yt-play" aria-hidden>
-                <PlayCircle size={22} />
-              </span>
-            </button>
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col justify-center">
-            <span className="fb-yt-title" style={compactTitleStyle}>{title}</span>
-            <a className="fb-yt-domain" href={watchUrl} target="_blank" rel="noopener noreferrer">
-              YouTube
-            </a>
-          </div>
+      <div className="fb-yt-preview" data-testid="youtube-card">
+        <div className="fb-yt-media fb-media-shape">
+          {/* The poster stays mounted while playing: its intrinsic size keeps the
+              message width stable and it is the frame the player crossfades over. */}
+          {thumbnail ? (
+            <img
+              className="fb-yt-thumb"
+              src={thumbnail.src}
+              alt=""
+              width={thumbnail.width}
+              height={thumbnail.height}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={handlePosterError}
+            />
+          ) : (
+            <span className="fb-yt-fallback">Preview unavailable</span>
+          )}
+          {playing && !expanded ? (
+            <InlinePlayer videoId={videoId} autoplay />
+          ) : (
+            <>
+              <button
+                type="button"
+                className="fb-yt-poster"
+                onClick={() => setPlaying(true)}
+                aria-label="Play video"
+                data-testid="youtube-poster"
+              >
+                <span className="fb-yt-scrim" aria-hidden />
+                <span className="fb-yt-play" aria-hidden>
+                  <PlayCircle size={26} />
+                </span>
+              </button>
+              <div className="fb-yt-caption">
+                <span className="fb-yt-card-title">{title}</span>
+                <a
+                  className="fb-yt-domain"
+                  href={watchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open on YouTube"
+                >
+                  YouTube
+                </a>
+              </div>
+            </>
+          )}
+          <button
+            type="button"
+            className="fb-yt-expand"
+            onClick={openOverlay}
+            aria-label="Expand video"
+            data-testid="youtube-expand"
+            {...hoverLabel("Expand video")}
+          >
+            <Maximize2 size={16} aria-hidden />
+          </button>
         </div>
         {overlay}
       </div>
@@ -395,10 +428,6 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
     <div className="overflow-hidden rounded-m3-md border border-outline-variant">
       <div className="relative aspect-video w-full bg-black">
         <AnimatePresence initial={false}>
-          {/* The overlay owns playback while it is open. Keeping the inline
-              iframe mounted would stream the same video twice: YouTube has no
-              cross-frame pause, so both players keep audio running. It unmounts
-              instead and comes back from the poster when the overlay closes. */}
           {player}
           {!playing && (
             <motion.button

@@ -1,15 +1,15 @@
-/* R19-4 compact chat preview: one card inside the bubble. The thumbnail and the
-   two text lines are the whole card, so there is no second border, no painted
-   panel and no raw URL row duplicating the message text. The 16:9 box is
-   reserved before the image loads, so progress and failure never reflow the
-   thread. */
+/* R19-4 compact chat card: one video inside the bubble. The card takes the
+   message media width the parent hands it, reserves a 16:9 frame before the
+   image loads, and keeps the provider title plus the source word on one bottom
+   scrim, so nothing reflows the thread and no second details row exists. */
 .fb-yt-preview {
-  display: flex;
-  flex-direction: column;
-  gap: .35rem;
-  width: 320px;
+  display: block;
+  width: 100%;
   max-width: 100%;
-  min-width: 0;
+  /* A poster whose bytes never arrive must still be a usable frame rather than
+     a text-width sliver. The floor is clamped by the container, so a narrow
+     chat row can never be pushed wider than its bubble. */
+  min-inline-size: min(100%, 12rem);
 }
 
 .fb-yt-media {
@@ -20,12 +20,14 @@
   background: var(--fb-surface-container);
 }
 
+/* The poster stays in flow: its real 320x180 intrinsic size is what lets the
+   message bubble reserve a sensible width while `width:100%` still fills the
+   media width the bubble finally gives the card. */
 .fb-yt-thumb {
-  position: absolute;
-  inset: 0;
   display: block;
   width: 100%;
-  height: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
   object-fit: cover;
   object-position: center;
 }
@@ -52,10 +54,12 @@
 .fb-yt-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, #0000 45%, #0006);
+  background: linear-gradient(180deg, #0000 42%, #0007 78%, #000a);
   pointer-events: none;
 }
 
+/* The centred play affordance is revealed by a fine pointer or keyboard focus;
+   a touch press plays the poster itself, so it costs no extra tap. */
 .fb-yt-play {
   position: relative;
   display: flex;
@@ -65,10 +69,28 @@
   height: 48px;
   border-radius: 50%;
   background: #00000099;
+  opacity: 0;
+  transition: opacity .12s linear;
+}
+
+.fb-yt-poster:focus-visible .fb-yt-play {
+  opacity: 1;
+}
+
+/* A touch device has no hover reveal, so the glyph is visible before the first tap. */
+@media (hover: none), (pointer: coarse) {
+  .fb-yt-play {
+    opacity: 1;
+  }
 }
 
 .fb-yt-fallback {
-  position: relative;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: .5rem;
   color: var(--fb-on-surface-variant);
   font-size: .8125rem;
   line-height: 1.35;
@@ -147,9 +169,118 @@
   gap: .15rem;
 }
 
+/* Title and source ride the poster's bottom edge on one scrim. The overlay is
+   absolutely placed, so it adds no height to the card, and it never blocks the
+   poster press: only the link itself takes pointer events. */
+.fb-yt-caption {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .45rem .55rem .05rem;
+  color: #fff;
+  pointer-events: none;
+  transition: opacity .12s linear;
+}
+
+.fb-yt-caption .fb-yt-domain {
+  pointer-events: auto;
+}
+
+/* Two clamped lines bound the overlay: a long provider title never covers more
+   of the picture than the scrim already does. */
+.fb-yt-card-title {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: .8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-shadow: 0 1px 2px rgb(0 0 0 / .55);
+}
+
+/* True fullscreen stays a small corner control. It sits top-trailing, clear of
+   the player's progress bar and fullscreen button along the bottom edge. The
+   48px target is unpainted; only a 32px disc sits behind the glyph. */
+.fb-yt-media > .fb-yt-expand {
+  position: absolute;
+  inset-block-start: .3rem;
+  inset-inline-end: .3rem;
+  z-index: 3;
+  background: none;
+  color: #fff;
+}
+
+.fb-yt-media > .fb-yt-expand::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / .55);
+  pointer-events: none;
+}
+
+.fb-yt-media > .fb-yt-expand > svg {
+  position: relative;
+  z-index: 1;
+}
+
+.fb-yt-media > .fb-yt-expand:hover::before {
+  background: rgb(0 0 0 / .75);
+}
+
+/* A fine pointer asks to play: the title and source step aside and the centred
+   control appears. Keyboard focus keeps working everywhere through the rule
+   above, and a focused link brings its own caption back. */
+@media (hover: hover) and (pointer: fine) {
+  .fb-yt-media:hover .fb-yt-caption {
+    opacity: 0;
+  }
+
+  .fb-yt-media:hover .fb-yt-caption .fb-yt-domain {
+    pointer-events: none;
+  }
+
+  .fb-yt-media:hover .fb-yt-play {
+    opacity: 1;
+  }
+
+  .fb-yt-media .fb-yt-caption:focus-within {
+    opacity: 1;
+  }
+
+  .fb-yt-media .fb-yt-caption:focus-within .fb-yt-domain {
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fb-yt-play,
+  .fb-yt-caption {
+    transition: none;
+  }
+}
+
 .fb-yt-poster:focus-visible,
 .fb-yt-expand:focus-visible,
 .fb-yt-domain:focus-visible {
   outline: 2px solid var(--fb-focus);
   outline-offset: 2px;
+}
+
+/* The media frame clips its corners, so the ring on the frame-filling poster
+   and the corner control is drawn just inside the box instead of outside it. */
+.fb-yt-media > .fb-yt-poster:focus-visible,
+.fb-yt-media > .fb-yt-expand:focus-visible {
+  outline-offset: -3px;
 }
