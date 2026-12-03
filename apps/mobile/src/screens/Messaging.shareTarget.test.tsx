@@ -117,8 +117,14 @@ vi.mock("../services/media/nativeMedia", () => ({
   importNativeImageUri: vi.fn(), importedImageToFile: vi.fn(),
 }));
 vi.mock("../services/shareTarget", () => ({
+  // The Android file handoff this screen claims on mount and on a live event.
   takePendingShareFor: (...args: unknown[]) => m.take(...args),
   subscribeShareHandoff: (listener: (conversationId: string) => void) => m.subscribe(listener),
+  // The composer's separate text lane: a report link staged for this
+  // conversation. Nothing is staged in these tests, so the take is always
+  // empty and the subscription never fires.
+  takePendingTextFor: () => null,
+  subscribeTextHandoff: () => () => undefined,
 }));
 
 const originalWidth = window.innerWidth;

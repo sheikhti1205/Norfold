@@ -31,7 +31,13 @@ vi.mock("../services/realtime", () => ({
   leavePostRoom: vi.fn(),
   onRealtime: vi.fn(() => () => {}),
 }));
-vi.mock("../auth", () => ({ useAuth: () => ({ user: authState.user }) }));
+// This screen renders without the app shell, and the in-app share sheet it now
+// opens reads the same `useAuth`. Override only that hook; every other auth
+// export stays real so the mock can never be a partial module.
+vi.mock("../auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auth")>()),
+  useAuth: () => ({ user: authState.user }),
+}));
 vi.mock("../services/possibleMatches", () => ({ findPossibleMatches: findMock, applyMatchesEngineToRuntime: () => true }));
 // Owner rendering also loads match activity. Keep that adjacent service hermetic;
 // a fake useAuth user is not a real SDK session and must never reach its RPC owner.
@@ -322,24 +328,36 @@ describe("PostDetail redesign (UXN-3)", () => {
     expect(activity.querySelectorAll("[data-testid='detail-edit-link']").length).toBe(0);
   });
 
-  it("social row keeps Like with count, share copies without a count", async () => {
+  it("social row keeps Like with count, and Share opens the sheet whose Copy link copies", async () => {
     postsMock.reactToPost.mockResolvedValue({ likeCount: 5, dislikeCount: 1 });
     const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+    const nativeShare = vi.fn();
     // Install both explicitly: `Object.assign(navigator, …)` silently no-ops
     // when a clipboard/share property already exists on the object, which made
     // this assertion environment-order dependent. Same style as the other
     // clipboard tests in this suite.
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
-    Object.defineProperty(navigator, "share", { configurable: true, value: undefined });
+    Object.defineProperty(navigator, "share", { configurable: true, value: nativeShare });
     renderDetail();
     const love = await screen.findByRole("button", { name: /like, 4 likes/i });
     fireEvent.click(love);
     await waitFor(() => expect(postsMock.reactToPost).toHaveBeenCalledWith("p1", "LIKE"));
-    const share = screen.getByRole("button", { name: /share/i });
+    const share = screen.getByRole("button", { name: /share report/i });
     expect(share.textContent).not.toMatch(/\d/);
-    // One tap copies the link and opens the sheet; there is no copy menu.
+
+    // Share opens the in-app sheet. The tap itself copies and shares nothing;
+    // copying is the sheet's own action, with the canonical report URL.
     fireEvent.click(share);
-    await waitFor(() => expect(clipboard.writeText).toHaveBeenCalled());
+    const dialog = await screen.findByRole("dialog", { name: "Share report" });
+    expect(clipboard.writeText).not.toHaveBeenCalled();
+    expect(nativeShare).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy link" }));
+    await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith(
+      "https://norfold.test/api/share/p1",
+    ));
+    // Nothing is sent from any of this; the sheet only offers or copies a link.
+    expect(nativeShare).not.toHaveBeenCalled();
   });
 
   it("feed comment links scroll and move focus to the existing comments section", async () => {

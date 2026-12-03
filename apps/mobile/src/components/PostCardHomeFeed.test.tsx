@@ -23,6 +23,14 @@ vi.mock("../services/feedReactions", async (importOriginal) => {
   };
 });
 
+// The share sheet reads the signed-in account for its people list, and this
+// file mounts cards without the app shell. Only `useAuth` is overridden; every
+// other auth export (and `useOptionalAuth`) stays the real one.
+vi.mock("../auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auth")>()),
+  useAuth: () => ({ user: { id: "u1", username: "alice" } }),
+}));
+
 function LocationProbe() {
   const loc = useLocation();
   return <><div data-testid="location">{`${loc.pathname}${loc.search}`}</div><output data-testid="navigation-state">{JSON.stringify(loc.state)}</output></>;
@@ -221,35 +229,42 @@ describe("PostCardContent home-feed (content-first Home layout)", () => {
     expect(screen.queryByText("4.5")).toBeNull();
   });
 
-  it("shares the selected report URL in the same tap, with no menu detour", async () => {
+  it("opens the share sheet in the same tap, with no menu detour", async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "share", { configurable: true, value: share });
+    renderHomeFeed(imagePost());
+    fireEvent.click(screen.getByRole("button", { name: /share report/i }));
+
+    // One tap reaches the app's own sheet: not a menu, and not the platform's
+    // share sheet behind it.
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(await screen.findByRole("dialog", { name: "Share report" })).toBeTruthy();
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it("copies the canonical link from the sheet's Copy link, and a second tap opens it again", async () => {
     const share = vi.fn().mockResolvedValue(undefined);
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "share", { configurable: true, value: share });
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-    renderHomeFeed(imagePost());
-    fireEvent.click(screen.getByRole("button", { name: /share report/i }));
-    expect(screen.queryByRole("menu")).toBeNull();
-    await waitFor(() => expect(share).toHaveBeenCalledWith({
-      title: "Norfold report",
-      url: "https://norfold.test/api/share/p1",
-    }));
-  });
 
-  it("copies the report link on every share tap, whatever the sheet does", async () => {
-    const share = vi.fn().mockRejectedValueOnce(new Error("unavailable"))
-      .mockRejectedValueOnce(new DOMException("dismissed", "AbortError"));
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "share", { configurable: true, value: share });
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     renderHomeFeed(imagePost());
     fireEvent.click(screen.getByRole("button", { name: /share report/i }));
+    const first = await screen.findByRole("dialog", { name: "Share report" });
+    // The tap alone copies nothing; the sheet's own action is the copy.
+    expect(writeText).not.toHaveBeenCalled();
+    fireEvent.click(within(first).getByRole("button", { name: "Copy link" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(
       "https://norfold.test/api/share/p1",
     ));
+    expect(share).not.toHaveBeenCalled();
+
+    // Escape closes it (the focus trap listens on `document`), and the next
+    // share tap opens the sheet again.
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Share report" })).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: /share report/i }));
-    await waitFor(() => expect(share).toHaveBeenCalledTimes(2));
-    // The link is on the clipboard even when the reader dismisses the sheet.
-    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole("dialog", { name: "Share report" })).toBeTruthy();
   });
 
   it("names the author once, without competing with the title", () => {
