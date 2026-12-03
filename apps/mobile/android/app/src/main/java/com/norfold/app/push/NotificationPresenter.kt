@@ -88,12 +88,15 @@ class NotificationPresenter(private val context: Context) {
     fun updateStatus(push: PushData, text: String, keepReply: Boolean = false) {
         if (!notificationsAllowed()) return
         PushChannels.ensureCreated(context)
+        val pending = contentIntent(push)
         val builder = NotificationCompat.Builder(context, PushChannels.channelIdFor(push.type))
             .setSmallIcon(R.drawable.ic_stat_norfold)
             .setContentTitle(push.title)
             .setContentText(text)
             .setAutoCancel(true)
-            .setContentIntent(contentIntent(push))
+            .setContentIntent(pending)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(reportPublicVersion(push, pending))
         if (keepReply && push.canReply) builder.addAction(replyAction(push))
         NotificationManagerCompat.from(context).notify(PushData.notificationIdFor(push), builder.build())
     }
@@ -226,17 +229,34 @@ class NotificationPresenter(private val context: Context) {
     }
 
     private fun build(push: PushData): Notification {
+        val pending = contentIntent(push)
         val builder = NotificationCompat.Builder(context, PushChannels.channelIdFor(push.type))
             .setSmallIcon(R.drawable.ic_stat_norfold)
             .setContentTitle(push.title)
             .setContentText(push.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(push.body))
             .setAutoCancel(true)
-            .setContentIntent(contentIntent(push))
+            .setContentIntent(pending)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(reportPublicVersion(push, pending))
         if (push.canReply) builder.addAction(replyAction(push))
         return builder.build()
     }
+
+    /**
+     * What a locked device may render for a report notification: the app and a
+     * neutral line, never the actor, the comment or the report title. The tap
+     * target is kept so unlocking still opens the report.
+     */
+    private fun reportPublicVersion(push: PushData, pending: PendingIntent): Notification =
+        NotificationCompat.Builder(context, PushChannels.channelIdFor(push.type))
+            .setSmallIcon(R.drawable.ic_stat_norfold)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setContentText(context.getString(R.string.norfold_report_public_body))
+            .setContentIntent(pending)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
 
     private fun replyAction(push: PushData): NotificationCompat.Action {
         val intent = Intent(context, ReplyReceiver::class.java).apply {

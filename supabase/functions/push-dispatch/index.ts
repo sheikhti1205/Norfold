@@ -56,6 +56,10 @@ export interface DispatchNotification {
   type: string;
   post_id: string | null;
   comment_id: string | null;
+  /** Who performed the action; null only on system STATUS rows. */
+  actor_id?: string | null;
+  /** Event text stored on the row: report title for reactions, comment body for comments. */
+  preview?: string | null;
   created_at: string;
   /** Canonical reaction kind on REACTION rows; null on every other type. */
   reaction_kind?: string | null;
@@ -130,6 +134,97 @@ const BODY: Record<string, string> = {
   MENTION: "You were mentioned in a comment",
   STATUS: "A report you follow was updated",
 };
+
+/** Final generic sentence, identical to the in-tab notification copy. */
+const GENERIC_BODY = "Open Norfold to see what changed.";
+
+/** Verb phrase per type, mirroring `typeLabel` in screens/Notifications.tsx. */
+const TYPE_LABEL: Record<string, string> = {
+  LIKE: "liked your report",
+  DISLIKE: "disliked your report",
+  REACTION: "reacted to your report",
+  COMMENT: "commented on your report",
+  MENTION: "mentioned you",
+  STATUS: "status update",
+  MODERATION: "review update",
+  ROLE: "access update",
+};
+
+const UNKNOWN_LABEL = "sent you an update";
+
+/**
+ * Report titles are bounded for a lock screen: Android `BigTextStyle` wraps, so
+ * 120 characters keeps a title readable without growing the FCM data payload.
+ * `notifications.preview` is already stored at most 200 characters; bound it
+ * again so a legacy row cannot bypass the limit.
+ */
+const POST_TITLE_MAX_LENGTH = 120;
+const PREVIEW_MAX_LENGTH = 200;
+
+export interface NotificationCopy {
+  title: string;
+  body: string;
+}
+
+export interface NotificationCopyInput {
+  type: string;
+  /** True when the row names an actor at all; system STATUS rows do not. */
+  hasActor?: boolean;
+  actorUsername?: string | null;
+  actorDisplayName?: string | null;
+  preview?: string | null;
+  postTitle?: string | null;
+  /** True when recipient and actor have blocked each other. */
+  blocked?: boolean;
+}
+
+/** First non-blank value, else the generic sentence. */
+function firstText(...values: Array<string | null | undefined>): string {
+  for (const value of values) {
+    const text = value?.trim();
+    if (text) return text;
+  }
+  return GENERIC_BODY;
+}
+
+/**
+ * One sentence for the OS notification, matching the in-tab
+ * `DesktopNotifications.describe` copy so both surfaces name the same actor and
+ * report. Blocked pairs get neutral copy that discloses neither.
+ *
+ * A row that names an actor whose name could not be resolved (a failed lookup,
+ * not a STATUS row) keeps the previous content-free `Norfold` / `BODY[type]`
+ * wording: a name-update failure degrades the copy, it never blanks or blocks
+ * the notification.
+ */
+export function notificationCopy(input: NotificationCopyInput): NotificationCopy {
+  if (input.blocked) {
+    return { title: "New activity in Norfold", body: "Open your inbox to review it." };
+  }
+  const username = input.actorUsername?.trim();
+  const displayName = input.actorDisplayName?.trim();
+  if (input.hasActor && !username && !displayName) {
+    return { title: "Norfold", body: BODY[input.type] ?? GENERIC_BODY };
+  }
+  const who = username ? `@${username}` : displayName || "Norfold";
+  const label = TYPE_LABEL[input.type] ?? UNKNOWN_LABEL;
+  return {
+    title: `${who} ${label}`,
+    body: firstText(input.preview, input.postTitle),
+  };
+}
+
+/** Collapse whitespace so a multi-line preview stays one FCM data line. */
+function collapseWhitespace(value: string | null | undefined): string {
+  return (value ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** Whitespace-collapsed, length-bounded text; null when there is nothing left. */
+function boundedText(value: string | null | undefined, max: number): string | null {
+  const text = collapseWhitespace(value);
+  if (!text) return null;
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+}
 
 function on(value: number | boolean | undefined): boolean {
   return value === undefined ? true : Boolean(value);
@@ -223,16 +318,19 @@ export function planDispatchOutcomes(
 /**
  * Builds a data-only FCM HTTP v1 `message`. Data-only is required so the app's
  * FirebaseMessagingService can attach the RemoteInput reply action; the system
- * will not auto-display notification payloads. Report content is never included.
+ * will not auto-display notification payloads. The resolved copy travels in
+ * `data` and is rendered by the app (`NotificationPresenter` shows it privately
+ * on a locked device).
  */
 export function buildFcmMessage(
   delivery: Delivery,
   origin: string,
+  copy: NotificationCopy,
   replyToken?: string,
 ): Record<string, unknown> {
   const data: Record<string, string> = {
-    title: "Norfold",
-    body: BODY[delivery.type] ?? "New activity on your report",
+    title: copy.title,
+    body: copy.body,
     type: delivery.type,
     postId: delivery.postId,
     notificationId: delivery.notificationId,
@@ -385,7 +483,7 @@ async function dispatchReportLane(
   const { projectId, origin, senderJson } = env;
   const { data: pending, error: readError } = await admin
     .from("notifications")
-    .select("id, user_id, type, post_id, comment_id, created_at, reaction_kind")
+    .select("id, user_id, type, post_id, comment_id, actor_id, preview, created_at, reaction_kind")
     .is("pushed_at", null)
     .is("deleted_at", null)
     .order("created_at", { ascending: true })
@@ -448,6 +546,92 @@ async function dispatchReportLane(
     (preferenceRead.data ?? []) as PreferenceRow[],
     tokens,
   );
+
+  // Resolve names and report titles for the whole batch in two reads, never one
+  // query per notification. A lookup failure only degrades the copy: the row is
+  // still sent, with the previous `Norfold` / `BODY[type]` wording.
+  const deliverable = new Set(deliveries.map((line) => line.notificationId));
+  const copyRows = notifications.filter((row) => deliverable.has(row.id));
+  const actorIds = [
+    ...new Set(copyRows.map((row) => row.actor_id).filter((id): id is string => Boolean(id))),
+  ];
+  const postIds = [
+    ...new Set(copyRows.map((row) => row.post_id).filter((id): id is string => Boolean(id))),
+  ];
+  const actors = new Map<string, { username: string | null; display_name: string | null }>();
+  const postTitles = new Map<string, string>();
+  if (actorIds.length > 0) {
+    try {
+      const { data, error } = await admin
+        .from("users")
+        .select("id, username, display_name")
+        .in("id", actorIds);
+      if (error) throw new Error("actor lookup failed");
+      for (const row of (data ?? []) as Array<{
+        id: string;
+        username: string | null;
+        display_name: string | null;
+      }>) {
+        actors.set(row.id, row);
+      }
+    } catch {
+      console.error("push-dispatch: actor lookup failed; sending the fallback report copy.");
+    }
+  }
+  if (postIds.length > 0) {
+    try {
+      const { data, error } = await admin
+        .from("item_posts")
+        .select("id, title")
+        .in("id", postIds);
+      if (error) throw new Error("report title lookup failed");
+      for (const row of (data ?? []) as Array<{ id: string; title: string | null }>) {
+        const title = boundedText(row.title, POST_TITLE_MAX_LENGTH);
+        if (title) postTitles.set(row.id, title);
+      }
+    } catch {
+      console.error("push-dispatch: report title lookup failed; sending the fallback report copy.");
+    }
+  }
+  // One blocked-pair answer per (recipient, actor) within this invocation. An
+  // unavailable answer is treated as blocked: the neutral copy discloses
+  // nothing, and the row is still sent.
+  const blockedPairs = new Map<string, boolean>();
+  const isBlocked = async (recipient: string, actor: string | null): Promise<boolean> => {
+    if (!actor) return false;
+    const key = `${recipient}|${actor}`;
+    const cached = blockedPairs.get(key);
+    if (cached !== undefined) return cached;
+    let blocked = true;
+    try {
+      const { data, error } = await admin.rpc("norfold_is_blocked_pair", {
+        p_a: recipient,
+        p_b: actor,
+      });
+      if (error || typeof data !== "boolean") throw new Error("blocked-pair check unavailable");
+      blocked = data;
+    } catch {
+      console.error("push-dispatch: blocked-pair check failed; sending the neutral report copy.");
+    }
+    blockedPairs.set(key, blocked);
+    return blocked;
+  };
+  const copyByNotification = new Map<string, NotificationCopy>();
+  for (const row of copyRows) {
+    const actor = row.actor_id ? actors.get(row.actor_id) : undefined;
+    copyByNotification.set(
+      row.id,
+      notificationCopy({
+        type: row.type,
+        hasActor: Boolean(row.actor_id),
+        actorUsername: actor?.username ?? null,
+        actorDisplayName: actor?.display_name ?? null,
+        preview: boundedText(row.preview, PREVIEW_MAX_LENGTH),
+        postTitle: row.post_id ? postTitles.get(row.post_id) ?? null : null,
+        blocked: await isBlocked(row.user_id, row.actor_id ?? null),
+      }),
+    );
+  }
 
   let accessToken = "";
   try {
@@ -516,10 +700,12 @@ async function dispatchReportLane(
       noteFailure(delivery.notificationId, "eligibility");
       continue;
     }
+    const copy = copyByNotification.get(delivery.notificationId) ??
+      { title: "Norfold", body: BODY[delivery.type] ?? GENERIC_BODY };
     const result = await sendFcm(
       projectId,
       accessToken,
-      buildFcmMessage(delivery, origin, replyTokens.get(delivery.notificationId)),
+      buildFcmMessage(delivery, origin, copy, replyTokens.get(delivery.notificationId)),
     );
     outcomes.push({ notificationId: delivery.notificationId, ok: result.ok, prune: result.prune });
     if (result.ok) sent += 1;

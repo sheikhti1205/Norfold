@@ -13,12 +13,14 @@ import {
   isAuthorized,
   missingDispatchConfig,
   notifiableReplyTargets,
+  notificationCopy,
   planDeliveries,
   planDispatchOutcomes,
   sanitizeReactionKind,
   shouldPruneToken,
   type Delivery,
   type DispatchNotification,
+  type NotificationCopy,
 } from "./index.ts";
 import {
   buildChatFcmMessage,
@@ -57,6 +59,13 @@ const delivery = (overrides: Partial<Delivery> = {}): Delivery => ({
   ...overrides,
 });
 
+/** Generic resolved copy for tests that are not about the copy itself. */
+const copy = (overrides: Partial<NotificationCopy> = {}): NotificationCopy => ({
+  title: "Norfold",
+  body: "New comment on your report",
+  ...overrides,
+});
+
 Deno.test("categoryFor maps every notification type", () => {
   assertEquals(categoryFor("LIKE"), "likes");
   assertEquals(categoryFor("DISLIKE"), "likes");
@@ -72,9 +81,18 @@ Deno.test("buildFcmMessage renders a REACTION notification (W1-A FBX-009)", () =
   const message = buildFcmMessage(
     delivery({ type: "REACTION", commentId: null }),
     "https://findbackapp.social",
+    notificationCopy({ type: "REACTION", actorUsername: "ana" }),
   ) as { data: Record<string, string> };
   assertEquals(message.data.type, "REACTION");
-  assertEquals(message.data.body, "Someone reacted to your report");
+  // No row text: a resolved actor falls through to the generic sentence.
+  assertEquals(message.data.body, "Open Norfold to see what changed.");
+  assertEquals(message.data.title, "@ana reacted to your report");
+  // A reaction row stores the report title in `preview`: the title keeps the
+  // verb and the body carries the report.
+  assertEquals(
+    notificationCopy({ type: "REACTION", actorUsername: "ana", preview: "Broken streetlight" }).body,
+    "Broken streetlight",
+  );
 });
 
 Deno.test("planDeliveries defaults to all-on and fans out per token", () => {
@@ -118,16 +136,23 @@ Deno.test("planDeliveries skips rows with no report or no device", () => {
   assertEquals(noDevice, []);
 });
 
-Deno.test("buildFcmMessage is data-only and carries the report URL, no content", () => {
-  const message = buildFcmMessage(delivery(), "https://findbackapp.social") as {
+Deno.test("buildFcmMessage is data-only and carries the report URL and resolved copy", () => {
+  const message = buildFcmMessage(
+    delivery(),
+    "https://findbackapp.social",
+    notificationCopy({ type: "COMMENT", actorUsername: "ana", preview: "Is this still lost?" }),
+  ) as {
     token: string;
     notification?: unknown;
     data: Record<string, string>;
     android: { priority: string };
   };
   assertEquals(message.token, "tok");
+  // Data-only: the system must not auto-display this; the app renders it.
   assertEquals(message.notification, undefined);
-  assertEquals(message.data.title, "Norfold");
+  // The copy is resolved from the actor and the row, not a constant.
+  assertEquals(message.data.title, "@ana commented on your report");
+  assertEquals(message.data.body, "Is this still lost?");
   assertEquals(message.data.url, "https://findbackapp.social/r/post-9");
   assertEquals(message.data.postId, "post-9");
   assertEquals(message.data.commentId, "c1");
@@ -135,9 +160,75 @@ Deno.test("buildFcmMessage is data-only and carries the report URL, no content",
   assert(!("replyToken" in message.data));
 });
 
+Deno.test("notificationCopy names the actor and mirrors every in-tab verb", () => {
+  const cases: Array<[string, string]> = [
+    ["LIKE", "liked your report"],
+    ["DISLIKE", "disliked your report"],
+    ["REACTION", "reacted to your report"],
+    ["COMMENT", "commented on your report"],
+    ["MENTION", "mentioned you"],
+    ["STATUS", "status update"],
+  ];
+  for (const [type, verb] of cases) {
+    assertEquals(
+      notificationCopy({ type, actorUsername: "ana" }).title,
+      `@ana ${verb}`,
+      type,
+    );
+  }
+});
+
+Deno.test("notificationCopy keeps a system STATUS row and its preview", () => {
+  const copy = notificationCopy({
+    type: "STATUS",
+    hasActor: false,
+    preview: "Your report status changed to MATCHED",
+    postTitle: "Broken streetlight",
+  });
+  assertEquals(copy.title, "Norfold status update");
+  // The row's own preview is the sentence; the report title is the fallback.
+  assertEquals(copy.body, "Your report status changed to MATCHED");
+});
+
+Deno.test("notificationCopy is neutral for a blocked pair", () => {
+  const copy = notificationCopy({
+    type: "LIKE",
+    hasActor: true,
+    actorUsername: "ana",
+    preview: "Broken streetlight",
+    blocked: true,
+  });
+  assertEquals(copy, { title: "New activity in Norfold", body: "Open your inbox to review it." });
+});
+
+Deno.test("notificationCopy falls back from preview to report title to the generic body", () => {
+  assertEquals(
+    notificationCopy({ type: "LIKE", actorUsername: "ana", preview: "Is this still lost?" }).body,
+    "Is this still lost?",
+  );
+  assertEquals(
+    notificationCopy({ type: "LIKE", actorUsername: "ana", postTitle: "Broken streetlight" }).body,
+    "Broken streetlight",
+  );
+  // No row text at all: the in-tab generic sentence, never an empty body.
+  assertEquals(
+    notificationCopy({ type: "LIKE", actorUsername: "ana" }).body,
+    "Open Norfold to see what changed.",
+  );
+});
+
+Deno.test("notificationCopy keeps the fallback copy when an actor name did not resolve", () => {
+  // The row names an actor, but the batch lookup failed: keep the previous
+  // content-free wording instead of a blank title or "@undefined".
+  assertEquals(
+    notificationCopy({ type: "COMMENT", hasActor: true }),
+    { title: "Norfold", body: "New comment on your report" },
+  );
+});
+
 Deno.test("buildFcmMessage includes a reply token only when supplied", () => {
   const token = "A".repeat(43);
-  const message = buildFcmMessage(delivery(), "https://findbackapp.social", token) as {
+  const message = buildFcmMessage(delivery(), "https://findbackapp.social", copy(), token) as {
     data: Record<string, string>;
   };
   assertEquals(message.data.replyToken, token);
@@ -603,16 +694,18 @@ Deno.test("buildFcmMessage carries the reaction kind on REACTION pushes only", (
   const withKind = buildFcmMessage(
     delivery({ type: "REACTION", commentId: null, reactionKind: "SUPPORT" }),
     "https://norfold.example",
+    copy(),
   );
   assertEquals((withKind.data as Record<string, string>).reactionKind, "SUPPORT");
 
   const withoutKind = buildFcmMessage(
     delivery({ type: "REACTION", commentId: null }),
     "https://norfold.example",
+    copy(),
   );
   assertEquals("reactionKind" in (withoutKind.data as Record<string, string>), false);
 
-  const comment = buildFcmMessage(delivery(), "https://norfold.example");
+  const comment = buildFcmMessage(delivery(), "https://norfold.example", copy());
   assertEquals("reactionKind" in (comment.data as Record<string, string>), false);
 });
 
@@ -700,7 +793,11 @@ Deno.test("authorized request names missing sender credentials and sends nothing
 });
 
 // Real fetch handler with in-memory HTTP peers. No live env/key/network access.
-async function dispatchFixture(states: Array<boolean | "error">, deviceStates: Array<boolean | "error"> = [true]) {
+async function dispatchFixture(
+  states: Array<boolean | "error">,
+  deviceStates: Array<boolean | "error"> = [true],
+  options: { copyLookupFails?: boolean } = {},
+) {
   const key = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
     publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
   const bytes = new Uint8Array(await crypto.subtle.exportKey("pkcs8", key.privateKey));
@@ -718,6 +815,7 @@ async function dispatchFixture(states: Array<boolean | "error">, deviceStates: A
   const originalEnv = Deno.env.get;
   const originalFetch = globalThis.fetch;
   const minted: unknown[] = []; const stamped: unknown[] = []; const retiredTokens: string[] = [];
+  const payloads: Array<{ data: Record<string, string> }> = [];
   let sent = 0; let checked = 0; let deviceChecked = 0; let retries = 0;
   Deno.env.get = (name) => fakeEnv[name];
   globalThis.fetch = async (input, init) => {
@@ -725,7 +823,11 @@ async function dispatchFixture(states: Array<boolean | "error">, deviceStates: A
     const url = new URL(request.url);
     const json = (value: unknown, status = 200) => Response.json(value, { status });
     if (url.hostname === "oauth2.googleapis.com") return json({ access_token: "test-only-access", expires_in: 3600 });
-    if (url.hostname === "fcm.googleapis.com") { sent++; return json({ name: "test-message" }); }
+    if (url.hostname === "fcm.googleapis.com") {
+      sent++;
+      payloads.push((JSON.parse(String(init?.body)).message as { data: Record<string, string> }));
+      return json({ name: "test-message" });
+    }
     if (url.hostname !== "dispatch.invalid") throw new Error("Unexpected network destination");
     if (url.pathname.endsWith("/rpc/norfold_notification_delivery_allowed")) {
       assertEquals(await request.json(), { p_notification_id: "n1" });
@@ -737,11 +839,24 @@ async function dispatchFixture(states: Array<boolean | "error">, deviceStates: A
       const state=deviceStates[Math.min(deviceChecked++,deviceStates.length-1)];
       return state === "error" ? json({ message: "test unavailable" },503) : json(state);
     }
+    if (url.pathname.endsWith("/rpc/norfold_is_blocked_pair")) {
+      assertEquals(await request.json(), { p_a: "u1", p_b: "ana" });
+      return json(false);
+    }
     if (url.pathname.endsWith("/rpc/norfold_record_push_failure")) { retries++; return json(0); }
     if (url.pathname.endsWith("/notifications")) {
-      if (request.method === "GET") return json([notification({ type: "COMMENT", comment_id: "c1" })]);
+      if (request.method === "GET") {
+        return json([notification({
+          type: "COMMENT", comment_id: "c1", actor_id: "ana", preview: "Is this still lost?",
+        })]);
+      }
       stamped.push(await request.json()); return new Response(null, { status: 204 });
     }
+    if (url.pathname.endsWith("/users")) {
+      if (options.copyLookupFails) return json({ message: "test unavailable" }, 503);
+      return json([{ id: "ana", username: "ana", display_name: "Ana" }]);
+    }
+    if (url.pathname.endsWith("/item_posts")) return json([{ id: "p1", title: "Broken streetlight" }]);
     if (url.pathname.endsWith("/notification_preferences")) return json([prefs()]);
     if (url.pathname.endsWith("/device_tokens")) return json([{ user_id: "u1", token: "test-device" }]);
     if (url.pathname.endsWith("/push_reply_tokens")) {
@@ -755,7 +870,7 @@ async function dispatchFixture(states: Array<boolean | "error">, deviceStates: A
     const response = await dispatcher.fetch(new Request("https://example.invalid", {
       method: "POST", headers: { "x-norfold-dispatch-secret": "test-only" },
     }));
-    return { status: response.status, body: await response.json(), checked, deviceChecked, minted, stamped, sent, retries, retiredTokens };
+    return { status: response.status, body: await response.json(), checked, deviceChecked, minted, stamped, sent, retries, retiredTokens, payloads };
   } finally { Deno.env.get = originalEnv; globalThis.fetch = originalFetch; }
 }
 
@@ -801,4 +916,22 @@ Deno.test("push authority outage before scan or send fails closed without termin
     assertEquals(r.sent,0); assertEquals(r.stamped.length,0);
     assert(r.status===503 || r.retries===1);
   }
+});
+
+Deno.test("the report lane ships the resolved copy and stays data-only", async () => {
+  const r = await dispatchFixture([true]);
+  assertEquals(r.sent, 1);
+  const message = r.payloads[0]!;
+  assertEquals("notification" in message, false);
+  assertEquals(message.data.title, "@ana commented on your report");
+  assertEquals(message.data.body, "Is this still lost?");
+  assertEquals(message.data.url, "https://norfold.invalid/r/p1");
+});
+
+Deno.test("a failed actor lookup still sends the notification with the fallback copy", async () => {
+  const r = await dispatchFixture([true], [true], { copyLookupFails: true });
+  // The name lookup failing degrades the copy; it never loses the send.
+  assertEquals(r.sent, 1);
+  assertEquals(r.payloads[0]!.data.title, "Norfold");
+  assertEquals(r.payloads[0]!.data.body, "New comment on your report");
 });
