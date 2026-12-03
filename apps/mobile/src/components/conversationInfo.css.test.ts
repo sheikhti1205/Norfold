@@ -13,3 +13,14 @@ it("lets the conversation surface take the page width without widening other set
   const flat = CSS.replace(/\s+/g, " ");
   expect(flat).toMatch(/\.fb-settings-page:has\(\.fb-conversation-info\) \{ max-width: none;/);
 });
+
+it("widens the shell's readable column only while the conversation sections are present", () => {
+  const flat = CSS.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\s+/g, " ");
+  // <main>, not the settings page, carries the cap that actually binds; the
+  // attribute + class + :has() compound outranks Tailwind's max-w-[44rem].
+  expect(flat).toMatch(/(?:^|\}) \.fb-app-viewport main\[data-canvas="readable"\]:has\(\.fb-conversation-info\) \{ max-width: none; \}/);
+  // Added alongside the settings-page rule, never moved over it.
+  expect(flat).toMatch(/\.fb-settings-page:has\(\.fb-conversation-info\) \{ max-width: none; \}/);
+  // Scoped by :has() and specificity, not by !important.
+  expect(CSS).not.toMatch(/!important/);
+});

@@ -9,6 +9,14 @@
   max-width: none;
 }
 
+/* The shell's readable column is what actually caps this page: the settings
+   page's own max-width is inherited from <main>. Widen <main> only while the
+   conversation sections are present, so every other settings page keeps the
+   44rem measure. */
+.fb-app-viewport main[data-canvas="readable"]:has(.fb-conversation-info) {
+  max-width: none;
+}
+
 .fb-conversation-info { display: flex; flex-direction: column; gap: 1.25rem; width: 100%; min-width: 0; }
 .fb-conversation-shortcuts {
   display: grid;
