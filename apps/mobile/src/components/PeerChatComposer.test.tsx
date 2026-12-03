@@ -2,11 +2,13 @@
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createRef } from "react";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { Capacitor } from "@capacitor/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PeerChatComposer, type ChatFileKind } from "./PeerChatComposer";
 import { consumeBackIntercept, resetBackInterceptors } from "./backNavigation";
 import { pickerBucket, readPickerGeometry, writePickerGeometry } from "./pickerGeometry";
+import { handOffText, takePendingTextFor } from "../services/shareTarget";
 import type { KlipyItem } from "../services/klipy";
 
 /**
@@ -50,6 +52,10 @@ beforeEach(() => {
   // Every case below that is not about the wide card describes the docked pane,
   // which is the phone surface at every window width.
   setViewportWidth(390);
+  // The staged-link slot is module state; a case that stages it always claims
+  // it, but drain the known ids so a failed case cannot leak into the next.
+  takePendingTextFor("chat");
+  takePendingTextFor("other");
 });
 
 afterEach(() => {
@@ -61,23 +67,25 @@ afterEach(() => {
 });
 
 /** Controlled wrapper: the composer always owns only a draft and callbacks. */
-function Harness({ connected = true, voiceAvailable = false, locked = false, userId = null, onVoice, onPickKlipy, onFiles, onLocation, initialValue = "Keep draft" }: {
+function Harness({ connected = true, voiceAvailable = false, locked = false, userId = null, conversationId, onVoice, onPickKlipy, onFiles, onLocation, initialValue = "Keep draft", onSend }: {
   connected?: boolean;
   voiceAvailable?: boolean;
   locked?: boolean;
   userId?: string | null;
+  conversationId?: string;
   onVoice?: () => void;
   onPickKlipy?: (item: { mediaUrl: string }) => void;
   onFiles?: (files: File[], kind: ChatFileKind) => void;
   onLocation?: () => void;
   /** The draft the composer starts with; only an empty one offers the mic. */
   initialValue?: string;
+  onSend?: () => void;
 }) {
   const [value, setValue] = useState(initialValue);
-  return <PeerChatComposer value={value} onChange={setValue} onSend={() => setValue("")}
+  return <PeerChatComposer value={value} onChange={setValue} onSend={() => { onSend?.(); setValue(""); }}
     inputRef={createRef()} busy={false} locked={locked} canSend={!!value.trim()}
     photoAllowed={connected} onCamera={() => undefined} onPhotos={() => undefined}
-    voiceAvailable={voiceAvailable} onVoice={onVoice} userId={userId}
+    voiceAvailable={voiceAvailable} onVoice={onVoice} userId={userId} conversationId={conversationId}
     {...(onFiles ? { onFiles } : {})}
     {...(onLocation ? { onLocation } : {})}
     {...(onPickKlipy ? { onPickKlipy: onPickKlipy as never } : {})} />;
@@ -453,4 +461,121 @@ it("sends a picked GIF from the floating card and closes it back to the trigger"
   expect(floatingCard()).toBeNull();
   expect(document.activeElement).toBe(trigger);
   localStorage.clear();
+});
+
+/** The production mount: the chat route names the conversation, not a prop. */
+function RoutedHarness() {
+  const [value, setValue] = useState("");
+  return (
+    <MemoryRouter initialEntries={["/chats/chat"]}>
+      <Routes>
+        <Route
+          path="/chats/:conversationId"
+          element={(
+            <PeerChatComposer value={value} onChange={setValue} onSend={() => undefined}
+              inputRef={createRef()} busy={false} locked={false} canSend={!!value.trim()}
+              photoAllowed onCamera={() => undefined} onPhotos={() => undefined} />
+          )}
+        />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+/** The dock window: a different conversation under the same router. */
+function DockHarness() {
+  const [value, setValue] = useState("");
+  return (
+    <MemoryRouter initialEntries={["/chats/chat"]}>
+      <Routes>
+        <Route
+          path="/chats/:conversationId"
+          element={(
+            <section data-surface="dock">
+              <PeerChatComposer value={value} onChange={setValue} onSend={() => undefined}
+                inputRef={createRef()} busy={false} locked={false} canSend={!!value.trim()}
+                photoAllowed onCamera={() => undefined} onPhotos={() => undefined} />
+            </section>
+          )}
+        />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+describe("staged report link", () => {
+  const LINK = "https://findbackapp.social/api/share/5b6f7c8d-1234-4abc-8def-123456789012";
+
+  it("never claims a route link into a dock window for another conversation", () => {
+    handOffText("chat", LINK);
+    render(<DockHarness />);
+
+    const field = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    expect(field.value).toBe("");
+    // The link is still waiting for the route composer.
+    expect(takePendingTextFor("chat")).toBe(LINK);
+  });
+
+  it("claims a link for the conversation named by the route", () => {
+    handOffText("chat", LINK);
+    render(<RoutedHarness />);
+
+    const field = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    expect(field.value).toBe(LINK);
+    expect(document.activeElement).toBe(field);
+    expect(takePendingTextFor("chat")).toBeNull();
+  });
+
+  it("claims a staged link on mount, fills the draft and focuses the field", () => {
+    const onSend = vi.fn();
+    handOffText("chat", LINK);
+    render(<Harness conversationId="chat" initialValue="" onSend={onSend} />);
+
+    const field = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    expect(field.value).toBe(LINK);
+    expect(document.activeElement).toBe(field);
+    // Filling the composer is not sending it.
+    expect(onSend).not.toHaveBeenCalled();
+    // The slot is empty after the claim, so a remount cannot repeat it.
+    expect(takePendingTextFor("chat")).toBeNull();
+  });
+
+  it("appends the link after the reader's draft instead of replacing it", () => {
+    handOffText("chat", LINK);
+    render(<Harness conversationId="chat" initialValue="Still looking" />);
+
+    const field = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    expect(field.value).toBe(`Still looking\n\n${LINK}`);
+  });
+
+  it("claims a link that arrives while the composer is already open", () => {
+    render(<Harness conversationId="chat" initialValue="" />);
+    const field = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    expect(field.value).toBe("");
+
+    act(() => { handOffText("chat", LINK); });
+
+    expect(field.value).toBe(LINK);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("never takes a link staged for another conversation", () => {
+    handOffText("other", LINK);
+    render(<Harness conversationId="chat" initialValue="" />);
+
+    const field = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    expect(field.value).toBe("");
+    expect(takePendingTextFor("other")).toBe(LINK);
+  });
+
+  it("does not insert the same link twice into one unsent draft", () => {
+    handOffText("chat", LINK);
+    render(<Harness conversationId="chat" initialValue="" />);
+    const field = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    expect(field.value).toBe(LINK);
+
+    act(() => { handOffText("chat", LINK); });
+
+    expect(field.value).toBe(LINK);
+  });
 });

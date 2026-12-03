@@ -1,20 +1,54 @@
 // @vitest-environment jsdom
 /**
- * The one share control: one tap copies the public link AND opens the platform
- * sheet. No intermediate Share/Copy menu.
- *
- * The contract is honesty: an outcome is announced as it happened, a platform
- * without a clipboard gets a selectable link instead of a fake "copied", and
- * an impossible share is reported rather than swallowed.
+ * The report Share control opens the app's own compact share sheet. It never
+ * opens the platform's sheet, and it never sends anything from the tap: the
+ * sheet offers people (a staged draft) and Copy link.
  */
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __resetNativeShare, __setNativeShare } from "../utils/shareReport";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { ReportShareButton } from "./ReportShareButton";
+import { resetBackInterceptors } from "./backNavigation";
+import { __resetNativeShare, __setNativeShare } from "../utils/shareReport";
+import { takePendingTextFor } from "../services/shareTarget";
 
-const origin = "https://findbackapp.social";
 const id = "5b6f7c8d-1234-4abc-8def-123456789012";
-const url = `${origin}/api/share/${id}`;
+const secondId = "aaaaaaaa-1111-4111-8111-111111111111";
+const origin = "https://findbackapp.social";
+const CHAT = "11111111-1111-4111-8111-222222222222";
+
+const m = vi.hoisted(() => ({
+  conversations: [
+    {
+      conversationId: "11111111-1111-4111-8111-222222222222",
+      peerId: "peer-ada",
+      updatedAt: 20,
+      cachedProjection: { mode: "CONNECTED", ownBlocked: false },
+    },
+    {
+      conversationId: "11111111-1111-4111-8111-333333333333",
+      peerId: "peer-grace",
+      updatedAt: 10,
+      cachedProjection: { mode: "CONNECTED", ownBlocked: false },
+    },
+  ],
+  identities: new Map<string, { id: string; username: string; displayName: string | null; avatarUrl: string | null }>([
+    ["peer-ada", { id: "peer-ada", username: "ada", displayName: "Ada Lovelace", avatarUrl: null }],
+    ["peer-grace", { id: "peer-grace", username: "grace", displayName: "Grace Hopper", avatarUrl: null }],
+  ]),
+}));
+
+vi.mock("../auth", () => ({ useAuth: () => ({ user: { id: "account" } }) }));
+
+vi.mock("../services/accountLabels", () => ({
+  readCachedAccountIdentities: () => new Map(m.identities),
+  fetchAccountIdentities: async () => new Map(m.identities),
+}));
+
+vi.mock("../services/messaging/useMessaging", () => ({
+  useMessaging: (select: (snapshot: { conversations: unknown[] }) => unknown) =>
+    select({ conversations: m.conversations }),
+}));
 
 function stubNavigator({ share, writeText }: { share?: unknown; writeText?: unknown } = {}) {
   vi.stubGlobal("navigator", {
@@ -23,199 +57,83 @@ function stubNavigator({ share, writeText }: { share?: unknown; writeText?: unkn
   });
 }
 
-/** The messages the control announces to the reader. */
-function listenForAnnouncements(): { heard: string[]; stop: () => void } {
-  const heard: string[] = [];
-  const handler = (event: Event) => {
-    heard.push((event as CustomEvent<string>).detail ?? "");
-  };
-  window.addEventListener("norfold:announce", handler);
-  return { heard, stop: () => window.removeEventListener("norfold:announce", handler) };
+function App({ postId }: { postId: string }) {
+  return (
+    <MemoryRouter initialEntries={["/"]}>
+      <Routes>
+        <Route path="/" element={<ReportShareButton postId={postId} title="Lost keys" />} />
+        <Route path="/chats/:conversationId" element={<p>thread open</p>} />
+      </Routes>
+    </MemoryRouter>
+  );
 }
 
 beforeEach(() => {
   vi.stubEnv("VITE_PUBLIC_SHARE_ORIGIN", origin);
+  takePendingTextFor(CHAT);
 });
 
 afterEach(() => {
   cleanup();
+  resetBackInterceptors();
   __resetNativeShare();
+  document.body.style.overflow = "";
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
 describe("ReportShareButton", () => {
-  it("is one button with no menu detour", () => {
-    stubNavigator();
-    render(<ReportShareButton postId={id} title="Lost keys" />);
-    expect(screen.getAllByRole("button")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Share report" }));
-    expect(screen.queryByRole("menu")).toBeNull();
-  });
-
-  it("copies and shares in the same tap", async () => {
+  it("opens the in-app share sheet and never touches the system share seam", async () => {
+    const native = vi.fn().mockResolvedValue("shared");
     const share = vi.fn().mockResolvedValue(undefined);
     const writeText = vi.fn().mockResolvedValue(undefined);
-    stubNavigator({ share, writeText });
-    const { heard, stop } = listenForAnnouncements();
-    try {
-      render(<ReportShareButton postId={id} title="Lost keys" />);
-      fireEvent.click(screen.getByRole("button", { name: "Share report" }));
-      await waitFor(() => expect(share).toHaveBeenCalledWith({ title: "Norfold report", url }));
-      expect(writeText).toHaveBeenCalledWith(url);
-      await waitFor(() => expect(heard).toContain("Link copied and shared."));
-      expect(screen.getByText("Link copied and shared.")).toBeTruthy();
-    } finally {
-      stop();
-    }
-  });
-
-  it("still copies when the reader dismisses the sheet", async () => {
-    const share = vi.fn().mockRejectedValue(new DOMException("cancelled", "AbortError"));
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    stubNavigator({ share, writeText });
-    const { heard, stop } = listenForAnnouncements();
-    try {
-      render(<ReportShareButton postId={id} title="Lost keys" />);
-      fireEvent.click(screen.getByRole("button", { name: "Share report" }));
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith(url));
-      await waitFor(() => expect(heard).toContain("Link copied."));
-      expect(screen.getByText("Link copied.")).toBeTruthy();
-    } finally {
-      stop();
-    }
-  });
-
-  it("copies when the platform has no share sheet", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    stubNavigator({ writeText });
-    const { heard, stop } = listenForAnnouncements();
-    try {
-      render(<ReportShareButton postId={id} title="Lost keys" />);
-      fireEvent.click(screen.getByRole("button", { name: "Share report" }));
-      await waitFor(() => expect(heard).toContain("Link copied to clipboard."));
-      expect(writeText).toHaveBeenCalledWith(url);
-    } finally {
-      stop();
-    }
-  });
-
-  it("offers the link in a selectable field when there is no clipboard", async () => {
-    stubNavigator();
-    const { heard, stop } = listenForAnnouncements();
-    try {
-      render(<ReportShareButton postId={id} title="Lost keys" />);
-      fireEvent.click(screen.getByRole("button", { name: "Share report" }));
-      const field = (await screen.findByLabelText("Report link")) as HTMLInputElement;
-      expect(field.value).toBe(url);
-      expect(field.readOnly).toBe(true);
-      // One read-only field and a hint: the compact measure, not 44rem.
-      const dialog = screen.getByRole("dialog", { name: "Copy link" });
-      expect(dialog.closest(".fb-modal-panel")?.classList.contains("fb-compact-panel")).toBe(true);
-      // It must never claim a copy that did not happen.
-      await waitFor(() => expect(heard.join(" ")).toMatch(/isn't available/i));
-      expect(heard).not.toContain("Link copied.");
-    } finally {
-      stop();
-    }
-  });
-
-  it("opens the native system sheet on a device", async () => {
-    const native = vi.fn().mockResolvedValue("shared");
     __setNativeShare(native);
-    stubNavigator();
-    const { heard, stop } = listenForAnnouncements();
-    try {
-      render(<ReportShareButton postId={id} title="Lost keys" />);
-      fireEvent.click(screen.getByRole("button", { name: "Share report" }));
-      await waitFor(() => expect(native).toHaveBeenCalledWith({ title: "Norfold report", url }));
-      await waitFor(() => expect(heard).toContain("Link shared."));
-    } finally {
-      stop();
-    }
-  });
-});
+    stubNavigator({ share, writeText });
+    render(<App postId={id} />);
 
-describe("ReportShareButton lifetime", () => {
-  const first = "aaaaaaaa-1111-4111-8111-111111111111";
-  const second = "bbbbbbbb-2222-4222-8222-222222222222";
-
-  function deferred() {
-    let resolve!: () => void;
-    let reject!: (reason: Error) => void;
-    const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
-    return { promise, resolve, reject };
-  }
-
-  it("never shows the previous report's manual link after a pending copy crosses identity replacement", async () => {
-    const pending = deferred();
-    stubNavigator({ writeText: () => pending.promise });
-    const { heard, stop } = listenForAnnouncements();
-    try {
-      const view = render(<ReportShareButton postId={first} title="A" />);
-      fireEvent.click(screen.getByRole("button", { name: "Share report" }));
-      view.rerender(<ReportShareButton postId={second} title="B" />);
-      await act(async () => pending.reject(new Error("clipboard refused")));
-      expect(screen.queryByLabelText("Report link")).toBeNull();
-      expect(heard).toEqual([]);
-    } finally { stop(); }
-  });
-
-  it("never announces a share that completes after its report control unmounted", async () => {
-    const pending = deferred();
-    stubNavigator({ share: () => pending.promise });
-    const { heard, stop } = listenForAnnouncements();
-    try {
-      const view = render(<ReportShareButton postId={first} title="A" />);
-      fireEvent.click(screen.getByRole("button", { name: "Share report" }));
-      view.unmount();
-      await act(async () => pending.resolve());
-      expect(heard).toEqual([]);
-    } finally { stop(); }
-  });
-
-  it("never announces a share that completes after the report identity changed", async () => {
-    const pending = deferred();
-    stubNavigator({ share: () => pending.promise });
-    const { heard, stop } = listenForAnnouncements();
-    try {
-      const view = render(<ReportShareButton postId={first} title="A" />);
-      fireEvent.click(screen.getByRole("button", { name: "Share report" }));
-      view.rerender(<ReportShareButton postId={second} title="B" />);
-      await act(async () => pending.resolve());
-      expect(heard).toEqual([]);
-      expect(screen.queryByRole("alert")).toBeNull();
-    } finally { stop(); }
-  });
-
-  it("announces nothing when the fallback lands after unmount", async () => {
-    stubNavigator();
-    const { heard, stop } = listenForAnnouncements();
-    try {
-      const view = render(<ReportShareButton postId={first} title="A" />);
-      fireEvent.click(screen.getByRole("button", { name: "Share report" }));
-      view.unmount();
-      await act(async () => {});
-      expect(heard).toEqual([]);
-      expect(screen.queryByRole("alert")).toBeNull();
-    } finally { stop(); }
-  });
-
-  it("closes the previous report's manual-link surface when the identity changes", async () => {
-    stubNavigator();
-    const view = render(<ReportShareButton postId={first} title="A" />);
     fireEvent.click(screen.getByRole("button", { name: "Share report" }));
-    await screen.findByLabelText("Report link");
-    view.rerender(<ReportShareButton postId={second} title="B" />);
-    await waitFor(() => expect(screen.queryByLabelText("Report link")).toBeNull());
+
+    expect(await screen.findByRole("dialog", { name: "Share report" })).toBeTruthy();
+    // A people chooser, not a second app launcher.
+    expect(screen.queryByRole("button", { name: /other apps/i })).toBeNull();
+    expect(native).not.toHaveBeenCalled();
+    expect(share).not.toHaveBeenCalled();
+    // Opening the chooser is not a copy either; that is a separate press.
+    expect(writeText).not.toHaveBeenCalled();
   });
 
-  it("clears a visible confirmation when the report changes", async () => {
-    stubNavigator({ writeText: vi.fn().mockResolvedValue(undefined) });
-    const view = render(<ReportShareButton postId={first} title="A" />);
+  it("closes with Escape and returns focus to the Share button", async () => {
+    stubNavigator();
+    render(<App postId={id} />);
+    const trigger = screen.getByRole("button", { name: "Share report" });
+    fireEvent.click(trigger);
+    await screen.findByRole("dialog", { name: "Share report" });
+
+    fireEvent.keyDown(screen.getByTestId("bottom-sheet"), { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Share report" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("closes on a backdrop press", async () => {
+    stubNavigator();
+    render(<App postId={id} />);
     fireEvent.click(screen.getByRole("button", { name: "Share report" }));
-    await screen.findByText("Link copied to clipboard.");
-    view.rerender(<ReportShareButton postId={second} title="B" />);
-    await waitFor(() => expect(screen.queryByText("Link copied to clipboard.")).toBeNull());
+    await screen.findByRole("dialog", { name: "Share report" });
+
+    fireEvent.click(screen.getByTestId("bottom-sheet-backdrop"));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Share report" })).toBeNull());
+  });
+
+  it("closes the previous report's sheet when the control is reused", async () => {
+    stubNavigator();
+    const view = render(<App postId={id} />);
+    fireEvent.click(screen.getByRole("button", { name: "Share report" }));
+    await screen.findByRole("dialog", { name: "Share report" });
+
+    view.rerender(<App postId={secondId} />);
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Share report" })).toBeNull());
   });
 });

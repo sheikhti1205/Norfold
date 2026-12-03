@@ -20,6 +20,9 @@ vi.mock("../services/posts", () => ({
 vi.mock("../utils/shareReport", () => ({
   shareReport: shareReportMock,
   copyReportLink: copyReportLinkMock,
+  // The sheet builds the canonical URL when a person is chosen; this screen's
+  // tests never get that far, but the mocked module must still be complete.
+  reportUrl: (id: string) => `https://norfold.example/api/share/${id}`,
 }));
 const { authState } = vi.hoisted(() => ({
   authState: { user: { id: "u1", username: "alice" } as { id: string; username: string } | null },
@@ -735,12 +738,19 @@ describe("MyPosts management (owner row actions)", () => {
     expect(within(menu).queryByRole("menuitem", { name: /record recovery/i })).toBeNull();
   });
 
-  it("shares through the canonical share path", async () => {
+  it("opens the in-app share sheet instead of the platform share seam", async () => {
+    const nativeShare = vi.fn();
+    Object.defineProperty(navigator, "share", { configurable: true, value: nativeShare });
     renderMyPosts();
     await waitFor(() => expect(screen.getAllByTestId("owner-report-card")).toHaveLength(2));
     const menu = openFirstRowMenu();
     fireEvent.click(within(menu).getByRole("menuitem", { name: /share/i }));
-    await waitFor(() => expect(shareReportMock).toHaveBeenCalledWith("p1", "Report p1"));
+
+    expect(await screen.findByRole("dialog", { name: "Share report" })).toBeTruthy();
+    // The row must not reach the platform sheet, directly or through the
+    // canonical share utility that used to wrap it.
+    expect(nativeShare).not.toHaveBeenCalled();
+    expect(shareReportMock).not.toHaveBeenCalled();
   });
 
   it("does NOT send the delete before the undo window closes, and Undo cancels it", async () => {

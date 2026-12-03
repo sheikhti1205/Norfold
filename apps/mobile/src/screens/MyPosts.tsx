@@ -14,8 +14,9 @@ import {
   OwnerReportActionsProvider,
   type OwnerReportActionHandlers,
 } from "../components/OwnerReportActions";
+import { ReportShareSheet } from "../components/ReportShareSheet";
 import { deletePost, updatePostStatus } from "../services/posts";
-import { copyReportLink, shareReport } from "../utils/shareReport";
+import { copyReportLink } from "../utils/shareReport";
 import { friendlyError } from "../utils/friendlyErrors";
 import { invalidateFeedCaches } from "../hooks/feedCache";
 import { useReportDeletionFailure } from "../components/ReportDeletionFeedback";
@@ -106,6 +107,9 @@ export function MyPosts() {
   const confirmedStatus = useRef(new Map<string, PostStatus>());
   const statusInFlight = useRef(new Map<string, number>());
   const [manualCopyUrl, setManualCopyUrl] = useState<string | null>(null);
+  // One share sheet for the whole screen, opened by a row. The rows set this
+  // instead of each mounting their own control.
+  const [sharePost, setSharePost] = useState<{ postId: string } | null>(null);
   // The two destructive row actions ask through the canonical alert dialog:
   // one layer, a real Cancel, Escape/Back handled by the same owner.
   const [confirmation, setConfirmation] = useState<{ kind: "delete" | "close"; post: PostItem } | null>(null);
@@ -473,14 +477,11 @@ export function MyPosts() {
     })();
   }, [beginStatusWrite, clearStatusUndo, endStatusWrite, patchItem]);
 
+  // Share opens the app's own compact sheet, the same control the feed uses.
+  // Nothing is sent from here. A press while another report's sheet is open
+  // closes that sheet instead of letting it inherit the new report's link.
   const shareOne = useCallback((post: PostItem) => {
-    void (async () => {
-      try {
-        announce(await shareReport(post.id, post.title));
-      } catch {
-        announce("Couldn't share this report. Please try again.");
-      }
-    })();
+    setSharePost((current) => (current && current.postId !== post.id ? null : { postId: post.id }));
   }, []);
 
   /**
@@ -710,6 +711,11 @@ export function MyPosts() {
             : "It will leave the open search. You can reopen it from My Reports."}
         </p>
       </ConfirmDialog>
+
+      {/* One sheet for the screen; unmounting the screen unmounts it too. */}
+      {sharePost ? (
+        <ReportShareSheet postId={sharePost.postId} onClose={() => setSharePost(null)} />
+      ) : null}
 
       {pendingDelete && pendingDelete.phase === "pending" && (
         <div

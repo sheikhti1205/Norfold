@@ -256,3 +256,72 @@ describe("shareTarget", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("shareTarget text handoff", () => {
+  const LINK = "https://findbackapp.social/api/share/11111111-1111-4111-8111-444444444444";
+
+  it("hands one link to one conversation exactly once", async () => {
+    const service = await import("./shareTarget");
+
+    expect(service.handOffText(CONVERSATION, LINK)).toBe(true);
+    expect(service.hasTextHandoffFor(CONVERSATION)).toBe(true);
+    expect(service.takePendingTextFor(CONVERSATION)).toBe(LINK);
+
+    // The slot is cleared before it returns, so a remount cannot replay it.
+    expect(service.hasTextHandoffFor(CONVERSATION)).toBe(false);
+    expect(service.takePendingTextFor(CONVERSATION)).toBeNull();
+  });
+
+  it("does not hand a link to a different conversation", async () => {
+    const service = await import("./shareTarget");
+    expect(service.handOffText(CONVERSATION, LINK)).toBe(true);
+    expect(service.takePendingTextFor(OTHER_TOKEN)).toBeNull();
+    expect(service.hasTextHandoffFor(CONVERSATION)).toBe(true);
+  });
+
+  it("accepts only a named destination and a non-empty link", async () => {
+    const service = await import("./shareTarget");
+    expect(service.handOffText("   ", LINK)).toBe(false);
+    expect(service.handOffText(CONVERSATION, "   ")).toBe(false);
+    expect(service.hasTextHandoffFor(CONVERSATION)).toBe(false);
+  });
+
+  it("notifies subscribers after a link is recorded without consuming it", async () => {
+    const service = await import("./shareTarget");
+    const first = vi.fn();
+    const second = vi.fn();
+    const offFirst = service.subscribeTextHandoff(first);
+    service.subscribeTextHandoff(second);
+
+    expect(service.handOffText(CONVERSATION, LINK)).toBe(true);
+    expect(first).toHaveBeenCalledWith(CONVERSATION);
+    expect(second).toHaveBeenCalledWith(CONVERSATION);
+    expect(service.hasTextHandoffFor(CONVERSATION)).toBe(true);
+
+    offFirst();
+    service.handOffText(CONVERSATION, LINK);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps notifying the other listeners when one throws", async () => {
+    const service = await import("./shareTarget");
+    const broken = vi.fn(() => { throw new Error("subscriber failed"); });
+    const healthy = vi.fn();
+    service.subscribeTextHandoff(broken);
+    service.subscribeTextHandoff(healthy);
+
+    expect(service.handOffText(CONVERSATION, LINK)).toBe(true);
+    expect(broken).toHaveBeenCalledTimes(1);
+    expect(healthy).toHaveBeenCalledTimes(1);
+    expect(service.hasTextHandoffFor(CONVERSATION)).toBe(true);
+  });
+
+  it("replaces an unclaimed link with a newer one", async () => {
+    const service = await import("./shareTarget");
+    const second = "https://findbackapp.social/api/share/11111111-1111-4111-8111-555555555555";
+    expect(service.handOffText(CONVERSATION, LINK)).toBe(true);
+    expect(service.handOffText(CONVERSATION, second)).toBe(true);
+    expect(service.takePendingTextFor(CONVERSATION)).toBe(second);
+  });
+});

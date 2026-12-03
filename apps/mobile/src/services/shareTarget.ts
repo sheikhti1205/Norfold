@@ -288,6 +288,72 @@ export async function takePendingShareFor(conversationId: string): Promise<File[
   }
 }
 
+/**
+ * A canonical link staged for one conversation's composer by the in-app share
+ * sheet. This is deliberately separate from the Android file handoff above:
+ * nothing native is claimed and no bytes are read.
+ *
+ * It is a single slot, not a queue. A newer share replaces an unclaimed older
+ * one, and a claim clears the slot before returning, so a composer that mounts
+ * twice or a second reader cannot replay the same link. The destination is
+ * part of the slot, so a link staged for one conversation is never handed to
+ * another person's composer.
+ */
+let textHandoff: { conversationId: string; text: string } | null = null;
+
+/** Live subscribers waiting for a staged link to be announced. */
+const textHandoffListeners = new Set<(conversationId: string) => void>();
+
+/**
+ * Notified after `handOffText` records a destination, so a composer that is
+ * already mounted can claim the link without remounting. The callback is a
+ * hint, not a consumer: `takePendingTextFor` still owns the link and still
+ * returns `null` to a second caller. Each subscription gets its own set entry,
+ * so unsubscribing removes exactly that subscription and is safe to repeat.
+ */
+export function subscribeTextHandoff(listener: (conversationId: string) => void): () => void {
+  if (typeof listener !== "function") return () => undefined;
+  const entry = (conversationId: string) => listener(conversationId);
+  textHandoffListeners.add(entry);
+  let active = true;
+  return () => {
+    if (!active) return;
+    active = false;
+    textHandoffListeners.delete(entry);
+  };
+}
+
+/** Records a link for a destination without claiming it. Returns false when invalid. */
+export function handOffText(conversationId: string, text: string): boolean {
+  if (typeof conversationId !== "string" || conversationId.trim() === "") return false;
+  if (typeof text !== "string" || text.trim() === "") return false;
+  const destination = conversationId.trim();
+  textHandoff = { conversationId: destination, text };
+  // Iterate a copy so a listener may unsubscribe mid-notification without
+  // skipping the rest; a throwing listener must not break the caller either.
+  for (const listener of [...textHandoffListeners]) {
+    try { listener(destination); } catch { /* one subscriber's failure is its own */ }
+  }
+  return true;
+}
+
+/** True while a link is waiting for this conversation's composer. */
+export function hasTextHandoffFor(conversationId: string): boolean {
+  return textHandoff !== null && textHandoff.conversationId === conversationId;
+}
+
+/**
+ * The staged link for one conversation, once. Returns `null` when there is no
+ * handoff for this conversation or it was already taken, so a composer that
+ * mounts twice cannot insert the same link twice.
+ */
+export function takePendingTextFor(conversationId: string): string | null {
+  const pending = textHandoff;
+  if (!pending || pending.conversationId !== conversationId) return null;
+  textHandoff = null;
+  return pending.text;
+}
+
 async function readItem(native: NativeShareBridge, token: string, item: SharedItem): Promise<File> {
   const parts: Uint8Array<ArrayBuffer>[] = [];
   let offset = 0;

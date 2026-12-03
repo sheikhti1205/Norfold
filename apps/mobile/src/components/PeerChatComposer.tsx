@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
+import { useParams } from "react-router";
 import { Capacitor } from "@capacitor/core";
 import { Camera, FileUp, ImagePlus, MapPin, Mic, SendHorizontal } from "lucide-react";
 import { hasFinePointer } from "./inputCapabilities";
@@ -10,6 +11,7 @@ import { ExpressionPicker } from "./ExpressionPicker";
 import { COMPACT_MAX_PX, useViewportWidth } from "./responsive";
 import { insertEmoji } from "./EmojiPicker";
 import { type KlipyItem } from "../services/klipy";
+import { subscribeTextHandoff, takePendingTextFor } from "../services/shareTarget";
 import "./peerComposer.css";
 
 /** The type a hidden picker offers, forwarded to the screen's own file owner. */
@@ -60,6 +62,10 @@ export interface PeerChatComposerProps {
   onPickKlipy?: (item: KlipyItem) => void;
   /** Signed-in reader, hashed into the provider customer id. */
   userId?: string | null;
+  /** The conversation this composer writes into. Omitted in production: the
+   *  chat route supplies it. It is the scope for a link staged by the in-app
+   *  share sheet, so that link can never land in another person's draft. */
+  conversationId?: string;
   /** Image-only clipboard paste. Present only where the screen's one media
    *  admission owner accepts staged attachments; plain or mixed text paste is
    *  never intercepted here. */
@@ -110,8 +116,8 @@ function isNativeApp(): boolean {
 export function PeerChatComposer({
   value, onChange, onSend, inputRef, busy, locked, canSend, attachmentsLocked = false,
   photoAllowed, onCamera, onPhotos, onFiles, fileSending = false, onLocation,
-  voiceAvailable = false, onVoice, onPickKlipy, userId = null, onPasteImages, onFocusChange,
-  onKeyboardIntentChange, context,
+  voiceAvailable = false, onVoice, onPickKlipy, userId = null, conversationId: explicitConversationId,
+  onPasteImages, onFocusChange, onKeyboardIntentChange, context,
 }: PeerChatComposerProps) {
   const [focused, setFocused] = useState(false);
   const [intent, setIntent] = useState(false);
@@ -132,6 +138,20 @@ export function PeerChatComposer({
   const expressionTrigger = useRef<HTMLButtonElement>(null);
   const floatingPanel = useRef<HTMLDivElement>(null);
   const { hoverLabel } = useHoverLabel();
+  // The route names the conversation for production mounts; a caller may pass
+  // it explicitly (tests, or a surface outside the chat route). Without either,
+  // this composer refuses a staged link rather than guessing a destination.
+  const routeParams = useParams();
+  const conversationId = explicitConversationId ?? routeParams.conversationId ?? null;
+  // Latest draft and change sink: a staged link appends to what the reader has
+  // actually typed, and the screen hands this composer a new onChange each
+  // render, so neither may be captured by a stale effect closure.
+  const fieldRef = useRef(field);
+  fieldRef.current = field;
+  const latestValue = useRef(value);
+  latestValue.current = value;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   useLayoutEffect(() => {
     const next = caret.current;
@@ -140,6 +160,49 @@ export function PeerChatComposer({
     const element = field.current;
     if (element && document.activeElement === element) element.setSelectionRange(next, next);
   }, [value, field]);
+
+  // The in-app share sheet stages one canonical link for this conversation and
+  // navigates here. Claim it once, append it to the draft (never replace what
+  // the reader typed), and put the caret in the field. Sending stays a
+  // deliberate press: this only fills the composer.
+  const takeStagedLink = useCallback(() => {
+    if (!conversationId) return;
+    // The dock is its own conversation window, and it lives under the same
+    // router, so it also sees the route's `conversationId`. A link meant for
+    // the route composer must never be claimed by a dock window showing
+    // somebody else, so only a composer outside the dock takes it.
+    if (explicitConversationId === undefined
+      && fieldRef.current?.current?.closest('[data-surface="dock"]')) return;
+    const link = takePendingTextFor(conversationId);
+    if (link === null) return;
+    const current = latestValue.current;
+    // A second share of the same link into the same unsent draft is a
+    // duplicate, not a second thing to say.
+    if (!current.includes(link)) {
+      const next = current.trim() === "" ? link : `${current.replace(/\s+$/, "")}\n\n${link}`;
+      caret.current = next.length;
+      onChangeRef.current(next);
+    }
+    // `fieldRef` holds the latest `inputRef` object; its own `current` is the
+    // textarea. Reading it this way keeps the callback stable even if a caller
+    // hands the composer a new ref object on a later render.
+    fieldRef.current?.current?.focus();
+  }, [conversationId, explicitConversationId]);
+
+  // A link staged before this composer mounted (the route came from the share
+  // sheet) is claimed on mount; one staged while it is already open is claimed
+  // through the subscription. `takePendingTextFor` clears before returning, so
+  // the two paths cannot both insert it.
+  useEffect(() => {
+    takeStagedLink();
+  }, [takeStagedLink]);
+
+  useEffect(() => {
+    if (!conversationId) return;
+    return subscribeTextHandoff((target) => {
+      if (target === conversationId) takeStagedLink();
+    });
+  }, [conversationId, takeStagedLink]);
   const available = canSend && !locked && !busy;
 
   // The field grows to four lines while focused; blurred it rests at one line.
