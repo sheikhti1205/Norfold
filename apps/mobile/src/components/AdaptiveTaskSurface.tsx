@@ -79,14 +79,15 @@ function DialogSurface({ open, onClose, title, description, children, footer, bu
         <Dialog role={confirmation ? "alertdialog" : "dialog"}
           aria-label={headerless ? title : undefined}
           aria-describedby={description ? descriptionId : undefined}
-          aria-busy={busy || undefined} className="fb-surface-dialog"
+          className="fb-surface-dialog"
           render={(domProps) => (
             // React Aria's useDialog deliberately omits aria-modal (a Safari
             // iframe focus bug) and its filterDOMProps strips the attribute
-            // before the DOM. `render` receives the final props for the
-            // element that already carries role="dialog", so author the modal
-            // state on that element instead of passing a prop that is dropped.
-            <section {...domProps} aria-modal="true" />
+            // before the DOM. `aria-busy` is not on that allow-list either, so
+            // it is dropped the same way. `render` receives the final props for
+            // the element that already carries role="dialog", so author both
+            // attributes on that element instead of passing props that vanish.
+            <section {...domProps} aria-modal="true" aria-busy={busy || undefined} />
           )}>
           {headerless ? (
             /* Explicit child focus avoids useDialog's delayed dialog refocus
