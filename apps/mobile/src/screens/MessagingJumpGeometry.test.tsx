@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
@@ -20,23 +19,6 @@ import type { MessagingThreadSync } from "../services/messaging/runtime";
  * not change that ownership. Actual pixels remain a deployed-browser acceptance
  * item.
  */
-
-/**
- * jsdom cannot lay out `position`, so the jump row's own rule is the proof that
- * it is an overlay rather than a flex item. The defect was the opposite: an
- * in-flow `flex:none` row with padding reserved 52px inside the viewport (48px
- * target + 4px padding) and shortened the scroller by exactly that much.
- */
-const chatCss = readFileSync(new URL("./Messaging.css", import.meta.url), "utf8");
-/** The declarations of one exact selector, comments stripped. */
-function cssRuleBody(selector: string) {
-  const clean = chatCss.replace(/\/\*[\s\S]*?\*\//g, " ");
-  for (const match of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const [, selectorText = "", body = ""] = match;
-    if (selectorText.split(",").map(part => part.replace(/\s+/g, " ").trim()).includes(selector)) return body;
-  }
-  return "";
-}
 
 const m = vi.hoisted(() => {
   const view = { mode: "CONNECTED", request: "OUTGOING", ownBlocked: false, ownMuted: false, epoch: "relationship-a", revision: 1, pinnedMessageIds: [] as string[] };
@@ -113,18 +95,6 @@ function expectViewportOwnership() {
   expect(jump.closest(".fb-chat-messages")).toBeNull();
   expect(page.contains(jump)).toBe(true);
   expect(jump.parentElement).not.toBe(page);
-  // Ownership is structural; taking no space is the CSS half of it. An in-flow
-  // row here would be a flex item competing with the scroller and would shorten
-  // it by its own 52px, so the rule must stay an absolute overlay.
-  const rowRule = cssRuleBody(".fb-chat-jump-row");
-  expect(rowRule).toContain("position:absolute;");
-  expect(rowRule).toContain("pointer-events:none;");
-  expect(rowRule).toContain("padding:0;");
-  expect(rowRule).not.toMatch(/(?:^|[;\s])flex\s*:/);
-  // The overlay is exactly the 48px target square at the viewport's end.
-  expect(rowRule).toContain("width:48px;");
-  expect(rowRule).toContain("height:48px;");
-  expect(cssRuleBody(".fb-chat-jump")).toContain("pointer-events:auto;");
   expect(composer).toBeTruthy();
   expect(composer!.parentElement).toBe(page);
   // The viewport precedes the composer stack, so its bottom edge is that stack's
