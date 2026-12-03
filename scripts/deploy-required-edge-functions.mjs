@@ -74,10 +74,11 @@ export const REQUIRED_FUNCTIONS = [
   },
   {
     // The notification-shade reply consumes the token mint table from
-    // 20261128210000; before that the RPC does not exist and every reply would
-    // fail closed.
+    // 20261128210000, and the shade Accept/Decline branch consumes
+    // 20261203140000; before that the RPC does not exist and every reply or
+    // action would fail closed.
     name: "chat-reply", verifyJwt: false,
-    requiresMigrationsLive: "20261128210000",
+    requiresMigrationsLive: "20261203140000",
   },
   {
     name: "cleanup-comment-media",

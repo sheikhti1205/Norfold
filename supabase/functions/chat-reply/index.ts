@@ -19,6 +19,15 @@
  * `messageId` is chosen by the device, so a POST retried after a lost response
  * is the same message rather than a second one.
  *
+ * A first approach is answered here too. The same endpoint accepts
+ * `{ token, action, expectedEpoch }`, with `action` `ACCEPT` or `DECLINE`, and
+ * the token was minted for a CHAT_REQUEST wake. Consumption is again one
+ * database transaction (`norfold_consume_chat_request_action_token`): the token
+ * row is locked, the recipient is verified as the approached side, the epoch
+ * the notification showed is checked, and only then does the canonical accept
+ * or decline owner run. The token is stamped after the action succeeds, so a
+ * refused or stale tap never burns it.
+ *
  * Deploy with `--no-verify-jwt`; the token is the sole credential. No Supabase
  * session, no user id parameter, and nothing about the request is logged. The
  * only environment it needs (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) is
@@ -44,6 +53,9 @@ export function statusForReason(reason: string): number {
     case "conversation_unavailable":
       return 403;
     case "used":
+      return 409;
+    case "stale":
+      // The request moved on; retrying the same tap cannot succeed either.
       return 409;
     case "rate_limited":
     case "daily_limit":
@@ -100,6 +112,52 @@ export interface ChatReplyDeps {
   hashToken: (token: string) => Promise<string>;
 }
 
+/**
+ * The notification's Accept/Decline branch. The token is the sole credential and
+ * the epoch the notification showed is the only other input; an `action` that is
+ * not one of the two words never reaches the RPC. The response envelope and
+ * reason-to-status mapping are the endpoint's own, so a used token (409) and a
+ * request that moved on (409) answer exactly like the reply path's conflicts.
+ */
+async function answerRequestAction(
+  token: string,
+  action: unknown,
+  expectedEpoch: unknown,
+  deps: ChatReplyDeps,
+): Promise<Response> {
+  if (action !== "ACCEPT" && action !== "DECLINE") {
+    return corsJson({ ok: false, reason: "invalid" }, 400);
+  }
+  if (typeof expectedEpoch !== "string" || expectedEpoch.length === 0 || expectedEpoch.length > 200) {
+    return corsJson({ ok: false, reason: "invalid" }, 400);
+  }
+  const tokenHash = await deps.hashToken(token);
+  const { data, error } = await deps.rpc("norfold_consume_chat_request_action_token", {
+    p_token_hash: tokenHash,
+    p_action: action,
+    p_expected_epoch: expectedEpoch,
+  });
+  // A transport or statement failure proved nothing: the device retries. The
+  // one exception is a raised interaction-limit refusal, which is an answer.
+  if (error) {
+    const raised = reasonFromRaisedError(String(error.message ?? ""));
+    if (!raised) return corsJson({ ok: false, reason: "unavailable" }, 503);
+    const response = corsJson({ ok: false, reason: raised }, statusForReason(raised));
+    const retryAfter = retryAfterSeconds(raised);
+    if (retryAfter !== null) response.headers.set("retry-after", String(retryAfter));
+    return response;
+  }
+
+  const row = (Array.isArray(data) ? data[0] : data) as { ok?: unknown; reason?: unknown } | null;
+  if (row?.ok === true) return corsJson({ ok: true }, 200);
+
+  const reason = typeof row?.reason === "string" ? row.reason : "invalid";
+  const response = corsJson({ ok: false, reason }, statusForReason(reason));
+  const retryAfter = retryAfterSeconds(reason);
+  if (retryAfter !== null) response.headers.set("retry-after", String(retryAfter));
+  return response;
+}
+
 /** The whole request contract, independent of how the client was constructed. */
 export async function handleChatReply(req: Request, deps: ChatReplyDeps): Promise<Response> {
   // A browser preflight must be answered from the shared CORS contract.
@@ -110,15 +168,22 @@ export async function handleChatReply(req: Request, deps: ChatReplyDeps): Promis
   let token: unknown;
   let rawText: unknown;
   let messageId: unknown;
+  let action: unknown;
+  let expectedEpoch: unknown;
   try {
     const payload = (await req.json()) as Record<string, unknown> | null;
     token = payload?.token;
     rawText = payload?.text;
     messageId = payload?.messageId;
+    action = payload?.action;
+    expectedEpoch = payload?.expectedEpoch;
   } catch {
     return corsJson({ ok: false, reason: "invalid" }, 400);
   }
   if (!isWellFormedToken(token)) return corsJson({ ok: false, reason: "invalid" }, 400);
+  // A body that names an action is the request branch; every other body keeps
+  // the reply contract below byte for byte.
+  if (action !== undefined) return await answerRequestAction(token, action, expectedEpoch, deps);
   if (typeof messageId !== "string" || !MESSAGE_ID.test(messageId)) {
     return corsJson({ ok: false, reason: "invalid" }, 400);
   }

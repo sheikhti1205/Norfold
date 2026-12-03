@@ -220,3 +220,114 @@ Deno.test("every refusal carries the shared CORS contract", async () => {
   assertEquals(response.headers.get("cache-control"), "no-store");
   assertEquals(response.headers.get("x-content-type-options"), "nosniff");
 });
+
+// ---------------------------------------------------------------------------
+// Notification request actions: the same endpoint, a second body shape.
+// ---------------------------------------------------------------------------
+
+const EPOCH = "b".repeat(64);
+
+Deno.test("an accepted request is a bare 200 and uses the request RPC", async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const response = await handleChatReply(
+    post({ token: TOKEN, action: "ACCEPT", expectedEpoch: EPOCH }),
+    deps(async (name, args) => {
+      calls.push({ name, args });
+      return { data: { ok: true, action: "ACCEPT" }, error: null };
+    }),
+  );
+  assertEquals(response.status, 200);
+  assertEquals(await response.json(), { ok: true });
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0]!.name, "norfold_consume_chat_request_action_token");
+  assertEquals(calls[0]!.args, {
+    p_token_hash: "hashed",
+    p_action: "ACCEPT",
+    p_expected_epoch: EPOCH,
+  });
+});
+
+Deno.test("a declined request is a bare 200 with no message id required", async () => {
+  const response = await handleChatReply(
+    post({ token: TOKEN, action: "DECLINE", expectedEpoch: EPOCH }),
+    deps(async () => ({ data: { ok: true, action: "DECLINE" }, error: null })),
+  );
+  assertEquals(response.status, 200);
+  assertEquals(await response.json(), { ok: true });
+});
+
+Deno.test("an action that is not ACCEPT or DECLINE never reaches the RPC", async () => {
+  let reached = false;
+  const spy = deps(async () => {
+    reached = true;
+    return { data: { ok: true }, error: null };
+  });
+  for (const action of ["BLOCK", "accept", "", 1, null]) {
+    const response = await handleChatReply(post({ token: TOKEN, action, expectedEpoch: EPOCH }), spy);
+    assertEquals(response.status, 400);
+    assertEquals(await response.json(), { ok: false, reason: "invalid" });
+  }
+  assertEquals(reached, false);
+});
+
+Deno.test("a missing, empty or oversized epoch never reaches the RPC", async () => {
+  let reached = false;
+  const spy = deps(async () => {
+    reached = true;
+    return { data: { ok: true }, error: null };
+  });
+  for (const expectedEpoch of [undefined, "", "x".repeat(201), 7]) {
+    const response = await handleChatReply(post({ token: TOKEN, action: "ACCEPT", expectedEpoch }), spy);
+    assertEquals(response.status, 400);
+    assertEquals(await response.json(), { ok: false, reason: "invalid" });
+  }
+  assertEquals(reached, false);
+});
+
+Deno.test("a used action token is a 409, like a used reply token", async () => {
+  const response = await handleChatReply(
+    post({ token: TOKEN, action: "DECLINE", expectedEpoch: EPOCH }),
+    deps(async () => ({ data: { ok: false, reason: "used" }, error: null })),
+  );
+  assertEquals(response.status, 409);
+  assertEquals(await response.json(), { ok: false, reason: "used" });
+});
+
+Deno.test("a request that moved on is a 409 and never a success", async () => {
+  const response = await handleChatReply(
+    post({ token: TOKEN, action: "ACCEPT", expectedEpoch: EPOCH }),
+    deps(async () => ({ data: { ok: false, reason: "stale" }, error: null })),
+  );
+  assertEquals(response.status, 409);
+  assertEquals(await response.json(), { ok: false, reason: "stale" });
+  assertEquals(response.headers.get("retry-after"), null);
+});
+
+Deno.test("a failed action RPC stays retryable and leaks nothing", async () => {
+  const response = await handleChatReply(
+    post({ token: TOKEN, action: "ACCEPT", expectedEpoch: EPOCH }),
+    deps(async () => ({ data: null, error: { message: "connection reset" } })),
+  );
+  assertEquals(response.status, 503);
+  assertEquals(await response.json(), { ok: false, reason: "unavailable" });
+});
+
+Deno.test("a body with no action still takes the unchanged reply path", async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const response = await handleChatReply(
+    post({ token: TOKEN, text: "on my way", messageId: MESSAGE_ID }),
+    deps(async (name, args) => {
+      calls.push({ name, args });
+      return { data: { ok: true }, error: null };
+    }),
+  );
+  assertEquals(response.status, 200);
+  assertEquals(await response.json(), { ok: true });
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0]!.name, "norfold_consume_chat_reply_token");
+  assertEquals(calls[0]!.args, {
+    p_token_hash: "hashed",
+    p_text: "on my way",
+    p_client_message_id: MESSAGE_ID,
+  });
+});
