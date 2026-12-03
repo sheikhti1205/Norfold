@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { NavLink, type To } from "react-router";
 import { Check, ChevronRight, Search, X, type LucideIcon } from "lucide-react";
 import { ACCENT_OPTIONS, type AccentId, type NavLayout } from "../../appearance";
@@ -47,18 +47,21 @@ export interface SettingsPageProps {
  * and a notification bell never appear here.
  */
 export function SettingsPage({ title, description, children, backTo, backState, backLabel = "Back to Settings", className = "", headingLevel = 1, autoFocus = true }: SettingsPageProps) {
-  const heading = useRef<HTMLHeadingElement>(null);
+  const focusTarget = useRef<HTMLElement | null>(null);
+  const captureFocusTarget = useCallback((node: HTMLElement | null) => { focusTarget.current = node; }, []);
   const Heading = headingLevel === 1 ? "h1" : "h2";
-  // Inside the floating window the chrome already names the page. The heading
-  // stays for focus and announcement, but is not painted a second time; the
-  // page's own back control is dropped because the window owns that affordance.
+  // Inside the floating window the chrome already names the page. The page keeps
+  // a focus target so section changes land the keyboard reader at the top, but
+  // it is not a second heading: the window's visible title is the one accessible
+  // name, and a clipped duplicate announced the same name again. The page's own
+  // back control is dropped because the window owns that affordance.
   const hosted = useSettingsWindowHosted();
   const clip = hosted ? " fb-settings-clip" : "";
   useReportSettingsWindowTitle(title);
   useEffect(() => {
     if (!autoFocus) return;
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    heading.current?.focus({ preventScroll: true });
+    focusTarget.current?.focus({ preventScroll: true });
     return () => {
       // Focus return: leaving the page restores the invoker so keyboard and
       // screen-reader users do not lose their place.
@@ -68,7 +71,9 @@ export function SettingsPage({ title, description, children, backTo, backState, 
   return <section className={`fb-settings-page ${className}`}>
     <div className={`fb-settings-sticky${clip}`}>
       {!hosted && backTo && <BackButton fallbackTo={backTo} fallbackState={backState} label={backLabel} />}
-      <Heading ref={heading} tabIndex={-1}>{title}</Heading>
+      {hosted
+        ? <div ref={captureFocusTarget} tabIndex={-1} />
+        : <Heading ref={captureFocusTarget} tabIndex={-1}>{title}</Heading>}
     </div>
     {description && <p className={`fb-settings-page-description${clip}`}>{description}</p>}
     <div className="fb-settings-page-content">{children}</div>

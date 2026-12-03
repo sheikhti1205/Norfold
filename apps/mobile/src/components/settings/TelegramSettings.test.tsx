@@ -32,7 +32,7 @@ describe("Telegram settings", () => {
   it("keeps the action hidden while loading and shows an existing account", async () => {
     mocks.account.mockResolvedValue(linked);
     render(<TelegramSettings />);
-    expect(screen.getByText("Connect Telegram")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Telegram" })).toBeTruthy();
     expect(screen.queryByText(/checking/i)).toBeNull();
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("button", { name: "Connect Telegram" })).toBeNull();

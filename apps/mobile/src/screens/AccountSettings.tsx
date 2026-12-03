@@ -291,39 +291,45 @@ export function AccountSecuritySections() {
 
       <div id="profile-telegram-settings" tabIndex={-1}><TelegramSettings key={userId} /></div>
 
-      <Button
-        variant="outline"
-        loading={loggingOut || checkingKeys}
-        onClick={handleSignOut}
-      >
-        <LogOut size={16} aria-hidden />
-        Log out
-      </Button>
-      {confirmKeyRemoval ? (
-        <div>
-          <p role="status" className="fb-account-notice">
-            Signing out will remove your stored AI provider keys from this
-            device. You will need to enter them again after signing back in.
-          </p>
-          <div className="fb-account-confirm-row">
-            <Button
-              variant="outline"
-              loading={loggingOut}
-              onClick={runLogout}
-            >
-              Remove keys and log out
-            </Button>
-            <Button variant="text" disabled={loggingOut} onClick={cancelSignOut}>
-              Cancel
-            </Button>
-          </div>
+      {/* Sign-out is its own labelled section: inside the Telegram block it
+          read as one more Telegram control (QA 2026-12-03). */}
+      <SettingsGroup title="Log out">
+        <div className="fb-account-signout">
+          <Button
+            variant="outline"
+            loading={loggingOut || checkingKeys}
+            onClick={handleSignOut}
+          >
+            <LogOut size={16} aria-hidden />
+            Log out
+          </Button>
+          {confirmKeyRemoval ? (
+            <div>
+              <p role="status" className="fb-account-notice">
+                Signing out will remove your stored AI provider keys from this
+                device. You will need to enter them again after signing back in.
+              </p>
+              <div className="fb-account-confirm-row">
+                <Button
+                  variant="outline"
+                  loading={loggingOut}
+                  onClick={runLogout}
+                >
+                  Remove keys and log out
+                </Button>
+                <Button variant="text" disabled={loggingOut} onClick={cancelSignOut}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          {signOutError ? (
+            <p role="alert" className="fb-account-error">
+              {signOutError}
+            </p>
+          ) : null}
         </div>
-      ) : null}
-      {signOutError ? (
-        <p role="alert" className="fb-account-error">
-          {signOutError}
-        </p>
-      ) : null}
+      </SettingsGroup>
 
       <SettingsGroup title="Delete account">
         <p className="fb-account-notice">

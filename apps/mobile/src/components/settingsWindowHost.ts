@@ -21,9 +21,10 @@ export function useSettingsWindowHosted(): boolean {
 /**
  * Publishes a hosted page's title into the window chrome.
  *
- * The window's top bar is the one visible title. A page rendered there keeps
- * its own heading element for focus and screen-reader announcement, but the
- * window must not say "Settings" while the reader is inside Notifications.
+ * The window's top bar is the one visible title and the dialog's accessible
+ * name. A page rendered there keeps only a focus target, so the same name is
+ * never announced twice, but the window must not say "Settings" while the
+ * reader is inside Notifications.
  */
 export const SettingsWindowTitle = createContext<((title: string | null) => void) | null>(null);
 

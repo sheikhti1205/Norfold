@@ -104,11 +104,11 @@ export function TelegramSettings() {
   }
 
   const seconds = view.kind === "waiting" ? Math.max(0, Math.ceil((view.deadline - now) / 1000)) : 0;
-  return <SettingsGroup title="Connect Telegram">
+  return <SettingsGroup title="Telegram">
     <div className="fb-account-password">
       {view.kind === "loading" && <span aria-hidden="true">…</span>}
       {view.kind === "error" && <><p>Could not check your Telegram connection.</p><Button onClick={reload}>Retry Telegram</Button></>}
-      {view.kind === "unlinked" && <><p>Connect Telegram to link your account, verify your phone number, and unlink through the bot.</p><Button loading={busy} onClick={() => { void connect(); }}>Connect Telegram</Button></>}
+      {view.kind === "unlinked" && <><p>Not connected. Connect Telegram to link your account, verify your phone number, and unlink through the bot.</p><Button loading={busy} onClick={() => { void connect(); }}>Connect Telegram</Button></>}
       {view.kind === "waiting" && <><p>Open Telegram and press Start.</p><p>Then tap Share my number.</p><p>Expires in {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</p><Button variant="text" onClick={() => { setMessage(""); setView({ kind: "unlinked" }); }}>Cancel</Button></>}
       {view.kind === "linked" && <>
         {view.account.username && <p>Connected as @{view.account.username}</p>}

@@ -82,9 +82,9 @@ main.fb-route-scroller:has(.fb-settings-sticky) {
   overflow-wrap: break-word;
 }
 /* Hosted in the floating settings window: the window's top bar is the one
-   visible title. The page still renders its heading (focus target, screen
-   reader announcement) but must not paint a second giant title under the
-   window chrome (order 2026-11-13). */
+   visible title AND the dialog's accessible name. The page renders only a
+   clipped focus target (no second heading), so the surface never announces
+   the same name twice (order 2026-11-13; QA 2026-12-03). */
 .fb-settings-clip {
   position: absolute !important;
   width: 1px;

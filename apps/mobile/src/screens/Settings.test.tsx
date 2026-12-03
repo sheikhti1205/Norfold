@@ -232,7 +232,9 @@ describe("Settings home", () => {
     // The window's top bar owns the one search affordance there; the tree must
     // not paint a second field behind it.
     expect(screen.queryByRole("searchbox", { name: "Search settings" })).toBeNull();
-    expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
+    // The window's visible title is also the dialog's one accessible name, so a
+    // hosted page keeps a focus target but no second (clipped) heading.
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
     expect(screen.queryByRole("link", { name: /Profile & security/ })).toBeNull();
     expect(screen.getByRole("link", { name: /view profile/i })).toBeTruthy();
   });

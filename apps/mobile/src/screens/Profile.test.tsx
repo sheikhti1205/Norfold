@@ -150,14 +150,17 @@ describe("Profile landing", () => {
     expect(within(region).queryByText("Connected")).toBeNull();
   });
 
-  it("shows Telegram status and focuses its existing controls", async () => {
+  it("keeps Telegram as one entry, not a second row in connected accounts", async () => {
     mockTelegram.mockResolvedValue({ linked: true, phone: null, username: "tester_tg" });
     renderProfile();
     const region = await screen.findByRole("region", { name: "Connected accounts" });
-    expect(await within(region).findByText("@tester_tg")).toBeTruthy();
+    // Telegram's state and connect action live in the one account section below;
+    // the duplicate summary row here is gone.
+    expect(within(region).queryByText("Telegram")).toBeNull();
+    expect(screen.queryAllByRole("button", { name: "Telegram" })).toHaveLength(0);
     const target = screen.getByRole("region", { name: "Sign-in controls" });
     target.scrollIntoView = vi.fn();
-    fireEvent.click(within(region).getByRole("button", { name: "Telegram" }));
+    fireEvent.click(within(region).getByRole("button", { name: "Mobile number" }));
     expect(document.activeElement).toBe(target);
   });
 
@@ -200,10 +203,12 @@ describe("Profile landing", () => {
     expect(within(region).getByText("tester@example.com").getAttribute("title")).toBe("tester@example.com");
     // Every connected row carries the hook the phone-width one-line override
     // targets, so a future row cannot silently fall back to the wrapped layout.
-    for (const title of ["Google", "Email", "Mobile number", "Telegram"]) {
+    for (const title of ["Google", "Email", "Mobile number"]) {
       const accountRow = within(region).getByText(title).closest(".fb-settings-row");
       expect(accountRow?.classList.contains("fb-profile-account-row"), title).toBe(true);
     }
+    // Telegram is a section of its own below, never a second row here.
+    expect(within(region).queryByText("Telegram")).toBeNull();
   });
 
   it("shows security controls without redundant account and device links", () => {

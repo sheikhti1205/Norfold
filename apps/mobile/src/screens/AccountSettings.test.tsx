@@ -245,6 +245,17 @@ describe("AccountSettings", () => {
     expect(row.textContent).not.toContain("+8801812345678");
   });
 
+  it("offers Telegram once, with the state and the connect action together", async () => {
+    renderAccount();
+    const telegram = await screen.findByRole("region", { name: "Telegram" });
+    expect(await within(telegram).findByText(/^Not connected\./)).toBeTruthy();
+    expect(within(telegram).getByRole("button", { name: "Connect Telegram" })).toBeTruthy();
+    // The duplicate summary row that used to sit in Connected accounts is gone.
+    const accounts = screen.getByRole("region", { name: "Connected accounts" });
+    expect(within(accounts).queryByText("Telegram")).toBeNull();
+    expect(screen.getAllByRole("button", { name: /telegram/i })).toHaveLength(1);
+  });
+
   it("falls back to canonical initials when there is no profile photo", () => {
     renderAccount();
     expect(screen.queryByRole("img")).toBeNull();
@@ -264,6 +275,15 @@ describe("AccountSettings", () => {
     renderAccount();
     fireEvent.click(screen.getByRole("button", { name: /log out/i }));
     await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps Log out in its own labelled section, apart from Telegram", async () => {
+    renderAccount();
+    const signOut = await screen.findByRole("region", { name: "Log out" });
+    const button = within(signOut).getByRole("button", { name: "Log out" });
+    const telegram = screen.getByRole("region", { name: "Telegram" });
+    expect(telegram.contains(button)).toBe(false);
+    expect(within(signOut).queryByText(/telegram/i)).toBeNull();
   });
 
   it("logs out immediately with no removal notice when no credentials are stored", async () => {

@@ -109,7 +109,13 @@
 .fb-settings-window-body { flex: 1; min-height: 0; overflow: hidden; }
 /* The settings split view fills the window; its own panes keep their scroll. */
 .fb-settings-window-body > * { height: 100%; }
-.fb-settings-window-body .fb-split-list {
+/* Both settings panes scroll, so both carry the same thin token scrollbar. The
+   app hides screen scrollbars globally (index.css), and only the list pane used
+   to opt back in: the detail pane scrolled 858/590 with no bar at all, so the
+   two columns read as different surfaces (QA 2026-12-03). The panes keep their
+   `overflow-y: auto`; a scrolling pane never has its overflow hidden. */
+.fb-settings-window-body .fb-split-list,
+.fb-settings-window-body .fb-split-detail {
   scrollbar-width: thin;
   scrollbar-color: var(--fb-on-surface-variant) transparent;
 }

@@ -52,6 +52,16 @@
   margin-top: 0.5rem;
 }
 
+/* The sign-out group's body: one column so the full-width button keeps its
+   48px target and the key-removal confirm sits directly under it, inside the
+   same labelled section. Same inner rhythm as the Telegram group. */
+.fb-account-signout {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.4rem 0.15rem 0.2rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fb-account-avatar {
     transition: none;

@@ -179,7 +179,11 @@ function SettingsWindowSurface({ initialPath, onClose, onExit, compactHost, retu
     <UNSAFE_NavigationContext.Provider value={navigation}>
       <UNSAFE_LocationContext.Provider value={location}>
         <UNSAFE_RouteContext.Provider value={route}>
-          <Dialog aria-label="Settings" className="fb-settings-dialog">
+          {/* The dialog takes its name from the visible title below, which
+              react-aria wires through aria-labelledby. A separate aria-label
+              made the same word announce twice, and the hosted page's clipped
+              heading made it three times. */}
+          <Dialog className="fb-settings-dialog">
             <header className="fb-settings-window-head" data-searching={searchOpen || undefined}>
               {canGoBack && (
                 <Button aria-label="Back" className="fb-icon-control fb-settings-window-back" onPress={goBack} {...hoverLabel("Back")}>

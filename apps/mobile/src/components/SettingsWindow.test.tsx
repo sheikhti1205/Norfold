@@ -106,6 +106,20 @@ describe("settings window", () => {
     expect(screen.getByRole("button", { name: "Close settings" })).toBeTruthy();
   });
 
+  it("names the dialog from its visible title alone", async () => {
+    renderWindow();
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    // A separate aria-label made the same word a second name; the visible
+    // heading is the one source, wired through aria-labelledby.
+    expect(dialog.hasAttribute("aria-label")).toBe(false);
+    const labelledBy = dialog.getAttribute("aria-labelledby");
+    expect(labelledBy).toBeTruthy();
+    const title = document.getElementById(labelledBy!);
+    expect(title?.textContent).toBe("Settings");
+    expect(title?.classList.contains("fb-settings-window-title")).toBe(true);
+    expect(screen.getAllByRole("heading", { name: "Settings" })).toHaveLength(1);
+  });
+
   it("opens at the requested section, so a menu row lands inside the window", async () => {
     renderWindow("/settings/account");
     expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
@@ -197,7 +211,7 @@ describe("settings window", () => {
     const { onExit } = renderWindow();
     fireEvent.click(screen.getByRole("link", { name: "Profile link" }));
     expect(await screen.findByText("Profile page")).toBeTruthy();
-    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Profile" })).toBeTruthy();
     expect(onExit).not.toHaveBeenCalled();
     // The window title follows the page, so the chrome never says "Settings"
     // while the profile is showing.

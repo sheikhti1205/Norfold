@@ -10,6 +10,7 @@ import {
   PreferenceSwitchRow, ThemeCard, AccentSwatch, StatusPill, AdvancedDisclosure,
 } from "./index";
 import { density } from "../../design/density";
+import { SettingsWindowHost } from "../settingsWindowHost";
 
 afterEach(cleanup);
 
@@ -26,6 +27,16 @@ describe("settings foundation semantics", () => {
     expect(row.getAttribute("href")).toBe("/settings/appearance");
     expect(row.getAttribute("aria-describedby")).toBeTruthy();
     expect(row.querySelectorAll("button,a,input").length).toBe(0);
+  });
+
+  it("keeps only a focus target when the window already names the page", () => {
+    render(<MemoryRouter><SettingsWindowHost.Provider value>
+      <SettingsPage title="Settings">Content</SettingsPage>
+    </SettingsWindowHost.Provider></MemoryRouter>);
+    // The window chrome is the one visible title and the dialog's accessible
+    // name; the page must not add a clipped duplicate heading.
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(document.activeElement?.closest(".fb-settings-page")).toBeTruthy();
   });
 
   it("returns focus to the retained invoker when a settings page unmounts", () => {

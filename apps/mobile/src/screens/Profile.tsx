@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import type { PublicUser } from "@norfold/shared";
 import { useAuth } from "../auth";
-import { EmailMark, GoogleMark, TelegramMark } from "../components/BrandMarks";
+import { EmailMark, GoogleMark } from "../components/BrandMarks";
 import { announce } from "../components/LiveRegion";
 import { useHoverLabel } from "../components/HoverLabel";
 import { UserAvatar } from "../components/UserAvatar";
@@ -323,13 +323,6 @@ export function Profile() {
 
   const telegramReady = telegram.status === "ready" ? telegram.account : null;
   const verifiedPhone = telegramReady?.linked ? telegramReady.phone : null;
-  const telegramValue = telegram.status === "loading"
-    ? "Checking…"
-    : telegram.status === "unavailable"
-      ? "Could not check"
-      : telegramReady?.linked
-        ? telegramReady.username ? `@${telegramReady.username}` : "Connected"
-        : "Not connected";
 
   return (
     <SettingsPage title="Profile" backTo="/settings" backLabel="Back to Settings" className="fb-profile">
@@ -375,13 +368,9 @@ export function Profile() {
             route={user.emailVerified ? undefined : "/verify"}
           />
           <MobileNumberRow account={telegram} onManage={manageTelegram} />
-          <SettingsRow
-            title="Telegram"
-            className="fb-profile-account-row"
-            iconNode={<TelegramMark size={16} />}
-            value={telegramValue}
-            onClick={manageTelegram}
-          />
+          {/* Telegram's state and its connect action live in ONE place, the
+              account section below. A second "Telegram / Not connected" row
+              here was the same entry point twice (QA 2026-12-03). */}
         </SettingsGroup>
 
       </div>

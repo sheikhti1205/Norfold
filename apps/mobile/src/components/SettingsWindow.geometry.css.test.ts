@@ -108,6 +108,21 @@ describe("settings window geometry", () => {
     expect(compactRules.some(rule => declaration(rule.body, "-webkit-mask-image") !== null)).toBe(false);
   });
 
+  it("keeps a pane's scrollbar styling identical on both settings panes", () => {
+    const scrollRule = cssRules(css).find(entry =>
+      entry.selectors.includes(".fb-settings-window-body .fb-split-list") &&
+      entry.selectors.includes(".fb-settings-window-body .fb-split-detail") &&
+      declaration(entry.body, "scrollbar-width") === "thin");
+    expect(scrollRule, "one rule must style both panes").toBeTruthy();
+    expect(declaration(scrollRule!.body, "scrollbar-color")).toBe("var(--fb-on-surface-variant) transparent");
+    // A pane that scrolls must never have its overflow hidden to fake parity.
+    for (const entry of cssRules(css)) {
+      if (!entry.selectors.some(selector => selector.includes(".fb-split-"))) continue;
+      expect(declaration(entry.body, "overflow")).not.toBe("hidden");
+      expect(declaration(entry.body, "overflow-y")).not.toBe("hidden");
+    }
+  });
+
   it("dims the page with an in-content scrim, not a fixed backdrop", () => {
     const scrim = compactRule(".fb-settings-scrim");
     expect(scrim).toBeTruthy();
