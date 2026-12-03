@@ -50,7 +50,7 @@ export function ForgotPassword() {
     <main
       className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-4 px-4 py-8"
       style={{
-        paddingTop: "max(2rem, env(safe-area-inset-top))",
+        paddingTop: "max(2rem, var(--fb-top-inset))",
         paddingBottom: "max(2rem, env(safe-area-inset-bottom))",
       }}
     >

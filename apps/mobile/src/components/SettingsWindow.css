@@ -8,7 +8,7 @@
    space outside that box. */
 .fb-settings-backdrop {
   z-index: 80;
-  padding: max(32px, env(safe-area-inset-top)) max(32px, env(safe-area-inset-right))
+  padding: max(32px, var(--fb-top-inset)) max(32px, env(safe-area-inset-right))
     max(32px, env(safe-area-inset-bottom)) max(32px, env(safe-area-inset-left));
   background: color-mix(in srgb, var(--scrim) 62%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(1.15);
@@ -168,7 +168,7 @@
   /* The layer fills `<main>`, which starts at the viewport's top edge (the top
      inset moved onto the route edge in index.css), so the card's own top
      offset carries the cutout: `index.css` sets this card's inset to
-     `calc(10px + env(safe-area-inset-top, 0px))`. The head keeps its base row
+     `calc(10px + var(--fb-top-inset))`. The head keeps its base row
      and spends no second inset. */
   .fb-settings-window-head { padding-top: 10px; }
   /* Compact header: while searching, the field takes the title's room instead

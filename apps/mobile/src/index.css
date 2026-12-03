@@ -44,6 +44,18 @@
  * by appearance.ts. theme.tsx alone resolves .light/.dark/.amoled, including
  * OS changes. No second CSS palette or competing OS-dark media-query path. */
 
+/* The top edge of every app surface. `env()` is the non-immersive inset
+ * (the status bar the native window shows); immersive removes that band
+ * entirely. --safe-area-inset-top is the legacy read-through used by the
+ * editor and the chat dock. `applyAppearance` sets `data-immersive` on the
+ * root only on an Android native build, so the web/PWA keeps `env()` and a
+ * notched browser stays safe. */
+:root {
+  --fb-top-inset: env(safe-area-inset-top, 0px);
+  --safe-area-inset-top: var(--fb-top-inset);
+}
+html[data-immersive="true"] { --fb-top-inset: 0px; }
+
 html,
 body,
 #root {
@@ -145,24 +157,24 @@ body,
  * below is already clear of it. A route edge takes exactly one of the two —
  * never both.
  *
- * With no cutout env() is 0 and both are inert, so the immersive/native-inset
- * mode needs no CSS branch here. */
+ * The token is `--fb-top-inset`: `env()` normally, 0px while immersive mode
+ * hides the bars, so both edges collapse together on the native build. */
 .fb-route-scroller {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: var(--fb-top-inset);
   /* The same edge, readable by a floating child of this scroller (the
    * pull-to-refresh capsule). A scroller without the class — a list that sits
    * below static chrome — keeps the 0px fallback, because its top edge is
    * already clear of the camera. */
-  --fb-route-edge-top: env(safe-area-inset-top, 0px);
+  --fb-route-edge-top: var(--fb-top-inset);
 }
 .fb-route-top-chrome {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: var(--fb-top-inset);
 }
 /* `appBar.css` carries the bar's `padding` shorthand and loads after this
  * sheet, so the contract is repeated on a compound selector instead of
  * depending on bundle order. Same token, one edge. */
 .fb-app-bar.fb-route-top-chrome {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: var(--fb-top-inset);
 }
 
 /* Chat is the one route whose header is outside its transcript scroller: the
@@ -173,7 +185,7 @@ body,
  * with its own top edge, never a route surface, so it is excluded. */
 .fb-chat-page:not([data-surface="dock"]) > .fb-chat-header,
 .fb-chat-page:not([data-surface="dock"]) > .fb-app-bar {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: var(--fb-top-inset);
 }
 
 /* The compact settings window is a page-area card, not a route page: its layer
@@ -182,7 +194,7 @@ body,
  * only exists below the compact boundary, so the desktop window geometry is
  * untouched. */
 .fb-settings-layer[data-compact="true"] .fb-settings-window-compact {
-  inset: calc(10px + env(safe-area-inset-top, 0px)) 10px 10px;
+  inset: calc(10px + var(--fb-top-inset)) 10px 10px;
 }
 
 /* Floating top pills. The pull-to-refresh capsule is a zero-height sticky slot
@@ -195,7 +207,7 @@ body,
   top: calc(var(--fb-route-edge-top, 0px) + 0.5rem);
 }
 .fb-overlay-pill {
-  top: calc(env(safe-area-inset-top, 0px) + 0.5rem);
+  top: calc(var(--fb-top-inset) + 0.5rem);
 }
 
 body {
@@ -662,7 +674,7 @@ html.fb-reduce-motion .fb-morph-bar {
 }
 .fb-scroll-row::-webkit-scrollbar { display: none; }
 .fb-photo-overlay {
-  padding-top: max(1rem, env(safe-area-inset-top));
+  padding-top: max(1rem, var(--fb-top-inset));
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 .fb-feed-img {

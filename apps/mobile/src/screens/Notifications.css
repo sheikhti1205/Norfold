@@ -12,7 +12,7 @@
    `:has()` rule below), so the inset is never spent twice. It is also one
    deliberate row: the actions are 48px icon controls, so nothing wraps at
    phone widths (the popover header keeps its own wrapping). */
-.fb-notifications--full .fb-notification-header { position:sticky; top:0; z-index:1; flex-wrap:nowrap; padding-top:calc(.4rem + env(safe-area-inset-top, 0px)); }
+.fb-notifications--full .fb-notification-header { position:sticky; top:0; z-index:1; flex-wrap:nowrap; padding-top:calc(.4rem + var(--fb-top-inset)); }
 /* The action group keeps its four 48px targets instead of shrinking (which
    would wrap the controls inside the group): the title takes the squeeze. */
 .fb-notifications--full .fb-notification-header > div { flex:none; }

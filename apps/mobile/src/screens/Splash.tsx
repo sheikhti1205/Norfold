@@ -17,7 +17,7 @@ export function Splash() {
 
   if (booting) {
     return (
-      <div className="flex min-h-full flex-col items-center justify-center gap-4 bg-surface text-on-surface pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+      <div className="flex min-h-full flex-col items-center justify-center gap-4 bg-surface text-on-surface pt-[var(--fb-top-inset)] pb-[env(safe-area-inset-bottom)]">
         <motion.div
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -34,7 +34,7 @@ export function Splash() {
   if (bootError && !user) {
     const stages = getBootDiagnostics();
     return (
-      <div className="flex min-h-full flex-col items-center justify-center gap-4 bg-surface px-6 text-center text-on-surface pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+      <div className="flex min-h-full flex-col items-center justify-center gap-4 bg-surface px-6 text-center text-on-surface pt-[var(--fb-top-inset)] pb-[env(safe-area-inset-bottom)]">
         <p className="text-lg font-semibold">Couldn't connect to Norfold.</p>
         <p className="max-w-xs text-sm text-on-surface-variant">
           Your saved sign-in is kept. Check your connection and try again.

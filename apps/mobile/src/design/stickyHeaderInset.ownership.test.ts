@@ -45,6 +45,7 @@ function bodies(css: string, selector: string): string {
 const taskCss = readFileSync(new URL("../components/TaskScreen.css", import.meta.url), "utf8");
 const settingsCss = readFileSync(new URL("../components/settings/settings.css", import.meta.url), "utf8");
 const notificationsCss = readFileSync(new URL("../screens/Notifications.css", import.meta.url), "utf8");
+const indexCss = readFileSync(new URL("../index.css", import.meta.url), "utf8");
 
 const TASK_HEADER = ".fb-task-screen-header";
 const SETTINGS_HOSTED = ".fb-app-viewport main.fb-route-scroller .fb-settings-sticky";
@@ -65,8 +66,8 @@ function stickyOffset(body: string): string | undefined {
 
 /** The inset is a padding concern for these bars, never their sticky offset. */
 function ownsInsetInPadding(body: string): void {
-  expect(body).toMatch(/padding-top\s*:[^;]*env\(safe-area-inset-top/);
-  expect(stickyOffset(body) ?? "").not.toMatch(/env\(safe-area-inset-top/);
+  expect(body).toMatch(/padding-top\s*:[^;]*var\(--fb-top-inset\)/);
+  expect(stickyOffset(body) ?? "").not.toMatch(/(?:env\(safe-area-inset-top|var\(--fb-top-inset)/);
 }
 
 describe("sticky route header owns exactly one top inset", () => {
@@ -81,7 +82,7 @@ describe("sticky route header owns exactly one top inset", () => {
 
   it("adds the cutout to the main-hosted settings bar's padding, not its top", () => {
     const hosted = bodies(settingsCss, SETTINGS_HOSTED);
-    expect(hosted).toMatch(/padding-top\s*:\s*calc\(0\.5rem \+ env\(safe-area-inset-top,\s*0px\)\)/);
+    expect(hosted).toMatch(/padding-top\s*:\s*calc\(0\.5rem \+ var\(--fb-top-inset\)\)/);
     ownsInsetInPadding(hosted);
     // The scoped rule may leave `top` to the shared base; if it sets one it
     // must be the physical edge.
@@ -124,14 +125,16 @@ describe("sticky route header owns exactly one top inset", () => {
       bodies(notificationsCss, NOTIFICATIONS_SCOPE),
     ];
     for (const body of touched) {
-      expect(stickyOffset(body) ?? "").not.toMatch(/env\(safe-area-inset-top/);
+      expect(stickyOffset(body) ?? "").not.toMatch(/(?:env\(safe-area-inset-top|var\(--fb-top-inset)/);
       expect(body).not.toMatch(/\b(44|43|119)px\b/);
     }
-    // Every cutout token keeps a `0px` fallback: no bare env() without one.
+    // No surface reads the raw env() again: the token is the one source.
     for (const css of [taskCss, settingsCss, notificationsCss]) {
-      for (const match of stripComments(css).matchAll(/env\(safe-area-inset-top([^)]*)\)/g)) {
-        expect(match[1], match[0]).toMatch(/,\s*0px/);
-      }
+      expect(css).not.toContain("env(safe-area-inset-top");
     }
+    // The shared token keeps the `0px` fallback, and native immersive mode
+    // zeroes it so the status-bar band is removed instead of reserved.
+    expect(indexCss).toMatch(/--fb-top-inset:\s*env\(safe-area-inset-top,\s*0px\)/);
+    expect(indexCss).toMatch(/html\[data-immersive="true"\]\s*\{\s*--fb-top-inset:\s*0px/);
   });
 });

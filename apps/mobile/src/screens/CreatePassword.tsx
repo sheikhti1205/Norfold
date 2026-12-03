@@ -82,7 +82,7 @@ export function CreatePassword() {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-4 bg-surface px-4 py-8 text-on-surface" style={{ paddingTop: "max(2rem, env(safe-area-inset-top))", paddingBottom: "max(2rem, env(safe-area-inset-bottom))" }}>
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-4 bg-surface px-4 py-8 text-on-surface" style={{ paddingTop: "max(2rem, var(--fb-top-inset))", paddingBottom: "max(2rem, env(safe-area-inset-bottom))" }}>
       <h1 className="text-xl font-semibold">Create a password</h1>
       <p className="break-words text-sm text-on-surface-variant">
         {saved

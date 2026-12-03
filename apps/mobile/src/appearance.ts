@@ -40,7 +40,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ACCENT_OPTIONS, DEFAULT_ACCENT, COLOR_SYSTEM, colorTokensFor, accentTokensFor, type AccentId } from "./design/colorSystem";
 import { getSystemColorsSnapshot, subscribeSystemColors, systemColorsSupported } from "./services/systemColors";
-import { syncAppearance } from "./services/systemBars";
+import { isImmersiveSupported, syncAppearance } from "./services/systemBars";
 export { ACCENT_OPTIONS, accentTokensFor, type AccentId, type AccentOption } from "./design/colorSystem";
 
 export const APPEARANCE_STORAGE_KEY = "norfold.appearance.v1";
@@ -354,6 +354,11 @@ export function applyAppearance(settings: AppearanceSettings): void {
   if (typeof document === "undefined") return;
   installColorSystem();
   const root = document.documentElement;
+  // The top-inset token's mode gate. Only an Android native build hides the
+  // system bars; the web/PWA keeps the attribute absent so `env()` still
+  // reports the browser's safe area on a notched screen.
+  if (isImmersiveSupported()) root.dataset.immersive = settings.immersive ? "true" : "false";
+  else delete root.dataset.immersive;
   const accent =
     ACCENT_OPTIONS.find((a) => a.id === settings.accent) ??
     ACCENT_OPTIONS.find((a) => a.id === DEFAULT_APPEARANCE.accent)!;

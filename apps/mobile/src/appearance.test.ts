@@ -10,6 +10,7 @@ const nativeBars = vi.hoisted(() => {
   const bootCalls: boolean[] = [];
   return {
     bootCalls,
+    isImmersiveSupported: vi.fn(() => false),
     syncAppearance: vi.fn(async (darkBackground: boolean) => {
       bootCalls.push(darkBackground);
       return true;
@@ -17,6 +18,7 @@ const nativeBars = vi.hoisted(() => {
   };
 });
 vi.mock("./services/systemBars", () => ({
+  isImmersiveSupported: nativeBars.isImmersiveSupported,
   syncAppearance: nativeBars.syncAppearance,
 }));
 
@@ -50,6 +52,7 @@ afterEach(() => {
   document.documentElement.classList.remove("dark");
   delete document.documentElement.dataset.reduceMotionOverride;
   delete document.documentElement.dataset.reactionAppearance;
+  delete document.documentElement.dataset.immersive;
 });
 
 describe("system bar appearance sync", () => {
@@ -253,6 +256,25 @@ describe("appearance settings module (AI-011 Quick Appearance)", () => {
   it("applyAppearance clears the reduce-motion marker when motion is full", () => {
     applyAppearance({ ...DEFAULT_APPEARANCE, reduceMotion: "full" });
     expect(document.documentElement.classList.contains("fb-reduce-motion")).toBe(false);
+  });
+
+  it("gates the top-inset attribute on native immersion and removes it on the web", () => {
+    const root = document.documentElement;
+
+    nativeBars.isImmersiveSupported.mockReturnValueOnce(true);
+    applyAppearance({ ...DEFAULT_APPEARANCE, immersive: true });
+    expect(root.dataset.immersive).toBe("true");
+
+    nativeBars.isImmersiveSupported.mockReturnValueOnce(true);
+    applyAppearance({ ...DEFAULT_APPEARANCE, immersive: false });
+    expect(root.dataset.immersive).toBe("false");
+
+    // Web/PWA: no native support reported, so the attribute must be absent and
+    // `env()` stays authoritative for a notched browser.
+    root.dataset.immersive = "true";
+    nativeBars.isImmersiveSupported.mockReturnValueOnce(false);
+    applyAppearance({ ...DEFAULT_APPEARANCE, immersive: true });
+    expect(root.dataset.immersive).toBeUndefined();
   });
 
   it("layers the reduce-motion override on top of the OS setting", () => {

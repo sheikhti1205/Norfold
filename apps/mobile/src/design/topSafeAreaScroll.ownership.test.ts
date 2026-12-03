@@ -27,9 +27,11 @@ import { describe, expect, it } from "vitest";
  *   its own top padding. One inset per route: a static bar's padding or a
  *   sticky bar's own padding, never both the bar and the scroller.
  *
- * Each contract declaration keeps a `0px` fallback, so a device with no cutout
- * (and landscape, which reports 0) is inert. Declarations only: the rendered
- * phone geometry remains a deployed-browser acceptance item.
+ * Every contract declaration reads the one `--fb-top-inset` token: `env()`
+ * through `:root`, so a device with no cutout (and landscape, which reports 0)
+ * stays inert, and `0px` while native immersive mode hides the status bar.
+ * Declarations only: the rendered phone geometry remains a deployed-browser
+ * acceptance item.
  */
 type CssRule = { selectors: string[]; body: string };
 
@@ -76,7 +78,7 @@ const notificationsCss = readFileSync(new URL("../screens/Notifications.css", im
 const taskScreenCss = readFileSync(new URL("../components/TaskScreen.css", import.meta.url), "utf8");
 const settingsCss = readFileSync(new URL("../components/settings/settings.css", import.meta.url), "utf8");
 
-const CUTOUT = "env(safe-area-inset-top, 0px)";
+const TOP_INSET = "var(--fb-top-inset)";
 const CHAT_HEADER = '.fb-chat-page:not([data-surface="dock"]) > .fb-chat-header';
 const CHAT_BAR = '.fb-chat-page:not([data-surface="dock"]) > .fb-app-bar';
 const COMPACT_CARD = '.fb-settings-layer[data-compact="true"] .fb-settings-window-compact';
@@ -94,12 +96,12 @@ describe("top cutout ownership", () => {
   it("declares both route-edge classes with the one cutout token", () => {
     expect(indexCss.match(/\.fb-route-scroller\s*\{/g)).toHaveLength(1);
     expect(indexCss.match(/(^|\n)\.fb-route-top-chrome\s*\{/g)).toHaveLength(1);
-    expect(bodies(indexCss, ".fb-route-scroller")).toMatch(/padding-top:\s*env\(safe-area-inset-top,\s*0px\)/);
-    expect(bodies(indexCss, ".fb-route-top-chrome")).toMatch(/padding-top:\s*env\(safe-area-inset-top,\s*0px\)/);
+    expect(bodies(indexCss, ".fb-route-scroller")).toMatch(/padding-top:\s*var\(--fb-top-inset\)/);
+    expect(bodies(indexCss, ".fb-route-top-chrome")).toMatch(/padding-top:\s*var\(--fb-top-inset\)/);
     // `appBar.css`'s `padding` shorthand loads later; the compound selector
     // keeps the chrome contract without depending on bundle order.
     expect(bodies(indexCss, ".fb-app-bar.fb-route-top-chrome")).toMatch(
-      /padding-top:\s*env\(safe-area-inset-top,\s*0px\)/,
+      /padding-top:\s*var\(--fb-top-inset\)/,
     );
   });
 
@@ -156,8 +158,8 @@ describe("top cutout ownership", () => {
       const body = bodies(css, selector);
       // The surface may sit under the camera; the controls may not. So the
       // cutout is a padding, and the bar's own sticky offset is the edge.
-      expect(body, selector).toMatch(/padding-top\s*:[^;]*env\(safe-area-inset-top/);
-      expect(stickyTop(body) ?? "", selector).not.toMatch(/env\(safe-area-inset-top/);
+      expect(body, selector).toMatch(/padding-top\s*:[^;]*var\(--fb-top-inset\)/);
+      expect(stickyTop(body) ?? "", selector).not.toMatch(/(?:env\(safe-area-inset-top|var\(--fb-top-inset)/);
       expect(stickyTop(body) ?? "0", selector).toBe("0");
     }
     // Route-hosted settings pages stick to <main>; the window-hosted copy keeps
@@ -166,8 +168,8 @@ describe("top cutout ownership", () => {
   });
 
   it("keeps the chat route edge on the bar, never on the page box", () => {
-    expect(bodies(indexCss, CHAT_HEADER)).toMatch(/padding-top:\s*env\(safe-area-inset-top,\s*0px\)/);
-    expect(bodies(indexCss, CHAT_BAR)).toMatch(/padding-top:\s*env\(safe-area-inset-top,\s*0px\)/);
+    expect(bodies(indexCss, CHAT_HEADER)).toMatch(/padding-top:\s*var\(--fb-top-inset\)/);
+    expect(bodies(indexCss, CHAT_BAR)).toMatch(/padding-top:\s*var\(--fb-top-inset\)/);
     // The dock is a floating window with its own top edge, not a route surface.
     expect(indexCss).not.toMatch(/(^|\n)\.fb-chat-page\s*\{[^}]*padding-top/);
   });
@@ -179,7 +181,7 @@ describe("top cutout ownership", () => {
     // edge variable: below the camera on a route scroller, 8px on a list that
     // sits below static chrome.
     expect(bodies(indexCss, ".fb-route-scroller")).toMatch(
-      /--fb-route-edge-top:\s*env\(safe-area-inset-top,\s*0px\)/,
+      /--fb-route-edge-top:\s*var\(--fb-top-inset\)/,
     );
     expect(bodies(indexCss, ".fb-refresh-pill")).toMatch(
       /top:\s*calc\(var\(--fb-route-edge-top,\s*0px\) \+ 0\.5rem\)/,
@@ -188,14 +190,14 @@ describe("top cutout ownership", () => {
     // the cutout edge; it takes the token directly instead of a raw `top-2`.
     expect(newPostsPillTsx).toContain('"absolute inset-x-0 fb-overlay-pill"');
     expect(bodies(indexCss, ".fb-overlay-pill")).toMatch(
-      /top:\s*calc\(env\(safe-area-inset-top,\s*0px\) \+ 0\.5rem\)/,
+      /top:\s*calc\(var\(--fb-top-inset\) \+ 0\.5rem\)/,
     );
     expect(bodies(indexCss, COMPACT_CARD)).toMatch(
-      /inset:\s*calc\(10px \+ env\(safe-area-inset-top,\s*0px\)\) 10px 10px/,
+      /inset:\s*calc\(10px \+ var\(--fb-top-inset\)\) 10px 10px/,
     );
   });
 
-  it("is inert when the device reports no cutout", () => {
+  it("is inert through the shared token, whose fallback is 0 and which immersive zeroes", () => {
     const contractBodies = [
       bodies(indexCss, ".fb-route-scroller"),
       bodies(indexCss, ".fb-route-top-chrome"),
@@ -209,12 +211,19 @@ describe("top cutout ownership", () => {
       bodies(settingsCss, ".fb-app-viewport main.fb-route-scroller .fb-settings-sticky"),
     ];
     for (const body of contractBodies) {
-      expect(body).toContain(CUTOUT);
-      // No bare env() without a fallback: an unsupported value must resolve to 0.
-      for (const match of body.matchAll(/env\(safe-area-inset-top([^)]*)\)/g)) {
-        expect(match[1], match[0]).toMatch(/,\s*0px/);
-      }
+      expect(body).toContain(TOP_INSET);
+      // One source: no contract rule reads the raw env() again.
+      expect(body).not.toContain("env(safe-area-inset-top");
     }
+    // The token itself keeps the `0px` fallback for a device with no cutout
+    // (and landscape, which reports 0).
+    expect(bodies(indexCss, ":root")).toMatch(
+      /--fb-top-inset:\s*env\(safe-area-inset-top,\s*0px\)/,
+    );
+    // The legacy read-through follows the same token for the editor and dock.
+    expect(bodies(indexCss, ":root")).toMatch(/--safe-area-inset-top:\s*var\(--fb-top-inset\)/);
+    // Native immersive mode hides the bars, so the top band collapses to 0.
+    expect(bodies(indexCss, 'html[data-immersive="true"]')).toMatch(/--fb-top-inset:\s*0px/);
     // The capsule is inert on a scroller without the class, and reads the same
     // fallback when the scroller is the edge and the device reports no cutout.
     expect(bodies(indexCss, ".fb-refresh-pill")).toMatch(

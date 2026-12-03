@@ -60,7 +60,7 @@ describe("ForgotPassword", () => {
     const main = container.querySelector("main");
     expect(main).toBeTruthy();
     expect(main!.className).toMatch(/min-h-dvh/);
-    expect(main!.style.paddingTop).toBe("max(2rem, env(safe-area-inset-top))");
+    expect(main!.style.paddingTop).toBe("max(2rem, var(--fb-top-inset))");
     expect(main!.style.paddingBottom).toBe("max(2rem, env(safe-area-inset-bottom))");
     expect(screen.getByRole("link", { name: "Back to sign in" }).className).toContain("min-h-[48px]");
   });
@@ -232,7 +232,7 @@ describe("Recovery", () => {
     const main = container.querySelector("main");
     expect(main).toBeTruthy();
     expect(main!.className).toMatch(/min-h-dvh/);
-    expect(main!.style.paddingTop).toBe("max(2rem, env(safe-area-inset-top))");
+    expect(main!.style.paddingTop).toBe("max(2rem, var(--fb-top-inset))");
     expect(main!.style.paddingBottom).toBe("max(2rem, env(safe-area-inset-bottom))");
   });
 

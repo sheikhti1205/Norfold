@@ -5,11 +5,11 @@ import { describe, expect, it } from "vitest";
 /**
  * The full activity route renders inside the Shell's `<main>`. Its in-flow
  * header is the route's top edge, so it owns the cutout exactly once: it pins
- * at `top: 0` and adds `env(safe-area-inset-top, 0px)` to its own top padding,
- * so its opaque surface fills the camera band while the row's controls stay
- * below it. The route's `.fb-route-scroller` drops its own top padding, so the
- * inset is never spent twice. The in-flow undo keeps its 8px base gutter,
- * because the bottom bar is a sibling that reserves its own row.
+ * at `top: 0` and adds the shared `--fb-top-inset` token to its own top
+ * padding, so its opaque surface fills the camera band while the row's
+ * controls stay below it. The route's `.fb-route-scroller` drops its own top
+ * padding, so the inset is never spent twice. The in-flow undo keeps its 8px
+ * base gutter, because the bottom bar is a sibling that reserves its own row.
  *
  * jsdom has no layout engine, so this pins the declarations; the rendered
  * phone geometry remains a deployed-browser acceptance item.
@@ -48,8 +48,8 @@ describe("Notifications route spends the Shell safe area once", () => {
     // while the row's controls stay below it.
     expect(fullHeader).toMatch(/position\s*:\s*sticky/);
     expect(fullHeader).toMatch(/top\s*:\s*0;/);
-    expect(fullHeader).not.toMatch(/(?:^|[;{])\s*top\s*:\s*env\(safe-area-inset-top/);
-    expect(fullHeader).toMatch(/padding-top\s*:\s*calc\(\.4rem \+ env\(safe-area-inset-top,\s*0px\)\)/);
+    expect(fullHeader).not.toMatch(/(?:^|[;{])\s*top\s*:\s*(?:env\(safe-area-inset-top|var\(--fb-top-inset)/);
+    expect(fullHeader).toMatch(/padding-top\s*:\s*calc\(\.4rem \+ var\(--fb-top-inset\)\)/);
   });
 
   it("keeps the in-flow undo on its base gutter above the bottom bar", () => {
@@ -64,9 +64,10 @@ describe("Notifications route spends the Shell safe area once", () => {
 
   it("declares the top inset once, in the full header's own padding, and no bottom inset", () => {
     // One occurrence: `.fb-notifications--full .fb-notification-header`'s
-    // `padding-top: calc(.4rem + env(safe-area-inset-top, 0px))`. The scroller
-    // override is a plain `0` and the preview header adds none.
-    expect(css.match(/safe-area-inset-top/g)).toHaveLength(1);
+    // `padding-top: calc(.4rem + var(--fb-top-inset))`. The scroller override
+    // is a plain `0` and the preview header adds none.
+    expect(css.match(/var\(--fb-top-inset\)/g)).toHaveLength(1);
+    expect(css).not.toContain("safe-area-inset-top");
     expect(css).not.toContain("safe-area-inset-bottom");
   });
 

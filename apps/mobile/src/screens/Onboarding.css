@@ -6,7 +6,7 @@
   color: var(--fb-on-surface);
 }
 .fb-onboarding-inner, .fb-onboarding-header { width: min(100%, 80rem); margin-inline: auto; padding-inline: clamp(1.25rem, 4vw, 4rem); }
-.fb-onboarding-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding-top: max(1rem, env(safe-area-inset-top)); }
+.fb-onboarding-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding-top: max(1rem, var(--fb-top-inset)); }
 .fb-onboarding-brand-link { display: inline-flex; align-items: center; min-height: 48px; color: inherit; text-decoration: none; border-radius: 8px; }
 .fb-onboarding-brand { display: flex; align-items: center; gap: .6rem; font-size: 1.25rem; font-weight: 700; letter-spacing: -.04em; }
 .fb-onboarding-intro { padding-block: clamp(3.5rem, 9vw, 7rem) clamp(3rem, 7vw, 5rem); }

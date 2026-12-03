@@ -54,7 +54,7 @@
   /* Two 48px rows fit at 320dp when Picture-in-Picture is available: the
      transport is then 158px and the stage may never be shorter than that. */
   --fb-vp-bar-height: 158px;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+  padding: max(12px, var(--fb-top-inset)) max(12px, env(safe-area-inset-right))
     max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   /* A video scrim is black in every theme, including light: the same rule the
      photo viewer follows. */

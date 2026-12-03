@@ -21,7 +21,7 @@
   top: 0;
   z-index: 2;
   flex: none;
-  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  padding-top: calc(8px + var(--fb-top-inset));
   padding-bottom: 8px;
   background: var(--fb-surface);
   border-bottom: 1px solid var(--fb-outline-variant);

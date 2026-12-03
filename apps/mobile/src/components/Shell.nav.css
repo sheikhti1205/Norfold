@@ -399,13 +399,13 @@ html.fb-reduce-motion .fb-rail-anchor:has(> .fb-nav-rail) { transition: none; }
 .fb-nav-rail[data-pinned="false"]:is([data-hover-expanded="true"], :has(:focus-visible)) .fb-nav-rail-head { justify-content: flex-start; }
 /* The status bar is transparent and the page is edge-to-edge, so the in-flow
    rail starts under it. Its head is the one rail row that sits at the physical
-   top, and it is not route chrome, so it pays the cutout itself; `env()` is 0
-   in immersive mode, which makes it the mode gate without a JS flag. Scoped
+   top, and it is not route chrome, so it pays the cutout itself; the
+   `--fb-top-inset` token is 0px while immersive mode hides the bars. Scoped
    through `.fb-rail-anchor` on purpose: the phone drawer render is
    `.fb-nav-drawer-panel > .fb-nav-rail` and keeps its own panel padding, so the
    two never stack on one surface. */
 .fb-rail-anchor > .fb-nav-rail > .fb-nav-rail-head {
-  margin-block-start: env(safe-area-inset-top, 0px);
+  margin-block-start: var(--fb-top-inset);
 }
 /* `justify-content` only bites when the inset column clamps this button below
    its content width: the 28px mark then stays on the icon axis instead of
@@ -568,7 +568,7 @@ html.fb-reduce-motion .fb-nav-drawer-inline:active { transform: none; }
 .fb-nav-drawer-trigger[data-inline-mounted]:not([data-pinned="true"]) { display: none; }
 .fb-nav-drawer-trigger[data-pinned="true"] {
   inset-block-end: auto;
-  inset-block-start: calc(8px + env(safe-area-inset-top, 0px));
+  inset-block-start: calc(8px + var(--fb-top-inset));
   inset-inline-start: max(8px, env(safe-area-inset-left, 0px));
   animation: fb-nav-drawer-pin-in 140ms ease;
 }
@@ -599,7 +599,7 @@ html.fb-reduce-motion .fb-nav-drawer-trigger[data-pinned="true"] { animation: no
   width: 100%;
   height: 100%;
   padding: 10px;
-  padding-block-start: calc(10px + env(safe-area-inset-top, 0px));
+  padding-block-start: calc(10px + var(--fb-top-inset));
   padding-block-end: calc(10px + env(safe-area-inset-bottom, 0px));
   /* The drawer is the same rail on a narrow viewport, so its content column
      keeps clear of a horizontal cutout too; the panel surface already covers

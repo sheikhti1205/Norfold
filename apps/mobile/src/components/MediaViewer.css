@@ -2,7 +2,7 @@
   --yarl__color_backdrop: #000;
   --yarl__color_button: #f5f5f5;
   --yarl__color_button_active: #fff;
-  --yarl__toolbar_padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+  --yarl__toolbar_padding: max(8px, var(--fb-top-inset)) max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
 }
 .fb-media-viewer .yarl__toolbar { inset-inline: 0; align-items: center; gap: 2px; background: linear-gradient(#000b, #0000); }
 /* The engine pages with transforms, not native scrolling. Focus must not scroll
@@ -36,7 +36,7 @@
      under it, and the safe area is added to both sides of the reservation. The
      top reserve stays 4px under the 64px toolbar; the bottom keeps its 8px
      margin over the 60px strip. */
-  .fb-media-viewer .yarl__slide { padding-top: max(60px, env(safe-area-inset-top)); padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+  .fb-media-viewer .yarl__slide { padding-top: max(60px, var(--fb-top-inset)); padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
   .fb-viewer-chrome-hidden .yarl__toolbar,
   .fb-viewer-chrome-hidden .yarl__navigation_prev,
   .fb-viewer-chrome-hidden .yarl__navigation_next,

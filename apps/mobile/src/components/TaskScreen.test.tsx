@@ -99,16 +99,16 @@ describe("TaskScreen compact header contract", () => {
     // the controls start below it.
     const header = rule(".fb-task-screen-header");
     expect(header).toMatch(/top:\s*0;/);
-    expect(header).not.toMatch(/(?:^|[;{])\s*top:\s*env\(safe-area-inset-top/);
-    expect(header).toMatch(/padding-top:\s*calc\(8px \+ env\(safe-area-inset-top,\s*0px\)\)/);
+    expect(header).not.toMatch(/(?:^|[;{])\s*top:\s*(?:env\(safe-area-inset-top|var\(--fb-top-inset)/);
+    expect(header).toMatch(/padding-top:\s*calc\(8px \+ var\(--fb-top-inset\)\)/);
     expect(header).toMatch(/padding-bottom:\s*8px/);
     // The shorthand would reset the padded top; only the two longhands remain.
     expect(header).not.toMatch(/padding-block:/);
     expect(css).not.toContain("safe-area-inset-bottom");
     // One occurrence: the header's own `padding-top`. Declared once, in
-    // `padding-top: calc(8px + env(safe-area-inset-top, 0px))`, with the
-    // scroller override below a plain `0` that adds no second inset.
-    expect(css.match(/safe-area-inset-top/g)).toHaveLength(1);
+    // `padding-top: calc(8px + var(--fb-top-inset))`, with the scroller
+    // override below a plain `0` that adds no second inset.
+    expect(css.match(/var\(--fb-top-inset\)/g)).toHaveLength(1);
   });
 
   it("keeps one compact navigation row with 48px Back and action targets", () => {

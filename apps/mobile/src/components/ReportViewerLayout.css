@@ -10,7 +10,7 @@
    counter-intuitively wide. */
 .fb-modal-backdrop:has(.fb-report-panel) {
   padding:
-    max(10px, env(safe-area-inset-top))
+    max(10px, var(--fb-top-inset))
     max(10px, 2vw, env(safe-area-inset-right))
     max(10px, env(safe-area-inset-bottom))
     max(10px, 2vw, env(safe-area-inset-left));

@@ -341,13 +341,13 @@ describe("compact surface declarations", () => {
     expect(docked.length).toBeGreaterThan(0);
     for (const selector of docked) expect(selector).toContain("fb-comments-panel");
     // The task card, the immersive opt-in and the report keep their own rules.
-    expect(phoneRule(".fb-modal-backdrop:has(.fb-task-panel)")).toContain("padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));");
+    expect(phoneRule(".fb-modal-backdrop:has(.fb-task-panel)")).toContain("padding: max(10px, var(--fb-top-inset)) 10px max(10px, env(safe-area-inset-bottom));");
     expect(phoneRule(".fb-task-panel")).toContain("border-radius: 20px;");
   });
 
   it("keeps a phone task dialog a card instead of a full screen", () => {
     expect(phoneRule(".fb-modal-backdrop:has(.fb-task-panel)")).toContain(
-      "padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));",
+      "padding: max(10px, var(--fb-top-inset)) 10px max(10px, env(safe-area-inset-bottom));",
     );
     const taskPanel = phoneRule(".fb-task-panel");
     expect(taskPanel).toContain("height: auto;");

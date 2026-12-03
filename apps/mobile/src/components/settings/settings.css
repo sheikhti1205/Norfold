@@ -52,7 +52,7 @@
    `overflow-hidden` (no `.fb-route-scroller`) and its scrollport starts inside
    the window's own chrome. */
 .fb-app-viewport main.fb-route-scroller .fb-settings-sticky {
-  padding-top: calc(0.5rem + env(safe-area-inset-top, 0px));
+  padding-top: calc(0.5rem + var(--fb-top-inset));
 }
 /* The main-hosted bar is the route edge, so `.fb-route-scroller` must not also
    pad the cutout. A descendant `:has()` argument because the bar is nested in
