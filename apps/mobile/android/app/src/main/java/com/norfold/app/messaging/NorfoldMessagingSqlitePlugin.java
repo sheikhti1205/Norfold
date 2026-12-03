@@ -154,6 +154,13 @@ public class NorfoldMessagingSqlitePlugin extends Plugin {
         final String accountId;
         final Owner owner;
         volatile boolean invalid;
+        /**
+         * Lane-confined open-transaction depth. Android does not track a raw
+         * {@code BEGIN} issued through execSQL, so the plugin counts it itself
+         * and rolls it back before closing; otherwise the file stays
+         * write-locked for the rest of the process.
+         */
+        int transactionDepth;
 
         Handle(String token, DatabaseConnection connection, String accountId, Owner owner) {
             this.token = token;
@@ -424,6 +431,7 @@ public class NorfoldMessagingSqlitePlugin extends Plugin {
         Handle handle = stale.handle;
         if (handle != null) {
             synchronized (handle) { handle.invalid = true; }
+            rollbackOpenTransaction(handle);
             try {
                 handle.connection.close();
             } catch (RuntimeException uncertain) {
@@ -526,7 +534,8 @@ public class NorfoldMessagingSqlitePlugin extends Plugin {
         runOnLane(call, () -> {
             Handle handle = requireHandle(token);
             String statement = validateStatement(sql);
-            if (statement.trim().toLowerCase(Locale.ROOT).startsWith("pragma")) {
+            String head = statement.trim().toLowerCase(Locale.ROOT);
+            if (head.startsWith("pragma")) {
                 // `journal_mode = wal` returns a row. Android execSQL is for
                 // statements without result rows; step/close it as a query.
                 try (Cursor cursor = handle.connection.database().rawQueryWithFactory(
@@ -540,8 +549,18 @@ public class NorfoldMessagingSqlitePlugin extends Plugin {
             } else {
                 handle.connection.database().execSQL(statement);
             }
+            trackTransaction(handle, head);
             return null;
         });
+    }
+
+    /** Records the depth of a transaction a statement just opened or ended. */
+    private static void trackTransaction(Handle handle, String head) {
+        if (head.startsWith("begin")) {
+            handle.transactionDepth++;
+        } else if (head.startsWith("commit") || head.startsWith("rollback")) {
+            handle.transactionDepth = 0;
+        }
     }
 
     @PluginMethod
@@ -607,12 +626,34 @@ public class NorfoldMessagingSqlitePlugin extends Plugin {
             // One transient teardown failure must not poison the lease for the
             // rest of the process; the document-identity reclaim is the second
             // safety net. If both attempts fail, ownership is retained.
+            rollbackOpenTransaction(handle);
             try { handle.connection.close(); }
             catch (RuntimeException first) { handle.connection.close(); }
             handles.remove(token, handle);
             accountOwners.remove(handle.accountId, handle.owner);
             return null;
         });
+    }
+
+    /**
+     * Rolls back a transaction that {@code exec} counted as open before its
+     * connection is closed. Android does not track a raw {@code BEGIN} issued
+     * through execSQL, so a close alone leaves the database file write-locked
+     * for the rest of the process. Must run on the owning lane. This never
+     * throws, so a teardown attempt and the lease it releases behave exactly as
+     * before.
+     */
+    private static void rollbackOpenTransaction(Handle handle) {
+        if (handle.transactionDepth <= 0) return;
+        handle.transactionDepth = 0;
+        try {
+            SQLiteDatabase database = handle.connection.database();
+            // Null for the JVM transport tests' fake connection.
+            if (database != null) database.execSQL("rollback");
+        } catch (RuntimeException alreadyEnded) {
+            // SQLite raises "no transaction is active" when the framework
+            // already ended it; the close must still proceed.
+        }
     }
 
     private Handle requireHandle(String token) throws StorageException {
@@ -640,6 +681,7 @@ public class NorfoldMessagingSqlitePlugin extends Plugin {
                 for (Map.Entry<String, Handle> entry : handles.entrySet()) {
                     Handle handle = entry.getValue();
                     handle.invalid = true;
+                    rollbackOpenTransaction(handle);
                     try {
                         handle.connection.close();
                         handles.remove(entry.getKey(), handle);
