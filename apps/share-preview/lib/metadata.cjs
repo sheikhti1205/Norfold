@@ -2,7 +2,9 @@
 // Pure link-preview metadata parsing: no I/O, no HTML rendering, no logging.
 // Output is plain data; the caller owns fetch, URL policy and thumbnail transport.
 
-const MAX_HTML_BYTES = 524288;
+// Matches the fetcher's 1.5 MiB HTML cap: a measured Pinterest pin page is
+// 1,403,876 B, and the old 512 KiB cap rejected it before it could be parsed.
+const MAX_HTML_BYTES = 1572864;
 const MAX_TAGS = 4096;
 const MAX_TAG_CHARS = 4096;
 const MAX_TITLE_CHARS = 300;

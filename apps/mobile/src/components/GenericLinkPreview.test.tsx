@@ -143,6 +143,98 @@ describe("GenericLinkPreview", () => {
     expect(container.querySelector("button")).toBeNull();
     expect(container.querySelector("[role='status']")).toBeNull();
     expect(container.querySelector("img")).toBeNull();
+    // An unknown host never gets the provider card.
+    expect(container.querySelector(".fb-linkp-provider")).toBeNull();
+  });
+
+  describe("provider fallback card", () => {
+    it("replaces the chip only after a failed lookup for a login-walled Facebook group", async () => {
+      const href = "https://www.facebook.com/groups/153918041812990/";
+      const pending = deferred<LinkPreview | null>();
+      fetchPreviewMock.mockReturnValue(pending.promise);
+      const { container } = render(<GenericLinkPreview href={href} />);
+
+      // The loading rung is unchanged; the provider card appears only on the
+      // honest unavailable answer.
+      expect(container.querySelector(".fb-linkp-chip")).toBeTruthy();
+      expect(container.querySelector(".fb-linkp-provider")).toBeNull();
+
+      await act(async () => {
+        pending.resolve(null);
+      });
+
+      expect(container.querySelector(".fb-linkp-provider")).toBeTruthy();
+      expect(container.querySelector(".fb-linkp-chip")).toBeNull();
+      expect(screen.getByText("Facebook")).toBeTruthy();
+      expect(screen.getByText("Facebook group")).toBeTruthy();
+      expect(screen.getByText("Private or unavailable — open to view")).toBeTruthy();
+      // No invented thumbnail, and the card never asserts privacy as a fact.
+      expect(container.querySelector("img")).toBeNull();
+      expect(container.textContent).not.toContain("This post is private");
+      const anchor = container.querySelector("a");
+      expect(anchor?.getAttribute("href")).toBe(href);
+      expect(anchor?.getAttribute("target")).toBe("_blank");
+      expect(container.querySelectorAll("a")).toHaveLength(1);
+      expect(container.querySelector("button")).toBeNull();
+    });
+
+    const providerCases: Array<[string, string, string]> = [
+      ["https://www.facebook.com/NASA/posts/123", "Facebook", "Facebook post"],
+      ["https://www.facebook.com/reel/28194322186934943/", "Facebook", "Facebook reel"],
+      ["https://www.facebook.com/watch/?v=123", "Facebook", "Facebook video"],
+      ["https://www.instagram.com/reel/Dc5TP-8Stjq/", "Instagram", "Instagram reel"],
+      ["https://www.instagram.com/instagram/", "Instagram", "Instagram profile"],
+      ["https://www.linkedin.com/posts/johnmu_example", "LinkedIn", "LinkedIn post"],
+      ["https://mail.google.com/mail/u/0/", "Gmail", "Gmail message"],
+      ["https://outlook.live.com/mail/0/", "Outlook", "Outlook message"],
+      ["https://chat.whatsapp.com/34Ri2CtndeI0p18g3wB4A9", "WhatsApp", "WhatsApp group invite"],
+      ["https://www.whatsapp.com/channel/0029Va4K0PZ5a245NkngBA2M", "WhatsApp", "WhatsApp channel"],
+      ["https://t.me/+AbCdEf123", "Telegram", "Telegram invite"],
+      ["https://t.me/telegram/460", "Telegram", "Telegram post"],
+      ["https://www.pinterest.com/baselinedesignstudio/interface-design/", "Pinterest", "Pinterest board"],
+      ["https://www.pinterest.com/baselinedesignstudio/", "Pinterest", "Pinterest profile"],
+      ["https://www.pinterest.com/ideas/app-interface-design/899295154239/", "Pinterest", "Pinterest idea"],
+      ["https://x.com/elonmusk/status/2128295290654634386", "X", "X post"],
+    ];
+    it.each(providerCases)("describes %s as a compact provider card", async (href, provider, subject) => {
+      fetchPreviewMock.mockResolvedValue(null);
+      const { container } = render(<GenericLinkPreview href={href} />);
+
+      await waitFor(() => expect(container.querySelector(".fb-linkp-provider")).toBeTruthy());
+      expect(container.querySelector(".fb-linkp-chip")).toBeNull();
+      expect(screen.getByText(provider)).toBeTruthy();
+      expect(screen.getByText(subject)).toBeTruthy();
+      expect(screen.getByText("Private or unavailable — open to view")).toBeTruthy();
+      expect(container.querySelector("img")).toBeNull();
+      expect(container.querySelectorAll("a")).toHaveLength(1);
+      expect(container.querySelector("a")?.getAttribute("href")).toBe(href);
+    });
+
+    it("keeps the plain chip for a host outside the provider list", async () => {
+      fetchPreviewMock.mockResolvedValue(null);
+      const { container } = render(<GenericLinkPreview href="https://discord.com/invite/nextjs" />);
+
+      await waitFor(() => expect(container.querySelector(".fb-linkp-chip")).toBeTruthy());
+      expect(container.querySelector(".fb-linkp-provider")).toBeNull();
+      expect(screen.getByText("Open link")).toBeTruthy();
+    });
+
+    it("uses the invite card with the real title when an invite does return metadata", async () => {
+      const href = "https://chat.whatsapp.com/3Wmdy7gQyimCu5uErtOERR";
+      fetchPreviewMock.mockResolvedValue({
+        url: href,
+        title: "Neighbours group",
+        siteName: "WhatsApp",
+      });
+      const { container } = render(<GenericLinkPreview href={href} />);
+
+      await waitFor(() => expect(screen.getByText("Neighbours group")).toBeTruthy());
+      expect(container.querySelector(".fb-linkp-provider")).toBeTruthy();
+      expect(screen.getByText("WhatsApp")).toBeTruthy();
+      expect(screen.queryByText("Private or unavailable — open to view")).toBeNull();
+      expect(container.querySelector(".fb-linkp-wide")).toBeNull();
+      expect(container.querySelector(".fb-linkp-card")).toBeNull();
+    });
   });
 
   it("always renders a card for a partial payload, never a chip", async () => {
@@ -320,6 +412,72 @@ describe("GenericLinkPreview", () => {
     await waitFor(() => expect(screen.getByText("Near wide")).toBeTruthy());
     expect(container.querySelector(".fb-linkp-thumb")).toBeTruthy();
     expect(container.querySelector(".fb-linkp-wide")).toBeNull();
+  });
+
+  it("renders a YouTube Short as the 2:3 tile and a watch link ratio-driven", async () => {
+    const shortsHref = "https://www.youtube.com/shorts/2k7rmjz0-qY";
+    fetchPreviewMock.mockResolvedValueOnce({
+      url: shortsHref,
+      title: "A short",
+      imageDataUrl: PICTURE,
+      imageWidth: 405,
+      imageHeight: 720,
+    });
+    const shorts = render(<GenericLinkPreview href={shortsHref} />);
+
+    await waitFor(() => expect(screen.getByText("A short")).toBeTruthy());
+    expect(shorts.container.querySelector(".fb-linkp-pin")).toBeTruthy();
+    const tile = shorts.container.querySelector(".fb-linkp-pin-image");
+    expect(tile?.getAttribute("width")).toBe("405");
+    expect(tile?.getAttribute("height")).toBe("720");
+    expect(shorts.container.querySelector(".fb-linkp-wide")).toBeNull();
+    shorts.unmount();
+
+    // A normal video keeps the content-driven shape: 1280x720 is a banner.
+    const watchHref = "https://www.youtube.com/watch?v=7ZhdXgRfxHI";
+    fetchPreviewMock.mockResolvedValueOnce({
+      url: watchHref,
+      title: "A video",
+      imageDataUrl: PICTURE,
+      imageWidth: 1280,
+      imageHeight: 720,
+    });
+    const watch = render(<GenericLinkPreview href={watchHref} />);
+
+    await waitFor(() => expect(screen.getByText("A video")).toBeTruthy());
+    expect(watch.container.querySelector(".fb-linkp-wide")).toBeTruthy();
+    expect(watch.container.querySelector(".fb-linkp-pin")).toBeNull();
+  });
+
+  it("classifies a measured picture through the same ratio rules", async () => {
+    // These payloads carry the pair the service now measures from the bytes;
+    // the client cannot tell provenance apart and must not need to.
+    const cases: Array<[string, number, number, string]> = [
+      ["https://measured.example.com/og", 1200, 630, ".fb-linkp-wide"],
+      ["https://measured.example.com/og-small", 600, 315, ".fb-linkp-wide"],
+      ["https://measured.example.com/square", 400, 400, ".fb-linkp-thumb"],
+      ["https://measured.example.com/portrait", 400, 500, ".fb-linkp-thumb"],
+    ];
+    for (const [href, imageWidth, imageHeight, expected] of cases) {
+      fetchPreviewMock.mockResolvedValueOnce({
+        url: href,
+        title: `Measured ${imageWidth}x${imageHeight}`,
+        imageDataUrl: PICTURE,
+        imageWidth,
+        imageHeight,
+      });
+      const { container, unmount } = render(<GenericLinkPreview href={href} />);
+
+      await waitFor(() => expect(screen.getByText(`Measured ${imageWidth}x${imageHeight}`)).toBeTruthy());
+      expect(container.querySelector(expected), href).toBeTruthy();
+      // A 1200x630 picture is the banner; a 400x500 one is never a pin unless
+      // the destination itself says so.
+      if (expected === ".fb-linkp-thumb") {
+        expect(container.querySelector(".fb-linkp-wide")).toBeNull();
+        expect(container.querySelector(".fb-linkp-pin")).toBeNull();
+      }
+      unmount();
+    }
   });
 
   it("keeps the logo in the footer, immediately before the domain, and never as the picture", async () => {

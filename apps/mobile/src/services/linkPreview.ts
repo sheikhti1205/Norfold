@@ -56,7 +56,7 @@ export interface LinkPreview {
   description?: string;
   siteName?: string;
   imageDataUrl?: string;
-  /** Declared Open Graph pixel size, present only as a complete pair. */
+  /** Declared or measured pixel size, present only as a complete pair. */
   imageWidth?: number;
   imageHeight?: number;
   /** 16x16 footer logo; never used as the picture slot. */

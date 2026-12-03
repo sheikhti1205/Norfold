@@ -137,7 +137,7 @@ test('representative preview returns the frozen success shape and no caller head
   const result = await handler.handle(post('https://example.com/'), config);
   assert.equal(result.status, 200);
   const body = payload(result);
-  assert.deepEqual(Object.keys(body).sort(), ['description', 'imageDataUrl', 'siteName', 'title', 'url']);
+  assert.deepEqual(Object.keys(body).sort(), ['description', 'imageDataUrl', 'imageHeight', 'imageWidth', 'siteName', 'title', 'url']);
   assert.equal(body.url, 'https://example.com/');
   assert.equal(body.title, 'Example');
   assert.equal(body.description, 'A description');
@@ -154,8 +154,12 @@ test('representative preview returns the frozen success shape and no caller head
     assert.equal(headers.referer, undefined);
     assert.equal(headers.Referer, undefined);
     assert.equal(headers['accept-encoding'], 'identity');
-    assert.equal(headers['user-agent'], 'NorfoldLinkPreview/1.0');
+    assert.equal(headers['user-agent'], 'Mozilla/5.0 (compatible; NorfoldLinkPreview/1.0; +https://findbackapp.social)');
   }
+  // The language hint is part of the HTML request only; an image fetch is
+  // byte-identical to before.
+  assert.equal(server.state.requests[0].options.headers['accept-language'], 'en');
+  assert.equal(server.state.requests[1].options.headers['accept-language'], undefined);
   const htmlOptions = server.state.requests[0].options;
   assert.equal(htmlOptions.hostname, 'example.com');
   assert.equal(htmlOptions.servername, 'example.com');
@@ -450,6 +454,58 @@ test('relative image URLs resolve against the final document URL and never the r
   assert.equal(server.state.requests[2].options.path, '/dir/pic.png');
 });
 
+test('a measured picture fills the pixel pair when the page declares none', async () => {
+  const measured = {
+    extractMetadata: parser.extractMetadata,
+    validatePreviewImage: () => ({ mime: 'image/png', width: 1200, height: 630 }),
+    validatePreviewIcon: () => ({ mime: 'image/png', width: 16, height: 16 }),
+  };
+  const server = createServer(
+    () => [{ address: PUBLIC_V4, family: 4 }],
+    byRoute({
+      'measured.example.com/': htmlRoute({ title: 'Measured', imageUrl: 'https://cdn.example.com/pic.png' }),
+      'cdn.example.com/pic.png': IMAGE_ROUTE,
+    }),
+  );
+  const handler = build(server, { parser: measured });
+  const body = payload(await handler.handle(post('https://measured.example.com/'), config));
+  assert.equal(body.title, 'Measured');
+  assert.equal(body.imageWidth, 1200);
+  assert.equal(body.imageHeight, 630);
+  assert.match(body.imageDataUrl, /^data:image\/png;base64,/);
+});
+
+test('a declared pixel pair still wins over the measured bytes', async () => {
+  const server = createServer(
+    () => [{ address: PUBLIC_V4, family: 4 }],
+    byRoute({
+      'declared.example.com/full': htmlRoute({
+        title: 'Declared pair',
+        imageUrl: 'https://cdn.example.com/pic.png',
+        imageWidth: 800,
+        imageHeight: 450,
+      }),
+      'declared.example.com/half': htmlRoute({
+        title: 'Half pair',
+        imageUrl: 'https://cdn.example.com/pic.png',
+        imageWidth: 800,
+      }),
+      'cdn.example.com/pic.png': IMAGE_ROUTE,
+    }),
+  );
+  const handler = build(server, { limits: { rateCapacity: 1000 } });
+
+  const full = payload(await handler.handle(post('https://declared.example.com/full'), config));
+  assert.equal(full.imageWidth, 800);
+  assert.equal(full.imageHeight, 450);
+
+  // The fixture measures every picture at 64x64. A half-written pair is not a
+  // pair, so the measured bytes fill it in.
+  const half = payload(await handler.handle(post('https://declared.example.com/half'), config));
+  assert.equal(half.imageWidth, 64);
+  assert.equal(half.imageHeight, 64);
+});
+
 test('a private or failing image is omitted without losing the title', async () => {
   const server = createServer(
     () => [{ address: PUBLIC_V4, family: 4 }],
@@ -527,9 +583,10 @@ test('the footer icon is fetched in the same chain, capped at 4 KiB and never fa
 });
 
 test('oversize, misleading, compressed and attachment responses degrade to unavailable', async () => {
-  const big = 'x'.repeat(600 * 1024);
+  // Over the new 1.5 MiB HTML cap; a 1.4 MB Pinterest page now parses instead.
+  const big = 'x'.repeat(1600 * 1024);
   const map = {
-    'oversize.example.com/declared': { status: 200, headers: { 'content-type': 'text/html', 'content-length': String(900 * 1024) }, body: 'small' },
+    'oversize.example.com/declared': { status: 200, headers: { 'content-type': 'text/html', 'content-length': String(2 * 1024 * 1024) }, body: 'small' },
     'oversize.example.com/stream': { status: 200, headers: { 'content-type': 'text/html', 'content-length': '10' }, chunks: [big] },
     'oversize.example.com/chunked': { status: 200, headers: { 'content-type': 'text/html' }, chunks: [big] },
     'gzip.example.com/': { status: 200, headers: { 'content-type': 'text/html', 'content-encoding': 'gzip' }, body: JSON.stringify({ title: 'Compressed' }) },

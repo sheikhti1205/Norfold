@@ -21,10 +21,14 @@ import "./GenericLinkPreview.css";
  *   1. rich card or pin — a preview payload is always shown as a card, even
  *      without a picture. A wide picture becomes a full-width banner above the
  *      copy; a square or portrait picture is a 64px thumb, or the 2:3 pin tile
- *      for a Pinterest destination;
- *   2. compact chip — `Open link · host`, used only while loading and after a
- *      failed lookup, so the only affordance is never a bare unlabeled host;
- *   3. plain anchor — the parent's own safe anchor for an address this module
+ *      for a Pinterest destination or a YouTube Short;
+ *   2. compact provider card — for a known login-walled, invite or mail
+ *      destination whose lookup returned nothing: the provider, a subject
+ *      derived from the path, and an honest "private or unavailable" note;
+ *   3. compact chip — `Open link · host`, used while loading, after a failed
+ *      lookup for any other host, or on the first frame before the lookup
+ *      starts, so the only affordance is never a bare unlabeled host;
+ *   4. plain anchor — the parent's own safe anchor for an address this module
  *      must not preview (HTTP, credentials, internal host).
  *
  * Shape is driven by the metadata's own aspect ratio, not by the site: a
@@ -58,6 +62,19 @@ const PINIMG_HOST = /^(?:[a-z0-9-]+\.)*pinimg\.com$/i;
 /** Facebook owns its subdomains; the base name must still end the host. */
 const FACEBOOK_HOSTS = /^(?:[a-z0-9-]+\.)*facebook\.com$/i;
 
+const INSTAGRAM_HOSTS = /^(?:[a-z0-9-]+\.)*instagram\.com$/i;
+const LINKEDIN_HOSTS = /^(?:[a-z0-9-]+\.)*linkedin\.com$/i;
+const YOUTUBE_HOSTS = /^(?:[a-z0-9-]+\.)*youtube\.com$/i;
+const X_HOSTS = /^(?:[a-z0-9-]+\.)*(?:x\.com|twitter\.com)$/i;
+
+/** A single-segment Instagram path is a profile unless it is a product page. */
+const INSTAGRAM_RESERVED = new Set([
+  "about", "accounts", "challenge", "developer", "direct", "directory",
+  "emails", "explore", "legal", "press", "reel", "reels", "stories", "tv", "web",
+]);
+
+const OUTLOOK_HOSTS = new Set(["outlook.live.com", "outlook.office.com"]);
+
 /** A picture at or above this width/height ratio becomes the banner. */
 const WIDE_IMAGE_RATIO = 1.6;
 const MAX_BANNER_ASPECT_RATIO = 16 / 9;
@@ -77,6 +94,129 @@ export function isPinterestLink(href: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * `youtube.com/shorts/<id>` is a portrait player and its picture is 405x720, so
+ * it gets the deterministic 2:3 tile. A normal `watch?v=` link stays
+ * ratio-driven: a 1280x720 video is a banner, not a pin.
+ */
+export function isYouTubeShortLink(href: string): boolean {
+  try {
+    const url = new URL(href);
+    if (!YOUTUBE_HOSTS.test(url.hostname.toLowerCase())) return false;
+    return /^\/shorts\/[^/]+/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export interface ProviderFallback {
+  /** The provider's own name, never a claim about the page's visibility. */
+  provider: string;
+  /** A short subject derived from the destination path alone. */
+  subject: string;
+  /** An invitation link reuses this shape for a real metadata answer. */
+  invite: boolean;
+}
+
+function pathSegments(url: URL): string[] {
+  return url.pathname
+    .split("/")
+    .filter((segment) => segment !== "")
+    .map((segment) => segment.toLowerCase());
+}
+
+/**
+ * A login-walled, invite-only or mail destination, recognized from the URL.
+ *
+ * Facebook sends Open Graph only to an anonymous request; a private group and a
+ * signed-in inbox send none at all. When metadata is unavailable the card can
+ * still say what the destination is instead of shrinking to a bare host chip.
+ * This is a description of the link, not a guess: the rendered note admits both
+ * causes ("private or unavailable") and no picture is invented.
+ */
+export function getProviderFallback(href: string): ProviderFallback | null {
+  const normalized = normalizePreviewUrl(href);
+  if (!normalized) return null;
+  let url: URL;
+  try {
+    url = new URL(normalized);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  const segments = pathSegments(url);
+  const first = (segments[0] ?? "").toLowerCase();
+
+  if (FACEBOOK_HOSTS.test(host)) {
+    if (first === "groups") return { provider: "Facebook", subject: "Facebook group", invite: false };
+    if (segments.includes("reel") || segments.includes("reels")) {
+      return { provider: "Facebook", subject: "Facebook reel", invite: false };
+    }
+    if (first === "watch" || first === "video.php" || segments.includes("videos")) {
+      return { provider: "Facebook", subject: "Facebook video", invite: false };
+    }
+    if (first === "permalink.php" || first === "story.php" || segments.includes("posts")) {
+      return { provider: "Facebook", subject: "Facebook post", invite: false };
+    }
+    return null;
+  }
+
+  if (INSTAGRAM_HOSTS.test(host)) {
+    if (segments.includes("reel") || segments.includes("reels")) {
+      return { provider: "Instagram", subject: "Instagram reel", invite: false };
+    }
+    if (segments.includes("tv")) return { provider: "Instagram", subject: "Instagram video", invite: false };
+    if (segments.includes("p")) return { provider: "Instagram", subject: "Instagram post", invite: false };
+    if (segments.length === 1 && !INSTAGRAM_RESERVED.has(first)) {
+      return { provider: "Instagram", subject: "Instagram profile", invite: false };
+    }
+    return null;
+  }
+
+  if (LINKEDIN_HOSTS.test(host)) {
+    if (first === "posts" || (first === "feed" && (segments[1] ?? "").toLowerCase() === "update")) {
+      return { provider: "LinkedIn", subject: "LinkedIn post", invite: false };
+    }
+    return null;
+  }
+
+  if (host === "mail.google.com") return { provider: "Gmail", subject: "Gmail message", invite: false };
+  if (OUTLOOK_HOSTS.has(host)) return { provider: "Outlook", subject: "Outlook message", invite: false };
+
+  if (host === "chat.whatsapp.com") {
+    return { provider: "WhatsApp", subject: "WhatsApp group invite", invite: true };
+  }
+  if (host === "whatsapp.com" && first === "channel") {
+    return { provider: "WhatsApp", subject: "WhatsApp channel", invite: false };
+  }
+
+  if (host === "t.me" || host === "telegram.me") {
+    if (first.startsWith("+") || first === "joinchat") {
+      return { provider: "Telegram", subject: "Telegram invite", invite: true };
+    }
+    if (segments.length >= 2) return { provider: "Telegram", subject: "Telegram post", invite: false };
+    if (segments.length === 1) return { provider: "Telegram", subject: "Telegram channel", invite: false };
+    return null;
+  }
+
+  if (X_HOSTS.test(host)) {
+    if (first === "status" || (segments[1] ?? "").toLowerCase() === "status") {
+      return { provider: "X", subject: "X post", invite: false };
+    }
+    return null;
+  }
+
+  if (PINTEREST_HOSTS.test(host)) {
+    if (first === "ideas") return { provider: "Pinterest", subject: "Pinterest idea", invite: false };
+    if (first === "pin") return null;
+    if (segments.length === 1) return { provider: "Pinterest", subject: "Pinterest profile", invite: false };
+    if (segments.length === 2) return { provider: "Pinterest", subject: "Pinterest board", invite: false };
+    return null;
+  }
+
+  return null;
 }
 
 /** One allowlisted official embed; absent for every other destination. */
@@ -161,7 +301,7 @@ export function getLinkEmbed(href: string): LinkEmbed | null {
   return null;
 }
 
-type CardShape = "chip" | "card" | "pin" | "wide";
+type CardShape = "chip" | "card" | "pin" | "wide" | "provider";
 
 function hostnameOf(href: string): string {
   try {
@@ -175,6 +315,7 @@ export function GenericLinkPreview({ href }: { href: string }) {
   const requestUrl = normalizePreviewUrl(href);
   const host = requestUrl ? hostnameOf(requestUrl) : "";
   const pinterest = requestUrl ? isPinterestLink(requestUrl) : false;
+  const shortVideo = requestUrl ? isYouTubeShortLink(requestUrl) : false;
   const anchorRef = useRef<HTMLAnchorElement>(null);
   const requestId = useRef(0);
   const [state, setState] = useState<PreviewState | null>(null);
@@ -289,15 +430,25 @@ export function GenericLinkPreview({ href }: { href: string }) {
   const imageRatio = preview?.imageWidth && preview?.imageHeight
     ? preview.imageWidth / preview.imageHeight
     : null;
+  const provider = requestUrl ? getProviderFallback(requestUrl) : null;
+  // The compact provider card is the rung between a rich card and the chip. It
+  // appears only after the lookup has actually failed, so the loading chip is
+  // never skipped; an invitation with a real answer reuses the same shape with
+  // the provider's own title instead of the note.
+  const fallback = provider && current?.kind === "unavailable" ? provider : null;
+  const inviteCard = provider && provider.invite && preview ? provider : null;
+  const compact = fallback ?? inviteCard;
   // Content-driven shape. A payload always yields a card; only loading and a
-  // failed lookup are the chip.
-  const shape: CardShape = !preview
-    ? "chip"
-    : imageSrc && imageRatio !== null && imageRatio >= WIDE_IMAGE_RATIO
-      ? "wide"
-      : pinterest && imageSrc
-        ? "pin"
-        : "card";
+  // failed lookup are the chip, unless the destination is a known provider.
+  const shape: CardShape = compact
+    ? "provider"
+    : !preview
+      ? "chip"
+      : imageSrc && imageRatio !== null && imageRatio >= WIDE_IMAGE_RATIO
+        ? "wide"
+        : (pinterest || shortVideo) && imageSrc
+          ? "pin"
+          : "card";
 
   const embed = preview ? getLinkEmbed(requestUrl) : null;
   const bannerAspect = imageRatio !== null
@@ -424,6 +575,16 @@ export function GenericLinkPreview({ href }: { href: string }) {
             <span className="fb-linkp-chip-label">Open link</span>
             <span className="fb-linkp-chip-sep" aria-hidden>·</span>
             <span className="fb-linkp-domain">{host}</span>
+          </>
+        ) : shape === "provider" && compact ? (
+          <>
+            <span className="fb-linkp-provider-name">{compact.provider}</span>
+            <span className="fb-linkp-provider-title" dir="auto">{preview ? title : compact.subject}</span>
+            {preview ? footer : (
+              // Deliberately admits either cause: the link is not asserted to
+              // be private, and no thumbnail is invented for it.
+              <span className="fb-linkp-provider-note">Private or unavailable — open to view</span>
+            )}
           </>
         ) : (
           <>

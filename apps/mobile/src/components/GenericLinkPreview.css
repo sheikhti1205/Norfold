@@ -1,14 +1,19 @@
 /* Automatic generic-site link preview inside a chat bubble.
    The message bubble is the only surface here: this block paints no outer card.
-   Four shapes, chosen from the payload (never the site):
-     .fb-linkp-card  a 64px square picture beside the copy (the default card);
-     .fb-linkp-wide  a content-driven wide picture as a reserved-aspect banner
-                     above the copy;
-     .fb-linkp-pin   a deterministic 2:3 Pinterest tile, capped at 280px high;
-     .fb-linkp-chip  `Open link · host`, used only while loading or after a
-                     failure.
-   A ready payload is always a card, wide card or pin; the chip is never a
-   substitute for metadata that arrived. Every shape is bounded.
+   Five shapes, chosen from the payload (never the site):
+     .fb-linkp-card     a 64px square picture beside the copy (the default);
+     .fb-linkp-wide     a content-driven wide picture as a reserved-aspect
+                        banner above the copy;
+     .fb-linkp-pin      a deterministic 2:3 tile for a Pinterest pin or a
+                        YouTube Short, capped at 280px high;
+     .fb-linkp-provider a compact provider card for a known login-walled,
+                        invite or mail destination whose lookup returned
+                        nothing: name, path-derived subject, honest note;
+     .fb-linkp-chip     `Open link · host`, used only while loading or after a
+                        failure for any other host.
+   A ready payload is always a card, wide card, pin or invite card; the chip is
+   never a substitute for metadata that arrived, and the provider card never
+   invents a picture. Every shape is bounded.
    The anchor is the whole content and always navigates to the normalized
    destination. The 16px logo lives in the footer only, immediately before the
    domain. Click-to-load embeds sit outside the anchor as native buttons. */
@@ -37,7 +42,9 @@
 }
 
 .fb-linkp-link:hover .fb-linkp-title,
-.fb-linkp-link:focus-visible .fb-linkp-title {
+.fb-linkp-link:hover .fb-linkp-provider-title,
+.fb-linkp-link:focus-visible .fb-linkp-title,
+.fb-linkp-link:focus-visible .fb-linkp-provider-title {
   text-decoration: underline;
   text-underline-offset: .15em;
 }
@@ -85,6 +92,55 @@
 .fb-linkp-chip-sep {
   flex: none;
   color: color-mix(in srgb, currentColor 55%, transparent);
+}
+
+/* A known login-walled, invite or mail destination whose lookup returned
+   nothing: a compact bordered card instead of the bare host chip. It carries no
+   picture, and the note admits either cause rather than asserting privacy. */
+.fb-linkp-provider {
+  width: min(320px, 100%);
+}
+
+.fb-linkp-provider .fb-linkp-link {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: .125rem;
+  min-height: 44px;
+  padding: .5rem .65rem;
+  border: 1px solid var(--fb-outline-variant);
+  border-radius: .75rem;
+}
+
+.fb-linkp-provider .fb-linkp-link:hover,
+.fb-linkp-provider .fb-linkp-link:focus-visible {
+  border-color: color-mix(in srgb, currentColor 42%, transparent);
+}
+
+.fb-linkp-provider-name {
+  font-size: .75rem;
+  line-height: 1.1;
+  color: color-mix(in srgb, currentColor 66%, transparent);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fb-linkp-provider-title {
+  display: -webkit-box;
+  font-size: .875rem;
+  line-height: 1.2;
+  font-weight: 600;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.fb-linkp-provider-note {
+  font-size: .6875rem;
+  line-height: 1.2;
+  color: color-mix(in srgb, currentColor 76%, transparent);
 }
 
 /* The default card is bounded: 64px media plus a two-line title and a two-line
@@ -144,8 +200,9 @@
   width: 100%;
 }
 
-/* A Pinterest pin is a tall 2:3 tile, never a wide strip. The fixed card width
-   makes the picture 186x279 at its largest, inside the 280px height cap. */
+/* A Pinterest pin or a YouTube Short is a tall 2:3 tile, never a wide strip.
+   The fixed card width makes the picture 186x279 at its largest, inside the
+   280px height cap. */
 .fb-linkp-pin {
   width: 186px;
   max-width: 100%;

@@ -235,14 +235,29 @@ test('declared image dimensions are emitted only as a complete in-budget pair', 
 test('oversize HTML throws the fixed code and the maximum size itself is accepted', () => {
   let thrown;
   try {
-    extractMetadata(Buffer.alloc(524289));
+    extractMetadata(Buffer.alloc(1572865));
   } catch (error) {
     thrown = error;
   }
   assert.ok(thrown);
   assert.equal(thrown.code, 'HTML_TOO_LARGE');
   assert.doesNotMatch(thrown.message, /https?:\/\//);
-  assert.deepEqual(extractMetadata(Buffer.alloc(524288)), { title: null });
+  assert.deepEqual(extractMetadata(Buffer.alloc(1572864)), { title: null });
+});
+
+test('a Pinterest-sized page parses instead of failing as too large', () => {
+  // The measured Pinterest pin page is 1,403,876 B, far above the old 512 KiB
+  // cap and below the current 1.5 MiB one.
+  const head = '<!doctype html><html><head>'
+    + '<meta property="og:title" content="Pinned idea">'
+    + '<meta property="og:image" content="https://i.pinimg.com/736x/pin.jpg">';
+  const tail = '</head><body></body></html>';
+  const fillerLength = 1403876 - head.length - tail.length - '<!--'.length - '-->'.length;
+  const html = Buffer.from(`${head}<!--${'x'.repeat(fillerLength)}-->${tail}`);
+  assert.equal(html.length, 1403876);
+  const metadata = extractMetadata(html, { finalUrl: 'https://www.pinterest.com/pin/1030339221020635460/' });
+  assert.equal(metadata.title, 'Pinned idea');
+  assert.equal(metadata.imageUrl, 'https://i.pinimg.com/736x/pin.jpg');
 });
 
 test('tag count and per-tag length stay bounded while later valid tags still parse', () => {

@@ -375,11 +375,14 @@ function createLinkPreviewHandler(deps = {}) {
     if (description) payload.description = description;
     const siteName = cleanText(metadata.siteName, SITE_NAME_MAX_LENGTH);
     if (siteName) payload.siteName = siteName;
-    const imageWidth = cleanDimension(metadata.imageWidth);
-    const imageHeight = cleanDimension(metadata.imageHeight);
-    if (imageWidth && imageHeight) {
-      payload.imageWidth = imageWidth;
-      payload.imageHeight = imageHeight;
+    const declaredWidth = cleanDimension(metadata.imageWidth);
+    const declaredHeight = cleanDimension(metadata.imageHeight);
+    // A declared Open Graph pair is authoritative: it describes the picture the
+    // page means, even before the bytes are fetched.
+    const declaredPair = Boolean(declaredWidth && declaredHeight);
+    if (declaredPair) {
+      payload.imageWidth = declaredWidth;
+      payload.imageHeight = declaredHeight;
     }
 
     if (typeof metadata.imageUrl === 'string' && metadata.imageUrl !== '') {
@@ -409,6 +412,14 @@ function createLinkPreviewHandler(deps = {}) {
             ) {
               const dataUrl = `data:${info.mime};base64,${image.body.toString('base64')}`;
               if (dataUrl.length <= IMAGE_DATA_URL_MAX_LENGTH) payload.imageDataUrl = dataUrl;
+              // Facebook, Instagram, LinkedIn, Pinterest, Telegram and TikTok
+              // declare no og:image:width/height. The validated bytes are the
+              // only real measurement, so they fill the pair when the page did
+              // not. A declared pair above already won and is left alone.
+              if (!declaredPair) {
+                payload.imageWidth = info.width;
+                payload.imageHeight = info.height;
+              }
             }
           }
         }

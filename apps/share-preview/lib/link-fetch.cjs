@@ -13,7 +13,9 @@ const net = require('node:net');
 const { Buffer } = require('node:buffer');
 
 const MAX_URL_LENGTH = 2048;
-const HTML_MAX_BYTES = 524288;
+// 1.5 MiB. The largest real page measured is a Pinterest pin at 1,403,876 B;
+// the previous 512 KiB cap rejected Pinterest and Reddit before parsing.
+const HTML_MAX_BYTES = 1572864;
 const IMAGE_MAX_BYTES = 262144;
 const MAX_REDIRECTS = 3;
 const DNS_TIMEOUT_MS = 1500;
@@ -22,7 +24,11 @@ const IMAGE_TIMEOUT_MS = 2000;
 const AUTH_TIMEOUT_MS = 2000;
 const WALL_TIMEOUT_MS = 7500;
 const MAX_HEADER_BYTES = 8192;
-const USER_AGENT = 'NorfoldLinkPreview/1.0';
+// An honest, self-identifying crawler UA. Some providers (Discord) serve Open
+// Graph only to a bot identity we are not willing to impersonate, so those
+// destinations stay unsupported rather than spoofing another crawler.
+// `accept-language` is sent on the HTML request only (see fetchOnce).
+const USER_AGENT = 'Mozilla/5.0 (compatible; NorfoldLinkPreview/1.0; +https://findbackapp.social)';
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 
 const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.test', '.invalid', '.example', '.onion'];
@@ -206,6 +212,15 @@ function createLinkFetcher(options = {}) {
     const timeoutMs = settings.timeoutMs;
     const dnsTimeoutMs = Math.min(typeof settings.dnsTimeoutMs === 'number' ? settings.dnsTimeoutMs : DNS_TIMEOUT_MS, timeoutMs);
     const signal = settings.signal;
+    const headers = {
+      accept,
+      'accept-encoding': 'identity',
+      'user-agent': USER_AGENT,
+    };
+    // Several providers vary their <head> by language; `en` is the only locale
+    // this service asks for. It is meaningless for an image CDN, so the image
+    // request stays byte-identical to before.
+    if (kind === 'html') headers['accept-language'] = 'en';
 
     return new Promise((resolvePromise, rejectPromise) => {
       let settled = false;
@@ -260,11 +275,7 @@ function createLinkFetcher(options = {}) {
           family: pinned.family,
           lookup: pinnedLookup(pinned),
           signal,
-          headers: {
-            accept,
-            'accept-encoding': 'identity',
-            'user-agent': USER_AGENT,
-          },
+          headers,
           maxHeaderSize: MAX_HEADER_BYTES,
           rejectUnauthorized: true,
         };
