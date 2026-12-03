@@ -1030,7 +1030,7 @@ describe("Shell adaptive navigation", () => {
     expect(document.querySelector(".fb-nav-outside-brand")).toBeNull();
     const wordmarks = document.querySelectorAll(".fb-nav-wordmark");
     expect(wordmarks).toHaveLength(1);
-    expect(nav.contains(wordmarks[0])).toBe(true);
+    expect(nav.contains(wordmarks.item(0))).toBe(true);
     expect(anchor!.querySelector(".fb-nav-rail")).toBe(nav);
     // The route still owns its one top row, and that row carries no copy.
     const bar = screen.getByTestId("app-bar");
