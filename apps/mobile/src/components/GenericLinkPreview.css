@@ -1,13 +1,17 @@
 /* Automatic generic-site link preview inside a chat bubble.
    The message bubble is the only surface here: this block paints no outer card.
-   Three shapes, chosen from the destination and the metadata:
+   Four shapes, chosen from the payload (never the site):
      .fb-linkp-card  a 64px square picture beside the copy (the default card);
+     .fb-linkp-wide  a content-driven wide picture as a reserved-aspect banner
+                     above the copy;
      .fb-linkp-pin   a deterministic 2:3 Pinterest tile, capped at 280px high;
-     .fb-linkp-chip  `Open link · host`, used while loading or after a failure.
-   Every shape is bounded. The old wide banner is gone.
-   The anchor is the whole row and always navigates to the normalized
+     .fb-linkp-chip  `Open link · host`, used only while loading or after a
+                     failure.
+   A ready payload is always a card, wide card or pin; the chip is never a
+   substitute for metadata that arrived. Every shape is bounded.
+   The anchor is the whole content and always navigates to the normalized
    destination. The 16px logo lives in the footer only, immediately before the
-   domain. */
+   domain. Click-to-load embeds sit outside the anchor as native buttons. */
 .fb-linkp {
   display: flex;
   flex-direction: column;
@@ -84,9 +88,17 @@
 }
 
 /* The default card is bounded: 64px media plus a two-line title and a two-line
-   description never grows past 120px. */
+   description never grows past 120px. A card that offers an embed lifts the cap
+   so its trigger and frame are never clipped. */
 .fb-linkp-card {
   max-height: 120px;
+}
+
+.fb-linkp-card:has(.fb-linkp-embed-trigger),
+.fb-linkp-card:has(.fb-linkp-embed),
+.fb-linkp-pin:has(.fb-linkp-embed-trigger),
+.fb-linkp-pin:has(.fb-linkp-embed) {
+  max-height: none;
 }
 
 /* Decorative: the title carries the meaning, so the picture never adds a second
@@ -101,6 +113,35 @@
   margin-inline-end: 10px;
   object-fit: cover;
   object-position: center;
+}
+
+/* A wide picture is a banner: the reserved aspect-ratio is set inline from the
+   metadata, so the copy never jumps while the picture paints. The picture is
+   cropped to the box rather than letter-boxed. */
+.fb-linkp-wide {
+  width: 100%;
+}
+
+.fb-linkp-wide .fb-linkp-link {
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  gap: .5rem;
+}
+
+.fb-linkp-wide-image {
+  --fb-media-radius: .75rem;
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: center;
+}
+
+.fb-linkp-wide .fb-linkp-text {
+  flex: none;
+  width: 100%;
 }
 
 /* A Pinterest pin is a tall 2:3 tile, never a wide strip. The fixed card width
@@ -209,4 +250,94 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   color: color-mix(in srgb, currentColor 76%, transparent);
+}
+
+/* Click-to-load embed: one native button, then an in-card frame. Both controls
+   are outside the anchor so there is exactly one link per preview. */
+.fb-linkp-embed-trigger,
+.fb-linkp-embed-close {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 .75rem;
+  border: 1px solid var(--fb-outline-variant);
+  border-radius: .75rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color .15s ease, opacity .15s ease;
+}
+
+.fb-linkp-embed-trigger {
+  margin-top: .5rem;
+}
+
+.fb-linkp-embed-trigger:hover,
+.fb-linkp-embed-trigger:focus-visible,
+.fb-linkp-embed-close:hover,
+.fb-linkp-embed-close:focus-visible {
+  border-color: color-mix(in srgb, currentColor 42%, transparent);
+}
+
+.fb-linkp-embed-trigger:active,
+.fb-linkp-embed-close:active {
+  opacity: .9;
+}
+
+.fb-linkp-embed-trigger:focus-visible,
+.fb-linkp-embed-close:focus-visible {
+  outline: 2px solid var(--fb-focus);
+  outline-offset: 2px;
+}
+
+.fb-linkp-embed {
+  display: flex;
+  flex-direction: column;
+  gap: .375rem;
+  width: 100%;
+  margin-top: .5rem;
+}
+
+.fb-linkp-embed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  min-width: 0;
+}
+
+.fb-linkp-embed-label {
+  min-width: 0;
+  font-size: .75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fb-linkp-embed-close {
+  flex: none;
+  align-self: center;
+}
+
+/* The frame never paints a site colour: it reserves one Norfold surface until
+   the provider's own document covers it. */
+.fb-linkp-embed-frame {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 0;
+  border-radius: .75rem;
+  background: var(--fb-surface-container);
+  color-scheme: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fb-linkp-embed-trigger,
+  .fb-linkp-embed-close {
+    transition: none;
+  }
 }

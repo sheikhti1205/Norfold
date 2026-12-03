@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LinkPreview } from "../services/linkPreview";
 
@@ -72,6 +73,7 @@ describe("GenericLinkPreview", () => {
       "https://localhost/a",
       "https://10.0.0.1/a",
       "https://service.internal/a",
+      "https://user:pass@example.com/a",
     ]) {
       const { container, unmount } = render(<GenericLinkPreview href={href} />);
       expect(container.firstChild).toBeNull();
@@ -143,7 +145,48 @@ describe("GenericLinkPreview", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
-  it("renders a Pinterest destination as a 2:3 tile, never a banner", async () => {
+  it("always renders a card for a partial payload, never a chip", async () => {
+    fetchPreviewMock.mockResolvedValue({
+      url: "https://partial.example.com/a",
+      title: "Only a title",
+    });
+    const { container } = render(<GenericLinkPreview href="https://partial.example.com/a" />);
+
+    await waitFor(() => expect(screen.getByText("Only a title")).toBeTruthy());
+    expect(container.querySelector(".fb-linkp-chip")).toBeNull();
+    expect(container.querySelector(".fb-linkp-card")).toBeTruthy();
+    expect(container.querySelector(".fb-linkp-domain")?.textContent).toBe("partial.example.com");
+    const anchor = container.querySelector("a");
+    expect(anchor?.getAttribute("href")).toBe("https://partial.example.com/a");
+    expect(anchor?.getAttribute("target")).toBe("_blank");
+    expect(anchor?.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(container.querySelectorAll("a")).toHaveLength(1);
+  });
+
+  it("renders a Pinterest link without a usable picture as a standard card", async () => {
+    fetchPreviewMock.mockResolvedValue({
+      url: "https://www.pinterest.com/pin/999/",
+      title: "A pin without a picture",
+      description: "Saved from a board",
+      siteName: "Pinterest",
+      iconDataUrl: ICON,
+    });
+    const { container } = render(<GenericLinkPreview href="https://www.pinterest.com/pin/999/" />);
+
+    await waitFor(() => expect(screen.getByText("A pin without a picture")).toBeTruthy());
+    // Payload present: a card, never the chip, even without an image.
+    expect(container.querySelector(".fb-linkp-chip")).toBeNull();
+    expect(container.querySelector(".fb-linkp-card")).toBeTruthy();
+    expect(container.querySelector(".fb-linkp-pin")).toBeNull();
+    // The card still carries every identity field.
+    expect(screen.getByText("Saved from a board")).toBeTruthy();
+    expect(screen.getByText("Pinterest")).toBeTruthy();
+    expect(container.querySelector(".fb-linkp-domain")?.textContent).toBe("pinterest.com");
+    expect(container.querySelector(".fb-linkp-icon")?.getAttribute("src")).toBe(ICON);
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("https://www.pinterest.com/pin/999/");
+  });
+
+  it("renders a Pinterest destination with a portrait picture as a 2:3 tile", async () => {
     fetchPreviewMock.mockResolvedValue({
       url: "https://www.pinterest.com/pin/123/",
       title: "A tall pin",
@@ -160,21 +203,48 @@ describe("GenericLinkPreview", () => {
     expect(image?.tagName).toBe("IMG");
     expect(image?.getAttribute("width")).toBe("600");
     expect(image?.getAttribute("height")).toBe("900");
-    expect(container.querySelector(".fb-linkp-banner")).toBeNull();
-    expect(container.querySelector(".fb-linkp-banner-image")).toBeNull();
+    expect(container.querySelector(".fb-linkp-wide")).toBeNull();
+    expect(container.querySelector(".fb-linkp-wide-image")).toBeNull();
   });
 
-  it("falls back to the chip for a Pinterest link without a usable picture", async () => {
+  it("renders a wide picture as a reserved-aspect banner above the copy", async () => {
     fetchPreviewMock.mockResolvedValue({
-      url: "https://pin.it/abc123",
-      title: "A pin without a picture",
+      url: "https://banner.example.com/a",
+      title: "Banner title",
+      description: "Below the picture",
+      imageDataUrl: PICTURE,
+      imageWidth: 1200,
+      imageHeight: 300,
     });
-    const { container } = render(<GenericLinkPreview href="https://pin.it/abc123" />);
+    const { container } = render(<GenericLinkPreview href="https://banner.example.com/a" />);
 
-    await waitFor(() => expect(container.querySelector(".fb-linkp-chip")).toBeTruthy());
-    expect(container.querySelector(".fb-linkp-pin")).toBeNull();
-    expect(screen.getByText("Open link")).toBeTruthy();
-    expect(container.querySelector("a")?.getAttribute("href")).toBe("https://pin.it/abc123");
+    await waitFor(() => expect(screen.getByText("Banner title")).toBeTruthy());
+    expect(container.querySelector(".fb-linkp-wide")).toBeTruthy();
+    const image = container.querySelector(".fb-linkp-wide-image") as HTMLImageElement | null;
+    expect(image?.tagName).toBe("IMG");
+    // 1200x300 is 4:1, capped to 16:9. The reserved box is 420x236.
+    expect(image?.getAttribute("width")).toBe("420");
+    expect(image?.getAttribute("height")).toBe("236");
+    // The banner sits above the copy, not beside it.
+    expect(image?.nextElementSibling?.className).toContain("fb-linkp-text");
+    expect(container.querySelector(".fb-linkp-thumb")).toBeNull();
+    expect(container.querySelector(".fb-linkp-card")).toBeNull();
+    expect(container.querySelector(".fb-linkp-chip")).toBeNull();
+  });
+
+  it("keeps the capped box at the 16:9 maximum for an extremely wide picture", async () => {
+    fetchPreviewMock.mockResolvedValue({
+      url: "https://strip.example.com/a",
+      title: "Strip title",
+      imageDataUrl: PICTURE,
+      imageWidth: 3000,
+      imageHeight: 300,
+    });
+    const { container } = render(<GenericLinkPreview href="https://strip.example.com/a" />);
+
+    await waitFor(() => expect(screen.getByText("Strip title")).toBeTruthy());
+    const image = container.querySelector(".fb-linkp-wide-image");
+    expect(image?.getAttribute("height")).toBe(String(Math.round(420 / (16 / 9))));
   });
 
   it("adds the picture only once metadata carries one", async () => {
@@ -206,17 +276,17 @@ describe("GenericLinkPreview", () => {
     await waitFor(() => expect(screen.getByText("Text only")).toBeTruthy());
     // No image element, no thumb, no banner, no reserved box anywhere.
     expect(container.querySelector(".fb-linkp-thumb")).toBeNull();
-    expect(container.querySelector(".fb-linkp-banner-image")).toBeNull();
+    expect(container.querySelector(".fb-linkp-wide-image")).toBeNull();
     expect(container.querySelector("img")?.className).toBe("fb-linkp-icon");
     expect(container.querySelectorAll("img")).toHaveLength(1);
-    expect(container.querySelector(".fb-linkp-banner")).toBeNull();
+    expect(container.querySelector(".fb-linkp-wide")).toBeNull();
   });
 
   const thumbCases: Array<[string, number, number]> = [
     ["a small picture", 120, 80],
     ["a large square picture", 400, 400],
-    ["a picture under 200px on one side", 640, 180],
-    ["a large wide picture", 1600, 800],
+    ["a portrait picture", 300, 500],
+    ["a square thumbnail", 160, 160],
   ];
   it.each(thumbCases)("renders %s as a 64x64 thumb beside the copy", async (_name, imageWidth, imageHeight) => {
     fetchPreviewMock.mockResolvedValue({
@@ -233,24 +303,23 @@ describe("GenericLinkPreview", () => {
     expect(thumb?.tagName).toBe("IMG");
     expect(thumb?.getAttribute("width")).toBe("64");
     expect(thumb?.getAttribute("height")).toBe("64");
-    expect(container.querySelector(".fb-linkp-banner-image")).toBeNull();
-    expect(container.querySelector(".fb-linkp-banner")).toBeNull();
+    expect(container.querySelector(".fb-linkp-wide-image")).toBeNull();
+    expect(container.querySelector(".fb-linkp-wide")).toBeNull();
   });
 
-  it("never grows a wide-image banner for an ordinary link", async () => {
+  it("does not treat a picture just under the 1.6 ratio as a banner", async () => {
     fetchPreviewMock.mockResolvedValue({
-      url: "https://banner.example.com/a",
-      title: "Banner title",
+      url: "https://near-wide.example.com/a",
+      title: "Near wide",
       imageDataUrl: PICTURE,
-      imageWidth: 1200,
-      imageHeight: 300,
+      imageWidth: 159,
+      imageHeight: 100,
     });
-    const { container } = render(<GenericLinkPreview href="https://banner.example.com/a" />);
+    const { container } = render(<GenericLinkPreview href="https://near-wide.example.com/a" />);
 
-    await waitFor(() => expect(screen.getByText("Banner title")).toBeTruthy());
-    expect(container.querySelector(".fb-linkp-banner-image")).toBeNull();
+    await waitFor(() => expect(screen.getByText("Near wide")).toBeTruthy());
     expect(container.querySelector(".fb-linkp-thumb")).toBeTruthy();
-    expect(container.querySelector(".fb-linkp-card")).toBeTruthy();
+    expect(container.querySelector(".fb-linkp-wide")).toBeNull();
   });
 
   it("keeps the logo in the footer, immediately before the domain, and never as the picture", async () => {
@@ -275,8 +344,8 @@ describe("GenericLinkPreview", () => {
     expect(logo?.getAttribute("alt")).toBe("");
     // The logo is not a picture slot.
     expect(container.querySelector(".fb-linkp-thumb")).toBeNull();
-    expect(container.querySelector(".fb-linkp-banner-image")).toBeNull();
-    expect(container.querySelector(".fb-linkp-banner")).toBeNull();
+    expect(container.querySelector(".fb-linkp-wide-image")).toBeNull();
+    expect(container.querySelector(".fb-linkp-wide")).toBeNull();
   });
 
   it("renders the domain alone when the site exposes no usable logo", async () => {
@@ -424,5 +493,130 @@ describe("GenericLinkPreview", () => {
     } finally {
       Reflect.deleteProperty(document, "visibilityState");
     }
+  });
+
+  describe("click-to-load embeds", () => {
+    it("mounts a Facebook embed only after the reader activates it", async () => {
+      const href = "https://www.facebook.com/example/posts/123";
+      fetchPreviewMock.mockResolvedValue({
+        url: href,
+        title: "A public post",
+        description: "Worth reading",
+        iconDataUrl: ICON,
+      });
+      const { container } = render(<GenericLinkPreview href={href} />);
+
+      await waitFor(() => expect(screen.getByText("A public post")).toBeTruthy());
+      // Nothing loads until the control is activated.
+      expect(container.querySelector("iframe")).toBeNull();
+      const trigger = screen.getByRole("button", { name: "Preview post" });
+      // One anchor only, and the button is outside it.
+      expect(container.querySelectorAll("a")).toHaveLength(1);
+      expect(container.querySelector("a")?.querySelector("button")).toBeNull();
+
+      fireEvent.click(trigger);
+
+      const frame = await waitFor(() => {
+        const node = container.querySelector("iframe");
+        expect(node).toBeTruthy();
+        return node as HTMLIFrameElement;
+      });
+      const expected = `https://www.facebook.com/plugins/post.php?href=${encodeURIComponent(href)}&show_text=true`;
+      expect(frame.getAttribute("src")).toBe(expected);
+      expect(frame.getAttribute("title")).toBe("Facebook post preview");
+      expect(frame.getAttribute("width")).toBe("420");
+      expect(frame.getAttribute("height")).toBe("525");
+      expect(frame.getAttribute("loading")).toBe("lazy");
+      expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer");
+      expect(frame.getAttribute("allow")).toContain("encrypted-media");
+      expect(document.activeElement).toBe(frame);
+      expect(screen.queryByRole("button", { name: "Preview post" })).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
+
+      await waitFor(() => expect(container.querySelector("iframe")).toBeNull());
+      const reopened = screen.getByRole("button", { name: "Preview post" });
+      expect(document.activeElement).toBe(reopened);
+      // The card and its single open-original anchor survive the close.
+      expect(container.querySelectorAll("a")).toHaveLength(1);
+    });
+
+    it("never mounts an embed for a non-allowlisted host or path", async () => {
+      for (const href of [
+        "https://notfacebook.com/example/posts/123",
+        "https://facebook.example.com/example/posts/123",
+        "https://www.facebook.com/example/about",
+        "https://www.pinterest.com/ideas/kitchen/",
+        "https://pin.it/abc123",
+      ]) {
+        fetchPreviewMock.mockResolvedValue({ url: href, title: "No embed here" });
+        const { container, unmount } = render(<GenericLinkPreview href={href} />);
+
+        await waitFor(() => expect(screen.getByText("No embed here")).toBeTruthy());
+        expect(container.querySelector("iframe")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Preview post" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Show pin" })).toBeNull();
+        unmount();
+      }
+    });
+
+    it("builds the correct Pinterest embed URL when a pin id is present", async () => {
+      const href = "https://www.pinterest.com/pin/987654321/";
+      fetchPreviewMock.mockResolvedValue({ url: href, title: "A real pin" });
+      const { container } = render(<GenericLinkPreview href={href} />);
+
+      await waitFor(() => expect(screen.getByText("A real pin")).toBeTruthy());
+      fireEvent.click(screen.getByRole("button", { name: "Show pin" }));
+
+      const frame = await waitFor(() => {
+        const node = container.querySelector("iframe");
+        expect(node).toBeTruthy();
+        return node as HTMLIFrameElement;
+      });
+      expect(frame.getAttribute("src")).toBe("https://assets.pinterest.com/ext/embed.html?id=987654321");
+      expect(frame.getAttribute("title")).toBe("Pinterest pin preview");
+      expect(frame.getAttribute("width")).toBe("420");
+      expect(frame.getAttribute("height")).toBe("630");
+      expect(frame.getAttribute("allow")).toBe("fullscreen");
+      expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer");
+    });
+
+    it("does not mount embeds while the card is still scrolling into view", async () => {
+      vi.stubGlobal("IntersectionObserver", FakeObserver);
+      const href = "https://www.facebook.com/example/posts/9";
+      fetchPreviewMock.mockResolvedValue({ url: href, title: "Gated post" });
+      const { container } = render(<GenericLinkPreview href={href} />);
+
+      expect(fetchPreviewMock).not.toHaveBeenCalled();
+      expect(container.querySelector("iframe")).toBeNull();
+
+      await intersect();
+      await waitFor(() => expect(screen.getByText("Gated post")).toBeTruthy());
+      // Metadata arrival alone never mounts the embed.
+      expect(container.querySelector("iframe")).toBeNull();
+    });
+  });
+});
+
+const linkPreviewCss = readFileSync(new URL("./GenericLinkPreview.css", import.meta.url), "utf8");
+
+/** The declaration bodies for one exact selector, mirroring the static CSS suite. */
+function cssRuleBodies(source: string, selector: string): string {
+  const clean = source.replace(/\/\*[\s\S]*?\*\//g, " ");
+  let bodies = "";
+  for (const match of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = (match[1] ?? "").split(",").map((part) => part.replace(/\s+/g, " ").trim());
+    if (selectors.includes(selector)) bodies += `\n${match[2] ?? ""}`;
+  }
+  return bodies;
+}
+
+describe("GenericLinkPreview embed frame geometry", () => {
+  it("lets the declared aspect ratio own the frame height instead of the attribute hint", () => {
+    const frame = cssRuleBodies(linkPreviewCss, ".fb-linkp-embed-frame");
+    expect(frame).toContain("width: 100%");
+    // `height: auto` outranks the presentational height attribute, so the
+    // inline aspect-ratio governs the height inside a narrow bubble.
+    expect(frame).toContain("height: auto");
   });
 });
