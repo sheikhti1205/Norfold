@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { createRef } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { Capacitor } from "@capacitor/core";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PeerChatComposer, type ChatFileKind } from "./PeerChatComposer";
 import { consumeBackIntercept, resetBackInterceptors } from "./backNavigation";
 import { pickerBucket, readPickerGeometry, writePickerGeometry } from "./pickerGeometry";
