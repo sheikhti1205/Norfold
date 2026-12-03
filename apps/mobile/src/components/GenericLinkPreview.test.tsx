@@ -598,7 +598,7 @@ describe("GenericLinkPreview", () => {
   });
 });
 
-const linkPreviewCss = readFileSync(new URL("./GenericLinkPreview.css", import.meta.url), "utf8");
+const linkPreviewCss = readFileSync("src/components/GenericLinkPreview.css", "utf8");
 
 /** The declaration bodies for one exact selector, mirroring the static CSS suite. */
 function cssRuleBodies(source: string, selector: string): string {
