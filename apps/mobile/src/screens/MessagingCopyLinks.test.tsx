@@ -7,6 +7,7 @@ import { LiveRegion } from "../components/LiveRegion";
 import { MessagingRestoration } from "../components/MessagingRestoration";
 import { chatFileBody, type ChatFileMeta } from "../services/messaging/files";
 import type { MessagingThreadSync } from "../services/messaging/runtime";
+import { clearReportPreviewCache } from "../services/reportPreviewCache";
 
 /**
  * R19 copy / link / menu integration. These are behavioural checks against the
@@ -74,6 +75,10 @@ beforeEach(() => {
   m.report.mockReset().mockImplementation(async () => ({ reportId: "receipt" }));
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, top: 0, left: 0, bottom: 200, right: 200, width: 200, height: 200, toJSON: () => ({}) });
 });
+// The report-preview cache is module-level memory. Without a per-test reset a
+// report id settled by an earlier `it` in this file is served from memory and
+// the next `it` observes zero `fetchPost` calls for its own cold read.
+beforeEach(() => { clearReportPreviewCache(); });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();

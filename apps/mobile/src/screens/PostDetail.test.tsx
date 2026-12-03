@@ -88,11 +88,18 @@ import { PostDetail } from "./PostDetail";
 import { mapCommentAttachmentRefs } from "../services/commentAttachments";
 import { LiveRegion } from "../components/LiveRegion";
 import { ApiError } from "../services/session";
+import { clearReportPreviewCache } from "../services/reportPreviewCache";
 
 beforeEach(() => {
   reportGate.enabled = false;
   authState.user = { id: "u9", username: "reader" };
 });
+
+// The report-preview cache is module-level memory. Without a per-test reset a
+// referenced report id settled by an earlier `it` in this file is served from
+// memory, so a later `it` that points several comments at it observes zero
+// `fetchPost` calls instead of the single deduped read it asserts.
+beforeEach(() => { clearReportPreviewCache(); });
 
 const LONG = `a${"very".repeat(40)}longword`;
 
