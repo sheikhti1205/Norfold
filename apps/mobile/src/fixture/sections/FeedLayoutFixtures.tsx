@@ -24,9 +24,9 @@ import { LONG_DESCRIPTION, LONG_TITLE, makePost, masonryRatioPosts } from "../po
  * review it is to render the production `PostList` at the width each band
  * claims. Every frame therefore carries an explicit width, and its column count
  * is DERIVED by `masonryColumns(width)` — the same function the Home screen
- * calls with the viewport width — so a frame cannot show a layout production
- * would not produce there. Frames are unpadded so the grid's container equals
- * the frame width, which is the width the maths assumes.
+ * calls with the width its canvas receives — so a frame cannot show a layout
+ * production would not produce there. Frames are unpadded so the grid's container
+ * equals the frame width, which is the width the maths assumes.
  *
  * The data is deterministic (non-resolving `fixture://` media, fixed literals)
  * so a reviewer can screenshot the same thing twice. Failed media exercises the
@@ -39,8 +39,9 @@ import { LONG_DESCRIPTION, LONG_TITLE, makePost, masonryRatioPosts } from "../po
  *   at the standard scale — each caption derives its own number. (Blink lays the
  *   844px boundary out at 262.65625px, its 1/64px track quantization of 788/3;
  *   the caption carries the arithmetic value.)
- * - the frames are narrower than `MASONRY_CANVAS_MAX_PX`, so production's pixel
- *   canvas cap is not reached here — the cap is pinned by the unit test instead.
+ * - the frames declare fixed widths, they do not reproduce the shell's full
+ *   card, so they show the bands rather than a filled card; the uncapped column
+ *   growth is pinned by the unit test instead.
  */
 
 /**
@@ -204,7 +205,7 @@ export function FeedLayoutFixtures() {
       <BandFrame width={BAND.threeColumn} publishesCardWidths label="the exact 3-column boundary (`masonryColumns` returns 3 here, not 2)">
         {masonry(masonryColumns(BAND.threeColumn))}
       </BandFrame>
-      <BandFrame width={BAND.fourColumn} publishesCardWidths label="the exact 4-column boundary, the maximum (`MASONRY_MAX_COLUMNS`)">
+      <BandFrame width={BAND.fourColumn} publishesCardWidths label="the exact 4-column boundary">
         {masonry(masonryColumns(BAND.fourColumn))}
       </BandFrame>
       <BandFrame width={BAND.threeColumn} variant="loading" label="masonry skeleton — never a centered spinner">

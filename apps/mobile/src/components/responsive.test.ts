@@ -5,10 +5,8 @@ import { masonryListPaddingRem } from "../test-utils/masonryListClass";
 import {
   COMPACT_MAX_PX,
   MASONRY_CANVAS_CLASS,
-  MASONRY_CANVAS_MAX_PX,
   MASONRY_CONTAINER_INSET_PX,
   MASONRY_GUTTER_PX,
-  MASONRY_MAX_COLUMNS,
   MASONRY_MIN_CARD_PX,
   MEDIUM_MAX_PX,
   READABLE_COLUMN_CLASS,
@@ -51,28 +49,28 @@ describe("masonryColumns", () => {
     expect(masonryColumns(900)).toBe(3);
   });
 
-  it("stops at four columns however wide the viewport gets", () => {
-    expect(masonryColumns(1600)).toBe(MASONRY_MAX_COLUMNS);
-    expect(masonryColumns(3840)).toBe(MASONRY_MAX_COLUMNS);
+  it("keeps adding columns as the canvas grows, with no upper cap", () => {
+    expect(masonryColumns(1600)).toBe(5);
+    expect(masonryColumns(3840)).toBe(14);
   });
 
   it("keeps every card at or above the comfortable minimum width", () => {
-    // The whole point of the cap: a 4-column 900px layout would squeeze cards
-    // below the minimum, so the cap must resist it.
+    // The whole point of the floor: a narrow-but-not-phone canvas must not
+    // squeeze cards below the minimum, and an uncapped wide canvas must keep
+    // the same promise when it adds columns.
     //
-    // This asserts against the CONTAINER the feed really gets — the capped
-    // canvas minus the list's own horizontal padding at the app's own text
-    // scales — not against a restatement of the formula's own budget. The
-    // restatement is what let the formula claim 260px cards while the rendered
-    // card at the 3-column boundary was 256.7px, and the padding is READ from
-    // the component that applies it rather than assumed here (mutating
-    // `PostList`'s masonry `px-4` to `px-6` used to leave this green).
+    // This asserts against the CONTAINER the feed really gets — the full
+    // canvas (no cap) minus the list's own horizontal padding at the app's own
+    // text scales — not against a restatement of the formula's own budget. The
+    // padding is READ from the component that applies it rather than assumed
+    // here (mutating `PostList`'s masonry `px-4` to `px-6` used to leave this
+    // green).
     const listPaddingRem = masonryListPaddingRem();
     for (const scale of TEXT_SCALE_OPTIONS) {
       const rootFontSizePx = (16 * scale.percent) / 100;
-      for (let width = 320; width <= 1600; width += 1) {
+      for (let width = 320; width <= 3840; width += 1) {
         const columns = masonryColumns(width);
-        const canvas = Math.min(width, MASONRY_CANVAS_MAX_PX);
+        const canvas = width;
         const container = canvas - 2 * listPaddingRem * rootFontSizePx;
         const card = (container - (columns - 1) * MASONRY_GUTTER_PX) / columns;
         expect(
@@ -83,13 +81,11 @@ describe("masonryColumns", () => {
     }
   });
 
-  it("caps the canvas in pixels, so a small text scale cannot shrink the grid", () => {
-    // A `rem` cap would shrink the canvas below the viewport for a reader on the
-    // Small text scale (1008px at 87.5%), which is how the 4-column layout lost
-    // 24px per card. The class Home applies and the constant the maths uses have
-    // to be the same decision.
-    expect(MASONRY_CANVAS_CLASS).toContain(`max-w-[${MASONRY_CANVAS_MAX_PX}px]`);
-    expect(MASONRY_CANVAS_CLASS).not.toMatch(/max-w-\[[\d.]+rem\]/);
+  it("fills the canvas instead of capping its width", () => {
+    // The feed must take the whole card the shell hands it: a capped canvas
+    // would leave dead bands and stop the column count from growing.
+    expect(MASONRY_CANVAS_CLASS).toContain("w-full");
+    expect(MASONRY_CANVAS_CLASS).not.toMatch(/max-w-\[/);
   });
 
   it("changes column count exactly where the container stops fitting another card", () => {
@@ -192,7 +188,7 @@ describe("masonry beside the side rail", () => {
     (viewport) => {
       const content = viewport - RAIL_PX;
       const columns = masonryColumns(content);
-      const container = Math.min(content, MASONRY_CANVAS_MAX_PX) - MASONRY_CONTAINER_INSET_PX;
+      const container = content - MASONRY_CONTAINER_INSET_PX;
       expect(columns * MASONRY_MIN_CARD_PX + (columns - 1) * MASONRY_GUTTER_PX)
         .toBeLessThanOrEqual(container);
       // The viewport-shaped count is exactly the bug: it over-picks here.

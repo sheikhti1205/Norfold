@@ -49,37 +49,23 @@ export const WIDE_CANVAS_CLASS = "w-full";
 export const MASONRY_MIN_CARD_PX = 260;
 /** Horizontal gap between masonry columns, in CSS pixels. */
 export const MASONRY_GUTTER_PX = 12;
-/** Never more than this many columns, however wide the viewport gets. */
-export const MASONRY_MAX_COLUMNS = 4;
 
 /**
- * Widest the masonry canvas ever gets, in CSS pixels (the cap Home's grid
- * container carries through `MASONRY_CANVAS_CLASS`).
- *
- * This is a PIXEL cap on purpose, not a `rem` one. The gutter inside it is
- * `rem` (`px-4`), so a `rem` cap shrinks the container *below the viewport* for
- * a reader on the Small text scale: at `max-w-[72rem]` a 14px root gave a 1008px
- * canvas, and the 4 columns chosen for a 1116px viewport landed in 980px of grid
- * — 236px cards against a 260px floor. A pixel cap keeps the guarantee
- * expressible from the viewport width alone: for every width where
- * `masonryColumns` picks `n` columns, `min(viewport, this)` is still wide
- * enough for `n` minimum cards at the largest text scale the app offers.
- * 1152px is comfortably above the 4-column boundary (1116px).
+ * Fill canvas for the masonry feed: it takes the whole width the shell hands
+ * it and never caps its own width, so the measured box is the box the cards are
+ * laid out in and no dead band is left on either side.
  */
-export const MASONRY_CANVAS_MAX_PX = 1152;
-
-/** Centred wide canvas for the masonry feed, capped at `MASONRY_CANVAS_MAX_PX`. */
-export const MASONRY_CANVAS_CLASS = "mx-auto w-full max-w-[1152px]";
+export const MASONRY_CANVAS_CLASS = "w-full";
 
 /**
  * Horizontal inset the feed adds inside the width it is measured by: `px-4` on
  * the masonry list (`PostList`'s `listClass`), i.e. 1rem each side.
  *
- * This is part of the maths because the feed is measured by *viewport* width
- * while the cards land in the container inside it. Measured in the fixture and
- * in the running app: at an 828px frame the grid was 794px wide (828 - 32
- * padding - 2 frame border), so the old 24px budget promised 260px cards and
- * delivered 256.7px.
+ * This is part of the maths because `masonryColumns` receives the canvas width
+ * while the cards land in the container inside the list's own padding. Measured
+ * in the fixture and in the running app: at an 828px frame the grid was 794px
+ * wide (828 - 32 padding - 2 frame border), so the old 24px budget promised
+ * 260px cards and delivered 256.7px.
  *
  * The gutter is in `rem`, so it grows with the reader's text size: 28px at the
  * Small scale (87.5%), 32px at the default, 40px (2 x 1rem x 1.25) at the
@@ -106,19 +92,20 @@ export const MASONRY_CONTAINER_INSET_PX = 40;
  *
  * Cards never go below `MASONRY_MIN_CARD_PX`, so a wide-but-not-huge viewport
  * lands on 2 (small tablet) or 3 (tablet/landscape) columns rather than
- * squeezing 4 narrow ones. Always at least 1.
+ * squeezing 4 narrow ones. Always at least 1; there is no upper cap, so a wide
+ * card keeps adding columns instead of leaving a dead band.
  *
- * The guarantee, over the container the feed actually gets — the canvas, capped
- * by `MASONRY_CANVAS_MAX_PX`, minus the list's own gutter:
+ * The guarantee, over the container the feed actually gets — the canvas, which
+ * is now the container width itself, minus the list's own gutter:
  *
  *   columns * MASONRY_MIN_CARD_PX + (columns - 1) * MASONRY_GUTTER_PX
- *     <= min(widthPx, MASONRY_CANVAS_MAX_PX) - 2 * rootFontSizePx
+ *     <= widthPx - 2 * rootFontSizePx
  *
  * which the shape below satisfies exactly (`floor(usable / step)` with
- * `usable = viewport - inset + gutter` leaves one gutter of slack, which is the
- * 12px that makes the last column's right edge land inside the container). The
- * cap being >= the 4-column boundary is what keeps that true for viewports
- * wider than the cap.
+ * `usable = widthPx - inset + gutter` leaves one gutter of slack, which is the
+ * 12px that makes the last column's right edge land inside the container).
+ * Because the canvas is no longer capped, the same guarantee holds at every
+ * width: `widthPx` above is always the measured canvas.
  *
  * The width BAND and this column count are separate decisions, and for four
  * pixels they disagree: `widthBand(840)` is already "expanded" while three
@@ -129,7 +116,7 @@ export const MASONRY_CONTAINER_INSET_PX = 40;
 export function masonryColumns(widthPx: number): number {
   const step = MASONRY_MIN_CARD_PX + MASONRY_GUTTER_PX;
   const usable = Math.max(0, widthPx - MASONRY_CONTAINER_INSET_PX) + MASONRY_GUTTER_PX;
-  return Math.max(1, Math.min(MASONRY_MAX_COLUMNS, Math.floor(usable / step)));
+  return Math.max(1, Math.floor(usable / step));
 }
 
 /** Feed layout choices. `auto` is the stored default; the rest are explicit. */
@@ -274,8 +261,8 @@ export function useRootFontPx(): number {
  * `6.5rem` out of the same row, so a viewport-width column count put 226–259 px
  * cards beside it at 600–667 px. Measuring is also the only answer that stays
  * right at every text scale — the rail is sized in `rem` and grows with the
- * reader's scale — and it keeps `masonryColumns`' guarantee honest where the
- * canvas is capped by `MASONRY_CANVAS_MAX_PX`.
+ * reader's scale — and it keeps `masonryColumns`' guarantee honest, because the
+ * canvas now fills the card instead of being capped at a fixed pixel width.
  *
  * `fallback` covers the first render and environments with no layout engine
  * (jsdom, where every `clientWidth` is 0). In a browser the observer fires
