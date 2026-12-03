@@ -6,8 +6,10 @@
  * again server-side in `norfold_web_push_wakes`), delivered to the browser's
  * own push endpoint. A CHAT_CONNECTED wake carries the sender name and a
  * one-line preview so the notification can say who wrote and what they said,
- * exactly like the Android lane; a CHAT_REQUEST stays ids-only, because nothing
- * of a first approach from a stranger may be shown before acceptance.
+ * exactly like the Android lane. A CHAT_REQUEST names its sender too (who is
+ * asking) and, when a token is available, carries a single-use accept/decline
+ * token with the era it binds to and the endpoint that answers it; the message
+ * text itself is never sent before acceptance.
  *
  * Two deliberate safety properties:
  * - `web-push` is imported lazily. If the package cannot be bundled or loaded
@@ -25,10 +27,16 @@ export interface WebPushRow {
   endpoint: string;
   p256dh: string;
   auth: string;
-  /** Sender name for a CHAT_CONNECTED wake; null for a request. */
+  /** Sender name for either kind; null only when the live row has none. */
   sender: string | null;
   /** One-line message preview for a CHAT_CONNECTED wake; null for a request. */
   preview: string | null;
+  /** Relationship epoch the notification binds an accept/decline tap to. */
+  epoch?: string | null;
+  /** Raw single-use accept/decline token, filled in by the drain when available. */
+  requestActionToken?: string | null;
+  /** Absolute chat-reply endpoint, filled in by the drain from config. */
+  actionUrl?: string | null;
 }
 
 export interface WebPushAdmin {
@@ -42,6 +50,8 @@ export interface WebPushConfig {
   subject: string;
   publicKey: string;
   privateKey: string;
+  /** Absolute chat-reply endpoint the request Accept/Decline actions post to. */
+  actionUrl?: string;
 }
 
 /** Reads the deployment's VAPID material; null means "web push not configured". */
@@ -83,6 +93,12 @@ async function loadSender(): Promise<WebPushSender | null> {
 /** Bounds the notification shade can render; the SQL emits within them too. */
 const SENDER_MAX = 64;
 const PREVIEW_MAX = 200;
+/** A request action token is 43 base64url chars; allow a slightly wider bound. */
+const ACTION_TOKEN_MAX = 64;
+/** The relationship epoch is a SHA-256 hex digest (64 chars). */
+const EPOCH_MAX = 128;
+/** A chat-reply URL is short; bound it so a malformed row cannot be huge. */
+const ACTION_URL_MAX = 2048;
 
 /**
  * Bounded single-line display text, or null when the value is missing, blank,
@@ -99,25 +115,41 @@ function boundedSingleLine(value: unknown, max: number): string | null {
 }
 
 /**
- * The push body carries the wake's ids on every kind. A CHAT_CONNECTED wake
- * additionally names the sender and previews the message, bounded exactly like
- * the Android lane; a CHAT_REQUEST carries neither, whatever the row holds. A
- * null, blank, oversized or multi-line value is omitted rather than sent — never
- * a literal `null` or `undefined`.
+ * The push body carries the wake's ids on every kind. Both kinds name the
+ * sender, bounded exactly like the Android lane. A CHAT_CONNECTED wake also
+ * previews the message; a CHAT_REQUEST never ships the message text, but carries
+ * the accept/decline token, its epoch and the answering URL when the drain could
+ * supply them. A null, blank, oversized or multi-line value is omitted rather
+ * than sent — never a literal `null` or `undefined`.
  */
-export function buildWebPushPayload(
-  row: Pick<WebPushRow, "wake_id" | "conversation_id" | "kind" | "sender" | "preview">,
-): string {
+export type WebPushPayloadRow = Pick<
+  WebPushRow,
+  "wake_id" | "conversation_id" | "kind" | "sender" | "preview"
+> & Partial<Pick<WebPushRow, "epoch" | "requestActionToken" | "actionUrl">>;
+
+export function buildWebPushPayload(row: WebPushPayloadRow): string {
   const payload: Record<string, unknown> = {
     type: row.kind,
     conversationId: row.conversation_id,
     notificationId: row.wake_id,
   };
+  const sender = boundedSingleLine(row.sender, SENDER_MAX);
   if (row.kind === "CHAT_CONNECTED") {
-    const sender = boundedSingleLine(row.sender, SENDER_MAX);
     const preview = boundedSingleLine(row.preview, PREVIEW_MAX);
     if (sender !== null) payload.sender = sender;
     if (preview !== null) payload.preview = preview;
+  } else {
+    if (sender !== null) payload.sender = sender;
+    const token = boundedSingleLine(row.requestActionToken, ACTION_TOKEN_MAX);
+    const epoch = boundedSingleLine(row.epoch, EPOCH_MAX);
+    // The pipeline answers a request only with all three; a partial set stays
+    // out so the worker never offers an action it cannot complete.
+    if (token !== null && epoch !== null) {
+      payload.requestActionToken = token;
+      payload.expectedEpoch = epoch;
+    }
+    const actionUrl = boundedSingleLine(row.actionUrl, ACTION_URL_MAX);
+    if (actionUrl !== null) payload.actionUrl = actionUrl;
   }
   return JSON.stringify(payload);
 }
@@ -139,6 +171,7 @@ export async function drainWebWakes(
   admin: WebPushAdmin,
   config: WebPushConfig | null,
   limit: number = 50,
+  requestTokens?: Map<string, string>,
 ): Promise<WebPushDrainResult> {
   if (!config) return { configured: false, sent: 0, pruned: 0, failed: 0 };
   const sender = await loadSender();
@@ -157,10 +190,19 @@ export async function drainWebWakes(
 
   for (const row of rows) {
     const tally = perWake.get(row.wake_id) ?? { sent: 0, failed: 0 };
+    // A request reuses the token the FCM lane minted for the same wake in this
+    // run, if it did; a missing token leaves a plain, still-delivered request.
+    const payloadRow: WebPushPayloadRow = row.kind === "CHAT_REQUEST"
+      ? {
+        ...row,
+        requestActionToken: row.requestActionToken ?? requestTokens?.get(row.wake_id) ?? null,
+        actionUrl: config.actionUrl ?? null,
+      }
+      : row;
     try {
       await sender.sendNotification(
         { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-        buildWebPushPayload(row),
+        buildWebPushPayload(payloadRow),
         { TTL: 86_400 },
       );
       tally.sent += 1;

@@ -450,16 +450,21 @@ async function dispatchChatWakes(
   projectId: string,
   senderJson: string,
   webPush: WebPushConfig | null,
+  requestActionUrl: string | undefined,
 ) {
+  // The same mint the FCM lane produces is reused on the browser lane when it is
+  // available in this invocation: one token answers the request from either
+  // surface, and its absence never blocks the notification.
+  const requestTokens = new Map<string, string>();
   const fcm = await drainChatWakes(admin, projectId, senderJson, async (limit) => {
     const { data, error } = await admin.rpc("norfold_claim_chat_external_wakes", { p_limit: limit });
     if (error || !Array.isArray(data)) throw new Error("Chat wake claim unavailable");
     return data as ChatClaim[];
-  }, BATCH_LIMIT);
+  }, BATCH_LIMIT, { requestActionUrl, requestTokens });
   // Browser delivery is a second channel for the same wakes and never a
   // precondition for the FCM result: a failure here is logged and contained.
   try {
-    const web = await drainWebWakes(admin as unknown as WebPushAdmin, webPush, BATCH_LIMIT);
+    const web = await drainWebWakes(admin as unknown as WebPushAdmin, webPush, BATCH_LIMIT, requestTokens);
     return { claimed: fcm.claimed, sent: fcm.sent + web.sent, failed: fcm.failed + web.failed };
   } catch (cause) {
     console.error("push-dispatch: browser chat lane failed independently.", cause instanceof Error ? cause.message : "unknown");
@@ -779,6 +784,12 @@ export default {
     const origin = Deno.env.get("PUBLIC_SHARE_ORIGIN");
     const senderJson = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON");
     const webPushConfig = readWebPushConfig((name) => Deno.env.get(name));
+    // The Accept/Decline tap is answered at this deployment's own chat-reply
+    // endpoint, built from the URL the runtime injected. Web only; Android
+    // ignores it.
+    const baseUrl = supabaseUrl?.trim().replace(/\/+$/, "");
+    const chatReplyActionUrl = baseUrl ? `${baseUrl}/functions/v1/chat-reply` : undefined;
+    if (webPushConfig && chatReplyActionUrl) webPushConfig.actionUrl = chatReplyActionUrl;
     const missing = missingDispatchConfig({
       SUPABASE_URL: supabaseUrl,
       SUPABASE_SERVICE_ROLE_KEY: serviceKey,
@@ -794,7 +805,7 @@ export default {
     // One seam runs both lanes: chat first and additive, then the report lane
     // that owns the status. See `_shared/dispatchLanes.ts`.
     const lanes = await runDispatchLanes({
-      dispatchChat: () => dispatchChatWakes(admin, projectId!, senderJson!, webPushConfig),
+      dispatchChat: () => dispatchChatWakes(admin, projectId!, senderJson!, webPushConfig, chatReplyActionUrl),
       dispatchReports: () =>
         dispatchReportLane(admin, { projectId: projectId!, origin: origin!, senderJson: senderJson! }),
       log: (message) => console.error(`push-dispatch: ${message}`),

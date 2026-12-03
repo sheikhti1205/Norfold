@@ -8,10 +8,13 @@
 --   * the delivery jsonb carries `messageId`, and it is the wake's own
 --     `chat_external_wakes.message_id`, not the wake id and not the
 --     conversation id;
---   * the whole delivery object is exactly the same eight keys with the same
---     values and types as before `messageId` existed - nothing renamed, nothing
---     removed, nothing else added - for both a CHAT_REQUEST and an accepted
---     CHAT_CONNECTED wake;
+--   * every legacy key keeps the same value and type as before `messageId`
+--     existed - nothing renamed, nothing removed - for both a CHAT_REQUEST and
+--     an accepted CHAT_CONNECTED wake. The only keys added since are the ones a
+--     later migration deliberately appended: `messageId` here, and `epoch` from
+--     20261203160000_chat_wake_request_action.sql, the era a notification binds
+--     an accept/decline tap to. The expected object is built from the live rows,
+--     so an added key still fails this equality until it is named here;
 --   * the reader's volatility, security-definer flag, search_path and grants
 --     were not changed by the replacement.
 --
@@ -110,7 +113,7 @@ select pg_temp.wake_send('00000000-0000-4000-9e00-000000000011',current_setting(
 -- ---------------------------------------------------------------------------
 reset role;
 do $$
-declare claim record; v jsonb; v_wake_message text;
+declare claim record; v jsonb; v_wake_message text; v_epoch text;
 begin
  select d.wake_id,d.device_id,d.claim_token into claim from public.norfold_claim_chat_external_wakes(100) d
   join public.chat_external_wakes w on w.id=d.wake_id
@@ -119,6 +122,8 @@ begin
  v:=public.norfold_chat_external_wake_delivery(claim.wake_id,claim.device_id,claim.claim_token);
  assert v is not null,'the request wake is no longer deliverable';
  select w.message_id into v_wake_message from public.chat_external_wakes w where w.id=claim.wake_id;
+ select public.norfold_chat_relationship_epoch(c) into v_epoch
+  from public.chat_conversations c where c.id=current_setting('wake.conversation');
  assert v->>'messageId'=v_wake_message,'the delivery does not name the wake''s own message';
  assert v->>'messageId'='00000000-0000-4000-9e00-000000000101','the delivery names another message';
  assert v->>'messageId'<>claim.wake_id,'the delivery names the wake, not the message';
@@ -131,7 +136,8 @@ begin
   'token','synthetic-wake-identity-device',
   'sender','Amina Wake',
   'preview','A first approach that names its own message',
-  'messageId','00000000-0000-4000-9e00-000000000101'),
+  'messageId','00000000-0000-4000-9e00-000000000101',
+  'epoch',v_epoch),
   'the request delivery is not the expected object: '||v::text;
 end $$;
 
@@ -154,7 +160,7 @@ select pg_temp.wake_send('00000000-0000-4000-9e00-000000000011',current_setting(
 
 reset role;
 do $$
-declare claim record; v jsonb;
+declare claim record; v jsonb; v_epoch text;
 begin
  select d.wake_id,d.device_id,d.claim_token into claim from public.norfold_claim_chat_external_wakes(100) d
   join public.chat_external_wakes w on w.id=d.wake_id
@@ -162,6 +168,8 @@ begin
  assert claim.wake_id is not null,'the accepted wake was not queued';
  v:=public.norfold_chat_external_wake_delivery(claim.wake_id,claim.device_id,claim.claim_token);
  assert v is not null,'the accepted wake is no longer deliverable';
+ select public.norfold_chat_relationship_epoch(c) into v_epoch
+  from public.chat_conversations c where c.id=current_setting('wake.conversation');
  assert v->>'messageId'='00000000-0000-4000-9e00-000000000102','the accepted delivery names another message';
  assert v->>'messageId'<>claim.wake_id,'the accepted delivery names the wake, not the message';
  -- Same conversation, same recipient, different message: exactly the pair the
@@ -176,7 +184,8 @@ begin
   'token','synthetic-wake-identity-device',
   'sender','Amina Wake',
   'preview','Connected wake names its own message',
-  'messageId','00000000-0000-4000-9e00-000000000102'),
+  'messageId','00000000-0000-4000-9e00-000000000102',
+  'epoch',v_epoch),
   'the accepted delivery is not the expected object: '||v::text;
 end $$;
 

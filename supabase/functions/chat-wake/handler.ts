@@ -19,7 +19,9 @@
  *
  * The payload is data-only. An accepted CHAT_CONNECTED wake names the sender,
  * previews the message and carries a single-use reply token; a CHAT_REQUEST (a
- * first approach from a stranger) stays ids-and-kind. A failure here never fails
+ * first approach from a stranger) names the sender and carries a single-use
+ * accept/decline token, the epoch it binds to and the endpoint that answers it,
+ * so the shade can answer it without opening the app. A failure here never fails
  * the send that triggered it — the scheduled lane still drains the queue.
  *
  * Required function environment (set with `supabase secrets set`):
@@ -113,6 +115,12 @@ export function createChatWakeEndpoint(env?: Partial<SupabaseEnv>) {
         }
 
         const admin = ctx.supabaseAdmin;
+        // The Accept/Decline tap is answered at this deployment's own chat-reply
+        // endpoint. Android ignores `actionUrl` (it posts to its own constant),
+        // but the key belongs to the CHAT_REQUEST payload contract and the
+        // browser worker reads it, so both FCM producers ship the same shape.
+        const supabaseUrl = Deno.env.get("SUPABASE_URL")?.trim().replace(/\/+$/, "");
+        const requestActionUrl = supabaseUrl ? `${supabaseUrl}/functions/v1/chat-reply` : undefined;
         try {
           const result = await drainChatWakes(
             // Shared structural port avoids recursive SDK schema comparison;
@@ -129,6 +137,8 @@ export function createChatWakeEndpoint(env?: Partial<SupabaseEnv>) {
               if (error || !Array.isArray(data)) throw new Error("Chat wake claim unavailable");
               return data as ChatClaim[];
             },
+            undefined,
+            { requestActionUrl },
           );
           // Counts only: no recipient id, token, conversation or content.
           return respond({ claimed: result.claimed, sent: result.sent, failed: result.failed }, 200);

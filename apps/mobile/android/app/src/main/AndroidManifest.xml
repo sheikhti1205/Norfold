@@ -141,6 +141,10 @@
         <receiver
             android:name=".push.ChatReplyReceiver"
             android:exported="false" />
+        <!-- Accept/Decline for a message request, answered from the shade. -->
+        <receiver
+            android:name=".push.ChatRequestActionReceiver"
+            android:exported="false" />
 
     </application>
 

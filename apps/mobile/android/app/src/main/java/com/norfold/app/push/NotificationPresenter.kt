@@ -17,13 +17,20 @@ import com.norfold.app.R
  */
 class NotificationPresenter(private val context: Context) {
 
-    /** No sender, text, report URL or inline reply on the private request nudge. */
+    /**
+     * A message request. The asker's bounded display name is the title; the
+     * message itself is never shown because the server does not send it for a
+     * request. `VISIBILITY_PRIVATE` is left for Android to honour the user's
+     * lock-screen setting: no neutral public copy is built here.
+     */
     fun showChatRequest(push: ChatPushData, tap: String) {
         if (!notificationsAllowed()) return
         PushChannels.ensureCreated(context)
-        val notification = NotificationCompat.Builder(context, PushChannels.CHAT_REQUESTS)
+        val title = boundedSingleLine(push.sender, ChatPushData.MAX_SENDER_LENGTH)
+            ?: context.getString(R.string.norfold_chat_request_title)
+        val builder = NotificationCompat.Builder(context, PushChannels.CHAT_REQUESTS)
             .setSmallIcon(R.drawable.ic_stat_norfold)
-            .setContentTitle(context.getString(R.string.norfold_chat_request_title))
+            .setContentTitle(title)
             .setContentText(context.getString(R.string.norfold_chat_request_body))
             .setContentIntent(chatTapIntent(tap))
             .setAutoCancel(true)
@@ -31,8 +38,25 @@ class NotificationPresenter(private val context: Context) {
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .build()
-        NotificationManagerCompat.from(context).notify("chat:" + push.notificationId, 0, notification)
+        if (push.canAnswerRequest) {
+            builder.addAction(
+                chatRequestAction(
+                    push = push,
+                    tap = tap,
+                    action = ChatRequestActionReceiver.ACTION_ACCEPT,
+                    label = R.string.norfold_chat_request_accept,
+                ),
+            )
+            builder.addAction(
+                chatRequestAction(
+                    push = push,
+                    tap = tap,
+                    action = ChatRequestActionReceiver.ACTION_DECLINE,
+                    label = R.string.norfold_chat_request_decline,
+                ),
+            )
+        }
+        NotificationManagerCompat.from(context).notify("chat:" + push.notificationId, 0, builder.build())
     }
 
     /**
@@ -226,6 +250,40 @@ class NotificationPresenter(private val context: Context) {
             .addRemoteInput(remoteInput)
             .setAllowGeneratedReplies(true)
             .build()
+    }
+
+    /**
+     * One Accept/Decline action for a request. The action and a per-action
+     * request code keep the two broadcast PendingIntents distinct, and the
+     * token/epoch travel with it so the receiver can answer off the main thread.
+     */
+    private fun chatRequestAction(
+        push: ChatPushData,
+        tap: String,
+        action: String,
+        label: Int,
+    ): NotificationCompat.Action {
+        val intent = Intent(context, ChatRequestActionReceiver::class.java).apply {
+            this.action = action
+            data = Uri.parse("norfold://chat-request/${push.notificationId}/$action")
+            putExtra(ChatRequestActionReceiver.EXTRA_REQUEST_TOKEN, push.requestActionToken)
+            putExtra(ChatRequestActionReceiver.EXTRA_EXPECTED_EPOCH, push.expectedEpoch)
+            putExtra(ChatRequestActionReceiver.EXTRA_NOTIFICATION_ID, push.notificationId)
+            putExtra(ChatRequestActionReceiver.EXTRA_CONVERSATION_ID, push.conversationId)
+            putExtra(ChatRequestActionReceiver.EXTRA_SENDER, push.sender)
+            putExtra(ChatRequestActionReceiver.EXTRA_TAP, tap)
+        }
+        val pending = PendingIntent.getBroadcast(
+            context,
+            (push.notificationId + action).hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Action.Builder(
+            R.drawable.ic_stat_norfold,
+            context.getString(label),
+            pending,
+        ).build()
     }
 
     private fun build(push: PushData): Notification {

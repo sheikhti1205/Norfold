@@ -8,8 +8,12 @@ import org.json.JSONObject
  * `sender`, `preview` and `replyToken` are optional presentation fields the
  * server may attach to a connected-conversation message. Every one of them is
  * untrusted input: blank, oversized or multi-line values are dropped here so
- * the presenter only ever receives bounded text, and a `CHAT_REQUEST` can never
- * carry content even when a server wrongly sends it.
+ * the presenter only ever receives bounded text.
+ *
+ * A `CHAT_REQUEST` is a different shape. It names the person asking (a bounded
+ * display name) and carries the single-use capability that answers the request,
+ * but never the message: `preview` stays absent and a `replyToken` is not
+ * accepted even when a server wrongly sends one.
  */
 data class ChatPushData(
     val type: String,
@@ -26,34 +30,64 @@ data class ChatPushData(
      * existing behaviour intact.
      */
     val messageId: String? = null,
+    /**
+     * Answers a `CHAT_REQUEST` from the shade. The same base64url shape as a
+     * reply token, minted for one request and single-use. Never used for a
+     * connected message.
+     */
+    val requestActionToken: String? = null,
+    /**
+     * Opaque server value the request action must echo back. Treat as an
+     * uninterpreted bounded string; it is not assumed to be a UUID.
+     */
+    val expectedEpoch: String? = null,
 ) {
     /** Only a connected conversation with a minted token replies inline. */
     val canReply: Boolean
         get() = type == TYPE_CONNECTED && replyToken != null
+
+    /** A request names the asker and carries everything Accept/Decline needs. */
+    val canAnswerRequest: Boolean
+        get() = type == TYPE_REQUEST && requestActionToken != null && expectedEpoch != null
 
     companion object {
         const val TYPE_REQUEST = "CHAT_REQUEST"
         const val TYPE_CONNECTED = "CHAT_CONNECTED"
         const val MAX_SENDER_LENGTH = 64
         const val MAX_PREVIEW_LENGTH = 200
+        const val MAX_EPOCH_LENGTH = 200
 
         private val uuid = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
         /**
-         * 43 base64url characters: the shape the server mints for a reply token,
-         * shared with the comment reply path.
+         * 43 base64url characters: the shape the server mints for a reply token
+         * and a request-action token, shared with the comment reply path.
          */
         private val token = Regex("^[A-Za-z0-9_-]{43}$")
 
         /** The frozen payload format. An unexpected key means a message we do not
          * understand. `sequence` is tolerated only so a sender still emitting the
-         * abandoned field cannot break the wake; nothing reads it. */
+         * abandoned field cannot break the wake; nothing reads it. `actionUrl` is
+         * tolerated for a request and deliberately ignored: the action posts to
+         * our own endpoint, never a URL from the payload. */
         private val keys = setOf(
             "type", "recipientId", "conversationId", "notificationId",
             "sender", "preview", "replyToken", "messageId", "sequence",
+            "requestActionToken", "expectedEpoch", "actionUrl",
         )
 
         fun isUuid(value: String?): Boolean = value != null && uuid.matches(value)
+
+        /**
+         * An opaque server value: trimmed, non-blank, bounded and free of
+         * control characters. Anything else is dropped rather than echoed back.
+         */
+        private fun expectedEpoch(value: String?): String? {
+            val trimmed = value?.trim().orEmpty()
+            if (trimmed.isEmpty() || trimmed.length > MAX_EPOCH_LENGTH) return null
+            if (trimmed.any { it.isISOControl() }) return null
+            return trimmed
+        }
 
         fun fromData(data: Map<String, String>): ChatPushData? {
             if (!keys.containsAll(data.keys)) return null
@@ -64,13 +98,24 @@ data class ChatPushData(
             val notification = data["notificationId"] ?: return null
             if (!listOf(recipient, conversation, notification).all { uuid.matches(it) }) return null
             // The wake's message identity, dropped to absent when it is not a
-            // uuid. Identity is not content, so a request may keep it even
-            // though a request never exposes sender, preview or a reply token.
+            // uuid. Identity is not content, so a request may keep it.
             val message = data["messageId"]?.trim()?.takeIf { uuid.matches(it) }
-            // A request is content-free by contract, not by convention: a server
-            // that (wrongly) attaches sender/preview/token cannot widen it here.
             if (type == TYPE_REQUEST) {
-                return ChatPushData(type, recipient, conversation, notification, messageId = message)
+                // The asker's name is shown; the message itself is not. A request
+                // therefore never accepts `preview` or a reply token even when a
+                // server (wrongly) attaches them.
+                return ChatPushData(
+                    type = type,
+                    recipientId = recipient,
+                    conversationId = conversation,
+                    notificationId = notification,
+                    sender = boundedSingleLine(data["sender"], MAX_SENDER_LENGTH),
+                    preview = null,
+                    replyToken = null,
+                    messageId = message,
+                    requestActionToken = data["requestActionToken"]?.trim()?.takeIf { token.matches(it) },
+                    expectedEpoch = expectedEpoch(data["expectedEpoch"]),
+                )
             }
             return ChatPushData(
                 type = type,
@@ -105,5 +150,14 @@ fun chatReplyRequestJson(replyToken: String, text: String, messageId: String): S
     json.put("token", replyToken)
     json.put("text", text)
     json.put("messageId", messageId)
+    return json.toString()
+}
+
+/** JSON body for the chat-request Edge Function; token, action and epoch only. */
+fun chatRequestActionJson(token: String, action: String, expectedEpoch: String): String {
+    val json = JSONObject()
+    json.put("token", token)
+    json.put("action", action)
+    json.put("expectedEpoch", expectedEpoch)
     return json.toString()
 }

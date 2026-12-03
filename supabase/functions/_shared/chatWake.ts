@@ -12,11 +12,12 @@
  * step and writes the disposition back. Payloads are data-only. An accepted
  * CHAT_CONNECTED wake carries the sender and a one-line preview so the shade can
  * show who wrote and what they said, plus a single-use reply token so the
- * recipient can answer without opening the app. Every payload also names the
- * message it is about, so a device can keep a notification for a message still
- * in flight apart from another message moving the read position. A CHAT_REQUEST
- * (first approach from a stranger) stays content-free: nothing of it is shipped
- * before acceptance.
+ * recipient can answer without opening the app. A CHAT_REQUEST (first approach
+ * from a stranger) names the sender and carries a single-use accept/decline token
+ * and the relationship epoch it binds to, so the shade can answer it too; the
+ * stranger's message text itself stays withheld until acceptance. Every payload
+ * also names the message it is about, so a device can keep a notification for a
+ * message still in flight apart from another message moving the read position.
  *
  * Timing: devices are delivered concurrently and the Google access token is
  * cached per isolate for its stated lifetime, so a wake costs roughly one
@@ -46,6 +47,19 @@ export interface ChatClaim {
   claim_token: string;
 }
 
+/**
+ * Where a request notification's Accept/Decline action is answered, plus the
+ * place a minted token is collected so the browser lane can reuse it. Optional:
+ * the scheduled lane may have no browser configuration and the immediate lane
+ * never sends a browser push.
+ */
+export interface ChatActionOptions {
+  /** Absolute chat-reply endpoint the request actions post to. */
+  requestActionUrl?: string;
+  /** Raw request token per wake, so the browser lane can reuse the same mint. */
+  requestTokens?: Map<string, string>;
+}
+
 export interface ChatWakeDelivery {
   wakeId: string;
   recipientId: string;
@@ -58,6 +72,8 @@ export interface ChatWakeDelivery {
   preview: string;
   /** The message this wake is about, so a client can verify its own notification. */
   messageId: string;
+  /** Relationship epoch the notification showed; binds an accept/decline tap. */
+  epoch?: string;
 }
 
 /** Bounds the notification shade can render; the SQL emits within them. */
@@ -267,8 +283,8 @@ export function isUsableChatDelivery(value: Record<string, unknown>, wakeId: str
   const kindOk = value.kind === "CHAT_REQUEST" || value.kind === "CHAT_CONNECTED";
   // A connected wake must name the message it is about: the client checks its
   // own notification against that id, so a half-deployed server may not ship a
-  // wake the client cannot verify. A request stays ids-only and is not required
-  // to carry it.
+  // wake the client cannot verify. A request carries the same key when the
+  // reader supplies it, which the payload builder treats as optional.
   const messageIdOk = value.kind !== "CHAT_CONNECTED" ||
     (typeof value.messageId === "string" && value.messageId.length >= 1);
   return (
@@ -287,10 +303,19 @@ export function isUsableChatDelivery(value: Record<string, unknown>, wakeId: str
   );
 }
 
+/** Where a request's Accept/Decline tap is answered: the chat-reply endpoint. */
+export interface ChatRequestAction {
+  /** Raw single-use accept/decline token minted for this request wake. */
+  token?: string;
+  /** Absolute chat-reply endpoint a browser worker posts the tap to. */
+  actionUrl?: string;
+}
+
 /** Data-only; a stable wake ID supports collapse/native dedupe. */
 export function buildChatFcmMessage(
   delivery: ChatWakeDelivery,
   replyToken?: string,
+  requestAction?: ChatRequestAction,
 ): Record<string, unknown> {
   const data: Record<string, string> = {
     type: delivery.kind,
@@ -306,12 +331,25 @@ export function buildChatFcmMessage(
   if (typeof delivery.messageId === "string" && delivery.messageId.length >= 1) {
     data.messageId = delivery.messageId;
   }
-  // Content before acceptance is not shipped: a first approach from a stranger
-  // stays ids-only whatever the delivery reader returned.
   if (delivery.kind === "CHAT_CONNECTED") {
     data.sender = delivery.sender;
     data.preview = delivery.preview;
     if (replyToken) data.replyToken = replyToken;
+  } else {
+    // A request now names who is asking, so the shade can say so. Its message
+    // stays withheld until acceptance, so `preview` is never shipped. The
+    // accept/decline action rides only when a token and the epoch it binds to
+    // were both produced; a missing token costs the action, not the wake.
+    data.sender = delivery.sender;
+    if (
+      requestAction?.token &&
+      typeof delivery.epoch === "string" &&
+      delivery.epoch.length >= 1
+    ) {
+      data.requestActionToken = requestAction.token;
+      data.expectedEpoch = delivery.epoch;
+    }
+    if (requestAction?.actionUrl) data.actionUrl = requestAction.actionUrl;
   }
   return {
     token: delivery.token,
@@ -346,6 +384,29 @@ async function issueReplyToken(admin: ChatWakeAdmin, claim: ChatClaim): Promise<
 }
 
 /**
+ * Mint and hash one single-use accept/decline token for a claimed request wake.
+ * Modelled line-for-line on `issueReplyToken`; the mint RPC accepts only a
+ * CHAT_REQUEST wake. Never throws: a request without an action token still names
+ * its sender, and failing the whole delivery over a missing token would cost the
+ * recipient the notification itself.
+ */
+async function issueRequestActionToken(admin: ChatWakeAdmin, claim: ChatClaim): Promise<string | undefined> {
+  try {
+    const raw = generateReplyToken();
+    const issued = await admin.rpc("norfold_chat_issue_request_action_token", {
+      p_wake_id: claim.wake_id,
+      p_device_id: claim.device_id,
+      p_claim_token: claim.claim_token,
+      p_token_hash: await hashToken(raw),
+    });
+    if (issued.error || issued.data !== true) return undefined;
+    return raw;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * One claimed device: re-read eligibility, send once, write the disposition
  * together with its cause. Any failure becomes RETRY so the row is reclaimed
  * after its lease, never a silent loss. Returns the disposition it wrote.
@@ -356,6 +417,7 @@ export async function deliverClaimedChatWake(
   senderJson: string,
   claim: ChatClaim,
   tokenCache?: { token: string | null },
+  actionOptions?: ChatActionOptions,
 ): Promise<ChatDisposition> {
   let disposition: ChatDisposition = "RETRY";
   let delivery: ChatWakeDelivery | null = null;
@@ -428,10 +490,21 @@ export async function deliverClaimedChatWake(
         const replyToken = delivery.kind === "CHAT_CONNECTED"
           ? await issueReplyToken(admin, claim)
           : undefined;
+        // A request is answerable from the shade too: mint its accept/decline
+        // token the same way, then hand it to the browser lane so a browser-only
+        // recipient can reuse the one mint. A refusal costs the action, not the
+        // notification.
+        const requestActionToken = delivery.kind === "CHAT_REQUEST"
+          ? await issueRequestActionToken(admin, claim)
+          : undefined;
+        if (requestActionToken) actionOptions?.requestTokens?.set(delivery.wakeId, requestActionToken);
         const sent = await sendFcm(
           projectId,
           accessToken,
-          buildChatFcmMessage(delivery, replyToken),
+          buildChatFcmMessage(delivery, replyToken, {
+            token: requestActionToken,
+            actionUrl: actionOptions?.requestActionUrl,
+          }),
           AbortSignal.timeout(30_000),
         );
         fcmStatus = sent.status;
@@ -505,6 +578,7 @@ export async function drainChatWakes(
   senderJson: string,
   claimNext: (limit: number) => Promise<ChatClaim[]>,
   limit: number = CHAT_MAX_CLAIMS_PER_INVOCATION,
+  actionOptions?: ChatActionOptions,
 ): Promise<{ claimed: number; sent: number; failed: number }> {
   const tokenCache: { token: string | null } = { token: null };
   const deliveries: Promise<DeliveryOutcome>[] = [];
@@ -531,7 +605,7 @@ export async function drainChatWakes(
       if (claimed >= limit) break;
       claimed += 1;
       deliveries.push(
-        deliverClaimedChatWake(admin, projectId, senderJson, claim, tokenCache).then(
+        deliverClaimedChatWake(admin, projectId, senderJson, claim, tokenCache, actionOptions).then(
           (value) => ({ ok: true as const, value }),
           (reason: unknown) => ({ ok: false as const, reason }),
         ),

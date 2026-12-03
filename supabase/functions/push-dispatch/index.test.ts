@@ -313,7 +313,7 @@ Deno.test("buildChatFcmMessage wakes a device at high priority with sender and p
   assertEquals(message.android.collapse_key, "w1");
 });
 
-Deno.test("buildChatFcmMessage keeps a first approach content-free", () => {
+Deno.test("buildChatFcmMessage names the request sender without previewing the message", () => {
   const message = buildChatFcmMessage({
     wakeId: "w2",
     recipientId: "u1",
@@ -323,17 +323,41 @@ Deno.test("buildChatFcmMessage keeps a first approach content-free", () => {
     sender: "Amina",
     preview: "Hi, is this yours?",
     messageId: "m2",
+    epoch: "e".repeat(64),
   }, "A".repeat(43)) as { data: Record<string, string> };
-  // Content before acceptance is not shipped, and a request can never carry a
-  // reply action either. The message id is an id like the conversation, not
-  // content, so it still names the row this wake is about.
+  // The sender is named so the shade says who is asking; the message text stays
+  // withheld. A reply token is not a request action, so none is shipped here.
   assertEquals(message.data, {
     type: "CHAT_REQUEST",
     recipientId: "u1",
     conversationId: "c1",
     notificationId: "w2",
     messageId: "m2",
+    sender: "Amina",
   });
+  assertEquals("preview" in message.data, false);
+});
+
+Deno.test("buildChatFcmMessage carries the request action token and epoch when supplied", () => {
+  const actionToken = "B".repeat(43);
+  const epoch = "e".repeat(64);
+  const actionUrl = "https://project.supabase.co/functions/v1/chat-reply";
+  const message = buildChatFcmMessage({
+    wakeId: "w2",
+    recipientId: "u1",
+    conversationId: "c1",
+    kind: "CHAT_REQUEST",
+    token: "test-device",
+    sender: "Amina",
+    preview: "Hi, is this yours?",
+    messageId: "m2",
+    epoch,
+  }, undefined, { token: actionToken, actionUrl }) as { data: Record<string, string> };
+  assertEquals(message.data.sender, "Amina");
+  assertEquals(message.data.requestActionToken, actionToken);
+  assertEquals(message.data.expectedEpoch, epoch);
+  assertEquals(message.data.actionUrl, actionUrl);
+  assertEquals("preview" in message.data, false);
 });
 
 Deno.test("buildChatFcmMessage carries the reply token on an accepted wake", () => {
@@ -563,7 +587,7 @@ Deno.test("an accepted chat wake mints one hashed reply token and ships it", asy
   assertEquals(data.preview, "On my way");
 });
 
-Deno.test("a chat request wakes the recipient with no content and no reply token", async () => {
+Deno.test("a chat request mints an action token, names the sender and ships no preview", async () => {
   const deliveryRow = {
     wakeId: "w2",
     recipientId: "u1",
@@ -573,13 +597,17 @@ Deno.test("a chat request wakes the recipient with no content and no reply token
     sender: "Amina",
     preview: "Hi, is this yours?",
     messageId: "m2",
+    epoch: "e".repeat(64),
   };
-  const calls: string[] = [];
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const admin: ChatWakeAdmin = {
-    rpc(name) {
-      calls.push(name);
+    rpc(name, args) {
+      calls.push({ name, args: args ?? {} });
       if (name === "norfold_chat_external_wake_delivery") {
         return Promise.resolve({ data: deliveryRow, error: null });
+      }
+      if (name === "norfold_chat_issue_request_action_token") {
+        return Promise.resolve({ data: true, error: null });
       }
       if (name === "norfold_finish_chat_external_wake") {
         return Promise.resolve({ data: true, error: null });
@@ -607,18 +635,82 @@ Deno.test("a chat request wakes the recipient with no content and no reply token
   } finally {
     globalThis.fetch = originalFetch;
   }
-  assert(!calls.includes("norfold_chat_issue_reply_token"), "a request never mints a reply token");
+  const mint = calls.find((call) => call.name === "norfold_chat_issue_request_action_token");
+  assert(mint, "a request wake asks for an action token");
+  assertEquals(mint.args.p_wake_id, "w2");
+  assertEquals(mint.args.p_device_id, "d1");
+  assertEquals(mint.args.p_claim_token, "claim");
+  const hash = String(mint.args.p_token_hash);
+  assert(/^[0-9a-f]{64}$/.test(hash), "only a SHA-256 hex hash is sent to the database");
+  assert(!calls.some((call) => call.name === "norfold_chat_issue_reply_token"), "a request never mints a reply token");
   assertEquals(payloads.length, 1, "the request wake was sent");
-  // Ids only: the sender, the preview and the reply action are all absent, and
-  // the message id is an id, not content.
-  assertEquals(Object.keys(payloads[0]!.data).sort(), [
-    "conversationId",
-    "messageId",
-    "notificationId",
-    "recipientId",
-    "type",
-  ]);
-  assertEquals(payloads[0]!.data.messageId, "m2");
+  const data = payloads[0]!.data;
+  assertEquals(data.sender, "Amina", "the request names who is asking");
+  assertEquals("preview" in data, false, "the request's own message stays withheld");
+  const token = data.requestActionToken;
+  assert(typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token), "43-char base64url token");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const expected = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  assertEquals(hash, expected, "the payload token is the hash that was minted");
+  assertEquals(data.expectedEpoch, "e".repeat(64));
+});
+
+Deno.test("a chat request still sends when the action mint refuses", async () => {
+  const deliveryRow = {
+    wakeId: "w2",
+    recipientId: "u1",
+    conversationId: "c1",
+    kind: "CHAT_REQUEST",
+    token: "test-device",
+    sender: "Amina",
+    preview: "Hi, is this yours?",
+    messageId: "m2",
+    epoch: "e".repeat(64),
+  };
+  const calls: string[] = [];
+  const admin: ChatWakeAdmin = {
+    rpc(name) {
+      calls.push(name);
+      if (name === "norfold_chat_external_wake_delivery") {
+        return Promise.resolve({ data: deliveryRow, error: null });
+      }
+      if (name === "norfold_chat_issue_request_action_token") {
+        // The mint is a compare-and-set; a refusal is an answer, not an error.
+        return Promise.resolve({ data: false, error: null });
+      }
+      if (name === "norfold_finish_chat_external_wake") {
+        return Promise.resolve({ data: true, error: null });
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
+    from() {
+      throw new Error("unexpected table access");
+    },
+  };
+  const payloads: Array<{ data: Record<string, string> }> = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_input, init) => {
+    payloads.push((JSON.parse(String(init?.body)).message as { data: Record<string, string> }));
+    return Response.json({ name: "test-message" });
+  };
+  try {
+    await deliverClaimedChatWake(
+      admin,
+      "test-project",
+      "{}",
+      { wake_id: "w2", device_id: "d1", claim_token: "claim" },
+      { token: "test-only-access" },
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert(calls.includes("norfold_chat_issue_request_action_token"), "the mint was attempted");
+  assertEquals(payloads.length, 1, "the notification is sent anyway");
+  const data = payloads[0]!.data;
+  assertEquals(data.sender, "Amina");
+  assertEquals("requestActionToken" in data, false, "no token key when the mint refused");
+  assertEquals("expectedEpoch" in data, false);
+  assertEquals("preview" in data, false);
 });
 
 Deno.test("planDispatchOutcomes retires delivered, device-less and terminal-failure rows", () => {

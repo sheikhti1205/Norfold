@@ -1,7 +1,8 @@
 /**
  * Browser wake payload tests: a connected conversation names its sender and
- * previews the message within bounds, a request never carries either, and the
- * ids are always present. Run with `deno test supabase/functions/_shared/`.
+ * previews the message within bounds; a request names its sender, never previews
+ * the message, and carries the accept/decline action when it can. The ids are
+ * always present on both kinds. Run with `deno test supabase/functions/_shared/`.
  *
  * Pure only: `buildWebPushPayload` is a string builder. No network, no database.
  */
@@ -22,6 +23,20 @@ function connected(sender: string | null, preview: string | null): PayloadRow {
     kind: "CHAT_CONNECTED",
     sender,
     preview,
+  };
+}
+
+function request(overrides: Partial<PayloadRow> = {}): PayloadRow {
+  return {
+    wake_id: "wake-1",
+    conversation_id: "conversation-1",
+    kind: "CHAT_REQUEST",
+    sender: "Amina",
+    preview: null,
+    epoch: "e".repeat(64),
+    requestActionToken: "t".repeat(43),
+    actionUrl: "https://project.supabase.co/functions/v1/chat-reply",
+    ...overrides,
   };
 }
 
@@ -79,21 +94,51 @@ Deno.test("a connected wake omits missing or non-string values, never a literal 
   assertEquals(JSON.stringify(wrongType).includes("null"), false);
 });
 
-Deno.test("a request never emits sender or preview even when the row carries them", () => {
-  const payload = parsed({
-    wake_id: "wake-1",
-    conversation_id: "conversation-1",
-    kind: "CHAT_REQUEST",
-    sender: "Amina",
-    preview: "On my way",
-  });
+Deno.test("a request names its sender, carries the action and never previews the message", () => {
+  const payload = parsed(request());
   assertEquals(payload, {
     type: "CHAT_REQUEST",
     conversationId: "conversation-1",
     notificationId: "wake-1",
+    sender: "Amina",
+    requestActionToken: "t".repeat(43),
+    expectedEpoch: "e".repeat(64),
+    actionUrl: "https://project.supabase.co/functions/v1/chat-reply",
   });
-  assertEquals("sender" in payload, false);
+  // The request is the message: its text is withheld until acceptance.
   assertEquals("preview" in payload, false);
+});
+
+Deno.test("a request with no token still names its sender and is still sent", () => {
+  const payload = parsed(request({ requestActionToken: null }));
+  assertEquals(payload.sender, "Amina");
+  assertEquals("requestActionToken" in payload, false);
+  // A partial action (token or epoch alone) is not offered.
+  assertEquals("expectedEpoch" in payload, false);
+  assertEquals("preview" in payload, false);
+});
+
+Deno.test("a request drops a blank, oversized or multi-line token, epoch or URL", () => {
+  const wrongType = parsed(request({
+    requestActionToken: 7 as unknown as string,
+    epoch: { v: "e" } as unknown as string,
+    actionUrl: ["u"] as unknown as string,
+  }));
+  assertEquals("requestActionToken" in wrongType, false);
+  assertEquals("expectedEpoch" in wrongType, false);
+  assertEquals("actionUrl" in wrongType, false);
+
+  const tooLong = parsed(request({
+    requestActionToken: "t".repeat(65),
+    epoch: "e".repeat(129),
+    actionUrl: `https://project.supabase.co/${"a".repeat(2048)}/chat-reply`,
+  }));
+  assertEquals("requestActionToken" in tooLong, false);
+  assertEquals("expectedEpoch" in tooLong, false);
+  assertEquals("actionUrl" in tooLong, false);
+
+  const multiLine = parsed(request({ requestActionToken: "a\nb" }));
+  assertEquals("requestActionToken" in multiLine, false);
 });
 
 Deno.test("the ids are always present and unchanged on both kinds", () => {

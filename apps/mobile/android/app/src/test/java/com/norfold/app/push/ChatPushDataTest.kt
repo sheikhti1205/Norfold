@@ -39,10 +39,10 @@ class ChatPushDataTest {
         assertFalse(push.canReply)
     }
 
-    @Test fun `a request never exposes content even when the server sends it`() {
+    @Test fun `a request keeps the asker's name but never the message or a reply token`() {
         val push = ChatPushData.fromData(data + ("sender" to "Amina") +
             ("preview" to "hello") + ("replyToken" to token))!!
-        assertNull(push.sender)
+        assertEquals("Amina", push.sender)
         assertNull(push.preview)
         assertNull(push.replyToken)
         assertFalse(push.canReply)
@@ -108,11 +108,12 @@ class ChatPushDataTest {
         // An older server omits it and must keep working exactly as before.
         assertNull(ChatPushData.fromData(connected)!!.messageId)
         assertNull(ChatPushData.fromData(data)!!.messageId)
-        // A request stays content-free but keeps the identity of its wake.
+        // A request keeps the asker's name and its wake identity, never the
+        // message itself.
         val request = ChatPushData.fromData(data + ("messageId" to message) +
             ("sender" to "Amina") + ("preview" to "hello"))!!
         assertEquals(message, request.messageId)
-        assertNull(request.sender)
+        assertEquals("Amina", request.sender)
         assertNull(request.preview)
     }
 

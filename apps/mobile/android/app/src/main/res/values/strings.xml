@@ -19,7 +19,14 @@
     <string name="norfold_channel_chat_requests">Message requests</string>
     <string name="norfold_channel_chat_requests_description">A quiet notification for a new message request.</string>
     <string name="norfold_chat_request_title">Message request</string>
-    <string name="norfold_chat_request_body">Open Norfold to view your requests.</string>
+    <string name="norfold_chat_request_body">Wants to message you. Accept or decline below.</string>
+    <string name="norfold_chat_request_accept">Accept</string>
+    <string name="norfold_chat_request_decline">Decline</string>
+    <string name="norfold_chat_request_accepted">Accepted — you can reply now.</string>
+    <string name="norfold_chat_request_declined">Declined.</string>
+    <string name="norfold_chat_request_answered">This request was already answered.</string>
+    <string name="norfold_chat_request_gone">This request is no longer available.</string>
+    <string name="norfold_chat_request_failed">Could not answer the request.</string>
     <string name="norfold_channel_chat_messages">Messages</string>
     <string name="norfold_channel_chat_messages_description">New messages in your connected conversations.</string>
     <string name="norfold_chat_message_title">New message</string>
