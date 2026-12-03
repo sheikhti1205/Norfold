@@ -761,9 +761,18 @@ a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:under
   min-width: 48px; min-height: 48px; }
 .fb-chat-rail-identity { position: relative; display: flex; align-items: center; pointer-events: none;
   justify-content: center; min-width: 48px; min-height: 48px; }
-.fb-chat-rail-row { position: absolute; inset: 0; border-radius: .75rem; }
-.fb-chat-rail-row:hover, .fb-chat-rail-row:focus-visible { background: var(--fb-surface-container); }
-.fb-chat-rail-row[aria-current="page"] { background: var(--fb-surface-container); }
+/* The row is the target, not an overlay on it: the link paints its state
+   background behind the avatar and the unread dot it contains, so a selected
+   or hovered tile never covers the photo. */
+.fb-chat-rail-row { position: relative; display: flex; align-items: center; justify-content: center;
+  min-width: 48px; min-height: 48px; border-radius: .75rem; }
+.fb-chat-rail-row[aria-current="page"], .fb-chat-rail-row:focus-visible { background: var(--fb-surface-container); }
+@media (hover:hover) and (pointer:fine) {
+  .fb-chat-rail-row:hover { background: var(--fb-surface-container); }
+}
+/* The house ring's positive offset would be clipped by the 56px rail track, so
+   the tile draws its ring inside its own face. */
+.fb-chat-page .fb-chat-rail-row:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: -2px; }
 .fb-chat-rail-unread { position: absolute; inset-block-start: 7px; inset-inline-end: 10px; width: 9px; height: 9px;
   border-radius: 50%; background: var(--fb-primary); box-shadow: 0 0 0 2px var(--fb-surface); }
 
@@ -792,21 +801,29 @@ a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:under
    The values live in components/expressiveText.css so comments read the same. */
 .fb-chat-message p.fb-chat-emoji-only { font-size: var(--fb-emoji-only-size, 2em); line-height: var(--fb-emoji-only-line, 1.15); }
 
-/* Chat only (R19-3): inset canvases take the existing 20px panel corner and
-   clip inside the gutters. The collapsed rail takes the same corner through
-   its own rule below; every non-chat split keeps its current geometry. */
+/* Chat only: inside the one rounded workspace (`<main>`) the list and the
+   thread are adjoining sections of that surface, never cards of their own. They
+   keep their own surface fill and clip, but the corner belongs to <main>; a 1px
+   divider and the split's spacing separate them. The collapsed rail keeps its
+   own chrome below; every non-chat split keeps its current geometry. */
 .fb-chat-page .fb-app-bar { border-bottom:0; }
 @media (min-width: 600px) {
   .fb-split-list:has(> .fb-chat-page:not(.fb-chat-rail)) > .fb-chat-page:not(.fb-chat-rail),
   .fb-split-detail > .fb-chat-workspace > .fb-chat-page {
-    border-radius: 20px;
+    border-radius: 0;
     overflow: hidden;
   }
   .fb-split-detail > .fb-chat-empty {
-    border-radius: 20px;
+    border-radius: 0;
     overflow: hidden;
     background: var(--fb-surface);
     min-height: 100%;
+  }
+  /* One hairline on the list's facing edge; the split's own gap supplies the
+     spacing. Scoped to the state that renders a detail beside the list, so a
+     one-pane list never carries a divider against nothing. */
+  .fb-split-wide:has(.fb-chat-page):has(> .fb-split-resize) > .fb-split-list:has(> .fb-chat-page:not(.fb-chat-rail)) > .fb-chat-page:not(.fb-chat-rail) {
+    border-inline-end: 1px solid var(--fb-outline-variant);
   }
   /* The collapsed rail is a chat card too: the same 20px corner, the same 8px
      foot inset, and 4px of inner padding so a 56px track still gives every

@@ -1165,17 +1165,20 @@ export function ChatRail({ rows, labels, identities, selectedId, onExpand, headi
         const name = labels.get(row.peerId);
         const unread = row.unreadCount;
         const person = identities?.get(row.peerId);
-        // The whole tile, avatar and name included, opens the chat. A profile is
-        // reached from the conversation header, not from the list.
+        // One target per person: the link is the whole 48px tile and owns the
+        // avatar and the unread dot, so its state paint sits behind the photo
+        // instead of covering it. A profile is reached from the conversation
+        // header, not from the list.
         return <li key={row.conversationId} className="fb-chat-rail-item">
-          <span className="fb-chat-rail-identity" aria-hidden="true">
-            <UserAvatar username={name} avatarUrl={person?.avatarUrl} size={40} shape="squircle" />
-          </span>
-          {unread > 0 && <span className="fb-chat-rail-unread" aria-hidden="true" />}
           <Link to={`/chats/${row.conversationId}`} className="fb-chat-rail-row"
             aria-current={selectedId === row.conversationId ? "page" : undefined}
             aria-label={`Open conversation with ${name || "member"}${unread > 0 ? `, ${unread} unread` : ""}`}
-            title={name || "Member"} />
+            title={name || "Member"}>
+            <span className="fb-chat-rail-identity" aria-hidden="true">
+              <UserAvatar username={name} avatarUrl={person?.avatarUrl} size={40} shape="squircle" />
+            </span>
+            {unread > 0 && <span className="fb-chat-rail-unread" aria-hidden="true" />}
+          </Link>
         </li>;
       })}
     </ul>
