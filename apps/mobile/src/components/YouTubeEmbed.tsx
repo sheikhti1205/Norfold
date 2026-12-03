@@ -52,9 +52,12 @@ function nextPosterStage(stage: PosterStage): PosterStage | "failed" {
 
 /**
  * The poster is addressed from the validated id on YouTube's image CDN.
- * `oardefault` is the 540x960 vertical crop a Short needs; a horizontal video
- * has no `oar`, so an error advances to `maxresdefault` (1280x720) and then to
- * `hqdefault` (480x360). No provider-supplied thumbnail URL is used.
+ * `oardefault` is the 540x960 vertical crop a Short needs, but for a horizontal
+ * video YouTube still answers 200 with a 120x90 placeholder instead of failing,
+ * so a successful `oar` load is not proof of a vertical poster: the ratio of the
+ * bitmap that actually painted decides the frame (see `handlePosterLoad`). An
+ * error advances to `maxresdefault` (1280x720) and then to `hqdefault`
+ * (480x360). No provider-supplied thumbnail URL is used.
  */
 function posterSource(videoId: string, stage: PosterStage) {
   switch (stage) {
@@ -65,6 +68,16 @@ function posterSource(videoId: string, stage: PosterStage) {
     case "hq":
       return { src: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`, width: 480, height: 360 };
   }
+}
+
+/**
+ * A poster is vertical only when the bitmap that painted is a real portrait
+ * ratio (9:16 = 0.5625; a 3:4 crop is admitted too). An unmeasured image, or the
+ * 120x90 placeholder YouTube serves as `oardefault` for a horizontal video, is
+ * not vertical no matter which probe stage produced it.
+ */
+function portraitPoster(width: number, height: number): boolean {
+  return width > 0 && height > 0 && width / height < 0.75;
 }
 
 /** Provider title accepted only as a bounded plain string, never as markup. */
@@ -161,13 +174,13 @@ function InlinePlayer({ videoId, autoplay = false }: { videoId: string; autoplay
 
 /**
  * The compact chat card fills the message media width the bubble gives it and
- * plays inline in a frame that follows the poster which actually loaded: a
- * vertical Short (`oardefault`, 9:16) is capped by height, a horizontal video
- * keeps 16:9. The poster carries the provider title (two lines) and the source
- * word over one bottom scrim; a fine pointer reveals a centred play control on
- * hover and keyboard focus reveals the same control. A poster press mounts the
- * inline iframe once (never autoplay before intent) and a small corner button
- * remains for true fullscreen.
+ * plays inline in a frame that follows the poster which actually painted: a
+ * vertical Short (`oardefault` as a real 540x960 bitmap, 9:16) is capped by
+ * height, a horizontal video keeps 16:9. The poster carries the provider title
+ * (two lines) and the source word over one bottom scrim; a fine pointer reveals
+ * a centred play control on hover and keyboard focus reveals the same control.
+ * A poster press mounts the inline iframe once (never autoplay before intent)
+ * and a small corner button remains for true fullscreen.
  *
  * `compact` is the chat bubble variant. Without it the component keeps the
  * post/editor layout: poster, in-flow watch link and a larger pop-out control.
@@ -183,7 +196,9 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
   const [playing, setPlaying] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [poster, setPoster] = useState<{ id: string; stage: PosterStage | "failed" } | null>(null);
-  const [posterOk, setPosterOk] = useState<{ id: string; stage: PosterStage } | null>(null);
+  const [posterOk, setPosterOk] = useState<
+    { id: string; stage: PosterStage; width: number; height: number } | null
+  >(null);
   const [meta, setMeta] = useState<{ id: string; title: string } | null>(null);
   const requestRef = useRef(0);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -282,8 +297,8 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
   const watchUrl = canonicalWatchUrl(videoId);
   const posterStage = poster !== null && poster.id === videoId ? poster.stage : "oar";
   const thumbnail = posterStage === "failed" ? null : posterSource(videoId, posterStage);
-  const posterReady = posterOk !== null && posterOk.id === videoId ? posterOk.stage : null;
-  const tall = posterReady === "oar";
+  const posterReady = posterOk !== null && posterOk.id === videoId ? posterOk : null;
+  const tall = posterReady !== null && portraitPoster(posterReady.width, posterReady.height);
   const metaTitle = meta !== null && meta.id === videoId ? meta.title : null;
   const title = metaTitle ?? "YouTube video";
 
@@ -293,8 +308,19 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
     setExpanded(true);
   };
 
-  const handlePosterLoad = () => {
-    if (posterStage !== "failed") setPosterOk({ id: videoId, stage: posterStage });
+  /**
+   * The stage name is not the frame. Record the intrinsic size of the bitmap
+   * that actually painted; when the `oar` probe is not portrait it is YouTube's
+   * low-resolution placeholder for a horizontal video, so step on to
+   * `maxres`/`hq` through the same stage chain an error uses.
+   */
+  const handlePosterLoad = (event: { currentTarget: HTMLImageElement }) => {
+    if (posterStage === "failed") return;
+    const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
+    setPosterOk({ id: videoId, stage: posterStage, width, height });
+    if (posterStage === "oar" && !portraitPoster(width, height)) {
+      setPoster({ id: videoId, stage: nextPosterStage("oar") });
+    }
   };
 
   const handlePosterError = () => {
@@ -393,8 +419,8 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
         >
           {/* The poster stays mounted while playing: its intrinsic size keeps the
               message width stable and it is the frame the player crossfades over.
-              `onLoad` records which probe stage actually painted, so the frame
-              follows the real poster instead of assuming 16:9. */}
+              `onLoad` records the intrinsic size of the bitmap that painted, so
+              the frame follows the real picture instead of the probe stage name. */}
           {thumbnail ? (
             <img
               className="fb-yt-thumb"

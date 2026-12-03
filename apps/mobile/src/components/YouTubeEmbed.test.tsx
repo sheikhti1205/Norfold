@@ -181,6 +181,10 @@ describe("YouTubeEmbed compact preview", () => {
     expect(image?.getAttribute("loading")).toBe("lazy");
     expect(image?.getAttribute("decoding")).toBe("async");
 
+    // The frame follows the bitmap that painted, not the stage name: a real
+    // 540x960 `oar` crop is what makes this card vertical.
+    Object.defineProperty(image!, "naturalWidth", { configurable: true, value: 540 });
+    Object.defineProperty(image!, "naturalHeight", { configurable: true, value: 960 });
     fireEvent.load(image ?? document.createElement("img"));
     expect(media.getAttribute("data-frame")).toBe("9:16");
   });
@@ -289,6 +293,62 @@ describe("YouTubeEmbed compact preview", () => {
     expect(maxres?.getAttribute("src")).toBe("https://i.ytimg.com/vi/horiz000001/maxresdefault.jpg");
     fireEvent.load(maxres ?? document.createElement("img"));
     expect(media.getAttribute("data-frame")).toBe("16:9");
+  });
+
+  it("treats the 120x90 oar placeholder as horizontal and advances to maxres", () => {
+    fetchMock.mockImplementation(unresolved);
+    const { container } = render(<YouTubeEmbed url="https://youtu.be/horiz000002" compact />);
+    const media = container.querySelector(".fb-yt-media") as HTMLElement;
+    const oar = container.querySelector("img") as HTMLImageElement;
+    expect(oar.getAttribute("src")).toBe("https://i.ytimg.com/vi/horiz000002/oardefault.jpg");
+
+    // YouTube serves a 200 120x90 `oardefault` for a horizontal video, so the
+    // load itself proves nothing: the painted ratio decides the frame.
+    Object.defineProperty(oar, "naturalWidth", { configurable: true, value: 120 });
+    Object.defineProperty(oar, "naturalHeight", { configurable: true, value: 90 });
+    fireEvent.load(oar);
+
+    expect(media.getAttribute("data-frame")).toBe("16:9");
+    const next = container.querySelector("img") as HTMLImageElement;
+    expect(next.getAttribute("src")).toBe("https://i.ytimg.com/vi/horiz000002/maxresdefault.jpg");
+    expect(next.getAttribute("width")).toBe("1280");
+    expect(next.getAttribute("height")).toBe("720");
+  });
+
+  it("keeps the 9:16 frame and the oar cover for a genuine Short crop", () => {
+    fetchMock.mockImplementation(unresolved);
+    const { container } = render(
+      <YouTubeEmbed url="https://www.youtube.com/shorts/short000001" compact />,
+    );
+    const media = container.querySelector(".fb-yt-media") as HTMLElement;
+    const oar = container.querySelector("img") as HTMLImageElement;
+    Object.defineProperty(oar, "naturalWidth", { configurable: true, value: 540 });
+    Object.defineProperty(oar, "naturalHeight", { configurable: true, value: 960 });
+    fireEvent.load(oar);
+
+    expect(media.getAttribute("data-frame")).toBe("9:16");
+    const cover = container.querySelector("img") as HTMLImageElement;
+    expect(cover.getAttribute("src")).toBe("https://i.ytimg.com/vi/short000001/oardefault.jpg");
+  });
+
+  it("keeps the 16:9 frame when maxres paints at 1280x720", () => {
+    fetchMock.mockImplementation(unresolved);
+    const { container } = render(<YouTubeEmbed url="https://youtu.be/horiz000003" compact />);
+    const media = container.querySelector(".fb-yt-media") as HTMLElement;
+    const oar = container.querySelector("img") as HTMLImageElement;
+    Object.defineProperty(oar, "naturalWidth", { configurable: true, value: 120 });
+    Object.defineProperty(oar, "naturalHeight", { configurable: true, value: 90 });
+    fireEvent.load(oar);
+
+    const maxres = container.querySelector("img") as HTMLImageElement;
+    expect(maxres.getAttribute("src")).toBe("https://i.ytimg.com/vi/horiz000003/maxresdefault.jpg");
+    Object.defineProperty(maxres, "naturalWidth", { configurable: true, value: 1280 });
+    Object.defineProperty(maxres, "naturalHeight", { configurable: true, value: 720 });
+    fireEvent.load(maxres);
+
+    expect(media.getAttribute("data-frame")).toBe("16:9");
+    expect(container.querySelector("img")?.getAttribute("src"))
+      .toBe("https://i.ytimg.com/vi/horiz000003/maxresdefault.jpg");
   });
 
   it("requests only the canonical watch URL from the fixed oEmbed endpoint", async () => {

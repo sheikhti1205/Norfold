@@ -1,9 +1,10 @@
 /* R19-4 compact chat card: one video inside the bubble. The card takes the
    message media width the parent hands it and never caps or floors it. The
-   frame follows the poster that actually loaded: `oardefault` is a 540x960
-   vertical crop (9:16); a horizontal video has no `oar`, so the probe falls
-   back to `maxresdefault`/`hqdefault` and the frame stays 16:9. A tall frame is
-   capped by shrinking its width, never by cropping the picture. */
+   frame follows the intrinsic ratio of the poster that actually painted:
+   `oardefault` is a 540x960 portrait crop for a Short (9:16) and a 120x90
+   placeholder for a horizontal video, so a non-portrait `oar` steps on to
+   `maxresdefault`/`hqdefault` and the frame stays 16:9. A tall frame is capped
+   by shrinking its width, never by cropping the picture. */
 .fb-yt-preview {
   display: block;
   width: 100%;
