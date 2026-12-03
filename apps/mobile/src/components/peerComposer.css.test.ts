@@ -177,3 +177,32 @@ describe("peer composer narrow container layout", () => {
     expect(tsxFlat.match(/className="fb-peer-composer-row"/g)?.length).toBe(1);
   });
 });
+
+/**
+ * The attachment shortcuts must not reflow the field. The deployed QA sweep
+ * measured the textarea at 411px collapsed and 285px open, because three 40px
+ * shortcuts joined the row while `.fb-peer-composer` stayed 58px tall. An
+ * out-of-flow popover keeps the row exactly as collapsed, so the field is 411px
+ * open or closed and the composer's height cannot move. jsdom cannot measure
+ * this, so the declared mechanism is pinned here; rendered geometry remains a
+ * deployed-browser check.
+ */
+describe("attachment shortcuts leave the row geometry alone", () => {
+  it("opens the strip as an out-of-flow popover anchored to the +", () => {
+    expect(body(".fb-peer-composer .fb-attachment-tray", flat)).toContain("position: relative;");
+    const open = body(".fb-peer-composer .fb-attachment-tray[data-expanded] .fb-attachment-shortcuts", flat);
+    expect(open).toContain("position: absolute;");
+    expect(open).toContain("bottom: calc(100% + 8px);");
+    // Out of flow: it cannot claim the field's width or add row height.
+    expect(open).toContain("flex: none;");
+    expect(open).not.toMatch(/(?:^|;)\s*flex:\s*[1-9]/);
+  });
+
+  it("gives every popover shortcut a real 44px target", () => {
+    const shortcut = body(".fb-peer-composer .fb-attachment-shortcut", flat);
+    expect(shortcut).toMatch(/(?:^|;)\s*width:\s*44px;/);
+    expect(shortcut).toMatch(/(?:^|;)\s*height:\s*44px;/);
+    expect(shortcut).toMatch(/(?:^|;)\s*min-width:\s*44px;/);
+    expect(shortcut).toMatch(/(?:^|;)\s*min-height:\s*44px;/);
+  });
+});

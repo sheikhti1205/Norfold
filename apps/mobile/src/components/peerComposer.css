@@ -57,3 +57,36 @@
   }
   .fb-peer-field { grid-row: 1; grid-column: 1 / -1; }
 }
+
+/* The attachment shortcuts open as a popover above the "+", never as extra
+   width inside the row. The deployed defect measured the field collapsing
+   411px → 285px when three 40px shortcuts joined the row while
+   `.fb-peer-composer` stayed 58px tall; the visible effect was the field
+   jumping narrower. Taking the strip out of flow keeps the row's geometry
+   exactly as collapsed, so the field stays 411px open or closed and the
+   composer's height cannot change. The narrow menu (below 26rem) already
+   overlays itself and is untouched. */
+.fb-peer-composer .fb-attachment-tray { position: relative; }
+.fb-peer-composer .fb-attachment-tray[data-expanded] .fb-attachment-shortcuts {
+  position: absolute;
+  z-index: 40;
+  left: 0;
+  bottom: calc(100% + 8px);
+  flex: none;
+  width: max-content;
+  max-width: calc(100cqw - 8px);
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--fb-outline-variant);
+  border-radius: 16px;
+  background: var(--fb-surface);
+  box-shadow: var(--shadow-lg, 0 12px 32px rgb(0 0 0 / 0.18));
+}
+/* Every target in the popover is a real 44px target, not the 40px glyph box
+   the inline strip used. The disclosure above it stays 48px. */
+.fb-peer-composer .fb-attachment-shortcut {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+}
