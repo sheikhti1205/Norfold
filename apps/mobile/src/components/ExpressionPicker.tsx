@@ -49,8 +49,10 @@ export interface ExpressionPickerProps {
  * is pinned at the bottom (pills) and the GIF/sticker search field is always
  * visible at the top of its content; the magnifier still focuses it. On a wide
  * popover the same row moves to the top and its tabs become underlined text
- * labels. Emoji opens on its grid with search closed; GIFs and stickers open
- * with the field focused, because there the field is how the tab is used.
+ * labels. The wide card opens with its search pill already visible, as the
+ * reference does; the docked pane keeps search closed until the magnifier is
+ * pressed, and GIFs and stickers open with the field focused, because there the
+ * field is how the tab is used.
  *
  * `dock="ime"` renders the same content as a pane in normal flow: the grid
  * scrolls underneath fixed chrome. The pane owns its height and its resize
@@ -62,17 +64,19 @@ export function ExpressionPicker({
   userId = null, testIdPrefix = "expression", onPickEmoji, onPickKlipy, onClose, onDismiss,
   dock = "popover",
 }: ExpressionPickerProps) {
-  const [tab, setTab] = useState<ExpressionTab>("emoji");
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [recents, setRecents] = useState<ExpressionRecent[]>(readExpressionRecents);
-  const testId = (suffix: string) => `${testIdPrefix}-${suffix}`;
-  const docked = dock === "ime";
   // Two presentations, not one compromise: a docked pane is the phone surface
   // at every window width, and only a wide popover becomes the desktop layout.
   // Width comes from the tree's own viewport hook (`./responsive`), so this is
   // the same breakpoint as the rest of the app.
   const viewportWidth = useViewportWidth();
+  const docked = dock === "ime";
   const desktop = !docked && viewportWidth >= COMPACT_MAX_PX;
+  const [tab, setTab] = useState<ExpressionTab>("emoji");
+  // The wide card shows its search pill from the first paint, as the reference
+  // does; the docked pane keeps it closed until the magnifier is pressed.
+  const [searchOpen, setSearchOpen] = useState(desktop);
+  const [recents, setRecents] = useState<ExpressionRecent[]>(readExpressionRecents);
+  const testId = (suffix: string) => `${testIdPrefix}-${suffix}`;
   // The tab/tabpanel pair needs stable ids; `useId` keeps two pickers that
   // share a `testIdPrefix` from colliding.
   const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, "");

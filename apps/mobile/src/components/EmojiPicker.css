@@ -45,6 +45,26 @@
   transform: none;
 }
 
+/* The wide composer's floating expression card (desktop chat only). At five
+   columns the approved reference's 691px card gives ~124px square tiles, so the
+   card is 43rem (~688px); a narrower composer keeps the container width. The
+   height is capped against the visible viewport (dvh: the height actually on
+   screen while phone browser chrome moves; on a desktop window it equals vh)
+   and the grid scrolls inside it. Border, radius, shadow and the 8px gap stay
+   the layer's own; there is no scrim. */
+.fb-picker-layer[data-size="expression"] {
+  width: min(43rem, calc(100cqw - 8px));
+  max-width: calc(100cqw - 8px);
+  max-height: min(36rem, 68dvh);
+}
+/* The layer clips, so the picker owns the same ceiling and hands the rest to
+   the grid: the 24rem/16rem popover caps would cut the wide card short. */
+.fb-picker-layer[data-size="expression"] .fb-expression-picker,
+.fb-picker-layer[data-size="expression"] .fb-expression-picker .fb-emoji-picker,
+.fb-picker-layer[data-size="expression"] .fb-expression-picker .fb-klipy-picker {
+  max-height: min(36rem, 68dvh);
+}
+
 /* The peer composer's attachment sheet: one control opens every real
    capability, and each row starts a picker filtered to its own type. */
 .fb-peer-attach-menu { display: flex; flex-direction: column; padding: 6px; }

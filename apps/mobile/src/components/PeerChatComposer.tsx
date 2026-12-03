@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
+import { Capacitor } from "@capacitor/core";
 import { Camera, FileUp, ImagePlus, MapPin, Mic, SendHorizontal } from "lucide-react";
 import { hasFinePointer } from "./inputCapabilities";
 import { useHoverLabel } from "./HoverLabel";
@@ -6,6 +7,7 @@ import { convertEmoticonsLive } from "../utils/emoji";
 import { AttachmentTray, type AttachmentOption } from "./AttachmentTray";
 import { ComposerDock, ExpressionDockTrigger, useComposerDock } from "./ComposerDock";
 import { ExpressionPicker } from "./ExpressionPicker";
+import { COMPACT_MAX_PX, useViewportWidth } from "./responsive";
 import { insertEmoji } from "./EmojiPicker";
 import { type KlipyItem } from "../services/klipy";
 import "./peerComposer.css";
@@ -74,6 +76,15 @@ export interface PeerChatComposerProps {
 }
 
 /**
+ * Whether this runtime is the packaged Android app. The guard mirrors the IME
+ * bridge's own (`native/ime.ts`): a browser, or a partial double that has no
+ * `isNativePlatform`, is not native and never borrows the app's presentation.
+ */
+function isNativeApp(): boolean {
+  return typeof Capacitor.isNativePlatform === "function" && Capacitor.isNativePlatform();
+}
+
+/**
  * Human-to-human composer.
  *
  * One `+` disclosure carries every real file capability (documents and audio,
@@ -91,6 +102,10 @@ export interface PeerChatComposerProps {
  * The field keeps its own rounded surface; every other control floats
  * independently. There is no enclosing capsule. The field is `min-width: 0`, so
  * the controls never overflow at 320dp: the field absorbs the difference.
+ *
+ * The picker follows the surface: the phone and the Android app dock it in the
+ * keyboard's place, while a wide browser window floats it as a card above the
+ * composer, the conversation still readable behind it.
  */
 export function PeerChatComposer({
   value, onChange, onSend, inputRef, busy, locked, canSend, attachmentsLocked = false,
@@ -109,6 +124,13 @@ export function PeerChatComposer({
   const caret = useRef<number | null>(null);
   const attachmentBusy = busy || locked || attachmentsLocked || fileSending;
   const dock = useComposerDock(field);
+  const viewportWidth = useViewportWidth();
+  // One presentation decision: a wide, non-native composer floats the picker
+  // above the field; the phone and the Android app dock it in the keyboard's
+  // place, where the pane really does stand in for the IME.
+  const floating = !isNativeApp() && viewportWidth >= COMPACT_MAX_PX;
+  const expressionTrigger = useRef<HTMLButtonElement>(null);
+  const floatingPanel = useRef<HTMLDivElement>(null);
   const { hoverLabel } = useHoverLabel();
 
   useLayoutEffect(() => {
@@ -161,6 +183,37 @@ export function PeerChatComposer({
       onKeyboardIntentChange?.(false);
     };
   }, [intent, field, onKeyboardIntentChange]);
+
+  // The card's dismissal, `ExpressionPickerButton`'s popover pattern: Escape or
+  // a press outside the trigger and the card closes it, and the trigger takes
+  // focus back. A docked pane keeps its own gestures (Android Back and Escape
+  // inside `ComposerDock`), so this listens only while the card is mounted.
+  const dismissFloating = useCallback(() => {
+    dock.dismiss();
+    expressionTrigger.current?.focus();
+  }, [dock.dismiss]);
+
+  useEffect(() => {
+    if (!dock.open || !floating) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && (floatingPanel.current?.contains(target)
+        || expressionTrigger.current?.contains(target))) return;
+      dismissFloating();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismissFloating();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [dock.open, floating, dismissFloating]);
 
   const send = () => { if (available && !composing.current) onSend(); };
 
@@ -282,7 +335,8 @@ export function PeerChatComposer({
       </div>
       <ExpressionDockTrigger open={dock.open} onToggle={dock.toggle}
         disabled={busy || locked} className="fb-peer-icon"
-        label="Emoji, GIFs and stickers" testId="chat-expression" />
+        label="Emoji, GIFs and stickers" testId="chat-expression"
+        floating={floating} buttonRef={expressionTrigger} />
       {voiceAvailable && onVoice && value.trim() === "" && (
         <button type="button" className="fb-peer-icon fb-peer-mic" aria-label="Record voice message"
           disabled={busy || locked || attachmentsLocked}
@@ -311,7 +365,14 @@ export function PeerChatComposer({
           onChange={(event) => forwardFiles(event, "document")} />
       </>
     )}
-    {dock.open && (
+    {dock.open && (floating ? (
+      <div ref={floatingPanel} className="fb-picker-layer" data-align="end"
+        data-size="expression" role="dialog" aria-label="Emoji, GIFs and stickers picker">
+        <ExpressionPicker dock="popover" userId={userId} testIdPrefix="chat-expression"
+          onPickEmoji={pickEmoji} onPickKlipy={pickKlipy}
+          onClose={dismissFloating} onDismiss={dismissFloating} />
+      </div>
+    ) : (
       <ComposerDock heightPx={dock.heightPx} accountId={userId}
         label="Emoji, GIFs and stickers picker"
         onRequestClose={dock.close} testId="chat-expression-pane">
@@ -319,6 +380,6 @@ export function PeerChatComposer({
           onPickEmoji={pickEmoji} onPickKlipy={pickKlipy}
           onClose={dock.close} onDismiss={dock.close} />
       </ComposerDock>
-    )}
+    ))}
   </form>;
 }

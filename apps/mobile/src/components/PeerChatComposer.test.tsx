@@ -2,12 +2,63 @@
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createRef } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { Capacitor } from "@capacitor/core";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PeerChatComposer, type ChatFileKind } from "./PeerChatComposer";
 import { consumeBackIntercept, resetBackInterceptors } from "./backNavigation";
 import { pickerBucket, readPickerGeometry, writePickerGeometry } from "./pickerGeometry";
+import type { KlipyItem } from "../services/klipy";
 
-afterEach(() => { cleanup(); resetBackInterceptors(); vi.unstubAllEnvs(); });
+/**
+ * Only the provider network is replaced: everything else (the enabled flag, the
+ * controller, the tile renderer) stays real, so these cases observe the same
+ * panel the app ships.
+ */
+const { klipySearch } = vi.hoisted(() => ({
+  klipySearch: { gifs: vi.fn(), stickers: vi.fn() },
+}));
+
+vi.mock("../services/klipy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/klipy")>();
+  return {
+    ...actual,
+    searchKlipyGifs: klipySearch.gifs,
+    searchKlipyStickers: klipySearch.stickers,
+  };
+});
+
+/** One provider result, so the wide card's grid can be observed. */
+const KLIPY_ALPHA: KlipyItem = {
+  kind: "gifs",
+  slug: "alpha",
+  title: "Alpha",
+  mediaUrl: "https://media.klipy.com/alpha.mp4",
+  previewUrl: "https://media.klipy.com/alpha.jpg",
+  width: 320,
+  height: 180,
+  raw: {},
+};
+
+const originalWidth = window.innerWidth;
+
+/** The presentation reads this width; a compact one is the docked phone pane. */
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
+}
+
+beforeEach(() => {
+  // Every case below that is not about the wide card describes the docked pane,
+  // which is the phone surface at every window width.
+  setViewportWidth(390);
+});
+
+afterEach(() => {
+  cleanup();
+  resetBackInterceptors();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  setViewportWidth(originalWidth);
+});
 
 /** Controlled wrapper: the composer always owns only a draft and callbacks. */
 function Harness({ connected = true, voiceAvailable = false, locked = false, userId = null, onVoice, onPickKlipy, onFiles, onLocation, initialValue = "Keep draft" }: {
@@ -264,4 +315,142 @@ it("closes the docked picker with Escape from a tab inside it and consumes the p
   const notCancelled = fireEvent.keyDown(tab, { key: "Escape" });
   expect(notCancelled).toBe(false);
   expect(screen.queryByRole("dialog", { name: "Emoji, GIFs and stickers picker" })).toBeNull();
+});
+
+/**
+ * The picker follows the surface: the phone and the Android app dock it in the
+ * keyboard's place, while a wide browser window floats the same content as a
+ * card above the composer. These cases pin the switch itself; the card's
+ * rendered geometry is a deployed-browser check, not a claim from jsdom.
+ */
+function openExpressionPicker() {
+  fireEvent.click(screen.getByRole("button", { name: "Emoji, GIFs and stickers" }));
+}
+
+function floatingCard(): Element | null {
+  return document.querySelector('.fb-picker-layer[data-size="expression"]');
+}
+
+it("floats the picker as a card with the desktop layout on a wide browser window", () => {
+  vi.stubEnv("VITE_KLIPY_API_KEY", "");
+  setViewportWidth(1269);
+  render(<Harness />);
+  openExpressionPicker();
+
+  // Nothing is pushed into the composer's flow: no pane, no resize handle.
+  expect(screen.queryByTestId("chat-expression-pane")).toBeNull();
+  expect(screen.queryByRole("separator", { name: "Resize picker" })).toBeNull();
+
+  const layer = floatingCard();
+  expect(layer).not.toBeNull();
+  expect(layer?.getAttribute("data-align")).toBe("end");
+  expect(layer?.getAttribute("role")).toBe("dialog");
+  expect(layer?.getAttribute("aria-label")).toBe("Emoji, GIFs and stickers picker");
+
+  // Inside, the already-built desktop presentation: chrome at the top, text
+  // tabs, and the search pill visible without a click.
+  const picker = screen.getByTestId("chat-expression-picker");
+  expect(picker.getAttribute("data-dock")).toBe("popover");
+  expect(picker.getAttribute("data-layout")).toBe("desktop");
+  expect(picker.getAttribute("data-search")).toBe("open");
+  const head = picker.querySelector(".fb-expression-head");
+  expect(head).not.toBeNull();
+  expect(head?.classList.contains("fb-expression-head-top")).toBe(true);
+  expect(picker.querySelector(".fb-expression-tabs-top")).not.toBeNull();
+});
+
+it("keeps the phone picker docked at a compact width", () => {
+  setViewportWidth(390);
+  render(<Harness />);
+  openExpressionPicker();
+
+  expect(screen.getByTestId("chat-expression-pane")).toBeTruthy();
+  expect(screen.getByTestId("chat-expression-picker").getAttribute("data-layout")).toBe("phone");
+  expect(floatingCard()).toBeNull();
+  // The docked trigger is unchanged: it never promised a dialog.
+  expect(screen.getByRole("button", { name: "Emoji, GIFs and stickers" }).getAttribute("aria-haspopup")).toBeNull();
+});
+
+it("keeps the Android app's picker docked even on a wide window", () => {
+  const native = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+  setViewportWidth(1269);
+  render(<Harness />);
+  openExpressionPicker();
+
+  expect(native).toHaveBeenCalled();
+  expect(screen.getByTestId("chat-expression-pane")).toBeTruthy();
+  expect(screen.getByTestId("chat-expression-picker").getAttribute("data-layout")).toBe("phone");
+  expect(floatingCard()).toBeNull();
+});
+
+it("lays the floating card's GIF results out in the fixed five-column grid", async () => {
+  vi.stubEnv("VITE_KLIPY_API_KEY", "testing-key");
+  klipySearch.gifs.mockResolvedValue([KLIPY_ALPHA]);
+  setViewportWidth(1269);
+  render(<Harness onPickKlipy={() => undefined} />);
+  openExpressionPicker();
+  fireEvent.click(screen.getByRole("tab", { name: "GIFs" }));
+
+  const tile = await screen.findByTestId("chat-expression-result-alpha");
+  expect(tile.closest(".fb-klipy-grid")).not.toBeNull();
+  expect(tile.closest(".fb-klipy-masonry")).toBeNull();
+});
+
+it("keeps the smile on the floating trigger, and swaps only the docked one", () => {
+  setViewportWidth(1269);
+  render(<Harness />);
+  const trigger = screen.getByRole("button", { name: "Emoji, GIFs and stickers" });
+  expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
+  const smile = trigger.innerHTML;
+  fireEvent.click(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  // Still the smile: this card never stood in for the keyboard.
+  expect(trigger.innerHTML).toBe(smile);
+  cleanup();
+
+  // The docked pane still speaks the keyboard's language.
+  setViewportWidth(390);
+  render(<Harness />);
+  const dockedTrigger = screen.getByRole("button", { name: "Emoji, GIFs and stickers" });
+  const dockedSmile = dockedTrigger.innerHTML;
+  fireEvent.click(dockedTrigger);
+  expect(dockedTrigger.getAttribute("aria-expanded")).toBe("true");
+  expect(dockedTrigger.innerHTML).not.toBe(dockedSmile);
+});
+
+it("closes the floating card with Escape or an outside press, back to the trigger", () => {
+  setViewportWidth(1269);
+  render(<Harness />);
+  const trigger = screen.getByRole("button", { name: "Emoji, GIFs and stickers" });
+
+  fireEvent.click(trigger);
+  expect(floatingCard()).not.toBeNull();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(floatingCard()).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+
+  fireEvent.click(trigger);
+  expect(floatingCard()).not.toBeNull();
+  fireEvent.pointerDown(document.body);
+  expect(floatingCard()).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});
+
+it("sends a picked GIF from the floating card and closes it back to the trigger", async () => {
+  vi.stubEnv("VITE_KLIPY_API_KEY", "testing-key");
+  klipySearch.gifs.mockResolvedValue([KLIPY_ALPHA]);
+  localStorage.clear();
+  const onPickKlipy = vi.fn();
+  setViewportWidth(1269);
+  render(<Harness onPickKlipy={onPickKlipy} />);
+  const trigger = screen.getByRole("button", { name: "Emoji, GIFs and stickers" });
+  openExpressionPicker();
+  fireEvent.click(screen.getByRole("tab", { name: "GIFs" }));
+
+  const tile = await screen.findByTestId("chat-expression-result-alpha");
+  fireEvent.click(tile);
+  expect(onPickKlipy).toHaveBeenCalledOnce();
+  expect(floatingCard()).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  localStorage.clear();
 });

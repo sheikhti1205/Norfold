@@ -94,7 +94,10 @@ export interface ComposerDockState {
   open: boolean;
   heightPx: number;
   toggle: () => void;
+  /** Close and give the caret back to the field: the keyboard's return. */
   close: () => void;
+  /** Close without moving focus, for a caller that owns where it lands next. */
+  dismiss: () => void;
 }
 
 /**
@@ -108,6 +111,8 @@ export interface ComposerDockState {
 export function useComposerDock(fieldRef: RefObject<HTMLTextAreaElement | null>): ComposerDockState {
   const [open, setOpen] = useState(false);
   const heightPx = useComposerDockBand();
+
+  const dismiss = useCallback(() => setOpen(false), []);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -136,7 +141,7 @@ export function useComposerDock(fieldRef: RefObject<HTMLTextAreaElement | null>)
     return () => field.removeEventListener("focus", onFocus);
   }, [open, fieldRef]);
 
-  return { open, heightPx, toggle, close };
+  return { open, heightPx, toggle, close, dismiss };
 }
 
 export interface ComposerDockProps {
@@ -336,26 +341,37 @@ export interface ExpressionDockTriggerProps {
   className?: string;
   label?: string;
   testId?: string;
+  /**
+   * The picker is a floating card, not the keyboard's stand-in. The glyph then
+   * stays a smile (a keyboard here would promise an IME return that never
+   * happens) and the control advertises a dialog.
+   */
+  floating?: boolean;
+  /** Lets a floating caller hand focus back here when the card dismisses. */
+  buttonRef?: RefObject<HTMLButtonElement | null>;
 }
 
 /**
- * The picker button that stays beside the field in every state. Its glyph
- * becomes a keyboard while the pane is open, which is the gesture that brings
- * the IME back.
+ * The picker button that stays beside the field in every state. Docked, its
+ * glyph becomes a keyboard while the pane is open, which is the gesture that
+ * brings the IME back. A floating card keeps the smile: it never replaced the
+ * keyboard, so tapping the trigger only closes it.
  */
 export function ExpressionDockTrigger({
   open, onToggle, disabled = false, className = "fb-icon-control",
-  label = "Emoji, GIFs and stickers", testId,
+  label = "Emoji, GIFs and stickers", testId, floating = false, buttonRef,
 }: ExpressionDockTriggerProps) {
   const { hoverLabel } = useHoverLabel();
-  const Icon = open ? Keyboard : Smile;
+  const Icon = open && !floating ? Keyboard : Smile;
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       className={className}
       aria-label={label}
       aria-expanded={open}
+      aria-haspopup={floating ? "dialog" : undefined}
       data-testid={testId}
       disabled={disabled}
       onClick={onToggle}
