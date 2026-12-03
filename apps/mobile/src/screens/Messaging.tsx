@@ -1255,6 +1255,12 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
   const compact = useViewportWidth() < COMPACT_MAX_PX;
   const searchInput = useRef<HTMLInputElement | null>(null);
   const searchTrigger = useRef<HTMLButtonElement | null>(null);
+  // The selection pill is measured from the live segment boxes, so it follows
+  // the reader's text scale and the request count instead of a hard-coded track.
+  const filterGroup = useRef<HTMLDivElement | null>(null);
+  const allFilter = useRef<HTMLButtonElement | null>(null);
+  const requestsFilter = useRef<HTMLButtonElement | null>(null);
+  const [filterThumb, setFilterThumb] = useState<{ x: number; width: number } | null>(null);
   const identities = useLabels(accountId, chat.conversations.map((row) => row.peerId));
   const labels = new Map([...identities].map(([id, person]) => [id, person.displayName || person.username]));
   const { hoverLabel } = useHoverLabel();
@@ -1316,6 +1322,25 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
   useEffect(() => {
     if (compact && searchOpen) searchInput.current?.focus();
   }, [compact, searchOpen]);
+  useLayoutEffect(() => {
+    const group = filterGroup.current;
+    const active = surface === "requests" ? requestsFilter.current : allFilter.current;
+    if (!group || !active) return;
+    const measure = () => {
+      const area = group.getBoundingClientRect();
+      const segment = active.getBoundingClientRect();
+      // jsdom and an unlaid-out pane report 0; a 0-width pill would paint a
+      // 1px line at the start of the row, so stay absent until it is real.
+      if (segment.width <= 0) return;
+      setFilterThumb({ x: segment.left - area.left, width: segment.width });
+    };
+    measure();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    if (allFilter.current) observer?.observe(allFilter.current);
+    if (requestsFilter.current) observer?.observe(requestsFilter.current);
+    window.addEventListener("resize", measure);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
+  }, [surface, requests, filter, compact, pane?.collapsed]);
   // Collapsed, the pane is the rail of the same people, not a second list. Its
   // own head carries the one control that brings the full list back; the thread
   // header no longer paints a duplicate.
@@ -1325,7 +1350,6 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
   }
   return <section className="fb-chat-page" aria-label="Chats">
     <AppBar title="Chats" autoFocus utilities={!sidebar && !selectedId} showUtilitySearch={false}
-      inlineSearch={compact && searchOpen ? searchField("fb-chat-app-search", true) : undefined}
       actions={<>
       {/* One control per state: this hides the list while it is open, and the
           rail's own head brings it back once it is collapsed. Only the surface
@@ -1345,12 +1369,19 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
         <Search size={20} aria-hidden="true" />
       </button>}
     </>} />
-    {!compact && searchField("fb-chat-list-search", false)}
+    {(!compact || searchOpen) && searchField("fb-chat-list-search", compact)}
     <BackupPrompt sequences={chat.conversations.reduce((total, row) => total + row.lastSequence, 0)} />
-    <div className="fb-chat-filters" role="group" aria-label="Show conversations">
+    <div ref={filterGroup} className="fb-chat-filters" role="group" aria-label="Show conversations">
+      {filterThumb && <span className="fb-chat-filter-thumb" aria-hidden="true"
+        style={{
+          "--fb-thumb-width": String(filterThumb.width),
+          transform: `translateX(${filterThumb.x}px) scaleX(${filterThumb.width / 48})`,
+        } as CSSProperties} />}
       {surface === "requests" && <button type="button" className="fb-chat-filter-back" aria-label="Back to all chats"
         onClick={() => { setSurface("conversations"); setFilter("All"); }}><ArrowLeft size={20} aria-hidden="true" /></button>}
-      {["All", "Requests"].map((value) => <button key={value} type="button" aria-label={value === "Requests" ? `Requests, ${requests}` : "All"}
+      {["All", "Requests"].map((value) => <button key={value} type="button"
+        ref={value === "Requests" ? requestsFilter : allFilter}
+        aria-label={value === "Requests" ? `Requests, ${requests}` : "All"}
         aria-pressed={value === "Requests" ? surface === "requests" : surface === "conversations" && filter === "All"}
         onClick={() => { if (value === "Requests") setSurface("requests"); else { setSurface("conversations"); setFilter("All"); } }}>{value}{value === "Requests" && requests > 0 && <span className="fb-chat-count" aria-hidden="true">{requests}</span>}</button>)}
       {surface === "conversations" && ["Unread", "Archived"].includes(filter) && <span className="fb-chat-active-filter">{filter}</span>}

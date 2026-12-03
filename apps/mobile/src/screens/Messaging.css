@@ -31,10 +31,9 @@
    grow to fill the pane. The list pill keeps the old inline margins; the in-chat
    sheet keeps the task's own gap and no margin. */
 .fb-chat-page .fb-chat-list-search { flex:0 0 auto; margin:.5rem .75rem; }
-/* The phone list's on-demand field sits in the app bar's title row, so it is
-   the bar rather than a second band under it. Its leading slot is the close
-   control, sized like every other control in the pill. */
-.fb-chat-page .fb-app-bar-inline-search .fb-chat-app-search { padding-inline-start:4px; }
+/* The phone list's on-demand field keeps the list's own full-width row; its
+   leading slot is the close control, sized like every other control in the
+   pill. Nothing opens until the app bar's one magnifier asks for it. */
 .fb-chat-search-close { display:inline-flex; align-items:center; justify-content:center; flex:none;
   width:48px; min-height:48px; margin-block:-1px; border:0; border-radius:999px;
   background:transparent; color:var(--fb-on-surface-variant); cursor:pointer; }
@@ -103,9 +102,22 @@
 .fb-chat-icon:hover, .fb-chat-icon:active { background:var(--fb-surface-container); }
 .fb-chat-page button:disabled { opacity:.5; cursor:default; }
 .fb-chat-page :is(button,a,textarea):focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
-.fb-chat-filters { display:flex; flex-wrap:wrap; gap:.25rem; padding:.25rem .75rem; }
-.fb-chat-filters button { min-height:48px; min-width:48px; padding:.4rem .65rem; font-size:.875rem; border-bottom:2px solid transparent; }
-.fb-chat-filters button[aria-pressed="true"] { border-color:var(--fb-primary); font-weight:650; }
+/* The All/Requests selection is one pill whose track is measured from the live
+   segment boxes (see `.fb-chat-filter-thumb`), never a fixed underline. The pill keeps
+   a 24px radius at rest: its base width is the pill's own height and the
+   horizontal radius is divided by the same scale, so the moving transform
+   stretches the shape without turning it into an oval once it settles. */
+.fb-chat-filters { position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:.25rem; padding:.25rem .75rem; }
+.fb-chat-filters button { position:relative; z-index:1; min-height:48px; min-width:48px; padding:.4rem .65rem;
+  border:0; border-radius:999px; background:transparent; font-size:.875rem; }
+.fb-chat-filters button[aria-pressed="true"] { font-weight:650; }
+.fb-chat-filter-thumb { position:absolute; z-index:0; top:4px; left:0; width:48px; height:48px;
+  border-radius:calc(1152px / var(--fb-thumb-width, 48)) / 24px;
+  background:var(--fb-surface-container-high, var(--fb-surface-container));
+  transform-origin:left center; pointer-events:none;
+  transition:transform .2s cubic-bezier(.2,0,0,1), border-radius .2s cubic-bezier(.2,0,0,1); }
+@media (prefers-reduced-motion: reduce) { .fb-chat-filter-thumb { transition:none; } }
+html.fb-reduce-motion .fb-chat-filter-thumb { transition:none; }
 /* The request surface's own dismiss control: the same 48px circle as the app
    bar's icons, inside the filter row so leaving Requests never needs a second
    header or a route change. */
