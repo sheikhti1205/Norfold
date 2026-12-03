@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { Updates } from "./Updates";
+import { checkFailureCopy, CHECK_FEEDBACK_MIN_MS, Updates } from "./Updates";
 import { UpdateChanges } from "../components/UpdateChanges";
 import { APP_VERSION } from "../services/appCapabilities";
 import { RELEASE_NOTES } from "../services/updates/releaseNotes";
@@ -314,6 +314,128 @@ describe("updates screen", () => {
     renderScreen();
     fireEvent.click(screen.getByRole("button", { name: "Check now" }));
     expect(runtime.checkForUpdates).toHaveBeenCalled();
+  });
+
+  describe("explicit check feedback", () => {
+    it("forces a real check when the reader presses Check now", () => {
+      runtime.snapshot = snapshot();
+      renderScreen();
+      fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+      // The press is a request, not a background poll: it forces past the
+      // interval. The launch check, by contrast, passes no argument.
+      expect(runtime.checkForUpdates).toHaveBeenCalledWith(true);
+    });
+
+    it("stays visibly checking until the minimum window elapses, even for an instant answer", async () => {
+      vi.useFakeTimers();
+      try {
+        runtime.snapshot = snapshot();
+        renderScreen();
+        fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+
+        // t=0: the press has already flipped the row before any timer runs.
+        const checking = screen.getByRole("button", { name: "Checking…" });
+        expect(checking.hasAttribute("disabled")).toBe(true);
+        expect(screen.getByText("Checking for a newer version…")).toBeTruthy();
+
+        // Flush the instantly-resolved answer but stop short of the window.
+        await act(async () => { await vi.advanceTimersByTimeAsync(CHECK_FEEDBACK_MIN_MS - 350); });
+        expect(screen.getByRole("button", { name: "Checking…" })).toBeTruthy();
+        expect(screen.getByText("Checking for a newer version…")).toBeTruthy();
+
+        // At the minimum window the row settles back to its idle affordance.
+        await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+        expect(screen.getByRole("button", { name: "Check now" })).toBeTruthy();
+        expect(screen.queryByText("Checking…")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the standard icon tile around the rotating glyph while checking", () => {
+      vi.useFakeTimers();
+      try {
+        runtime.snapshot = snapshot();
+        const { container } = renderScreen();
+        fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+
+        // The row's leading slot stays the ordinary 28px tile, not the bare
+        // provider "mark" slot, so its size and shape do not pop on press.
+        const row = screen.getByRole("button", { name: "Checking…" });
+        const tiles = row.querySelectorAll("span.fb-setting-icon:not(.fb-setting-icon--mark)");
+        expect(tiles.length).toBe(1);
+        const tile = tiles[0] as HTMLElement;
+        expect(tile.classList.contains("fb-setting-icon")).toBe(true);
+
+        // Only the glyph inside that tile rotates.
+        expect(tile.querySelector("svg.fb-updates-spin")).toBeTruthy();
+        expect(container.querySelectorAll("svg.fb-updates-spin").length).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("says Checked just now after a fresh successful answer", async () => {
+      vi.useFakeTimers();
+      try {
+        const now = Date.now();
+        const stale = now - 6 * 60 * 60_000;
+        runtime.snapshot = snapshot({
+          lastCheck: { attemptedAt: stale, status: "cached", checkedAt: stale },
+        });
+        runtime.checkForUpdates.mockImplementation(async () => {
+          runtime.snapshot = snapshot({
+            lastCheck: { attemptedAt: now, status: "ok", checkedAt: now },
+          });
+          return runtime.snapshot;
+        });
+        renderScreen();
+        // Before the press the row shows the older cached time.
+        expect(screen.queryByText("Checked just now.")).toBeNull();
+        expect(screen.getByText(/^Checked .+\.$/)).toBeTruthy();
+
+        fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(CHECK_FEEDBACK_MIN_MS); });
+        expect(screen.getByText("Checked just now.")).toBeTruthy();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the wall-clock copy when the answer is not recent", async () => {
+      vi.useFakeTimers();
+      try {
+        const now = Date.now();
+        const old = now - 10 * 60_000;
+        runtime.snapshot = snapshot({
+          lastCheck: { attemptedAt: old, status: "ok", checkedAt: old },
+        });
+        renderScreen();
+        fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(CHECK_FEEDBACK_MIN_MS); });
+        expect(screen.queryByText("Checked just now.")).toBeNull();
+        expect(screen.getByText(/^Checked .+\.$/)).toBeTruthy();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the failure copy when the check errors", async () => {
+      vi.useFakeTimers();
+      try {
+        const now = Date.now();
+        runtime.snapshot = snapshot({
+          lastCheck: { attemptedAt: now, status: "error", code: "offline", checkedAt: now - 1_000 },
+        });
+        renderScreen();
+        fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(CHECK_FEEDBACK_MIN_MS); });
+        expect(screen.getByText(checkFailureCopy("offline"))).toBeTruthy();
+        expect(screen.queryByText("Checked just now.")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("marks a release as seen when the reader opens this screen", () => {

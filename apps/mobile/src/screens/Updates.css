@@ -140,6 +140,19 @@
   .fb-update-chevron { transition: none; }
 }
 
+/* An explicit check is a request: the glyph turns while the row waits, so a
+   cached answer that settles in a frame still reads as alive. */
+@keyframes fb-updates-spin {
+  to { transform: rotate(360deg); }
+}
+.fb-updates-spin {
+  animation: fb-updates-spin 900ms linear infinite;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-updates-spin { animation: none; }
+}
+
 .fb-update-version-body {
   display: flex;
   flex-direction: column;

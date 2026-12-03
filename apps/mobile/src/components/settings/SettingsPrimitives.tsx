@@ -20,11 +20,13 @@ export interface SettingIconTileProps {
   icon: LucideIcon;
   tone?: SettingIconTone;
   className?: string;
+  /** Styles the glyph itself, not the tile (e.g. a motion class). */
+  iconClassName?: string;
 }
 /** Decorative category glyph; its row title carries the accessible meaning. */
-export function SettingIconTile({ icon: Icon, tone = "neutral", className = "" }: SettingIconTileProps) {
+export function SettingIconTile({ icon: Icon, tone = "neutral", className = "", iconClassName = "" }: SettingIconTileProps) {
   const color = tone === "brand" || tone === "success" || tone === "warning" || tone === "danger" ? tone : "neutral";
-  return <span aria-hidden="true" data-tone={color} className={`fb-setting-icon ${className}`}><Icon size={density.iconSize} aria-hidden="true" /></span>;
+  return <span aria-hidden="true" data-tone={color} className={`fb-setting-icon ${className}`}><Icon size={density.iconSize} aria-hidden="true" className={iconClassName} /></span>;
 }
 
 export interface SettingsPageProps {

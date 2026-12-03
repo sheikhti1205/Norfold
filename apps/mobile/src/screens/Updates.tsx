@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Capacitor } from "@capacitor/core";
 import { ChevronDown, CloudOff, Download, Globe, RefreshCw, Smartphone } from "lucide-react";
@@ -10,6 +10,7 @@ import { announce } from "../components/LiveRegion";
 import {
   PreferenceSwitchRow,
   SettingsGroup,
+  SettingsIconTile,
   SettingsPage,
   SettingsRow,
   StatusPill,
@@ -31,6 +32,15 @@ import { fetchMyRole } from "../services/roles";
 import { destinationFor, resolveDestination, type DestinationContext } from "../services/destinations";
 import { releaseNoteFor, type ReleaseNote } from "../services/updates/releaseNotes";
 import "./Updates.css";
+
+/**
+ * An explicit press must look alive even when the answer comes from cache in
+ * under a frame, so the row holds its checking state for at least this long.
+ */
+export const CHECK_FEEDBACK_MIN_MS = 700;
+
+/** A successful check this recent reads as "just now", not a wall-clock time. */
+const CHECK_JUST_NOW_MS = 60_000;
 
 /** One human sentence per failure cause; never a raw transport or provider string. */
 export function checkFailureCopy(code: UpdateCheckFailure): string {
@@ -158,6 +168,11 @@ export function Updates() {
   const status = checkStatusCopy(snapshot, native);
   const [buildGitSha, setBuildGitSha] = useState("");
   const [buildVersionCode, setBuildVersionCode] = useState<number | null>(null);
+  // The press owns its own visible state: snapshot.checking is sub-frame for a
+  // cached answer, so the row would never render "Checking…" from it.
+  const [pressed, setPressed] = useState<"idle" | "checking">("idle");
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(true);
   // Google Play distributes this build, so Play alone installs its updates
   // (policy 9888379). Until the build facts arrive nothing is polled.
   const play = distribution?.distribution === "play";
@@ -188,13 +203,21 @@ export function Updates() {
     void refreshInstalledUpdates().then(() => checkForUpdates());
   }, []);
 
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (settleTimer.current !== null) clearTimeout(settleTimer.current);
+    };
+  }, []);
+
   // Opening this screen IS seeing the release. Mark it seen so the optional
   // popup cannot ask about a version the reader has just read about.
   useEffect(() => {
     for (const release of snapshot.history) markUpdateRead(release.id);
   }, [snapshot.history]);
 
-  const checking = snapshot.checking;
+  const checking = pressed === "checking";
   const jobActive = ["downloading", "verifying", "ready", "installing", "needs-permission", "needs-confirmation"].includes(job.kind);
 
   const context: DestinationContext = {
@@ -215,11 +238,49 @@ export function Updates() {
       ? "This build can't confirm its own version"
       : `Web build · ${APP_VERSION}`;
 
-  const checkLine = check === null
-    ? "Norfold checks for a newer version when you open this screen."
-    : check.status === "error"
-      ? checkFailureCopy(check.code ?? "offline")
-      : `Checked ${checkedAt(check.checkedAt)}.`;
+  const checkLine = checking
+    ? "Checking for a newer version…"
+    : check === null
+      ? "Norfold checks for a newer version when you open this screen."
+      : check.status === "error"
+        ? checkFailureCopy(check.code ?? "offline")
+        : check.checkedAt !== null && Date.now() - check.checkedAt < CHECK_JUST_NOW_MS
+          ? "Checked just now."
+          : `Checked ${checkedAt(check.checkedAt)}.`;
+
+  const announceCheckResult = (next: UpdateSnapshot | null) => {
+    announce(
+      next === null || next.lastCheck?.status === "error"
+        ? "Couldn't check for updates."
+        : next.eligible !== null
+          ? "A newer version is available."
+          : !native ? "Version history updated."
+            : next.installed === null ? "This build can't confirm its own version."
+              : "No compatible update is available.",
+    );
+  };
+
+  // The reader asked, so this is a request for a real check, not a background
+  // poll: force it past the interval. Backoff still applies, so a failure
+  // cannot be hammered. The row then holds "Checking…" for a minimum window
+  // even when a cached answer settles in a few milliseconds.
+  const onCheckNow = () => {
+    if (pressed === "checking") return;
+    setPressed("checking");
+    announce("Checking for updates.");
+    const startedAt = Date.now();
+    const settle = (next: UpdateSnapshot | null) => {
+      if (!mounted.current) return;
+      const remaining = CHECK_FEEDBACK_MIN_MS - (Date.now() - startedAt);
+      const finish = () => {
+        setPressed("idle");
+        announceCheckResult(next);
+      };
+      if (remaining <= 0) finish();
+      else settleTimer.current = setTimeout(finish, remaining);
+    };
+    void checkForUpdates(true).then(settle, () => settle(null));
+  };
 
   // The story leads with what the reader can install. Without an installable
   // update it describes the build they are running, which is the honest answer
@@ -293,18 +354,9 @@ export function Updates() {
             title={checking ? "Checking…" : "Check now"}
             description={checkLine}
             icon={RefreshCw}
+            iconNode={checking ? <SettingIconTile icon={RefreshCw} iconClassName="fb-updates-spin" /> : undefined}
             disabled={checking}
-            onClick={() => void checkForUpdates().then((next) => {
-              announce(
-                next.lastCheck?.status === "error"
-                  ? "Couldn't check for updates."
-                  : next.eligible !== null
-                    ? "A newer version is available."
-                    : !native ? "Version history updated."
-                      : next.installed === null ? "This build can't confirm its own version."
-                        : "No compatible update is available.",
-              );
-            })}
+            onClick={onCheckNow}
           />
           {eligible !== null ? (
             native && !jobActive ? (
