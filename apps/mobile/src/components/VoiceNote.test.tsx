@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { liveBarCount, liveBars, VoiceMessagePlayer, VoiceRecordingPanel } from "./VoiceNote";
+import { deliveredBarCount, liveBarCount, liveBars, VoiceMessagePlayer, VoiceRecordingPanel } from "./VoiceNote";
 
 afterEach(cleanup);
 const peaks = [0, .25, 1, .5, 0];
@@ -75,6 +75,18 @@ describe("delivered voice note", () => {
     const chip = screen.getByRole("button", { name: /playback speed/i });
     expect(chip.getAttribute("aria-label")).toBe("Change playback speed, currently 1.5×");
     expect(chip.textContent).toBe("1.5×");
+  });
+
+  it("paints the transcript status inside the one transport row", () => {
+    const { container } = render(<VoiceMessagePlayer durationMs={8_000} positionMs={2_000}
+      playing={false} state="ready" rate={1} onRate={noop} onToggle={noop}
+      status={<span className="probe-status">9:41</span>} />);
+    const row = container.querySelector(".fb-chat-voice-row")!;
+    const status = row.querySelector(".probe-status");
+    expect(status).toBeTruthy();
+    expect(container.querySelector(".fb-chat-voice > .probe-status")).toBeNull();
+    const duration = row.querySelector(".fb-chat-voice-duration")!;
+    expect(duration.compareDocumentPosition(status!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows a spinner and no sentence while the bytes load", () => {
@@ -600,6 +612,35 @@ describe("live waveform geometry", () => {
     expect(liveBarCount(4_000)).toBe(200);
   });
 
+  it("measures the delivered lane between 24 and 46 bars", () => {
+    LiveLaneObserver.instances = [];
+    vi.stubGlobal("ResizeObserver", LiveLaneObserver);
+    try {
+      const { container } = render(<VoiceMessagePlayer durationMs={8_000} positionMs={0}
+        playing={false} state="ready" rate={1} onRate={noop} onToggle={noop} />);
+      // No layout in jsdom: the first measurement is 0 and keeps the fallback.
+      expect(bars(container)).toHaveLength(46);
+      const observer = LiveLaneObserver.instances[0];
+      if (!observer) throw new Error("the delivered lane did not observe its width");
+      act(() => observer.report(400));
+      expect(bars(container)).toHaveLength(46);
+      act(() => observer.report(120));
+      expect(bars(container)).toHaveLength(30);
+      act(() => observer.report(40));
+      expect(bars(container)).toHaveLength(24);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("computes the delivered bar count with min, max and fallback", () => {
+    expect(deliveredBarCount(0)).toBe(46);
+    expect(deliveredBarCount(Number.NaN)).toBe(46);
+    expect(deliveredBarCount(40)).toBe(24);
+    expect(deliveredBarCount(120)).toBe(30);
+    expect(deliveredBarCount(4_000)).toBe(46);
+  });
+
   it("changes the bar count when the measured lane width changes", () => {
     LiveLaneObserver.instances = [];
     vi.stubGlobal("ResizeObserver", LiveLaneObserver);
@@ -661,11 +702,11 @@ describe("voice-note compact and motion contract", () => {
     });
   }
 
-  it("draws the delivered note as a 46-bar waveform, not a flat progress track", () => {
+  it("draws the delivered note as a 2px-bar waveform, not a flat progress track", () => {
     expect(ruleBody(".fb-chat-voice-bars")).toMatch(/gap:2px/);
     expect(ruleBody(".fb-chat-voice-bar")).toMatch(/width:2px/);
     expect(ruleBody(".fb-chat-voice-bar")).toMatch(/border-radius:2px/);
-    expect(ruleBody(".fb-chat-voice-wave")).toMatch(/width:182px/);
+    expect(ruleBody(".fb-chat-voice-wave")).toMatch(/height:40px/);
     expect(ruleBody(".fb-chat-voice-bar.is-played")).toMatch(/background:var\(--fb-primary\)/);
     // The recorder draws the same track from the same classes: one bars rule,
     // one bar rule, and no parallel bar/waveform vocabulary.
@@ -676,13 +717,14 @@ describe("voice-note compact and motion contract", () => {
     expect(css).not.toMatch(/fb-chat-voice-track|fb-chat-voice-cursor|fb-voice-capture-/);
   });
 
-  it("lets the live lane own the panel width while the delivered track stays 182px", () => {
-    // The delivered note is still the fixed 46-bar track.
-    expect(ruleBody(".fb-chat-voice-wave")).toMatch(/width:182px/);
-    // The live modifier removes that fixed width and grows into the lane.
-    const live = ruleBody(".fb-chat-voice-wave-live") ?? "";
-    expect(live).toMatch(/flex:1 1 auto/);
-    expect(live).not.toMatch(/width:182px/);
+  it("lets the delivered track measure its lane and share the live 2px rhythm", () => {
+    // The delivered lane grows into the space left after play, duration and
+    // status instead of claiming a fixed 182px track.
+    const wave = ruleBody(".fb-chat-voice-wave") ?? "";
+    expect(wave).toMatch(/flex:1 1 auto/);
+    expect(wave).toMatch(/min-width:0/);
+    expect(wave).not.toMatch(/width:182px/);
+    expect(ruleBody(".fb-chat-voice-wave-live")).toMatch(/flex:1 1 auto/);
     expect(ruleBody(".fb-voice-panel-wave")).toMatch(/flex:1 1 auto/);
     // Bars stay exactly 2px wide with 2px gaps in both tracks.
     expect(ruleBody(".fb-chat-voice-bar")).toMatch(/width:2px/);
@@ -690,11 +732,13 @@ describe("voice-note compact and motion contract", () => {
     expect(ruleBody(".fb-chat-voice-bars")).toMatch(/justify-content:flex-start/);
   });
 
-  it("keeps the delivered note on one 64px row with no second line of chrome", () => {
-    expect(ruleBody(".fb-chat-voice-row")).toMatch(/min-height:64px/);
+  it("keeps the delivered note on one 48px row with no second line of chrome", () => {
+    expect(ruleBody(".fb-chat-voice-row")).toMatch(/min-height:48px/);
     expect(ruleBody(".fb-chat-voice-row")).not.toMatch(/flex-wrap:wrap/);
     expect(ruleBody(".fb-chat-voice")).toMatch(/max-width:100%/);
     expect(ruleBody(".fb-chat-voice")).not.toMatch(/width:260px/);
+    // The visible band shrank; the seek input still owns a 48px press target.
+    expect(ruleBody(".fb-chat-voice-seek")).toMatch(/height:48px/);
     expect(css).not.toMatch(/fb-chat-voice-state/);
   });
 
@@ -754,6 +798,16 @@ describe("voice-note compact and motion contract", () => {
     expect(status).toMatch(/position:static/);
     expect(status).toMatch(/max-width:none/);
     expect(status).not.toMatch(/position:absolute|calc\(100% - 5rem\)/);
+    // The delivered bubble spends its space on the transport, not on padding.
+    expect(ruleBody(".fb-chat-message-voice")).toMatch(/padding:\.35rem \.5rem \.3rem/);
+  });
+
+  it("rides the time and receipt on the transport row, not on a second line", () => {
+    const inline = ruleBody(".fb-chat-voice-row .fb-chat-message-status") ?? "";
+    expect(inline).toMatch(/display:inline-flex/);
+    expect(inline).toMatch(/align-items:center/);
+    expect(inline).toMatch(/margin:0/);
+    expect(inline).not.toMatch(/position:absolute|inset:/);
   });
 
   it("pulses the last-minute warning once, not on a loop, and holds the bar still under reduced motion", () => {

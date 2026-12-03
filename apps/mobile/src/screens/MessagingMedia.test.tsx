@@ -598,10 +598,15 @@ it("shows a pending outgoing message immediately and offers retry on admission f
   fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Instant hello" } });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   expect(within(screen.getByRole("list", { name: "Messages" })).getAllByText("Instant hello")).toHaveLength(1);
-  expect(screen.getByText("Sending…")).toBeTruthy();
+  // An unsettled send is a clock mark with an sr-only label, never visible prose.
+  expect(document.querySelector(".fb-chat-status-sending")).toBeTruthy();
+  expect(screen.queryByText("Sending…")).toBeNull();
   await act(async () => reject(new Error("offline")));
   expect(within(screen.getByRole("list", { name: "Messages" })).getAllByText("Instant hello")).toHaveLength(1);
-  expect(screen.getByText("Not sent")).toBeTruthy();
+  // The failure is a small alert mark whose meaning is sr-only; Retry stays.
+  const failed = document.querySelector(".fb-chat-status-failed")!;
+  expect(failed.querySelector(".sr-only")?.textContent).toBe("Not sent");
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   m.text.mockResolvedValueOnce("saved");
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
@@ -649,7 +654,7 @@ it("keeps a failed message on screen, restores its words, and retries the same i
   // gives the words back. The bubble also stays with its Retry affordance.
   expect(field).toHaveProperty("value", "Try again");
   expect(within(screen.getByRole("list", { name: "Messages" })).getAllByText("Try again")).toHaveLength(1);
-  expect(screen.getByText("Not sent")).toBeTruthy();
+  expect(document.querySelector(".fb-chat-status-failed .sr-only")?.textContent).toBe("Not sent");
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
   expect(m.text.mock.calls[0]?.[6]).toBe(m.text.mock.calls[1]?.[6]);
@@ -1501,14 +1506,17 @@ it("does not keep Sending on a stored row with no outbox entry and no server id"
   m.outbox = [];
   await open();
   expect(screen.queryByText("Sending…")).toBeNull();
-  expect(screen.getByText("Message saved")).toBeTruthy();
+  // A settled local copy says nothing: no saved sentence and no send mark.
+  expect(screen.queryByText("Message saved")).toBeNull();
+  expect(document.querySelector(".fb-chat-status-sending")).toBeNull();
 });
 it("does not claim a photo was sent while its attachment is uploading", async () => {
   m.messages = [{ id: "message", conversationId: "chat", authorId: "account", recipientId: "peer", body: "caption", messageType: "MEDIA", server: { eventId: "event", sequence: 1 } }];
   m.media = [{ id: "photo", messageId: "message", direction: "OUT", state: "UPLOADING", width: 2, height: 1, mime: "image/jpeg" }];
   await open();
   expect(screen.queryByRole("img", { name: "Sent" })).toBeNull();
-  expect(screen.getByText(/sending/i)).toBeTruthy();
+  expect(document.querySelector(".fb-chat-status-sending .sr-only")?.textContent).toBe("Sending");
+  expect(screen.queryByText("Sending…")).toBeNull();
 });
 
 it("shows and opens the correlated local photo with an accessible label", async () => {
@@ -1654,13 +1662,26 @@ it("jumps a quote to the exact photo and rings it", async () => {
   await waitFor(() => expect(leader?.querySelector(".fb-chat-message")?.className).toMatch(/fb-chat-flash-[ab]/));
   expect(document.activeElement).toBe(leader);
 });
-it("removes only the selected pending photo", async () => {
+it("offers no inline Remove while a photo send is still in flight", async () => {
   const run = photoRun(2);
   for (const message of run.messages) delete message.server;
   for (const attachment of run.media) attachment.state = "QUEUED";
   m.messages = run.messages; m.media = run.media; m.read.mockResolvedValue(new Uint8Array([1]).buffer);
   await open();
+  // A pending send paints one clock mark and no cancel action in the bubble.
+  expect(screen.queryByRole("button", { name: "Remove pending photo" })).toBeNull();
+  expect(document.querySelector(".fb-chat-status-sending")).toBeTruthy();
+  expect(screen.queryByText("Sending…")).toBeNull();
+});
+it("removes only the selected failed pending photo", async () => {
+  const run = photoRun(2);
+  for (const message of run.messages) delete message.server;
+  for (const attachment of run.media) attachment.state = "FAILED";
+  m.messages = run.messages; m.media = run.media; m.read.mockResolvedValue(new Uint8Array([1]).buffer);
+  await open();
   const second = document.querySelector<HTMLElement>('[data-chat-message="photo-2"]')!;
+  // Remove appears only once the send has actually failed, beside Retry.
+  expect(within(second).getByRole("button", { name: "Retry" })).toBeTruthy();
   fireEvent.click(within(second).getByRole("button", { name: "Remove pending photo" }));
   await waitFor(() => expect(m.remove.mock.calls).toEqual([["account", "chat", "photo-2", false]]));
 });
@@ -1804,7 +1825,10 @@ it("keeps a refused explicit retry failed and explains the failure without dupli
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText("Could not retry. Try syncing again.")).toBeTruthy();
-  expect(screen.getByText("Message saved")).toBeTruthy();
+  // The refusal stays a failed mark: its sr-only meaning names the failure,
+  // never a visible sentence, and nothing claims a send in flight.
+  expect(document.querySelector(".fb-chat-status-failed .sr-only")?.textContent).toBe("Message not sent");
+  expect(screen.queryByText("Sending…")).toBeNull();
   expect(screen.getByText("Caption")).toBeTruthy();
   expect(m.retry).toHaveBeenCalledTimes(1);
   expect(m.send).not.toHaveBeenCalled();

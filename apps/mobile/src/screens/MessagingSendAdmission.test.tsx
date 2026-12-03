@@ -168,7 +168,8 @@ it("clears the submitted draft at admission, before the durable boundary", async
   // The words leave the field when the press is admitted, not when the view
   // refresh resolves: the next activation already finds an empty field.
   expect(field()).toHaveProperty("value", "");
-  expect(screen.getByText("Sending…")).toBeTruthy();
+  expect(document.querySelector(".fb-chat-status-sending")).toBeTruthy();
+  expect(screen.queryByText("Sending…")).toBeNull();
 
   act(() => admission.admitted()());
   // The durable boundary does not clear the field a second time.
@@ -176,7 +177,9 @@ it("clears the submitted draft at admission, before the durable boundary", async
   expect(within(screen.getByRole("list", { name: "Messages" })).getAllByText("Saved before the read")).toHaveLength(1);
   expect(screen.queryByText("Not sent")).toBeNull();
   expect(screen.queryByText("Your message was not sent. Tap Retry on it.")).toBeNull();
-  expect(screen.getByText("Sending…")).toBeTruthy();
+  // Still unsettled at the durable boundary: the clock mark, never prose.
+  expect(document.querySelector(".fb-chat-status-sending")).toBeTruthy();
+  expect(screen.queryByText("Sending…")).toBeNull();
 });
 
 it("keeps the rejected message on screen with its stable identity instead of clearing it as sent", async () => {
@@ -185,7 +188,7 @@ it("keeps the rejected message on screen with its stable identity instead of cle
   fireEvent.change(field(), { target: { value: "Rejected" } });
   fireEvent.click(sendButton());
   await screen.findByText("Your message was not sent. Tap Retry on it.");
-  expect(screen.getByText("Not sent")).toBeTruthy();
+  expect(document.querySelector(".fb-chat-status-failed .sr-only")?.textContent).toBe("Not sent");
   expect(within(screen.getByRole("list", { name: "Messages" })).getAllByText("Rejected")).toHaveLength(1);
 
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));

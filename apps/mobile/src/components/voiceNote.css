@@ -1,11 +1,12 @@
-/* One compact voice system. The delivered note is a single 64px transport row:
-   a 36px circular control, a fixed 46-bar waveform (2px bars, 2px gaps, 182px)
-   and one countdown, with a per-bar recolour for progress. The recording panel
-   grows the same bars across the whole lane between its controls — ten seconds
+/* One compact voice system. The delivered note is a single 48px transport row:
+   a 36px circular control, a measured waveform (2px bars, 2px gaps) and one
+   countdown, with the time and receipt on that same row and a per-bar recolour
+   for progress. The recording panel grows the same bars across the whole lane
+   between its controls — ten seconds
    fills it, then the newest ten seconds slide through it — and keeps the flat
    scrub bar for the paused preview only. */
 .fb-chat-voice { display:flex; flex-direction:column; width:max-content; max-width:100%; min-width:0; }
-.fb-chat-voice-row { display:flex; align-items:center; gap:.25rem; min-width:0; min-height:64px; }
+.fb-chat-voice-row { display:flex; align-items:center; gap:.25rem; min-width:0; min-height:48px; }
 .fb-chat-voice-toggle { position:relative; display:grid; place-items:center; flex:none;
   width:36px; height:36px; min-width:36px; min-height:36px; padding:0; border:0; border-radius:50%;
   background:color-mix(in srgb,currentColor 12%,transparent); color:inherit; }
@@ -13,17 +14,19 @@
 .fb-chat-voice-toggle::after { content:""; position:absolute; inset:-6px; border-radius:50%; }
 .fb-chat-voice-toggle svg { fill:currentColor; stroke-width:1; }
 .fb-chat-voice-toggle:disabled, .fb-voice-panel button:disabled { opacity:.45; }
-/* 46 × 2px bars + 45 × 2px gaps = 182px, inside a 48px press band. */
-.fb-chat-voice-wave { position:relative; display:flex; align-items:center; flex:none; width:182px; height:48px; }
-/* Left-aligned so every gap stays exactly 2px: the delivered track is already
-   exactly 182px, and the live lane measures its own bar count to fit. */
+/* The lane takes the space left after the play control, the countdown and the
+   receipt; its bar count follows that measurement (24–46 bars). The visible
+   band is 40px; the seek input below keeps its own 48px press target. */
+.fb-chat-voice-wave { position:relative; display:flex; align-items:center; flex:1 1 auto; width:auto; min-width:0; height:40px; }
+/* Left-aligned so every gap stays exactly 2px: both lanes measure their own
+   bar count to fit the width they are given. */
 .fb-chat-voice-bars { display:flex; align-items:center; justify-content:flex-start; gap:2px; width:100%; height:20px; }
 .fb-chat-voice-bar { flex:none; width:2px; border-radius:2px;
   background:color-mix(in srgb,currentColor 28%,transparent); }
 .fb-chat-voice-bar.is-played { background:var(--fb-primary); }
 /* A transparent range over the bars: the browser owns pointer-down seek, drag
    scrub, touch and the slider keyboard model. The bars are the visible track. */
-.fb-chat-voice-seek { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0;
+.fb-chat-voice-seek { position:absolute; left:0; top:-4px; width:100%; height:48px; margin:0; padding:0;
   appearance:none; -webkit-appearance:none; background:transparent; cursor:pointer; opacity:0; }
 .fb-chat-voice-seek:disabled { cursor:default; }
 .fb-chat-voice-wave:focus-within { outline:2px solid var(--fb-focus); outline-offset:2px; border-radius:6px; }
@@ -45,20 +48,27 @@
   border-radius:999px; overflow:hidden; background:color-mix(in srgb,currentColor 18%,transparent); }
 .fb-chat-voice-progress-fill { display:block; height:100%; border-radius:inherit;
   background:var(--fb-primary); transition:width .12s linear; }
-.fb-chat-message-voice { padding:.35rem .5rem .45rem; }
-/* At a 320dp pane the line is 294px, and the playing row (36 + 182 + clock +
-   1.5× chip) would overrun it by a few pixels. The transport is still one line:
-   only the inline rhythm tightens, never the bar count, bar width or gap. */
+.fb-chat-message-voice { padding:.35rem .5rem .3rem; }
+/* At a 320dp pane the line is 294px, and the playing row (36 + waveform + clock
+   + 1.5× chip + receipt) can still be tight. The transport is still one line:
+   only the inline rhythm tightens, never the bar width or gap. */
 @media (max-width:360px) {
   .fb-chat-voice-row { gap:.2rem; }
   .fb-chat-message-voice { padding-inline:.3rem; }
 }
-/* The timestamp and receipt flow below the bar. They are never an absolute
-   corner chip on a voice note: at large text that chip wrapped into a tall
-   column over the progress row. */
+/* A voice note without its player (missing bytes, friend-only copy) keeps the
+   receipt in normal flow below the row. It is never an absolute corner chip:
+   at large text that chip wrapped into a tall column over the progress row. */
 .fb-chat-message-voice .fb-chat-message-status { position:static; max-width:none; margin-top:.2rem;
   text-align:end; overflow-wrap:normal; }
 .fb-chat-message-voice .fb-chat-time { white-space:nowrap; }
+/* With the player present the receipt rides the one transport row: time and
+   tick share the play/waveform/countdown band instead of costing an 18px line
+   below it. It stays a real flex item, so it can never collide with the
+   countdown or the waveform. */
+.fb-chat-voice-row .fb-chat-message-status { display:inline-flex; align-items:center; gap:.15rem;
+  flex:none; margin:0; font-size:.6875rem; line-height:1; text-align:end; white-space:nowrap; }
+.fb-chat-voice-row .fb-chat-time { margin-inline-end:.2rem; }
 /* The recorder replaces the composer row, so it keeps one bar on every pane
    width. Its surface sits on the chat's 12px content gutter — the composer's
    4px row padding lives inside its 48px attachment lane, not on the glass — and

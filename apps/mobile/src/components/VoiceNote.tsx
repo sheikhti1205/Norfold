@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { AlertTriangle, LoaderCircle, Mic, Pause, Play, SendHorizontal, Trash2 } from "lucide-react";
 import { VOICE_MAX_MS } from "../services/messaging/voice";
 import { formatVoiceDuration } from "../services/messaging/voicePlayback";
@@ -19,6 +19,10 @@ export const VOICE_LIVE_WINDOW_MS = 10_000;
 /** A narrow phone still shows a waveform; a wide desktop stays bounded. */
 const VOICE_LIVE_MIN_BARS = 24;
 const VOICE_LIVE_MAX_BARS = 200;
+/** A delivered note's lane is measured like the live one, but its density is
+ *  bounded: never fewer than 24 bars, never more than the fixed 46. */
+const VOICE_FIT_MIN_BARS = 24;
+const VOICE_FIT_MAX_BARS = VOICE_WAVEFORM_BARS;
 
 /** One bounded whole-number percentage for the recorder bar and its ARIA value. */
 function boundedPercent(value: number): number {
@@ -44,6 +48,15 @@ export function liveBarCount(width: number): number {
   if (!Number.isFinite(width) || width <= 0) return VOICE_WAVEFORM_BARS;
   const fitting = Math.floor((width + VOICE_BAR_GAP) / VOICE_BAR_PITCH);
   return Math.min(VOICE_LIVE_MAX_BARS, Math.max(VOICE_LIVE_MIN_BARS, fitting));
+}
+
+/** Bars that fit the delivered note's lane beside the play control, the
+ * countdown and the receipt. Width 0 or unmeasurable (jsdom, a hidden pane)
+ * keeps the fixed 46 as the deterministic fallback. */
+export function deliveredBarCount(width: number): number {
+  if (!Number.isFinite(width) || width <= 0) return VOICE_WAVEFORM_BARS;
+  const fitting = Math.floor((width + VOICE_BAR_GAP) / VOICE_BAR_PITCH);
+  return Math.min(VOICE_FIT_MAX_BARS, Math.max(VOICE_FIT_MIN_BARS, fitting));
 }
 
 /** One whole-second timeline for the recorder's two clocks, so elapsed plus
@@ -79,19 +92,19 @@ function voiceBarHeight(peak: number | undefined): number {
   return VOICE_BAR_BASE + Math.round(Math.min(1, Math.max(0, peak)) * (VOICE_BAR_MAX - VOICE_BAR_BASE));
 }
 
-/** How many of the 46 bars a playhead at `positionMs` has passed. The bar under
- * the playhead is the target: round, with a floor so any real progress shows at
- * least the first bar. */
-function playedBars(positionMs: number, durationMs: number): number {
+/** How many of the drawn bars a playhead at `positionMs` has passed. The bar
+ * under the playhead is the target: round, with a floor so any real progress
+ * shows at least the first bar. */
+function playedBars(positionMs: number, durationMs: number, count = VOICE_WAVEFORM_BARS): number {
   const known = durationMs > 0;
   const position = known ? Math.min(durationMs, Math.max(0, Math.round(positionMs))) : 0;
   return known && position > 0
-    ? Math.max(1, Math.min(VOICE_WAVEFORM_BARS, Math.round((position / durationMs) * VOICE_WAVEFORM_BARS)))
+    ? Math.max(1, Math.min(count, Math.round((position / durationMs) * count)))
     : 0;
 }
 
-/** One bars track: the delivered note's fixed 46, and the live take's measured
- * count. The bars are the visible track and their colour is the progress. */
+/** One bars track: the delivered note's measured 24–46 bars and the live take's
+ * measured count. The bars are the visible track and their colour is progress. */
 function VoiceBars({ peaks, filled, count = VOICE_WAVEFORM_BARS }: {
   peaks: readonly number[] | null; filled: number; count?: number;
 }) {
@@ -103,7 +116,7 @@ function VoiceBars({ peaks, filled, count = VOICE_WAVEFORM_BARS }: {
   </span>;
 }
 
-/** The 46-bar track and its transparent range overlay. The native range owns
+/** The measured track and its transparent range overlay. The native range owns
  * pointer-down seek, drag scrub, touch and the slider keyboard model; the bars
  * are the visible track and their colour is the progress. */
 function VoiceWaveform({ peaks, positionMs, durationMs, onSeek, disabled }: {
@@ -115,7 +128,29 @@ function VoiceWaveform({ peaks, positionMs, durationMs, onSeek, disabled }: {
 }) {
   const known = durationMs > 0;
   const position = known ? Math.min(durationMs, Math.max(0, Math.round(positionMs))) : 0;
-  const filled = playedBars(position, durationMs);
+  // The lane owns the width left after the play control, the countdown and the
+  // receipt, so it draws only the 2px bars that fit there. No measurement (or a
+  // 0 width) keeps the fixed 46 as the deterministic fallback.
+  const lane = useRef<HTMLSpanElement | null>(null);
+  const [barCount, setBarCount] = useState(VOICE_WAVEFORM_BARS);
+  useEffect(() => {
+    const node = lane.current;
+    if (!node) { setBarCount(VOICE_WAVEFORM_BARS); return; }
+    const apply = (width: number) => setBarCount(deliveredBarCount(width));
+    const measure = () => apply(node.getBoundingClientRect().width || node.clientWidth);
+    measure();
+    if (typeof ResizeObserver !== "function") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries?.[0];
+      if (entry) apply(entry.contentRect.width);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const filled = playedBars(position, durationMs, barCount);
   const dragging = useRef(false);
   function seekFromPointer(event: ReactPointerEvent<HTMLInputElement>) {
     if (!known) return;
@@ -138,8 +173,8 @@ function VoiceWaveform({ peaks, positionMs, durationMs, onSeek, disabled }: {
     const backward = event.key === "ArrowLeft" || event.key === "PageDown";
     onSeek(Math.min(durationMs, Math.max(0, position + (backward ? -step : step))));
   }
-  return <span className="fb-chat-voice-wave">
-    <VoiceBars peaks={peaks} filled={filled} />
+  return <span className="fb-chat-voice-wave" ref={lane}>
+    <VoiceBars peaks={peaks} filled={filled} count={barCount} />
     <input type="range" className="fb-chat-voice-seek"
       min={0} max={known ? durationMs : 0} step={1}
       value={known ? position : 0}
@@ -233,8 +268,9 @@ function voiceFailureLabel(state: VoiceBubbleState, canDownload: boolean): strin
 }
 
 /**
- * The delivered note: one 64px transport row. A 36px circular control, the
- * 46-bar waveform, and one countdown. Nothing else: no second progress line, no
+ * The delivered note: one 48px transport row. A 36px circular control, the
+ * measured waveform, one countdown, and the time/receipt passed in from the
+ * transcript on that same row. Nothing else: no second progress line, no
  * loading sentence and no clock before the audio has been decoded (`--:--`).
  */
 export function VoiceMessagePlayer(props: {
@@ -252,6 +288,9 @@ export function VoiceMessagePlayer(props: {
   onSeek?: (milliseconds: number) => void;
   onRetry?: () => void;
   canDownload?: boolean;
+  /** The transcript's time and receipt, painted on this row's trailing edge so
+   *  the bubble never grows a second 18px line for them. */
+  status?: ReactNode;
 }) {
   const { playing, state = "ready", durationMs, positionMs, rate, onRate, onToggle } = props;
   const onSeek = props.onSeek ?? (() => undefined);
@@ -284,6 +323,7 @@ export function VoiceMessagePlayer(props: {
       </span>
       {playing && <button type="button" className="fb-chat-voice-rate"
         aria-label={`Change playback speed, currently ${rate}×`} onClick={onRate}>{rate}×</button>}
+      {props.status}
     </div>
   </div>;
 }
