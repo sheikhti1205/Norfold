@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockLogout, mockSetAccountKept, mockFetchPrefs, mockPermission, mockFetchMyRole, mockBootstrapStatus, mockUpdate, mockWriteImmersive, viewer } = vi.hoisted(() => ({
+const { mockLogout, mockSetAccountKept, mockFetchPrefs, mockPermission, mockFetchMyRole, mockBootstrapStatus, mockUpdate, viewer } = vi.hoisted(() => ({
   viewer: { id: "u1" },
   mockLogout: vi.fn(),
   mockSetAccountKept: vi.fn(),
@@ -13,7 +13,6 @@ const { mockLogout, mockSetAccountKept, mockFetchPrefs, mockPermission, mockFetc
   mockFetchMyRole: vi.fn(),
   mockBootstrapStatus: vi.fn(),
   mockUpdate: vi.fn(),
-  mockWriteImmersive: vi.fn(),
 }));
 
 vi.mock("../auth", () => ({
@@ -70,15 +69,6 @@ vi.mock("../services/roles", () => ({
   fetchBootstrapClaimStatus: (...args: unknown[]) => mockBootstrapStatus(...args),
 }));
 
-// The root Immersive-mode switch writes through the same Android bridge as the
-// Personalization screen. jsdom has no plugin, so its answers are owned here.
-vi.mock("../services/systemBars", () => ({
-  isImmersiveSupported: vi.fn(() => false),
-  readImmersive: vi.fn(async () => null),
-  writeImmersive: mockWriteImmersive,
-  syncAppearance: vi.fn(async (darkBackground: boolean) => darkBackground),
-}));
-
 import {
   accessibilitySummary,
   appearanceSummary,
@@ -99,7 +89,6 @@ beforeEach(() => {
   viewer.id = "u1";
   vi.clearAllMocks();
   window.localStorage.clear();
-  mockWriteImmersive.mockResolvedValue(true);
   mockFetchPrefs.mockResolvedValue({ pushEnabled: true, likes: true, comments: true, mentions: true, status: true });
   mockPermission.mockResolvedValue("granted");
   mockLogout.mockResolvedValue(undefined);
@@ -284,23 +273,15 @@ describe("Settings home", () => {
     expect(control.lastElementChild?.className).toContain("fb-switch-track");
   });
 
-  it("offers Immersive mode directly in Preferences, ahead of Personalization", () => {
+  it("keeps Immersive mode out of the Settings root so Personalization is its one door", () => {
     renderSettings();
+    // Immersive mode hides the Android system bars, so the root never offers a
+    // second switch for it.
+    expect(screen.queryAllByRole("switch", { name: IMMERSIVE_MODE_ROW.title })).toHaveLength(0);
+    // Preferences still lists its destinations; only the duplicate switch went.
     const group = screen.getByRole("region", { name: "Preferences" });
-    const control = within(group).getByRole("switch", { name: IMMERSIVE_MODE_ROW.title });
-    expect(control.getAttribute("aria-checked")).toBe("false");
-    // The same copy as the Personalization row, both read from one constant.
-    expect(within(group).getByText(IMMERSIVE_MODE_ROW.description)).toBeTruthy();
-    // The direct control leads the group; the link to the full page follows it.
-    expect(group.querySelector(".fb-settings-group-card")?.firstElementChild).toBe(control);
-    expect(within(group).getByRole("link", { name: /Personalization/ }).getAttribute("href")).toBe("/settings/appearance");
-  });
-
-  it("writes immersive mode through the same appearance path as Personalization", async () => {
-    renderSettings();
-    fireEvent.click(screen.getByRole("switch", { name: IMMERSIVE_MODE_ROW.title }));
-    expect(mockUpdate).toHaveBeenCalledWith({ immersive: true });
-    await waitFor(() => expect(mockWriteImmersive).toHaveBeenCalledWith(true));
+    expect(within(group).queryAllByRole("switch")).toHaveLength(0);
+    expect(within(group).getAllByRole("link")).toHaveLength(4);
   });
 
   it("exposes administrator setup only after caller eligibility resolves true", async () => {

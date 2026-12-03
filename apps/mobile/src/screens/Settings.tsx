@@ -11,7 +11,6 @@ import {
   Info,
   LayoutGrid,
   LogOut,
-  Maximize,
   MessageSquare,
   MonitorSmartphone,
   Palette,
@@ -43,7 +42,6 @@ import {
   SettingsRow,
   SettingsSearch,
   PreferenceSwitchRow,
-  IMMERSIVE_MODE_ROW,
   type SettingIconTone,
 } from "../components/settings";
 import { Capacitor } from "@capacitor/core";
@@ -53,7 +51,6 @@ import { SettingsProfileHeader } from "./settings/SettingsProfileHeader";
 import { SettingsNestedPages } from "./settings/SettingsNestedGroup";
 import { useSettingsWindowHosted } from "../components/settingsWindowHost";
 import { searchSettings } from "../services/settingsIndex";
-import { writeImmersive } from "../services/systemBars";
 import { useFeedLayoutPreference } from "../services/feedLayoutPreference";
 import { resolveFeedLayout, useViewportWidth } from "../components/responsive";
 import { feedLayoutSummary } from "./FeedLayoutSettings";
@@ -178,7 +175,7 @@ function SettingsNavigation({ detailSelected }: { detailSelected: boolean }) {
   const updates = useUpdateSnapshot();
   const { user, logout, setAccountKept } = useAuth();
   const { theme } = useTheme();
-  const { settings, update } = useAppearance();
+  const { settings } = useAppearance();
   const { layout: feedLayout } = useFeedLayoutPreference();
   const viewportWidth = useViewportWidth();
   // The floating window owns settings search in its top bar; the standalone
@@ -339,20 +336,7 @@ function SettingsNavigation({ detailSelected }: { detailSelected: boolean }) {
             <SettingsGroup title="Chat">{inSection("chat")}</SettingsGroup>
           )}
           {inSection("preferences").length > 0 && (
-            <SettingsGroup title="Preferences">
-              <PreferenceSwitchRow
-                title={IMMERSIVE_MODE_ROW.title}
-                description={IMMERSIVE_MODE_ROW.description}
-                icon={Maximize}
-                iconTone="appearance"
-                checked={settings.immersive}
-                onChange={(immersive) => {
-                  update({ immersive });
-                  void writeImmersive(immersive);
-                }}
-              />
-              {inSection("preferences")}
-            </SettingsGroup>
+            <SettingsGroup title="Preferences">{inSection("preferences")}</SettingsGroup>
           )}
           {inSection("intelligence").length > 0 && (
             <SettingsGroup title="Intelligence">{inSection("intelligence")}</SettingsGroup>

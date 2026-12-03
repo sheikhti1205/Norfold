@@ -214,7 +214,7 @@ describe("AppearanceSettings", () => {
     expect(screen.getByRole("switch", { name: /Immersive mode/ }).getAttribute("aria-checked")).toBe("false");
   });
 
-  it("renders the shared Immersive mode copy that the Settings root also renders", () => {
+  it("renders the Immersive mode copy from the one shared constant", () => {
     renderScreen();
     const row = screen.getByRole("switch", { name: IMMERSIVE_MODE_ROW.title });
     const describedBy = row.getAttribute("aria-describedby");
@@ -242,12 +242,16 @@ describe("AppearanceSettings", () => {
     expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}").immersive).toBe(false);
   });
 
-  it("skips the native read and keeps the stored value when the bridge is absent", () => {
+  it("renders no Immersive control on a desktop build and skips the native read", () => {
     vi.mocked(isImmersiveSupported).mockReturnValue(false);
     localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ immersive: false }));
     renderScreen();
 
     expect(readImmersive).not.toHaveBeenCalled();
-    expect(screen.getByRole("switch", { name: /Immersive mode/ }).getAttribute("aria-checked")).toBe("false");
+    // No row, and no empty "Display" group left behind with a heading over it.
+    expect(screen.queryByRole("switch", { name: IMMERSIVE_MODE_ROW.title })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Display" })).toBeNull();
+    // The stored preference is left untouched; the web has no bars to hide.
+    expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}").immersive).toBe(false);
   });
 });

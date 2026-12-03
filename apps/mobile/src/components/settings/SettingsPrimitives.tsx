@@ -143,9 +143,9 @@ export function SettingsRow({ title, description, icon, iconNode, iconTone, valu
 }
 
 /**
- * The Immersive mode row's copy. Personalization and the Settings root both
- * render this one pair, so the two doors to the single `immersive` setting can
- * never drift apart in wording.
+ * The Immersive mode row's copy, rendered by Personalization alone. The setting
+ * hides the Android system bars, so it has no second door in the Settings root
+ * and no meaning on the web, where the whole group is withheld.
  */
 export const IMMERSIVE_MODE_ROW = {
   title: "Immersive mode",

@@ -36,6 +36,10 @@ const THEME_LABELS: Record<Theme, string> = {
 export function AppearanceSettings() {
   const { theme, trueBlackDark, setTheme, setTrueBlackDark } = useTheme();
   const { settings, update } = useAppearance();
+  // Immersive mode hides the Android status and navigation bars. Off-device
+  // there is nothing to hide, so the row (and its group) must not render at
+  // all: a heading with nothing under it is a half-finished screen.
+  const immersiveSupported = isImmersiveSupported();
   const systemColorsSupported = useSystemColorsSupported();
   const accentLabel = settings.accentSource === "system"
     ? systemColorsSupported ? "System colors" : "Blue"
@@ -50,7 +54,7 @@ export function AppearanceSettings() {
   // authoritative at boot. Reconcile a stale localStorage copy to it; on the
   // web the bridge is absent and the stored value stays as-is.
   useEffect(() => {
-    if (!isImmersiveSupported()) return;
+    if (!immersiveSupported) return;
     let live = true;
     void readImmersive().then((native) => {
       if (live && native !== null) update({ immersive: native });
@@ -58,7 +62,7 @@ export function AppearanceSettings() {
     return () => {
       live = false;
     };
-  }, [update]);
+  }, [update, immersiveSupported]);
 
   return (
     <SettingsPage
@@ -97,17 +101,19 @@ export function AppearanceSettings() {
         </SettingsGroup>
       )}
 
-      <SettingsGroup title="Display">
-        <PreferenceSwitchRow
-          title={IMMERSIVE_MODE_ROW.title}
-          description={IMMERSIVE_MODE_ROW.description}
-          checked={settings.immersive}
-          onChange={(immersive) => {
-            update({ immersive });
-            void writeImmersive(immersive);
-          }}
-        />
-      </SettingsGroup>
+      {immersiveSupported && (
+        <SettingsGroup title="Display">
+          <PreferenceSwitchRow
+            title={IMMERSIVE_MODE_ROW.title}
+            description={IMMERSIVE_MODE_ROW.description}
+            checked={settings.immersive}
+            onChange={(immersive) => {
+              update({ immersive });
+              void writeImmersive(immersive);
+            }}
+          />
+        </SettingsGroup>
+      )}
 
       <SettingsGroup
         title="Accent"
