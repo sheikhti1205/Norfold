@@ -55,6 +55,8 @@ function renderShell(entry = "/") {
         <Route path="/settings" element={<p>Settings screen</p>} />
         <Route path="/profile" element={<p>Profile screen</p>} />
         <Route path="/profile/edit" element={<p>Edit profile screen</p>} />
+        <Route path="/u/:username" element={<p>Public profile screen</p>} />
+        <Route path="/about" element={<p>About screen</p>} />
         <Route path="/chats/:id" element={<p>Chat thread</p>} />
         <Route path="/connections/:id" element={<p>Legacy chat thread</p>} />
         <Route path="/settings/appearance" element={<p>Appearance screen</p>} />
@@ -526,6 +528,34 @@ describe("Shell adaptive navigation", () => {
     vi.unstubAllGlobals();
     CapturingObserver.created = [];
     Object.defineProperty(window, "innerWidth", { configurable: true, value: initialWidth });
+  });
+
+  it("gives both profile routes the wide canvas without moving their scroller", () => {
+    setWidth(1200);
+    storeNavLayout("rail");
+    for (const entry of ["/profile", "/u/owner"]) {
+      const view = renderShell(entry);
+      const main = screen.getByRole("main");
+      expect(main.getAttribute("data-canvas")).toBe("wide");
+      expect(main.className).not.toContain("max-w-[44rem]");
+      // Only the column changed. These routes still scroll in <main>; their
+      // sticky header depends on the route scroller.
+      expect(main.className).toContain("overflow-y-auto");
+      expect(main.className).toContain("fb-route-scroller");
+      view.unmount();
+    }
+  });
+
+  it("keeps the readable column on the editable profile and the prose routes", () => {
+    setWidth(1200);
+    storeNavLayout("rail");
+    for (const entry of ["/profile/edit", "/about"]) {
+      const view = renderShell(entry);
+      const main = screen.getByRole("main");
+      expect(main.getAttribute("data-canvas")).toBe("readable");
+      expect(main.className).toContain("max-w-[44rem]");
+      view.unmount();
+    }
   });
 
   it("first wide navigation choice closes setup, updates the one nav and preserves keyboard focus", async () => {

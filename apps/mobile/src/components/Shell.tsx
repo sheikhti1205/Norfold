@@ -128,7 +128,11 @@ export function Shell() {
   const width = useViewportWidth();
   const chatThread = pathname.startsWith("/chats/") || pathname.startsWith("/connections/");
   const showNav = chatThread ? width >= MEDIUM_MAX_PX : !HIDE_NAV.some((p) => pathname.startsWith(p));
-  const wideCanvas = WIDE_CANVAS.includes(pathname) || chatThread;
+  // Both profile surfaces are laid out as two panes on a wide viewport
+  // (`profileWide.css`). `/u/:username` cannot join the exact-path set, so it
+  // is a prefix like a chat thread; `/profile/edit` keeps the readable column.
+  const profileRoute = pathname === "/profile" || pathname.startsWith("/u/");
+  const wideCanvas = WIDE_CANVAS.includes(pathname) || chatThread || profileRoute;
   // Routes that own a bounded scroll surface inside <main>. /insights and
   // /reactions render their own full-height scroller; /my keeps a static app
   // bar above its pull-to-refresh list (which shrinks as a flex scroll item, so

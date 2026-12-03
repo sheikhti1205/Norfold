@@ -159,6 +159,21 @@ describe("PublicProfile", () => {
     expect(screen.getByText(/joined/i)).toBeTruthy();
   });
 
+  it("splits identity and reports into the wide canvas's two panes", async () => {
+    renderRoute();
+    expect(await screen.findByRole("region", { name: "Public profile" })).toBeTruthy();
+    expect(await screen.findByText("Found a wallet")).toBeTruthy();
+    expect(document.querySelector(".fb-settings-page.fb-profile-wide")).toBeTruthy();
+    const panes = document.querySelectorAll(".fb-profile-wide-pane");
+    expect(panes).toHaveLength(2);
+    // Identity first, reports second: the DOM order is the stacked order below
+    // the 840px breakpoint.
+    expect(panes[0]!.contains(screen.getByRole("region", { name: "Public profile" }))).toBe(true);
+    const reports = screen.getByText("Found a wallet").closest(".fb-settings-group");
+    expect(reports).toBeTruthy();
+    expect(panes[1]!.contains(reports!)).toBe(true);
+  });
+
   it("shows verification badges for the flags the profile reports", async () => {
     renderRoute();
     // One canonical badge next to the name; the old pair of status pills was

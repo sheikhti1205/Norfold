@@ -16,6 +16,7 @@ import { PeerIdentityActions } from "../components/PeerIdentityActions";
 import { ConversationInfo } from "../components/ConversationInfo";
 import { useMessaging } from "../services/messaging/useMessaging";
 import { friendlyError } from "../utils/friendlyErrors";
+import "./profileWide.css";
 
 /** "Joined January 2026" from an ISO timestamp; tolerant of bad input. */
 function formatJoined(createdAt: string): string {
@@ -148,7 +149,7 @@ function PublicProfileSession({ username }: { username: string }) {
     && projection.conversationId === rawConversation && !projection.ownBlocked ? rawConversation : undefined;
 
   return (
-    <SettingsPage title="Profile" backTo="/" backLabel="Back">
+    <SettingsPage title="Profile" backTo="/" backLabel="Back" className="fb-profile-wide">
       {loading && <p role="status">Loading profile…</p>}
       {error && (
         <div><p
@@ -159,117 +160,124 @@ function PublicProfileSession({ username }: { username: string }) {
         </p>{retryable && <button type="button" className="inline-flex min-h-[48px] min-w-[48px] items-center text-sm text-on-surface" onClick={() => setRetry((value) => value + 1)}>Try again</button>}</div>
       )}
       {profile && (
-        <>
-          <section
-            aria-label="Public profile"
-            className="flex min-w-0 flex-col gap-3 py-2"
-          >
-            {/* Reference anatomy: 64px avatar left, identity block beside it,
-                bio and location below, one meta line last. Verification is the
-                badge at the name, not a second row of pills; the overflow menu
-                lives once, in PeerIdentityActions, instead of twice. */}
-            <div className="flex min-w-0 items-start gap-4">
-              <UserAvatar avatarUrl={profile.avatarUrl} username={profile.username} size={64} />
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <h2 className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-lg font-bold leading-snug">
-                  <span className="min-w-0 break-words">{profile.displayName || profile.username}</span>
-                  <VerifiedBadge emailVerified={profile.emailVerified} phoneVerified={profile.phoneVerified}
-                    telegramPhoneVerified={(profile as { telegramPhoneVerified?: boolean }).telegramPhoneVerified} />
-                </h2>
-                <p className="break-all text-sm text-on-surface-variant">@{profile.username}</p>
-                {profile.locationLabel && (
-                  <p className="flex min-w-0 items-center gap-1 text-sm text-on-surface-variant">
-                    <MapPin size={14} aria-hidden="true" className="shrink-0" />
-                    <span className="min-w-0 break-words">{profile.locationLabel}</span>
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-on-surface-variant">
-                  <span>{formatJoined(profile.createdAt)}</span>
-                  {connectionCountLabel(connections) && (
-                    <span className="inline-flex items-center gap-1" data-testid="public-profile-connections">
-                      <Users size={12} aria-hidden="true" />
-                      {connectionCountLabel(connections)}
-                    </span>
+        // Identity is the narrow pane; the conversation sections and the
+        // reports list share the flexible one. Below 840px the wrapper stacks
+        // them in this same order, so the phone page is unchanged.
+        <div className="fb-profile-wide-grid">
+          <div className="fb-profile-wide-pane">
+            <section
+              aria-label="Public profile"
+              className="flex min-w-0 flex-col gap-3 py-2"
+            >
+              {/* Reference anatomy: 64px avatar left, identity block beside it,
+                  bio and location below, one meta line last. Verification is the
+                  badge at the name, not a second row of pills; the overflow menu
+                  lives once, in PeerIdentityActions, instead of twice. */}
+              <div className="flex min-w-0 items-start gap-4">
+                <UserAvatar avatarUrl={profile.avatarUrl} username={profile.username} size={64} />
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <h2 className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-lg font-bold leading-snug">
+                    <span className="min-w-0 break-words">{profile.displayName || profile.username}</span>
+                    <VerifiedBadge emailVerified={profile.emailVerified} phoneVerified={profile.phoneVerified}
+                      telegramPhoneVerified={(profile as { telegramPhoneVerified?: boolean }).telegramPhoneVerified} />
+                  </h2>
+                  <p className="break-all text-sm text-on-surface-variant">@{profile.username}</p>
+                  {profile.locationLabel && (
+                    <p className="flex min-w-0 items-center gap-1 text-sm text-on-surface-variant">
+                      <MapPin size={14} aria-hidden="true" className="shrink-0" />
+                      <span className="min-w-0 break-words">{profile.locationLabel}</span>
+                    </p>
                   )}
-                  {reputationLoading && <span role="status">Checking reputation…</span>}
-                  {reputationTier && (
-                    <StatusPill tone={reputationTier === "TRUSTED" ? "success" : reputationTier === "NORMAL" ? "accent" : "neutral"}>
-                      Reputation: {REPUTATION_TIER_LABELS[reputationTier as keyof typeof REPUTATION_TIER_LABELS] ?? reputationTier}
-                    </StatusPill>
-                  )}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-on-surface-variant">
+                    <span>{formatJoined(profile.createdAt)}</span>
+                    {connectionCountLabel(connections) && (
+                      <span className="inline-flex items-center gap-1" data-testid="public-profile-connections">
+                        <Users size={12} aria-hidden="true" />
+                        {connectionCountLabel(connections)}
+                      </span>
+                    )}
+                    {reputationLoading && <span role="status">Checking reputation…</span>}
+                    {reputationTier && (
+                      <StatusPill tone={reputationTier === "TRUSTED" ? "success" : reputationTier === "NORMAL" ? "accent" : "neutral"}>
+                        Reputation: {REPUTATION_TIER_LABELS[reputationTier as keyof typeof REPUTATION_TIER_LABELS] ?? reputationTier}
+                      </StatusPill>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-            {profile.bio ? (
-              <p className="whitespace-pre-line break-words text-[0.9375rem] leading-relaxed text-on-surface">{profile.bio}</p>
-            ) : (
-              // An absent bio is a stated tag.
-              <p data-testid="public-profile-no-bio"
-                className="inline-flex max-w-max items-center rounded-full border border-outline-variant px-2 py-0.5 text-xs text-on-surface-variant">
-                No bio
-              </p>
-            )}
-            {user && <PeerIdentityActions person={{ ...profile, contextReportId }} relationshipOwner={conversation ? "conversation" : "self"} />}
-          </section>
+              {profile.bio ? (
+                <p className="whitespace-pre-line break-words text-[0.9375rem] leading-relaxed text-on-surface">{profile.bio}</p>
+              ) : (
+                // An absent bio is a stated tag.
+                <p data-testid="public-profile-no-bio"
+                  className="inline-flex max-w-max items-center rounded-full border border-outline-variant px-2 py-0.5 text-xs text-on-surface-variant">
+                  No bio
+                </p>
+              )}
+              {user && <PeerIdentityActions person={{ ...profile, contextReportId }} relationshipOwner={conversation ? "conversation" : "self"} />}
+            </section>
+          </div>
 
-          {/* Conversation context is sensitive: it is shown only when this
-              account's live runtime proves the caller is a participant and the
-              profile is the other participant. A stale or forged id falls back
-              to the public profile with no private sections. */}
-          {conversation && user && (
-            <ConversationInfo accountId={user.id} conversationId={conversation}
-              peer={{ id: profile.id, username: profile.username, name: profile.displayName || profile.username }} />
-          )}
+          <div className="fb-profile-wide-pane">
+            {/* Conversation context is sensitive: it is shown only when this
+                account's live runtime proves the caller is a participant and the
+                profile is the other participant. A stale or forged id falls back
+                to the public profile with no private sections. */}
+            {conversation && user && (
+              <ConversationInfo accountId={user.id} conversationId={conversation}
+                peer={{ id: profile.id, username: profile.username, name: profile.displayName || profile.username }} />
+            )}
 
-          <SettingsGroup title="Reports">
-            {reportsLoading ? (
-              <p role="status" className="p-4 text-sm text-on-surface-variant">Loading reports…</p>
-            ) : reportsError ? (
-              <div className="flex flex-col gap-2 p-4">
-                <p role="alert" className="text-sm text-error">Could not load reports. Check your connection and try again.</p>
-                <button type="button" onClick={() => void loadReports(profile.id)}
-                  className="inline-flex min-h-[48px] min-w-[48px] items-center self-start px-2 text-sm font-medium underline">Retry</button>
-              </div>
-            ) : reports.length === 0 ? (
-              <p className="p-4 text-sm text-on-surface-variant">No public reports yet.</p>
-            ) : (
-              reports.map((report) => (
-                // O5 mount (CF-060 R10): outside the SettingsRow anchor, whose
-                // own docs forbid an interactive control inside the row.
-                <BlockedByViewerShield
-                  key={report.id}
-                  rowId={report.id}
-                  blocked={report.blockedAuthor}
-                  mode="row"
-                >
-                  <SettingsRow
-                    title={report.title}
-                    description={report.type === "LOST" ? "Lost" : "Found"}
-                    route={`/posts/${report.id}`}
-                  />
-                </BlockedByViewerShield>
-              ))
-            )}
-            {hasMoreReports({ items: reports, nextCursor }) && (
-              <div className="flex flex-col gap-2 p-4">
-                {moreError && (
-                  <p role="alert" className="text-sm text-error">
-                    {moreError}
-                  </p>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void loadMoreReports()}
-                  disabled={loadingMore}
-                  aria-busy={loadingMore}
-                  className="min-h-[48px] rounded-m3-sm bg-surface-container px-3 py-2 text-sm font-medium text-on-surface hover:bg-surface-container-high"
-                >
-                  {loadingMore ? "Loading more reports…" : "Load more reports"}
-                </button>
-              </div>
-            )}
-          </SettingsGroup>
-        </>
+            <SettingsGroup title="Reports">
+              {reportsLoading ? (
+                <p role="status" className="p-4 text-sm text-on-surface-variant">Loading reports…</p>
+              ) : reportsError ? (
+                <div className="flex flex-col gap-2 p-4">
+                  <p role="alert" className="text-sm text-error">Could not load reports. Check your connection and try again.</p>
+                  <button type="button" onClick={() => void loadReports(profile.id)}
+                    className="inline-flex min-h-[48px] min-w-[48px] items-center self-start px-2 text-sm font-medium underline">Retry</button>
+                </div>
+              ) : reports.length === 0 ? (
+                <p className="p-4 text-sm text-on-surface-variant">No public reports yet.</p>
+              ) : (
+                reports.map((report) => (
+                  // O5 mount (CF-060 R10): outside the SettingsRow anchor, whose
+                  // own docs forbid an interactive control inside the row.
+                  <BlockedByViewerShield
+                    key={report.id}
+                    rowId={report.id}
+                    blocked={report.blockedAuthor}
+                    mode="row"
+                  >
+                    <SettingsRow
+                      title={report.title}
+                      description={report.type === "LOST" ? "Lost" : "Found"}
+                      route={`/posts/${report.id}`}
+                    />
+                  </BlockedByViewerShield>
+                ))
+              )}
+              {hasMoreReports({ items: reports, nextCursor }) && (
+                <div className="flex flex-col gap-2 p-4">
+                  {moreError && (
+                    <p role="alert" className="text-sm text-error">
+                      {moreError}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void loadMoreReports()}
+                    disabled={loadingMore}
+                    aria-busy={loadingMore}
+                    className="min-h-[48px] rounded-m3-sm bg-surface-container px-3 py-2 text-sm font-medium text-on-surface hover:bg-surface-container-high"
+                  >
+                    {loadingMore ? "Loading more reports…" : "Load more reports"}
+                  </button>
+                </div>
+              )}
+            </SettingsGroup>
+          </div>
+        </div>
       )}
     </SettingsPage>
   );

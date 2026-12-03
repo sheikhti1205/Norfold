@@ -27,6 +27,7 @@ import {
   type ReputationTier,
 } from "../services/trust";
 import "./Profile.css";
+import "./profileWide.css";
 
 /** Account-scoped async state: a previous account's answer is never shown. */
 type AccountState<T> =
@@ -325,84 +326,94 @@ export function Profile() {
   const verifiedPhone = telegramReady?.linked ? telegramReady.phone : null;
 
   return (
-    <SettingsPage title="Profile" backTo="/settings" backLabel="Back to Settings" className="fb-profile">
-      <div className="fb-profile-overview">
-      <section aria-label="Your identity" className="fb-profile-hero">
-        <div className="fb-profile-portrait">
-          <UserAvatar avatarUrl={user.avatarUrl} username={user.username} size={104} />
-          <Link to="/profile/edit" aria-label="Change profile photo" className="fb-profile-portrait-edit" {...hoverLabel("Change profile photo")}>
-            <Camera size={16} aria-hidden="true" />
-          </Link>
+    <SettingsPage title="Profile" backTo="/settings" backLabel="Back to Settings" className="fb-profile fb-profile-wide">
+      {/* Identity (portrait, name, verification, connected accounts, reputation)
+          is the narrow pane; the account controls and the remaining
+          destinations share the flexible one. Below 840px the wrapper stacks
+          them in this same order, so the phone page is unchanged. */}
+      <div className="fb-profile-wide-grid">
+        <div className="fb-profile-wide-pane">
+          <div className="fb-profile-overview">
+            <section aria-label="Your identity" className="fb-profile-hero">
+              <div className="fb-profile-portrait">
+                <UserAvatar avatarUrl={user.avatarUrl} username={user.username} size={104} />
+                <Link to="/profile/edit" aria-label="Change profile photo" className="fb-profile-portrait-edit" {...hoverLabel("Change profile photo")}>
+                  <Camera size={16} aria-hidden="true" />
+                </Link>
+              </div>
+              <ProfileName user={user} />
+              <UsernameCopy username={user.username} />
+              <div className="fb-profile-chips">
+                <VerificationChip
+                  verified={user.emailVerified}
+                  label="Email verified"
+                  actionLabel="Verify email"
+                  to="/verify"
+                />
+                <VerificationChip
+                  verified={verifiedPhone !== null}
+                  label="Mobile verified"
+                  actionLabel="Verify mobile"
+                  onAction={manageTelegram}
+                />
+              </div>
+            </section>
+
+            <div className="fb-profile-groups">
+              <SettingsGroup title="Connected accounts">
+                <SettingsRow
+                  title="Google"
+                  className="fb-profile-account-row"
+                  iconNode={<GoogleMark size={16} />}
+                  value={googleValue}
+                />
+                <SettingsRow
+                  title="Email"
+                  className="fb-profile-account-row"
+                  iconNode={<EmailMark address={user.email} size={16} />}
+                  value={<span title={user.email}>{user.email}</span>}
+                  route={user.emailVerified ? undefined : "/verify"}
+                />
+                <MobileNumberRow account={telegram} onManage={manageTelegram} />
+                {/* Telegram's state and its connect action live in ONE place, the
+                    account section below. A second "Telegram / Not connected" row
+                    here was the same entry point twice (QA 2026-12-03). */}
+              </SettingsGroup>
+
+            </div>
+          </div>
+
+          <section aria-label="Reputation" className="fb-profile-reputation">
+            {reputation.status === "loading" && (
+              <span role="status" className="fb-profile-reputation-note">Checking your reputation…</span>
+            )}
+            {reputation.status === "unavailable" && (
+              <span role="status" className="fb-profile-reputation-note">Your reputation is unavailable right now.</span>
+            )}
+            {reputation.status === "ready" && (
+              <>
+                <StatusPill tone={reputation.tier === "TRUSTED" ? "success" : reputation.tier === "NORMAL" ? "accent" : "neutral"}>
+                  {REPUTATION_TIER_LABELS[reputation.tier]}
+                </StatusPill>
+                <span className="fb-profile-reputation-label">Reputation</span>
+                <span className="fb-profile-reputation-note">From returned items and ratings</span>
+              </>
+            )}
+          </section>
         </div>
-        <ProfileName user={user} />
-        <UsernameCopy username={user.username} />
-        <div className="fb-profile-chips">
-          <VerificationChip
-            verified={user.emailVerified}
-            label="Email verified"
-            actionLabel="Verify email"
-            to="/verify"
-          />
-          <VerificationChip
-            verified={verifiedPhone !== null}
-            label="Mobile verified"
-            actionLabel="Verify mobile"
-            onAction={manageTelegram}
-          />
+
+        <div className="fb-profile-wide-pane">
+          <div className="fb-profile-groups">
+            <AccountSecuritySections />
+          </div>
+
+          <nav aria-label="Profile actions" className="fb-profile-actions">
+            <SettingsGroup title="More">
+              <SettingsRow title="Public profile" icon={UserRound} iconTone="blue" route={`/u/${user.username}`} />
+            </SettingsGroup>
+          </nav>
         </div>
-      </section>
-
-      <div className="fb-profile-groups">
-        <SettingsGroup title="Connected accounts">
-          <SettingsRow
-            title="Google"
-            className="fb-profile-account-row"
-            iconNode={<GoogleMark size={16} />}
-            value={googleValue}
-          />
-          <SettingsRow
-            title="Email"
-            className="fb-profile-account-row"
-            iconNode={<EmailMark address={user.email} size={16} />}
-            value={<span title={user.email}>{user.email}</span>}
-            route={user.emailVerified ? undefined : "/verify"}
-          />
-          <MobileNumberRow account={telegram} onManage={manageTelegram} />
-          {/* Telegram's state and its connect action live in ONE place, the
-              account section below. A second "Telegram / Not connected" row
-              here was the same entry point twice (QA 2026-12-03). */}
-        </SettingsGroup>
-
       </div>
-      </div>
-
-      <section aria-label="Reputation" className="fb-profile-reputation">
-        {reputation.status === "loading" && (
-          <span role="status" className="fb-profile-reputation-note">Checking your reputation…</span>
-        )}
-        {reputation.status === "unavailable" && (
-          <span role="status" className="fb-profile-reputation-note">Your reputation is unavailable right now.</span>
-        )}
-        {reputation.status === "ready" && (
-          <>
-            <StatusPill tone={reputation.tier === "TRUSTED" ? "success" : reputation.tier === "NORMAL" ? "accent" : "neutral"}>
-              {REPUTATION_TIER_LABELS[reputation.tier]}
-            </StatusPill>
-            <span className="fb-profile-reputation-label">Reputation</span>
-            <span className="fb-profile-reputation-note">From returned items and ratings</span>
-          </>
-        )}
-      </section>
-
-      <div className="fb-profile-groups">
-        <AccountSecuritySections />
-      </div>
-
-      <nav aria-label="Profile actions" className="fb-profile-actions">
-        <SettingsGroup title="More">
-          <SettingsRow title="Public profile" icon={UserRound} iconTone="blue" route={`/u/${user.username}`} />
-        </SettingsGroup>
-      </nav>
     </SettingsPage>
   );
 }

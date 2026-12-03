@@ -1,0 +1,71 @@
+/*
+ * The profile page on the wide canvas.
+ *
+ * `/profile` and `/u/:username` used to sit in the shell's 44rem readable
+ * column, which left a ~200px strip of empty background either side of the
+ * content at 1280. The shell now hands both routes the wide canvas, and the
+ * page splits into the two panes the settings window already uses: a narrow
+ * identity column beside a flexible reports/account column.
+ *
+ * The proportions are the window's own (`minmax(16rem, 22rem)` list beside
+ * `minmax(0, 1fr)` detail) and so is the 1.5rem gutter. Nothing new is painted:
+ * no card, no shadow and no colour - the page keeps the surface it already had.
+ *
+ * Scoped to the shell's route scroller, because the floating settings window
+ * mounts Profile at `/profile` as well and already owns its two panes there.
+ */
+
+main.fb-route-scroller .fb-profile-wide-grid {
+  display: block;
+  min-width: 0;
+}
+
+/* Below 840px the two panes are one column in DOM order (identity first), on
+   the 1rem rhythm `.fb-settings-page-content` gives every settings page. */
+main.fb-route-scroller .fb-profile-wide-grid > * + * {
+  margin-top: 1rem;
+}
+
+main.fb-route-scroller .fb-profile-wide-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+@media (min-width: 840px) {
+  /* 840 is `MEDIUM_MAX_PX` in `components/responsive.ts`: the same boundary the
+     shell's compact/medium/expanded bands use, so the two columns begin where
+     the app already calls the viewport expanded. */
+
+  /* A 60rem measure: the wide canvas is 1104px beside the rail at 1280, and a
+     page of forms and rows should not stretch across all of it. */
+  main.fb-route-scroller .fb-settings-page.fb-profile-wide {
+    max-width: 60rem;
+  }
+
+  main.fb-route-scroller .fb-profile-wide-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+    align-items: start;
+    gap: 1.5rem;
+  }
+
+  main.fb-route-scroller .fb-profile-wide-grid > * + * {
+    margin-top: 0;
+  }
+
+  /* The right pane starts on the page's top line. The own profile's first
+     group carries a margin for the stacked layout, where it separates that
+     group from the section above it. */
+  main.fb-route-scroller .fb-profile-wide .fb-profile-wide-pane > .fb-profile-groups:first-child {
+    margin-top: 0;
+  }
+
+  /* The identity column is a column: the own profile's overview puts the hero
+     and the connected accounts two-up from 600px, which cannot fit a 22rem
+     pane. */
+  main.fb-route-scroller .fb-profile-wide .fb-profile-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

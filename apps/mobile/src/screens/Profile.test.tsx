@@ -269,4 +269,14 @@ describe("Profile landing", () => {
     expect(await within(region).findByText(/reputation is unavailable right now/i)).toBeTruthy();
     expect(within(region).queryByText(/trusted|established|^new$/i)).toBeNull();
   });
+
+  it("keeps identity in the narrow pane and the account controls in the flexible one", async () => {
+    renderProfile();
+    const panes = document.querySelectorAll(".fb-profile-wide-pane");
+    expect(panes).toHaveLength(2);
+    expect(panes[0]!.contains(await screen.findByRole("region", { name: "Your identity" }))).toBe(true);
+    expect(panes[0]!.contains(screen.getByRole("region", { name: "Connected accounts" }))).toBe(true);
+    expect(panes[1]!.contains(screen.getByRole("region", { name: "Sign-in controls" }))).toBe(true);
+    expect(panes[1]!.contains(screen.getByRole("navigation", { name: "Profile actions" }))).toBe(true);
+  });
 });
