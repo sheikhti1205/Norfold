@@ -85,9 +85,9 @@ export interface EmojiPickerProps {
   onPick: (emoji: string) => void;
   label?: string;
   /**
-   * Controlled search for the docked pane. When this prop is present the field
-   * is not a row: the shared 48px chrome row owns the magnifier, and the field
-   * exists only while this is true, painted over the top 38px of the grid.
+   * Controlled search. When this prop is present the shared 48px chrome row
+   * owns the magnifier, and the field exists only while this is true, as a
+   * 64px flow row above the grid so the grid starts below it.
    *
    * Leaving it undefined keeps the always-visible field of the floating
    * palette, which has no chrome row of its own.
@@ -146,9 +146,9 @@ export function EmojiPicker({ onPick, label = "Emoji", searchOpen, leading }: Em
 
   return (
     <div ref={root} className="fb-emoji-picker" role="group" aria-label={label}>
-      {/* Overlay: the field paints over the grid's top and takes no height from
-          it, so the grid keeps every pixel the 55% budget allows. */}
-      {overlay ? searchOpen && <div className="fb-emoji-search-overlay">{search}</div> : search}
+      {/* Controlled search is a real flow row above the grid; the panel grows
+          by it so the field never covers RECENT or the first cells. */}
+      {overlay ? searchOpen && <div className="fb-emoji-search-row">{search}</div> : search}
       <div className="fb-emoji-scroll" onScroll={hide}>
         {leading}
         {groups.map((group) => (

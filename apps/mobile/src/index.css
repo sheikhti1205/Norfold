@@ -111,6 +111,24 @@ body,
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+/* With the in-flow rail the page is a ground and every column beside it is a
+ * card, so the shell owes one 8px gutter around those cards. The gutter lives
+ * here, on the viewport, because it is the only box that wraps the rail column
+ * and <main> together: both then stop on one line at the foot instead of three
+ * different mobile edges, and there is no 8px band that only one of them pays.
+ * The physical left stays at 0: `.fb-rail-anchor` owns that cutout band
+ * (`--fb-rail-cutout` in Shell.nav.css) and padding it here too would spend the
+ * same inset twice. Phones never render the in-flow rail, so their full-bleed
+ * single column and the bottom bar above it keep the base rule untouched. */
+@media (min-width: 600px) {
+  .fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) {
+    padding-top: 8px;
+    padding-right: calc(8px + env(safe-area-inset-right, 0px));
+    padding-bottom: calc(8px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+    padding-left: 0;
+  }
+}
+
 /* The one cutout contract for routed content. No per-route numbers.
  *
  * `.fb-route-scroller` goes on the element that actually scrolls the route

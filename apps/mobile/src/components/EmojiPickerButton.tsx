@@ -27,10 +27,10 @@ export interface EmojiPickerButtonProps {
  *
  * Docked (`dock="ime"`), the palette is part of the composer rather than an
  * overlay: it renders inline with one 48px chrome row at its bottom edge (the
- * label, the search toggle and the close control), and search paints over the
- * top of the grid instead of taking a row of its own. No outside-press listener
- * is installed in that mode. This is the emoji-only entry point; the three-tab
- * emoji/GIF/sticker pane is `ExpressionPicker`.
+ * label, the search toggle and the close control), and search opens as a flow
+ * row above the grid, so the panel grows by it instead of painting over RECENT.
+ * No outside-press listener is installed in that mode. This is the emoji-only
+ * entry point; the three-tab emoji/GIF/sticker pane is `ExpressionPicker`.
  */
 export function EmojiPickerButton({
   onPick, disabled = false, className = "fb-icon-control", align = "start", label = "Emoji",

@@ -3,32 +3,38 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * Static ownership contract for the route column beside the R19-4 nav rail.
+ * Static ownership contract for the route column beside the Option B nav rail.
  *
- * In the wide layout the rail is an inset `--fb-surface` card with the panes'
- * 20px corner, seated in its grey anchor with the same 20px corner, a 4px
- * inline frame and the same 8px foot outside it. The route column beside it
- * painted nothing at all, so it ended in a raw square edge on the same page
- * tone and the pair did not read as one row of cards. This file pins the fix as
- * a mechanism, not a measurement: the column takes the rail's own sources - the
- * surface token the rail paints, the rail's own corner, `--shadow-md`, the
- * anchor's 4px inline frame and shared 8px foot - and nothing else, so no page
- * or anchor colour can move and the two cannot drift apart.
+ * The page is the ground (`--fb-surface-container`) and every column beside it
+ * is a card (`--fb-surface`). The route column is the same card as the rail
+ * card: the same surface token, the same 20px corner, no shadow at rest and no
+ * hairline, separated from it only by the shell's 8px gutter. A chat route
+ * replaces that one card with the ground between its own panes; Settings keeps
+ * the card, because its window is the surface.
  *
- * Two boundaries are pinned because they are the ones that could regress
- * silently: the rule exists only inside the rail's `min-width: 600px` block
- * (a phone's bottom bar never renders `.fb-rail-anchor > .fb-nav-rail`, so the
- * portrait column stays full-bleed), and the inset is a `margin`, never a
- * `padding` - `<main>` is the route's scroll container and the box
- * `useContentWidth` measures through `clientWidth`.
+ * The gutter belongs to the viewport, not to either column: only the box that
+ * wraps both the rail column and `<main>` can make them stop on one line at the
+ * foot, and a per-column margin would leave one of them paying twice. That rule
+ * is scoped to `min-width: 600px` AND the in-flow rail, because a phone's
+ * bottom bar never renders `.fb-rail-anchor > .fb-nav-rail` - the portrait
+ * column stays full-bleed with the base viewport rule untouched.
+ *
+ * `<main>` takes `margin-block: 0` and no padding at all: its block edges are
+ * the card's, while the inline margins are left alone so a readable route's
+ * `mx-auto` still centres its measure inside that card. It is the route's
+ * scroll container and the box `useContentWidth` measures through
+ * `clientWidth`, so its content box keeps the width it had and no screen's
+ * column maths changes.
  *
  * Rendered geometry remains the lead's deployed-browser acceptance item;
  * jsdom has no layout engine and cannot measure a corner.
  */
 const navCss = readFileSync(new URL("../components/Shell.nav.css", import.meta.url), "utf8");
+const indexCss = readFileSync(new URL("../index.css", import.meta.url), "utf8");
 
 const CONTENT = ".fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) > main";
-const CONTENT_WIDE = `${CONTENT}[data-canvas="wide"]`;
+const CHAT_CARD = `${CONTENT}:has(.fb-chat-page)`;
+const GROUND = ".fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail)";
 const RAIL_BREAKPOINT = "@media (min-width: 600px)";
 
 type CssRule = { selectors: string[]; body: string };
@@ -56,27 +62,6 @@ function bodiesFor(rules: CssRule[], selector: string) {
 function declaration(body: string, property: string) {
   return new RegExp(`(?:^|[;\\s])${property}\\s*:\\s*([^;]+);`).exec(body)?.[1]?.trim() ?? null;
 }
-
-/**
- * A rule's `padding` shorthand expanded to its four sides, or null when the
- * rule declares none. Two values are block/inline; three are top, inline,
- * bottom; four are top, right, bottom, left. A bare `0` is reported as `0px`,
- * so a zero length has one spelling for the assertions below.
- */
-function paddingParts(body: string) {
-  const value = declaration(body, "padding");
-  const parts = (value ?? "").split(/\s+/).filter(Boolean);
-  const top = parts[0];
-  if (top === undefined) return null;
-  const right = parts[1] ?? top;
-  const bottom = parts[2] ?? top;
-  const left = parts[3] ?? right;
-  const px = (side: string) => (side === "0" ? "0px" : side);
-  return { top: px(top), right: px(right), bottom: px(bottom), left: px(left) };
-}
-
-/** The sides of a rule that declares no padding at all. */
-const NO_PADDING = { top: "", right: "", bottom: "", left: "" };
 
 /** Index of the `}` matching the `{` at `open`, or -1. */
 function closeOf(css: string, open: number) {
@@ -125,8 +110,11 @@ function withoutDesktopBlocks(css: string) {
 }
 
 const navRules = cssRules(navCss);
+const indexRules = cssRules(indexCss);
 const card = bodiesFor(navRules, CONTENT);
-const cardWide = bodiesFor(navRules, CONTENT_WIDE);
+const chatCard = bodiesFor(navRules, CHAT_CARD);
+const ground = bodiesFor(indexRules, GROUND);
+const baseViewport = bodiesFor(indexRules, ".fb-app-viewport");
 const portraitCss = withoutDesktopBlocks(navCss);
 
 const baseRail = /(?:^|\n)\.fb-nav-rail \{([^}]*)\}/.exec(navCss)?.[1] ?? "";
@@ -135,7 +123,7 @@ const railCard = /\.fb-rail-anchor > \.fb-nav-rail \{([^}]*)\}/.exec(navCss)?.[1
 const railLift = /\.fb-rail-anchor:has\(> \.fb-nav-rail\[data-pinned="false"\] :focus-visible\) \{([^}]*)\}/.exec(navCss)?.[1] ?? "";
 
 describe("the route column beside the nav rail", () => {
-  it("paints the rail's own surface, corner and shadow", () => {
+  it("paints the rail's own surface and corner", () => {
     expect(card).toHaveLength(1);
     const body = card[0] ?? "";
     // Compared against the rail's own declarations, so a change to either side
@@ -144,43 +132,64 @@ describe("the route column beside the nav rail", () => {
     expect(declaration(body, "background")).toBe("var(--fb-surface)");
     expect(declaration(body, "border-radius")).toBe(declaration(railCard, "border-radius"));
     expect(declaration(body, "border-radius")).toBe("20px");
-    expect(declaration(railLift, "box-shadow")).toBe("var(--shadow-md)");
-    expect(declaration(body, "box-shadow")).toBe(declaration(railLift, "box-shadow"));
+    // No shadow at rest: the tone change from ground to card is the whole edge.
+    expect(declaration(railLift, "box-shadow")).toBeNull();
+    expect(declaration(body, "box-shadow")).toBe("none");
     // The rail's superellipse upgrade stays on the rail: the column is a
     // surface, not an avatar, and one `corner-shape` declaration is the arm.
     expect(body).not.toContain("corner-shape");
   });
 
-  it("mirrors the anchor's frame as an inset, never as padding", () => {
+  it("owns no inline frame: no padding and a zero block margin", () => {
     expect(card).toHaveLength(1);
     const body = card[0] ?? "";
-    // The frame is inline only: 4px either side, both block values 0. The foot
-    // moved out of the shorthand into the shared outer margin below, so the
-    // square plate's `padding: 0 4px 8px` is not a frame this test accepts.
-    const frame = paddingParts(railAnchor) ?? NO_PADDING;
-    expect(frame.top).toBe("0px");
-    expect(frame.bottom).toBe("0px");
-    expect(frame.left).toBe(frame.right);
-    const inlineFrame = Number.parseFloat(frame.right);
-    expect(inlineFrame).toBe(4);
-    // The foot is a declaration too, and it is main's: both columns stop on one
-    // line under a single 8px band of the page.
-    const mainFoot = declaration(body, "margin-block-end");
-    expect(mainFoot).toMatch(/^\d+px$/);
-    expect(declaration(railAnchor, "margin-block-end")).toBe(mainFoot);
     // `<main>` is the scroll container and the `clientWidth` box the feed's
-    // column maths reads: an inset must not touch its content box, and an
-    // inline margin on the base rule would replace a readable page's `mx-auto`
-    // centring instead of narrowing it.
-    expect(declaration(body, "padding")).toBeNull();
+    // column maths reads: it must not carry an inset of its own. Only the block
+    // edges are zeroed. An inline margin (or the `margin` shorthand) here would
+    // out-rank Tailwind's `mx-auto` on a readable route and pin it to the rail
+    // instead of centring it in the card.
+    expect(declaration(body, "margin-block")).toBe("0");
     expect(declaration(body, "margin")).toBeNull();
+    expect(declaration(body, "padding")).toBeNull();
     expect(declaration(body, "margin-inline")).toBeNull();
     expect(declaration(body, "margin-inline-start")).toBeNull();
     expect(declaration(body, "margin-inline-end")).toBeNull();
-    // Only the wide canvas fills the row and needs its own inline frame; the
-    // anchor's 4px already stands between the two cards.
-    expect(cardWide).toHaveLength(1);
-    expect(declaration(cardWide[0] ?? "", "margin-inline-end")).toBe(`${inlineFrame}px`);
+    // The wide-canvas inline frame of the rejected 4px model is gone.
+    expect(navCss).not.toContain('main[data-canvas="wide"]');
+  });
+
+  it("turns only a chat route into the ground between its own cards", () => {
+    expect(chatCard).toHaveLength(1);
+    const body = chatCard[0] ?? "";
+    expect(declaration(body, "background")).toBe("transparent");
+    expect(declaration(body, "border-radius")).toBe("0");
+    // The panes' own cards carry the surface and the corner; the route card's
+    // fill and corner would paint over the gutters between them.
+    expect(declaration(body, "box-shadow")).toBeNull();
+    // Scoped on the chat page, never the shared split frame: `SplitView` is
+    // also Settings' window, and a settings route must keep the shell card
+    // behind its own frosted surface.
+    expect(navCss).not.toContain("main:has(.fb-split-view)");
+    expect(bodiesFor(navRules, `${CONTENT}:has(.fb-split-view)`)).toHaveLength(0);
+  });
+
+  it("lets the viewport own the one 8px gutter, on the rail layout only", () => {
+    expect(ground).toHaveLength(1);
+    const body = ground[0] ?? "";
+    expect(declaration(body, "padding-top")).toBe("8px");
+    expect(declaration(body, "padding-right")).toBe("calc(8px + env(safe-area-inset-right, 0px))");
+    expect(declaration(body, "padding-bottom")).toBe("calc(8px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))");
+    // The left edge is the rail column's: it owns the cutout band, so padding
+    // it here as well would spend the same inset twice.
+    expect(declaration(body, "padding-left")).toBe("0");
+    // Desktop only, so the rail column and <main> end on one line at the foot.
+    expect(desktopBodyContaining(indexCss, "padding-bottom: calc(8px + var(--safe-area-inset-bottom"))
+      .toContain(GROUND);
+    // The base rule the phone uses is untouched: no top padding and no 8px
+    // outer gutter, so the full-bleed single column stays full-bleed.
+    expect(baseViewport).toHaveLength(1);
+    expect(declaration(baseViewport[0] ?? "", "padding-top")).toBeNull();
+    expect(declaration(baseViewport[0] ?? "", "padding-left")).toBeNull();
   });
 
   it("introduces no colour of its own", () => {
@@ -193,14 +202,9 @@ describe("the route column beside the nav rail", () => {
   });
 
   it("leaves the rail, its anchor and the drawer untouched", () => {
-    expect(declaration(railAnchor, "background")).toBe("var(--fb-surface-container)");
-    // The anchor now closes with main's own corner, read from the same sheet:
-    // not a literal, and not "absent". This block refuses to let the
-    // route-column rule invent a different corner; the full corner-and-foot
-    // contract is pinned in navRailCutout.ownership.test.ts.
-    const mainRadius = declaration(card[0] ?? "", "border-radius");
-    expect(mainRadius).not.toBeNull();
-    expect(declaration(railAnchor, "border-radius")).toBe(mainRadius);
+    // The column is the ground now: it paints nothing and has no corner.
+    expect(declaration(railAnchor, "background")).toBe("transparent");
+    expect(declaration(railAnchor, "border-radius")).toBe("0");
     expect(declaration(railCard, "background")).toBeNull();
     expect(declaration(railCard, "box-shadow")).toBeNull();
     expect(declaration(railCard, "border-radius")).toBe("20px");
@@ -216,12 +220,12 @@ describe("the route column beside the nav rail", () => {
     // `.fb-rail-anchor > .fb-nav-rail`; the breakpoint is the rail's own 600px,
     // so the compact layout has no path to this paint at all.
     expect(portraitCss).not.toContain(CONTENT);
-    expect(portraitCss).not.toContain(CONTENT_WIDE);
+    expect(portraitCss).not.toContain(CHAT_CARD);
     const railDesktop = desktopBodyContaining(navCss, CONTENT);
     expect(railDesktop).toContain(CONTENT);
-    expect(railDesktop).toContain(CONTENT_WIDE);
+    expect(railDesktop).toContain(CHAT_CARD);
     expect(railDesktop).toContain(".fb-rail-anchor:has(> .fb-nav-rail)");
     // The column rule lives in the same block as the rail's own frame.
-    expect(railDesktop).toContain("background: var(--fb-surface-container);");
+    expect(railDesktop).toContain("background: transparent;");
   });
 });

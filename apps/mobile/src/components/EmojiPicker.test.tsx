@@ -335,12 +335,48 @@ describe("picker hit boxes", () => {
     expect(css).toContain("font-size: 96px;");
   });
 
-  it("hides search behind the magnifier as a 38px overlay over the grid", () => {
-    const overlay = rule(".fb-emoji-search-overlay");
-    expect(overlay).toContain("position: absolute;");
-    expect(overlay).toContain("height: 38px;");
-    expect(overlay).toContain("inset-inline: 8px;");
-    expect(overlay).toContain("top: 0;");
+  it("puts the emoji search in flow above the grid, not over it", () => {
+    const row = rule(".fb-emoji-search-row");
+    expect(row).toContain("flex: none;");
+    expect(row).toContain("padding: 0 8px;");
+    expect(row).not.toContain("position: absolute");
+    const field = rule(".fb-emoji-search-row .fb-emoji-search");
+    expect(field).toContain("width: 100%;");
+    expect(field).toContain("min-height: 48px;");
+    expect(field).toContain("margin: 8px 0;");
+    // The 38px overlay that covered RECENT is gone, not merely re-styled.
+    expect(css).not.toContain(".fb-emoji-search-overlay");
+    expect(css).not.toContain("height: 38px;");
+  });
+
+  it("renders the search row before the grid so RECENT sits below the field", () => {
+    globalThis.localStorage?.clear();
+    const { container } = render(
+      <ExpressionPicker
+        onPickEmoji={() => undefined}
+        onPickKlipy={() => undefined}
+        onClose={() => undefined}
+        dock="ime"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "party popper" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search emoji" }));
+
+    const picker = container.querySelector(".fb-emoji-picker");
+    expect(picker).not.toBeNull();
+    const row = picker?.querySelector(".fb-emoji-search-row") ?? null;
+    const scroll = picker?.querySelector(".fb-emoji-scroll") ?? null;
+    expect(row).not.toBeNull();
+    expect(scroll).not.toBeNull();
+    // Flow order, not paint order: the row is the first child and the only
+    // scroll region follows it.
+    expect(picker?.firstElementChild).toBe(row);
+    expect(row?.nextElementSibling).toBe(scroll);
+    expect(row?.contains(screen.getByRole("searchbox", { name: "Search emoji" }))).toBe(true);
+    // RECENT and its row are inside the scroll region, fully below the field.
+    const recents = screen.getByTestId("expression-recents");
+    expect(scroll?.contains(recents)).toBe(true);
+    expect(row?.contains(recents)).toBe(false);
   });
 
   it("opens the emoji grid with search closed and closes it back to the grid", () => {

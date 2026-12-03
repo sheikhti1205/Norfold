@@ -107,7 +107,7 @@
 
 /* The resize handle is the pane's top edge: a 4px grip inside a 16px strip
    painted over the panel, so it consumes no layout height. Only the centred
-   grip takes pointer events, so the top of the grid and the search overlay
+   grip takes pointer events, so the top of the grid and the search row
    above it still accept taps. */
 .fb-composer-resize {
   position: absolute;

@@ -554,8 +554,33 @@ describe("Shell adaptive navigation", () => {
       const main = screen.getByRole("main");
       expect(main.getAttribute("data-canvas")).toBe("readable");
       expect(main.className).toContain("max-w-[44rem]");
+      // The shell card must not zero the inline margin: `mx-auto` is what
+      // centres the readable measure inside it.
+      expect(main.className).toContain("mx-auto");
       view.unmount();
     }
+  });
+
+  it("paints the page ground only while the inline rail is actually rendered", () => {
+    setWidth(1200);
+    storeNavLayout("rail");
+    const tokens = (node: Element | null): string[] => (node ? Array.from(node.classList) : []);
+
+    // `/help` hides the navigation (HIDE_NAV), so no rail, anchor or shell
+    // gutter exists. The page must keep the pre-Option-B surface instead of
+    // showing the container tone with no card and no gutter around it.
+    const hidden = renderShell("/help");
+    const hiddenViewport = document.querySelector(".fb-app-viewport");
+    expect(tokens(hiddenViewport)).not.toContain("bg-surface-container");
+    expect(tokens(hiddenViewport)).toContain("bg-surface");
+    hidden.unmount();
+
+    // A nav-showing route keeps the tone the cards sit on.
+    const shown = renderShell("/about");
+    const shownViewport = document.querySelector(".fb-app-viewport");
+    expect(tokens(shownViewport)).toContain("bg-surface-container");
+    expect(tokens(shownViewport)).not.toContain("bg-surface");
+    shown.unmount();
   });
 
   it("first wide navigation choice closes setup, updates the one nav and preserves keyboard focus", async () => {
@@ -1001,8 +1026,8 @@ describe("Shell adaptive navigation", () => {
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const main = screen.getByRole("main");
     expect(nav.className).not.toMatch(/fixed|absolute/);
-    // The rail's shell-owned anchor box is the rail's flex item, so the frame
-    // and gutter are painted from it rather than a route header.
+    // The rail's shell-owned anchor box is the rail's flex item: it owns the
+    // card's gutters and full height rather than a route header.
     const anchor = nav.parentElement;
     expect(anchor?.className).toContain("fb-rail-anchor");
     expect(anchor?.parentElement?.className).toContain("flex-row");
@@ -1028,8 +1053,8 @@ describe("Shell adaptive navigation", () => {
     const nav = screen.getByRole("navigation", { name: "Primary" });
     expect(nav.getAttribute("data-pinned")).toBe("true");
     // One CSS owner: the stored width is the column's width. An inline width on
-    // the rail would paint the stored width inside the column's 4px frame and
-    // cover the 8px band to the list.
+    // the rail would paint the stored width inside the column and cover the
+    // gutter to <main>.
     expect(document.documentElement.style.getPropertyValue("--fb-rail-w")).toBe("208px");
     expect(nav.style.width).toBe("");
     expect(nav.getAttribute("style") ?? "").not.toMatch(/width/);

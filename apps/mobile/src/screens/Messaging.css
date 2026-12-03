@@ -921,34 +921,29 @@ a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:under
    The values live in components/expressiveText.css so comments read the same. */
 .fb-chat-message p.fb-chat-emoji-only { font-size: var(--fb-emoji-only-size, 2em); line-height: var(--fb-emoji-only-line, 1.15); }
 
-/* Chat only: inside the one rounded workspace (`<main>`) the list and the
-   thread are adjoining sections of that surface, never cards of their own. They
-   keep their own surface fill and clip, but the corner belongs to <main>; a 1px
-   divider and the split's spacing separate them. The collapsed rail keeps its
-   own chrome below; every non-chat split keeps its current geometry. */
+/* Chat only: each pane is its own card on the ground. The list and the thread
+   keep their own surface fill and clip at the shared 20px corner; nothing
+   separates them but the 8px of ground between the cards, and every card ends
+   on the same line at the foot because the viewport owns that gutter. The
+   collapsed rail keeps its own chrome below; every non-chat split keeps its
+   current geometry. */
 .fb-chat-page .fb-app-bar { border-bottom:0; }
 @media (min-width: 600px) {
   .fb-split-list:has(> .fb-chat-page:not(.fb-chat-rail)) > .fb-chat-page:not(.fb-chat-rail),
   .fb-split-detail > .fb-chat-workspace > .fb-chat-page {
-    border-radius: 0;
+    border-radius: 20px;
     overflow: hidden;
   }
   .fb-split-detail > .fb-chat-empty {
-    border-radius: 0;
+    border-radius: 20px;
     overflow: hidden;
     background: var(--fb-surface);
     min-height: 100%;
   }
-  /* One hairline on the list's facing edge; the split's own gap supplies the
-     spacing. Scoped to the state that renders a detail beside the list, so a
-     one-pane list never carries a divider against nothing. */
-  .fb-split-wide:has(.fb-chat-page):has(> .fb-split-resize) > .fb-split-list:has(> .fb-chat-page:not(.fb-chat-rail)) > .fb-chat-page:not(.fb-chat-rail) {
-    border-inline-end: 1px solid var(--fb-outline-variant);
-  }
-  /* The collapsed rail is a chat card too: the same 20px corner, the same 8px
-     foot inset, and 4px of inner padding so a 56px track still gives every
-     48px target its full face. The track is not narrowed by a list inset:
-     4 + 48 + 4 = 56, and the card keeps the whole track. */
-  .fb-split-list:has(> .fb-chat-rail) { padding: 0 0 8px; }
+  /* The collapsed rail is a chat card too: the same 20px corner and 4px of
+     inner padding so a 56px track still gives every 48px target its full face.
+     The track is not narrowed by a list inset: 4 + 48 + 4 = 56, and the card
+     keeps the whole track. */
+  .fb-split-list:has(> .fb-chat-rail) { padding: 0; }
   .fb-split-list:has(> .fb-chat-rail) > .fb-chat-rail { padding: 4px; border-radius: 20px; }
 }

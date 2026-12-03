@@ -177,15 +177,16 @@
 .fb-split-resize:hover::before, .fb-split-resize:focus-visible::before { width: 2px; inset-inline-start: 2px; background: var(--fb-primary); }
 .fb-split-resize:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: -2px; }
 .fb-split-list:focus-visible, .fb-split-detail:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: -2px; }
-/* Chat only: the split's neutral frame. The panes keep their own scrolling;
-   the gutters sit on the panes so the inner chat surface can take the existing
-   20px panel corner. No top gutter keeps every chat header on the same centre
-   as the rail logo and outside wordmark. */
+/* Chat only: the split is the ground and every pane is its own card. The
+   split paints nothing, so the viewport ground shows in one 8px gap between
+   the cards, and the panes add no gutter of their own: the viewport's 8px
+   outer padding is the entire space at the top, the foot and the outer edges.
+   No top gutter keeps every chat header on the same centre as the rail logo. */
 @media (min-width: 600px) {
-  .fb-split-view:has(.fb-chat-page) { background: var(--fb-surface-container); }
-  .fb-split-list:has(> .fb-chat-page:not(.fb-chat-rail)) { padding: 0 8px 8px; }
+  .fb-split-view:has(.fb-chat-page) { background: transparent; column-gap: 8px; }
+  .fb-split-list:has(> .fb-chat-page:not(.fb-chat-rail)) { padding: 0; }
   .fb-split-detail:has(> .fb-chat-workspace),
-  .fb-split-detail:has(> .fb-chat-empty) { padding: 0 8px 8px; }
+  .fb-split-detail:has(> .fb-chat-empty) { padding: 0; }
   /* The transcript's scroll region stops 4px short of the card's 20px corner,
      so a scrollbar thumb never rides the radius (owner 2026-12-01). The
      scroller already declares `scrollbar-gutter: stable`; this is the
@@ -194,39 +195,12 @@
   .fb-chat-workspace > .fb-chat-page .fb-chat-messages {
     margin-inline-end: 4px;
   }
-  /* The splitter is one 8px surface gap, not 8px of list padding + the 7px
-     track + 8px of detail padding (23px). The 0.5px grid gaps put the 7px track
-     in the middle of the 8px; the panes drop their facing padding to 0 and keep
-     their outward edges and foot at 8px. Scoped to the state that actually
-     renders the splitter, so the one-pane layouts keep the base gutters. */
+  /* The splitter is the same 8px gap, not 8px of list padding + the 7px track
+     + 8px of detail padding. The 0.5px grid gaps put the 7px track in the
+     middle of the 8px, and the panes' padding is already 0, so the two cards
+     keep their outer edges and their foot from the viewport alone. Scoped to
+     the state that actually renders the splitter. */
   .fb-split-wide:has(.fb-chat-page):has(> .fb-split-resize) { column-gap: 0.5px; }
-  .fb-split-wide:has(.fb-chat-page):has(> .fb-split-resize) > .fb-split-list:has(> .fb-chat-page:not(.fb-chat-rail)) {
-    padding-inline: 8px 0;
-  }
-  .fb-split-wide:has(.fb-chat-page):has(> .fb-split-resize) > .fb-split-detail:has(> .fb-chat-workspace),
-  .fb-split-wide:has(.fb-chat-page):has(> .fb-split-resize) > .fb-split-detail:has(> .fb-chat-empty) {
-    padding-inline: 0 8px;
-  }
-  /* Beside the shell's rail column the pane's outward 8px would stack with the
-     column's 4px frame and paint a 12px band, while the splitter and the
-     details stay at 8. The frame and this inset are one band: 4 + 4. Without
-     an in-flow rail (bottom navigation, a route rendered outside the shell)
-     the pane keeps its 8px edge. The condition only asks whether the rail
-     exists; its paint stays in Shell.nav.css.
-     Only the pane actually beside the column changes: the expanded list, and
-     the thread when the list is hidden (`[hidden]`, so a wide split keeps its
-     own edges). The collapsed rail is deliberately absent: its 56px track is
-     the whole rail - 4px padding + a 48px target on each side - so a leading
-     inset would clip that target. */
-  .fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) .fb-split-list:has(> .fb-chat-page:not(.fb-chat-rail)),
-  .fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) .fb-split-list[hidden] ~ .fb-split-detail:has(> .fb-chat-workspace),
-  .fb-app-viewport:has(.fb-rail-anchor > .fb-nav-rail) .fb-split-list[hidden] ~ .fb-split-detail:has(> .fb-chat-empty) {
-    padding-inline-start: 4px;
-  }
-  /* The panes stop 8px above the viewport foot; the chat splitter's 7px track
-     takes the same foot inset so its grip centre matches the details track
-     instead of sitting 4px lower. The grid column itself stays 7px wide. */
-  .fb-split-view:has(.fb-chat-page) > .fb-split-resize { margin-bottom: 8px; }
 }
 /* Chat only: a short centred grip inside the same 7px drag track. The full
    height hairline read as the hard pane border this pass removes. */

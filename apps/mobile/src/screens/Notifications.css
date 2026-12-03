@@ -1,6 +1,9 @@
 /* Compact activity list shared by the route and anchored quick inbox. */
 .fb-notifications { display:flex; flex-direction:column; min-width:0; color:var(--fb-on-surface); }
-.fb-notifications--full { width:100%; max-width:44rem; margin-inline:auto; min-height:100%; }
+/* The full route is a row list, not prose: it fills the wide card edge to edge
+   instead of repeating the shell's readable measure as a second 448px column.
+   The quick-inbox preview keeps its own popover measure below. */
+.fb-notifications--full { width:100%; min-height:100%; }
 .fb-notification-header { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; flex:none; padding:.4rem .75rem; background:var(--fb-surface); }
 /* The full route's header is the route edge, so it owns exactly one inset: it
    pins at the physical top (`top: 0`) and its own top padding carries the

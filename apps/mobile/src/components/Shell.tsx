@@ -114,13 +114,16 @@ function settingsPathFromHref(href: string | null): string | null {
  * Surfaces designed for a wide canvas (§1/§2/§21).
  *
  * The shell used to clamp every screen to a 448px phone column. These routes now
- * use the canvas: the feed grows more masonry columns, and Insights fills the
- * workspace with its own prose cap rather than a second shell column. Every
- * other route keeps the readable column so a tablet does not stretch
- * paragraphs. A route joins this set when it has actually been laid out for
- * wide viewports — no screen ever gets a wide layout nobody designed.
+ * use the canvas: the feed grows more masonry columns, Insights fills the
+ * workspace with its own prose cap rather than a second shell column, and the
+ * notification, saved-reports and reactions routes are lists of rows - never
+ * prose - so they fill the card instead of leaving a 448px strip of empty
+ * ground on each side. Every other route keeps the readable column so a tablet
+ * does not stretch paragraphs. A route joins this set when it has actually been
+ * laid out for wide viewports — no screen ever gets a wide layout nobody
+ * designed.
  */
-const WIDE_CANVAS = ["/", "/search", "/chats", "/connections", "/my", "/insights"];
+const WIDE_CANVAS = ["/", "/search", "/chats", "/connections", "/my", "/insights", "/notifications", "/saved", "/reactions"];
 
 /** The document never scrolls: routes own the bounded viewport scroller. */
 export function Shell() {
@@ -467,7 +470,9 @@ export function Shell() {
         data-global-search={searchOpen ? "true" : undefined}
         data-settings-open={compactSettings ? "true" : undefined}
         style={{ "--fb-chat-dock-bottom": dockBottom } as CSSProperties}
-        className={`fb-app-viewport flex w-full bg-surface text-on-surface ${
+        className={`fb-app-viewport flex w-full ${
+          inlineRail && showNav ? "bg-surface-container" : "bg-surface"
+        } text-on-surface ${
           inlineRail ? "flex-row" : `mx-auto flex-col ${column}`
         }`}
       >

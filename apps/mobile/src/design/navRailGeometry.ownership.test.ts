@@ -3,32 +3,33 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * Static ownership contract for the R19-4 inset navigation rail.
+ * Static ownership contract for the Option B navigation rail.
  *
- * The column (`.fb-rail-anchor`) owns the frame: a rounded container paint with
- * the chat card's 20px corner, a 4px inline frame, no block inset and no top
- * inset - the 8px foot is the column's outer margin, shared with main, never
- * padding. The rail inside owns only the surface: the chat panes' 20px corner
- * and no border, upgraded to the avatars' superellipse where `corner-shape`
- * exists while the absolute 20px stays the whole shape elsewhere. The frame
- * carries the same 20px so its silhouette is the card beside it, and neither
- * edge is a second corner source: no 24px border ring with its own 20px inner
- * edge floating on a surface-colored parent. The frame/radius equality itself
- * is pinned once, in navRailCutout.ownership.test.ts; this file only proves the
- * frame's own corner stays an absolute length.
+ * The page is the ground (`--fb-surface-container`) and every column beside it
+ * is a card (`--fb-surface`). The column (`.fb-rail-anchor`) paints nothing: it
+ * owns only the space around the rail card - one 8px gutter on its inline end,
+ * the same 8px plus the physical left cutout on its start, and the shell's full
+ * content height - so the ground shows between the cards and the rail card and
+ * the route card end on one line at the foot. The rail inside is the card: the
+ * chat panes' 20px corner, no border and no shadow at rest, upgraded to the
+ * avatars' superellipse where `corner-shape` exists while the absolute 20px
+ * stays the whole shape elsewhere. Surface on ground is the only separation, so
+ * no rule here may paint a hairline or a drop shadow; the hover/focus overlay
+ * is a width change, not a lift.
  *
- * The column keeps the exact 64/72px budget and the stored pinned width, and it
- * alone owns that width: the surface is always the column minus the 8px inline
- * frame (64/56, 72/64, 192/184, 196/188). Four pixels of frame plus the
- * existing 6px rail padding still gives 44/52px of content, the 32/36px icon
- * axis and the 44px target; no top inset keeps the 32px head centre. The
- * in-rail wordmark is 1.125rem/700 - the same size as an AppBar screen title,
- * because the owner rejected a name smaller than the Chat title. Collapsed, the
- * rail shows only its mark; the wordmark joins the head only when the panel is
- * named (pinned, hover- or focus-expanded), and no strip is reserved beside the
- * column. The phone drawer sits outside `.fb-rail-anchor`, so its full width
- * and own border are untouched. Rendered geometry remains the lead's
- * deployed-browser acceptance item.
+ * Every width on the column is a COLUMN width: the card's budget, the 8px
+ * gutter and the cutout. The painted card is therefore the column minus two
+ * gutters, which keeps the 56 / 184 / 188 surfaces and the 44px hit target. The
+ * stored pinned width reaches the column through the root `--fb-rail-w`
+ * variable; the rail itself must never carry an inline width, which would
+ * out-rank the 100% card rule and cover that gutter. The in-rail wordmark is
+ * 1.125rem/700 - the same size as an AppBar screen title, because the owner
+ * rejected a name smaller than the Chat title. Collapsed, the rail shows only
+ * its mark; the wordmark joins the head only when the panel is named (pinned,
+ * hover- or focus-expanded), and no strip is reserved beside the column. The
+ * phone drawer sits outside `.fb-rail-anchor`, so its full width and own border
+ * are untouched. Rendered geometry remains the lead's deployed-browser
+ * acceptance item.
  */
 const navCss = readFileSync(new URL("../components/Shell.nav.css", import.meta.url), "utf8");
 const outsideCss = readFileSync(new URL("../components/navOutsideBrand.css", import.meta.url), "utf8");
@@ -86,72 +87,63 @@ function supportsBody(css: string, query: string) {
   return "";
 }
 
-/**
- * A rule's `padding` shorthand expanded to its four sides, or null when the
- * rule declares none. Two values are block/inline; three are top, inline,
- * bottom; four are top, right, bottom, left. A bare `0` is reported as `0px`,
- * so a zero length has one spelling for the assertions below.
- */
-function paddingParts(body: string) {
-  const value = /(?:^|[;\s])padding\s*:\s*([^;]+);/.exec(body)?.[1]?.trim();
-  const parts = (value ?? "").split(/\s+/).filter(Boolean);
-  const top = parts[0];
-  if (top === undefined) return null;
-  const right = parts[1] ?? top;
-  const bottom = parts[2] ?? top;
-  const left = parts[3] ?? right;
-  const px = (side: string) => (side === "0" ? "0px" : side);
-  return { top: px(top), right: px(right), bottom: px(bottom), left: px(left) };
-}
-
 /** A rule's value for one declaration, or "" when it does not declare it. */
 function valueOf(body: string, property: string) {
   return new RegExp(`(?:^|[;\\s])${property}\\s*:\\s*([^;]+);`).exec(body)?.[1]?.trim() ?? "";
 }
 
-/** The sides of a rule that declares no padding at all. */
-const NO_PADDING = { top: "", right: "", bottom: "", left: "" };
+/**
+ * The column's start and end gutters in px. Option B keeps them as one
+ * `padding-inline` pair: `calc(8px + the cutout)` on the start, a bare 8px on
+ * the end.
+ */
+function columnGutters() {
+  const [start = "", end = ""] = valueOf(railColumn, "padding-inline").split(/\s+/).filter(Boolean);
+  expect(start).toBe("calc(8px + var(--fb-rail-cutout))");
+  expect(end).toBe("8px");
+  // Both block edges are 0: the viewport owns the shell's top and bottom
+  // gutter, so the card never pays a second foot of its own.
+  expect(valueOf(railColumn, "padding-block")).toBe("0");
+  return { start: 8, end: 8 };
+}
 
 /**
- * The column's inline frame in px, read only from a shorthand with no block
- * padding. A block value means the shared 8px foot has been turned back into
- * inner padding (`padding: 0 4px 8px`), which also invalidates every surface
- * width derived below.
+ * The card a budget paints. The column is the budget plus one 8px gutter, and
+ * the card sits inside both gutters, so the net subtraction is one 8px. The
+ * cutout cancels the same way (column and start gutter both carry it).
  */
-function columnInlineFrame() {
-  const frame = paddingParts(railColumn) ?? NO_PADDING;
-  expect(frame.top).toBe("0px");
-  expect(frame.bottom).toBe("0px");
-  expect(frame.left).toBe(frame.right);
-  return Number.parseFloat(frame.right);
+function cardOf(budget: number) {
+  const gutter = 8;
+  return budget + gutter - gutter * 2;
 }
 
 const railDesktop = desktopBody(navCss, ".fb-rail-anchor:has(> .fb-nav-rail)");
 
-describe("R19-4 inset navigation rail", () => {
-  it("paints the container frame on the column and the surface on the rail", () => {
-    expect(railColumn).toContain("background: var(--fb-surface-container);");
-    // The frame's only inset is inline: 4px either side. Both block values are
-    // 0 because the 8px foot is the column's outer margin, shared with main -
-    // the square plate's `padding: 0 4px 8px` is not this frame.
-    const frame = paddingParts(railColumn) ?? NO_PADDING;
-    expect(frame.top).toBe("0px");
-    expect(frame.bottom).toBe("0px");
-    expect(frame.left).toBe("4px");
-    expect(frame.left).toBe(frame.right);
-    // The frame, shadow and 4px sliver of the hover overlay paint above the
-    // route exactly as the rail's own z-index 30 did.
+describe("Option B navigation rail", () => {
+  it("keeps the column transparent and paints only the rail card", () => {
+    expect(railColumn).toContain("background: transparent;");
+    // The ground is what separates the cards; a column background would paint
+    // over it and put the rail back in a plate.
+    expect(valueOf(railColumn, "border-radius")).toBe("0");
+    const gutters = columnGutters();
+    expect(gutters.start).toBe(8);
+    expect(gutters.end).toBe(8);
+    // Full content height: the viewport's own 8px padding above and below is
+    // the whole gutter, so the rail card and the route card end on one line.
+    expect(valueOf(railColumn, "height")).toBe("100%");
+    expect(valueOf(railColumn, "margin")).toBe("0");
+    // The column still carries the rail's old stacking, so the hover/focus
+    // overlay paints above <main> exactly as the rail's own z-index 30 did.
     expect(railColumn).toContain("z-index: 30;");
     expect(railColumn).not.toMatch(/(^|[;\n])\s*border\s*:/);
-    // The frame now carries the card's corner, but as a plain absolute radius,
-    // never a percentage that would rescale with the column; the superellipse
-    // stays the surface's (next test). The equality with main's radius is
-    // pinned once, in navRailCutout.ownership.test.ts.
-    expect(valueOf(railColumn, "border-radius")).toMatch(/^\d+px$/);
+    // No shadow at rest anywhere on the anchor: surface on ground is the edge.
+    expect(navCss).not.toMatch(/\.fb-rail-anchor[^{}]*\{[^}]*box-shadow:\s*var\(/);
     expect(railColumn).not.toContain("corner-shape");
+    // The card: no border, the panes' absolute 20px corner, and no background
+    // of its own - it inherits the base rail's `--fb-surface` paint.
     expect(railSurface).toContain("border: 0;");
     expect(railSurface).toContain("border-radius: 20px;");
-    expect(railSurface).not.toContain("background: var(--fb-surface-container);");
+    expect(railSurface).not.toContain("background");
     expect(railDesktop).toContain(".fb-rail-anchor:has(> .fb-nav-rail)");
     expect(railDesktop).toContain(".fb-rail-anchor > .fb-nav-rail");
     // The rejected mechanism was a border ring whose 24px outer corner and
@@ -184,60 +176,74 @@ describe("R19-4 inset navigation rail", () => {
     expect(navCss).toMatch(/--fb-rail-collapsed: 64px;/);
     expect(navCss).toMatch(/@media \(min-width: 1200px\) \{[\s\S]*?--fb-rail-collapsed: 72px;/);
     expect(navCss).toMatch(/--fb-rail-expanded: 196px;/);
-    expect(railColumn).toContain("width: calc(var(--fb-rail-collapsed) + var(--fb-rail-cutout));");
-    expect(pinnedColumn).toContain("width: calc(var(--fb-rail-w, 192px) + var(--fb-rail-cutout));");
+    // Column = card budget + one 8px gutter + the cutout band.
+    expect(railColumn).toContain("width: calc(var(--fb-rail-collapsed) + 8px + var(--fb-rail-cutout));");
+    expect(pinnedColumn).toContain("width: calc(var(--fb-rail-w, 192px) + 8px + var(--fb-rail-cutout));");
     expect(railDesktop).toMatch(/\.fb-rail-anchor:has\(> \.fb-nav-rail\[data-pinned="false"\]\[data-hover-expanded="true"\]\)/);
     expect(railDesktop).toMatch(/\.fb-rail-anchor:has\(> \.fb-nav-rail\[data-pinned="false"\] :focus-visible\)/);
-    expect(hoverColumn).toContain("width: calc(var(--fb-rail-expanded) + var(--fb-rail-cutout));");
+    expect(hoverColumn).toContain("width: calc(var(--fb-rail-expanded) + 8px + var(--fb-rail-cutout));");
     expect(hoverColumn).toContain("margin-inline-end: calc(var(--fb-rail-collapsed) - var(--fb-rail-expanded));");
-    expect(hoverColumn).toContain("box-shadow: var(--shadow-md);");
-    // The surface fills the column's content box in every state, so the frame
+    // The overlay is a width change, not a lift: no shadow on either arm.
+    expect(hoverColumn).not.toContain("box-shadow");
+    // The base rail keeps its own width because the phone drawer renders it
+    // outside the column; only the column's card override moves inside.
+    expect(baseRail).toContain("width: calc(var(--fb-rail-collapsed) + var(--fb-rail-cutout));");
+    // The card fills the column's content box in every state, so the column
     // never adds width and <main> never reflows.
     expect(railSurface).toContain("width: 100%;");
     expect(pinnedSurface).toContain("width: 100%;");
     expect(hoverSurface).toContain("width: 100%;");
     expect(hoverSurface).toContain("margin-inline-end: 0;");
     expect(hoverSurface).toContain("box-shadow: none;");
-    expect(baseRail).toContain("width: calc(var(--fb-rail-collapsed) + var(--fb-rail-cutout));");
   });
 
   it("derives every surface from the column and never from an inline width", () => {
     const shellSource = readFileSync(new URL("../components/Shell.tsx", import.meta.url), "utf8");
-    const frameInline = columnInlineFrame();
-    expect(frameInline).toBe(4);
+    const { start, end } = columnGutters();
+    expect(start + end).toBe(16);
     // One width owner: the stored value is published as the root variable and
     // the column reads it. A React inline width on the rail out-ranks the
-    // `100%` surface rule, so the stored width would paint inside the already
-    // inset column and cover the 8px band to the list.
+    // `100%` card rule, so the stored width would paint inside the already
+    // inset column and cover the gutter to the list.
     expect(shellSource).not.toMatch(/\bwidth:\s*railWidthState/);
     expect(shellSource).toContain('setProperty("--fb-rail-w", `${railWidthState}px`)');
     // The resize handle still reports the stored column width.
     expect(shellSource).toContain("aria-valuenow={railWidthState}");
     expect(shellSource).toContain("aria-valuetext={`${railWidthState} pixels`}");
-    // Surface = column - two 4px frame edges. The stored pinned (192), hover
-    // (196) and collapsed (64/72) values are columns; 184/188/56/64 are the
-    // surfaces, and the rail's own padding sits inside the surface.
-    const surfaceOf = (column: number) => column - frameInline * 2;
-    expect(surfaceOf(192)).toBe(184);
-    expect(surfaceOf(196)).toBe(188);
-    expect(surfaceOf(64)).toBe(56);
-    expect(surfaceOf(72)).toBe(64);
-    expect(pinnedSurface).toContain("width: 100%;");
-    expect(hoverSurface).toContain("width: 100%;");
+    // Card = budget + gutter - both gutters. The stored pinned (192), hover
+    // (196) and collapsed (64/72) budgets therefore paint 184/188/56/64.
+    expect(cardOf(192)).toBe(184);
+    expect(cardOf(196)).toBe(188);
+    expect(cardOf(64)).toBe(56);
+    expect(cardOf(72)).toBe(64);
     expect(pinnedSurface).not.toMatch(/width:\s*var\(--fb-rail-w/);
   });
 
-  it("still fits the 44px hit target and keeps the 32/36px icon axis", () => {
-    const frameInline = columnInlineFrame();
+  it("keeps the card's start cutout padding cancelled, never doubled", () => {
+    // The column's start gutter already holds `8px + cutout`; the card sits
+    // inside it, so repeating the term on the card would shift every hit box
+    // inward by the inset.
+    expect(valueOf(railSurface, "padding-inline-start")).toBe("6px");
+    expect(valueOf(pinnedSurface, "padding-inline-start")).toBe("10px");
+    // The base rail (the phone drawer) keeps the cutout term it needs.
+    expect(baseRail).toContain("padding-inline-start: calc(6px + var(--fb-rail-cutout));");
+    expect(drawerRail).toContain("padding-inline-start: calc(10px + var(--fb-rail-cutout));");
+  });
+
+  it("still fits the 44px hit target and keeps the icon axis on the gutter", () => {
+    const gutter = columnGutters().start;
     const paddingInline = Number(/\.fb-nav-rail \{[^}]*padding: \d+px (\d+)px;/.exec(navCss)?.[1] ?? "");
-    expect(frameInline).toBe(4);
     expect(paddingInline).toBe(6);
-    const narrowContent = 64 - frameInline * 2 - paddingInline * 2;
-    const wideContent = 72 - frameInline * 2 - paddingInline * 2;
+    // The card is the column minus both gutters; the rail's own 6px padding
+    // then leaves the 44px hit box unchanged.
+    const narrowContent = cardOf(64) - paddingInline * 2;
+    const wideContent = cardOf(72) - paddingInline * 2;
     expect(narrowContent).toBe(44);
     expect(wideContent).toBe(52);
-    expect(frameInline + paddingInline + narrowContent / 2).toBe(32);
-    expect(frameInline + paddingInline + wideContent / 2).toBe(36);
+    // Icon axis from the physical left: the 8px gutter, the rail's 6px
+    // padding and half the content box.
+    expect(gutter + paddingInline + narrowContent / 2).toBe(36);
+    expect(gutter + paddingInline + wideContent / 2).toBe(40);
   });
 
   it("keeps the 28px mark on the icon axis inside the narrowed column", () => {
@@ -250,12 +256,12 @@ describe("R19-4 inset navigation rail", () => {
   it("keeps the 32px head centre and the anchor's flex box", () => {
     expect(navCss).toMatch(/--fb-rail-head-center: 32px;/);
     expect(navCss).toMatch(/\.fb-nav-rail-head \{[^}]*min-height: 48px;/);
-    // No block inset at all: the head centre stays 8px rail padding plus half
-    // the 48px head, and the 8px foot is the outer margin, not bottom padding.
-    const frame = paddingParts(railColumn) ?? NO_PADDING;
-    expect(frame.top).toBe("0px");
-    expect(frame.bottom).toBe("0px");
-    expect(railColumn).not.toMatch(/padding-top|padding-block-start/);
+    // No block inset at all on the column: the head centre stays the rail's
+    // 8px padding plus half the 48px head, and the viewport owns the shell's
+    // top and bottom gutter instead of a per-column margin.
+    expect(valueOf(railColumn, "padding-block")).toBe("0");
+    expect(railColumn).not.toMatch(/padding-top|padding-block-start|padding-bottom|padding-block-end/);
+    expect(railColumn).not.toMatch(/margin-block|margin-top|margin-bottom|margin-inline/);
     expect(outsideCss).toMatch(/\.fb-rail-anchor \{[^}]*min-width: 0;/);
     expect(outsideCss).not.toMatch(/\.fb-rail-anchor \{[^}]*padding/);
   });
@@ -274,14 +280,15 @@ describe("R19-4 inset navigation rail", () => {
 
   it("reserves no strip beside the rail", () => {
     // The wordmark lives inside the expanded panel; the collapsed column is
-    // followed directly by <main>, one gutter after the rail.
+    // followed directly by <main>, one 8px gutter after the rail card.
     expect(outsideCss).not.toContain("fb-nav-outside-brand");
     expect(outsideCss).not.toMatch(/margin-inline-end:\s*5rem/);
     expect(navCss).not.toMatch(/margin-inline-end:\s*5rem/);
     expect(navCss).not.toMatch(/5rem \+ var\(--fb-rail/);
     expect(navCss).not.toMatch(/@media \(min-width: 900px\)/);
     // Hover/focus widens the column by 132px; the shell cancels exactly that, so
-    // <main> never moves while the panel overlays.
+    // <main> never moves while the panel overlays. Both width terms carry the
+    // 8px gutter and the cutout, so those cancel out of the difference too.
     expect(hoverColumn).toContain("margin-inline-end: calc(var(--fb-rail-collapsed) - var(--fb-rail-expanded));");
     expect(outsideCss).not.toContain("--fb-reader-gutter");
     expect(outsideCss).not.toMatch(/\.fb-notification-header/);
@@ -302,17 +309,17 @@ describe("R19-4 inset navigation rail", () => {
     expect(outsideCss).not.toMatch(/\.fb-chat-rail-header \.fb-nav/);
   });
 
-  it("turns the frame transition off with the rail's reduced motion", () => {
+  it("turns the column and card transitions off with reduced motion", () => {
     expect(navCss).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.fb-rail-anchor:has\(> \.fb-nav-rail\) \{ transition: none;/);
     expect(navCss).toMatch(/html\.fb-reduce-motion \.fb-rail-anchor:has\(> \.fb-nav-rail\) \{ transition: none;/);
   });
 
-  it("matches hover and focus without nesting :has, and hides the frame in the editor", () => {
+  it("matches hover and focus without nesting :has, and hides the column in the editor", () => {
     // `:has()` is invalid inside `:has()`, so a nested guard is dropped whole
     // and the 196px overlay would silently never open.
     expect(navCss).not.toMatch(/\.fb-rail-anchor[^{}]*:has\([^)]*:has\(/);
     // The fullscreen editor hides the rail; the column that now owns its
-    // 64px frame must go with it or the editor loses 64px of canvas.
+    // gutters must go with it or the editor loses a strip of canvas.
     expect(navCss).toMatch(/body:has\(#report-editor-overlay\) \.fb-rail-anchor,\s*body:has\(#report-editor-overlay\) \.fb-nav-rail \{ display: none; \}/);
   });
 

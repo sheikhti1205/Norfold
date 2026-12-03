@@ -64,6 +64,18 @@
 .fb-picker-layer[data-size="expression"] .fb-expression-picker .fb-klipy-picker {
   max-height: min(36rem, 68dvh);
 }
+/* The emoji search is a real 64px row above the grid, not a paint-over. While
+   that row exists the card grows by it — 94px at 709px tall — yet still stops
+   short of the viewport top, so it never covers the composer or runs off the
+   window. `:has()` reads the row itself, so the layer needs no extra
+   attribute; the GIF/sticker tabs render no such row and keep 68dvh. */
+.fb-picker-layer[data-size="expression"]:has(.fb-emoji-search-row) {
+  max-height: min(36rem, calc(100dvh - 7rem));
+}
+.fb-picker-layer[data-size="expression"]:has(.fb-emoji-search-row) .fb-expression-picker,
+.fb-picker-layer[data-size="expression"]:has(.fb-emoji-search-row) .fb-expression-picker .fb-emoji-picker {
+  max-height: min(36rem, calc(100dvh - 7rem));
+}
 
 /* The peer composer's attachment sheet: one control opens every real
    capability, and each row starts a picker filtered to its own type. */
@@ -80,9 +92,10 @@
 
 /* One picker for emoji, GIFs and stickers.
    Its chrome is exactly one 48px row and it sits at the bottom of the panel:
-   the three tabs, the search toggle and the close control. There is no second
-   row anywhere above it, so everything between that row and the drag line is
-   the content's own scroll area. */
+   the three tabs, the search toggle and the close control. No second chrome
+   row exists; the emoji search is a row inside the content, above the grid's
+   only scroll region, so the grid keeps everything between that row and the
+   drag line. */
 .fb-expression-picker { display: flex; flex-direction: column; min-height: 0; max-height: 24rem; }
 .fb-expression-head {
   display: flex; align-items: center; gap: 4px;
@@ -131,8 +144,9 @@
   border-radius: 3px 3px 0 0;
   background: var(--fb-primary);
 }
-/* The magnifier: the emoji grid's field is behind this control; the GIF and
-   sticker field lives in its own panel and is always visible. */
+/* The magnifier: it opens the emoji grid's field, which then sits in its own
+   row above the grid; the GIF and sticker field lives in its own panel and is
+   always visible. */
 .fb-expression-search {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 48px; height: 48px; border-radius: 999px;
@@ -228,8 +242,8 @@
 
 .fb-emoji-picker { position: relative; display: flex; flex-direction: column; min-height: 0; max-height: 18rem; }
 .fb-emoji-search {
-  /* The floating palette's field is a row above the grid; the docked pane's is
-     the overlay below, which overrides this box to 38px with no margins. */
+  /* Both presentations put the field in a row above the grid; the controlled
+     row below overrides the horizontal margins so it spans the panel. */
   margin: 8px 8px 8px;
   min-height: 48px;
   border: 1px solid var(--fb-outline-variant);
@@ -241,22 +255,16 @@
   color: inherit;
 }
 .fb-emoji-search:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 1px; }
-/* Search is an overlay on the grid, not a row: 38px tall, inset 8px, painted
-   over the top of the grid only while it is open. The grid keeps its height. */
-.fb-emoji-search-overlay {
-  position: absolute;
-  z-index: 3;
-  top: 0;
-  inset-inline: 8px;
-  height: 38px;
-  background: var(--fb-surface);
-  border-radius: 999px;
+/* Controlled search is a 64px flow row (8px + 48px field + 8px), not a paint
+   over: the panel grows by it and the grid starts below it. */
+.fb-emoji-search-row {
+  flex: none;
+  padding: 0 8px;
 }
-.fb-emoji-search-overlay .fb-emoji-search {
+.fb-emoji-search-row .fb-emoji-search {
   width: 100%;
-  height: 38px;
-  min-height: 0;
-  margin: 0;
+  min-height: 48px;
+  margin: 8px 0;
 }
 /* The grid is the only scroll region in the panel and it never overflows
    sideways: auto-fill fits whole 42px columns whatever width it is given. */
