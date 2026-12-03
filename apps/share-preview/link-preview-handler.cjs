@@ -4,13 +4,16 @@
 // Automatic link metadata service. It accepts one HTTPS URL with a Supabase
 // access token in either of two transports:
 //
-//   - `x-norfold-authorization: Bearer <token>` (with plain `Authorization` as a
-//     fallback), the original contract. The custom header exists because Azure
-//     Static Web Apps overwrites `Authorization` when it proxies to managed
-//     Functions;
+//   - `x-norfold-authorization: Bearer <token>`, the contract header. A plain
+//     `Authorization` is accepted only as a last resort for a direct local
+//     call, because Azure Static Web Apps injects its own `Authorization` when
+//     it proxies to managed Functions;
 //   - a CORS-safelisted `Content-Type: text/plain` body `{ "url", "token" }`,
-//     which a native webview can POST without an OPTIONS preflight. The header,
-//     when present, always wins over `body.token`.
+//     which a native webview can POST without an OPTIONS preflight.
+//
+// Precedence is the custom header, then `body.token`, then the plain header. A
+// custom header that is present but malformed fails closed: it never falls
+// back to the body.
 //
 // The service performs its own bounded fetch and answers with a small preview
 // payload plus an optional bounded data image. A shared link that is not HTML is
@@ -137,6 +140,13 @@ function readHeader(request, name) {
     }
   }
   return undefined;
+}
+
+/** The token from a `Bearer <token>` header value, or null when malformed. */
+function bearerToken(value) {
+  if (typeof value !== 'string') return null;
+  const match = /^Bearer\s+([A-Za-z0-9\-._~+/]+=*)$/i.exec(value.trim());
+  return match ? match[1] : null;
 }
 
 /** The same lookup for a target response's headers, always as a string. */
@@ -911,39 +921,33 @@ function createLinkPreviewHandler(deps = {}) {
 
     if (!validConfig(config)) return jsonResponse(503, { error: 'unavailable' }, origin);
 
-    // The header, when present, is the contract: `x-norfold-authorization`
-    // first, then `Authorization` as a fallback for a direct local call or a
-    // proxy that still forwards it. Only when neither header is present does
-    // `body.token` authenticate. The token is never logged or echoed.
-    let headerAuthorization;
-    let headerPresent = false;
-    const customHeader = readHeader(req, AUTH_HEADER);
-    if (customHeader !== undefined) {
-      headerPresent = true;
-      headerAuthorization = customHeader;
-    } else {
-      const plainHeader = readHeader(req, 'authorization');
-      if (plainHeader !== undefined) {
-        headerPresent = true;
-        headerAuthorization = plainHeader;
-      }
-    }
-
+    // Credential precedence, in this order. `x-norfold-authorization` is the
+    // contract: once it is present a malformed value fails closed and never
+    // falls through to a weaker transport. `body.token` comes next because
+    // Azure Static Web Apps injects its own `Authorization` when it proxies to
+    // managed Functions, so a plain header is not evidence that the caller sent
+    // it. The plain header is the last resort for a direct local call with
+    // neither of the other two. The token is never logged or echoed.
     let token = null;
     let inlineMode = INLINE_BLOCKED;
-    if (headerPresent) {
+    const customHeader = readHeader(req, AUTH_HEADER);
+    if (customHeader !== undefined) {
       // The installed app uses the header and reads `imageDataUrl`; it keeps
       // today's fully inline payload.
       inlineMode = INLINE_ALL;
-      const bearer = typeof headerAuthorization === 'string'
-        ? /^Bearer\s+([A-Za-z0-9\-._~+/]+=*)$/i.exec(headerAuthorization.trim())
-        : null;
-      if (!bearer) return jsonResponse(401, { error: 'unauthorized' }, origin);
-      token = bearer[1];
-    } else if (typeof parsed.token === 'string' && TOKEN.test(parsed.token)) {
+      token = bearerToken(customHeader);
+      if (!token) return jsonResponse(401, { error: 'unauthorized' }, origin);
+    } else if (typeof parsed.token === 'string') {
+      // A body token is present, so the plain header is not consulted: an
+      // invalid one fails closed exactly like a malformed custom header.
+      if (!TOKEN.test(parsed.token)) return jsonResponse(401, { error: 'unauthorized' }, origin);
       token = parsed.token;
     } else {
-      return jsonResponse(401, { error: 'unauthorized' }, origin);
+      const plainHeader = readHeader(req, 'authorization');
+      if (plainHeader === undefined) return jsonResponse(401, { error: 'unauthorized' }, origin);
+      inlineMode = INLINE_ALL;
+      token = bearerToken(plainHeader);
+      if (!token) return jsonResponse(401, { error: 'unauthorized' }, origin);
     }
 
     const auth = deps.auth || ((value, cfg, context) => defaultAuth(value, cfg, context));

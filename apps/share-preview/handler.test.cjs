@@ -96,6 +96,132 @@ test('the authorization header wins over a body token', async () => {
   assert.equal(server.state.requests.length, 1);
 });
 
+test('a proxy-injected Authorization cannot shadow a valid body token', async () => {
+  // Azure Static Web Apps injects its own Authorization when it proxies to
+  // managed Functions. That header is not caller proof, so a valid body token
+  // must still authenticate and keep the lean, preflight-free payload.
+  const server = createServer(
+    () => [{ address: PUBLIC_V4, family: 4 }],
+    byRoute({
+      'proxied.example.com/': htmlRoute({
+        title: 'Body after proxy',
+        imageUrl: 'https://cdn.example.com/pic.png',
+      }),
+      'cdn.example.com/pic.png': IMAGE_ROUTE,
+    }),
+  );
+  const seen = [];
+  const handler = build(server, {
+    auth: async (value) => {
+      seen.push(value);
+      return value === 'body-good' ? USER : null;
+    },
+    limits: { rateCapacity: 1000 },
+  });
+  const request = previewRequest(
+    { url: 'https://proxied.example.com/', token: 'body-good' },
+    {
+      headers: {
+        'content-type': 'text/plain;charset=UTF-8',
+        authorization: 'Bearer not-a-supabase-token',
+      },
+    },
+  );
+  const result = await handler.handle(request, config);
+  assert.equal(result.status, 200);
+  const body = payload(result);
+  assert.equal(body.title, 'Body after proxy');
+  assert.equal(body.imageDataUrl, null);
+  assert.deepEqual(seen, ['body-good']);
+  assert.doesNotMatch(result.body, /body-good/);
+});
+
+test('a valid custom header wins over a different valid body token', async () => {
+  const server = createServer(
+    () => [{ address: PUBLIC_V4, family: 4 }],
+    byRoute({ 'header-wins.example.com/': htmlRoute({ title: 'Header wins again' }) }),
+  );
+  const seen = [];
+  const handler = build(server, {
+    auth: async (value) => {
+      seen.push(value);
+      return value === 'header-good' || value === 'body-good' ? USER : null;
+    },
+    limits: { rateCapacity: 1000 },
+  });
+  const request = previewRequest(
+    { url: 'https://header-wins.example.com/', token: 'body-good' },
+    { headers: { 'x-norfold-authorization': 'Bearer header-good' } },
+  );
+  const result = await handler.handle(request, config);
+  assert.equal(result.status, 200);
+  assert.equal(payload(result).title, 'Header wins again');
+  assert.deepEqual(seen, ['header-good']);
+});
+
+test('a malformed custom header fails closed and never reaches auth', async () => {
+  const server = createServer(() => [{ address: PUBLIC_V4, family: 4 }], byRoute({}));
+  let calls = 0;
+  const handler = build(server, {
+    auth: async () => {
+      calls += 1;
+      return USER;
+    },
+    limits: { rateCapacity: 1000 },
+  });
+  const request = previewRequest(
+    { url: 'https://example.com/', token: 'good' },
+    { headers: { 'x-norfold-authorization': 'Token abc' } },
+  );
+  const result = await handler.handle(request, config);
+  assert.equal(result.status, 401);
+  assert.deepEqual(payload(result), { error: 'unauthorized' });
+  assert.equal(calls, 0);
+  assert.equal(server.state.requests.length, 0);
+});
+
+test('a plain Authorization header alone still authenticates a local call', async () => {
+  const server = createServer(
+    () => [{ address: PUBLIC_V4, family: 4 }],
+    byRoute({ 'local.example.com/': htmlRoute({ title: 'Local call' }) }),
+  );
+  const seen = [];
+  const handler = build(server, {
+    auth: async (value) => {
+      seen.push(value);
+      return value === 'good' ? USER : null;
+    },
+    limits: { rateCapacity: 1000 },
+  });
+  const request = previewRequest(
+    { url: 'https://local.example.com/' },
+    { headers: { authorization: 'Bearer good' } },
+  );
+  const result = await handler.handle(request, config);
+  assert.equal(result.status, 200);
+  assert.equal(payload(result).title, 'Local call');
+  assert.deepEqual(seen, ['good']);
+});
+
+test('a request with no credential is unauthorized', async () => {
+  const server = createServer();
+  let calls = 0;
+  const handler = build(server, {
+    auth: async () => {
+      calls += 1;
+      return USER;
+    },
+  });
+  const result = await handler.handle(
+    previewRequest({ url: 'https://example.com/' }, { headers: {} }),
+    config,
+  );
+  assert.equal(result.status, 401);
+  assert.deepEqual(payload(result), { error: 'unauthorized' });
+  assert.equal(calls, 0);
+  assert.equal(server.state.requests.length, 0);
+});
+
 test('a cached preview spends no token and is answered before the bucket', async () => {
   const server = createServer(
     () => [{ address: PUBLIC_V4, family: 4 }],
