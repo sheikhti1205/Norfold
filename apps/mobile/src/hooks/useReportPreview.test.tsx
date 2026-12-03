@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostItem } from "@norfold/shared";
 
 const { fetchPost } = vi.hoisted(() => ({ fetchPost: vi.fn() }));
@@ -10,6 +10,7 @@ vi.mock("../services/posts", () => ({ fetchPost }));
 import { ReportPreviewProvider } from "../components/CommentReportPreviews";
 import { useReportPreview } from "./useReportPreview";
 import { ApiError } from "../services/session";
+import { clearReportPreviewCache } from "../services/reportPreviewCache";
 
 function post(id: string, title = `title ${id}`): PostItem {
   return {
@@ -68,6 +69,11 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
+
+beforeEach(() => {
+  // The preview map is module-level memory now: it must not outlive one test.
+  clearReportPreviewCache();
+});
 
 afterEach(() => {
   cleanup();
@@ -149,6 +155,22 @@ describe("useReportPreview", () => {
       </ReportPreviewProvider>,
     );
     await waitFor(() => expect(fetchPost).toHaveBeenCalledTimes(4));
+  });
+
+  it("never serves another scope's snapshot", async () => {
+    fetchPost.mockResolvedValueOnce(post("r1", "account one"));
+    const view = renderInProvider(<Probe postId="r1" label="a" />, "u1");
+    await waitFor(() => expect(screen.getByTestId("a").textContent).toBe("ready:account one"));
+
+    // A different scope is a different authority: it must read cold rather than
+    // paint the previous scope's finished card.
+    fetchPost.mockReturnValue(new Promise(() => {}));
+    view.rerender(
+      <ReportPreviewProvider resetKey="u2">
+        <Probe postId="r1" label="a" />
+      </ReportPreviewProvider>,
+    );
+    expect(screen.getByTestId("a").textContent).toBe("loading");
   });
 
   it("does not deliver a previous account's payload or suppress the new account's read", async () => {

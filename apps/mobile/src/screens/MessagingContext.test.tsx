@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatLocation, ChatReportContext } from "./Messaging";
 import { signalSafetyChanged } from "../services/safetySignals";
+import { clearReportPreviewCache } from "../services/reportPreviewCache";
+import { ApiError } from "../services/session";
 
 const fetchPost = vi.fn();
 vi.mock("../services/posts", () => ({ fetchPost: (id: string) => fetchPost(id) }));
+// The report session scopes its cache by reader; these tests are one reader.
+vi.mock("../auth", () => ({
+  useAuth: () => ({ user: { id: "reader" } }),
+  useOptionalAuth: () => ({ user: { id: "reader" } }),
+}));
 const realtime = vi.hoisted(() => new Map<string, Set<(payload: Record<string, unknown>) => void>>());
 vi.mock("../services/realtime", () => ({
   onRealtime: (event: string, handler: (payload: Record<string, unknown>) => void) => {
@@ -16,12 +23,32 @@ vi.mock("../services/realtime", () => ({
   },
 }));
 
-afterEach(() => { cleanup(); fetchPost.mockReset(); realtime.clear(); });
+beforeEach(() => { clearReportPreviewCache(); });
+afterEach(() => { cleanup(); fetchPost.mockReset(); realtime.clear(); Reflect.deleteProperty(document, "visibilityState"); });
 
 const REPORT = "00000000-0000-4000-8000-00000000000b";
 
+/** A report row the cards can actually paint. */
+function report(overrides: Record<string, unknown> = {}) {
+  return {
+    id: REPORT,
+    type: "FOUND",
+    title: "Blue wallet",
+    locationLabel: null,
+    updatedAt: "2026-09-01T00:00:00.000Z",
+    author: { id: "u2", username: "owner", displayName: null, avatarUrl: null,
+      emailVerified: false, phoneVerified: false, createdAt: "2026-01-02T00:00:00.000Z" },
+    attachments: [],
+    ...overrides,
+  };
+}
+
+async function feedChange(postId: string, op: string) {
+  await act(async () => { realtime.get("feed:changed")?.forEach(handler => handler({ postId, op })); });
+}
+
 it("renders the live report subject as a link to that report", async () => {
-  fetchPost.mockResolvedValue({ id: REPORT, title: "Blue wallet", type: "FOUND" });
+  fetchPost.mockResolvedValue(report());
   render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
   const link = await screen.findByRole("link", { name: /Blue wallet/ });
   expect(link.getAttribute("href")).toBe(`/posts/${REPORT}`);
@@ -49,8 +76,8 @@ it("keeps the canonical route reachable while the report is loading", () => {
 });
 
 it("shows the current first image, approximate place, event date and report status", async () => {
-  fetchPost.mockResolvedValue({ id: REPORT, title: "Blue wallet", type: "FOUND", status: "RECOVERED",
-    locationLabel: "Near the station", eventDate: "2026-10-20", attachments: [{ fileUrl: "/wallet.jpg", mimeType: "image/jpeg" }, { fileUrl: "/other.jpg", mimeType: "image/jpeg" }] });
+  fetchPost.mockResolvedValue(report({ title: "Blue wallet", status: "RECOVERED", locationLabel: "Near the station",
+    eventDate: "2026-10-20", attachments: [{ fileUrl: "/wallet.jpg", mimeType: "image/jpeg" }, { fileUrl: "/other.jpg", mimeType: "image/jpeg" }] }));
   render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
   const link = await screen.findByRole("link", { name: /Blue wallet/ });
   // The title beside the cover carries the meaning, so the image is decorative.
@@ -64,7 +91,7 @@ it("shows the current first image, approximate place, event date and report stat
 });
 
 it("removes a previous subject immediately on a different report id and on revalidation", async () => {
-  fetchPost.mockResolvedValueOnce({ id: REPORT, title: "Private wallet", type: "FOUND" });
+  fetchPost.mockResolvedValueOnce(report({ title: "Private wallet" }));
   const view = render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
   await screen.findByText("Private wallet");
   fetchPost.mockReturnValue(new Promise(() => {}));
@@ -73,9 +100,9 @@ it("removes a previous subject immediately on a different report id and on reval
 });
 
 it("rechecks visibility on return and discards an inaccessible subject", async () => {
-  fetchPost.mockResolvedValueOnce({ id: REPORT, title: "Private wallet", type: "FOUND", attachments: [{ fileUrl: "/wallet.jpg", mimeType: "image/jpeg" }] });
+  fetchPost.mockResolvedValueOnce(report({ title: "Private wallet", attachments: [{ fileUrl: "/wallet.jpg", mimeType: "image/jpeg" }] }));
   render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
-  await screen.findByText("Private wallet"); fetchPost.mockRejectedValue(new Error("Post not found"));
+  await screen.findByText("Private wallet"); fetchPost.mockRejectedValue(new ApiError("Post not found", 404));
   fireEvent.focus(window);
   await screen.findByText("Report unavailable");
   expect(screen.queryByText("Private wallet")).toBeNull(); expect(screen.queryByRole("img")).toBeNull();
@@ -87,8 +114,8 @@ it("conceals a report the reader has blocked instead of previewing it", async ()
   // blockedAuthor set and leave concealment to presentation. A chat preview has
   // no shield, so a blocked report must read as unavailable — title, photo and
   // place included.
-  fetchPost.mockResolvedValue({ id: REPORT, title: "Blocked wallet", type: "FOUND", blockedAuthor: true,
-    locationLabel: "Near the station", attachments: [{ fileUrl: "/wallet.jpg", mimeType: "image/jpeg" }] });
+  fetchPost.mockResolvedValue(report({ title: "Blocked wallet", blockedAuthor: true,
+    locationLabel: "Near the station", attachments: [{ fileUrl: "/wallet.jpg", mimeType: "image/jpeg" }] }));
   render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
   expect(await screen.findByText("Report unavailable")).toBeTruthy();
   expect(screen.queryByText("Blocked wallet")).toBeNull();
@@ -104,43 +131,132 @@ it("revokes a loaded subject when a block happens elsewhere in this tab", async 
   // The subject may be a third person's report, so the conversation peer's own
   // block bit never changes. A block made in this tab must still revoke what is
   // already on screen.
-  fetchPost.mockResolvedValue({ id: REPORT, title: "Third party wallet", type: "FOUND" });
+  fetchPost.mockResolvedValue(report({ title: "Third party wallet" }));
   render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
   await screen.findByText("Third party wallet");
-  fetchPost.mockResolvedValue({ id: REPORT, title: "Third party wallet", type: "FOUND", blockedAuthor: true });
+  fetchPost.mockResolvedValue(report({ title: "Third party wallet", blockedAuthor: true }));
   await act(async () => { signalSafetyChanged(); });
   expect(await screen.findByText("Report unavailable")).toBeTruthy();
   expect(screen.queryByText("Third party wallet")).toBeNull();
 });
 
 it("drops a loaded subject when the reader blocks in this tab", async () => {
-  fetchPost.mockResolvedValue({ id: REPORT, title: "Private wallet", type: "FOUND" });
+  fetchPost.mockResolvedValue(report({ title: "Private wallet" }));
   const view = render(<MemoryRouter><ChatReportContext reportId={REPORT} safetyKey="clear" /></MemoryRouter>);
   await screen.findByText("Private wallet");
-  fetchPost.mockResolvedValue({ id: REPORT, title: "Private wallet", type: "FOUND", blockedAuthor: true });
+  fetchPost.mockResolvedValue(report({ title: "Private wallet", blockedAuthor: true }));
   view.rerender(<MemoryRouter><ChatReportContext reportId={REPORT} safetyKey="blocked" /></MemoryRouter>);
   expect(await screen.findByText("Report unavailable")).toBeTruthy();
   expect(screen.queryByText("Private wallet")).toBeNull();
 });
 
-it.each(["UPDATE", "DELETE"])("revokes a loaded subject on a feed %s without focus loss", async (op) => {
-  fetchPost.mockResolvedValueOnce({ id: REPORT, title: "Revoked wallet", type: "FOUND",
-    attachments: [{ fileUrl: "/wallet.jpg", mimeType: "image/jpeg" }] });
-  const view = render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
+it("never serves one safety scope's snapshot to another", async () => {
+  fetchPost.mockResolvedValueOnce(report({ title: "Private wallet" }));
+  const view = render(<MemoryRouter><ChatReportContext reportId={REPORT} safetyKey="clear" /></MemoryRouter>);
+  await screen.findByText("Private wallet");
+  // The new authority has its own cold read: the previous scope's snapshot must
+  // not paint, even for the frame before the read settles.
+  fetchPost.mockReturnValue(new Promise(() => {}));
+  view.rerender(<MemoryRouter><ChatReportContext reportId={REPORT} safetyKey="blocked" /></MemoryRouter>);
+  expect(screen.queryByText("Private wallet")).toBeNull();
+  expect(screen.getByRole("link", { name: "Loading report…" })).toBeTruthy();
+});
+
+it("paints a cached subject on the first frame after a remount, without a new read", async () => {
+  fetchPost.mockResolvedValueOnce(report({ title: "Blue wallet" }));
+  const first = render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
+  await screen.findByText("Blue wallet");
+  first.unmount();
+  fetchPost.mockClear();
+
+  // Leaving the thread and coming back: the finished card is the first frame.
+  render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
+  expect(screen.getByText("Blue wallet")).toBeTruthy();
+  expect(screen.queryByText("Loading report…")).toBeNull();
+  expect(fetchPost).not.toHaveBeenCalled();
+});
+
+it("revalidates on focus without painting the loading state again", async () => {
+  fetchPost.mockResolvedValueOnce(report({ title: "Blue wallet" }));
+  render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
+  await screen.findByText("Blue wallet");
+  fetchPost.mockReturnValue(new Promise(() => {}));
+  fireEvent.focus(window);
+  expect(screen.queryByText("Loading report…")).toBeNull();
+  expect(screen.getByText("Blue wallet")).toBeTruthy();
+  await waitFor(() => expect(fetchPost).toHaveBeenCalledTimes(2));
+});
+
+it("revalidates when the document becomes visible without painting the loading state again", async () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+  fetchPost.mockResolvedValueOnce(report({ title: "Blue wallet" }));
+  render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
+  await screen.findByText("Blue wallet");
+  fetchPost.mockReturnValue(new Promise(() => {}));
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(screen.queryByText("Loading report…")).toBeNull();
+  expect(screen.getByText("Blue wallet")).toBeTruthy();
+  await waitFor(() => expect(fetchPost).toHaveBeenCalledTimes(2));
+});
+
+it("keeps the card through a transient failure and updates only a changed payload", async () => {
+  fetchPost.mockResolvedValueOnce(report({ title: "Blue wallet" }));
+  render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
+  await screen.findByText("Blue wallet");
+
+  // A refresh that fails is a wait, not a fact: the card keeps its content.
+  fetchPost.mockRejectedValueOnce(new Error("Network problem"));
+  fireEvent.focus(window);
+  await waitFor(() => expect(fetchPost).toHaveBeenCalledTimes(2));
+  expect(screen.getByText("Blue wallet")).toBeTruthy();
+  expect(screen.queryByText("Report unavailable")).toBeNull();
+
+  // The same payload again: no visible change, still no loading flash.
+  fetchPost.mockResolvedValueOnce(report({ title: "Blue wallet" }));
+  await feedChange(REPORT, "UPDATE");
+  await waitFor(() => expect(fetchPost).toHaveBeenCalledTimes(3));
+  expect(screen.getByText("Blue wallet")).toBeTruthy();
+  expect(screen.queryByText("Loading report…")).toBeNull();
+
+  // A real change repaints in place.
+  fetchPost.mockResolvedValueOnce(report({ title: "Red wallet", updatedAt: "2026-09-02T00:00:00.000Z" }));
+  await feedChange(REPORT, "UPDATE");
+  expect(await screen.findByText("Red wallet")).toBeTruthy();
+  expect(screen.queryByText("Blue wallet")).toBeNull();
+});
+
+it("keeps a loaded subject through a feed UPDATE and swaps it when the payload differs", async () => {
+  fetchPost.mockResolvedValueOnce(report({ title: "Revoked wallet" }));
+  render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
   await screen.findByText("Revoked wallet");
-  let rejectRead!: (error: Error) => void;
-  fetchPost.mockReturnValue(new Promise((_resolve, reject) => { rejectRead = reject; }));
-  act(() => { realtime.get("feed:changed")?.forEach(handler => handler({ postId: REPORT, op })); });
-  // Hide old title/photo at once, not only after the refetch settles. The
-  // canonical route stays reachable through the loading state link.
+
+  let settle!: (post: unknown) => void;
+  fetchPost.mockReturnValueOnce(new Promise(resolve => { settle = resolve; }));
+  await feedChange(REPORT, "UPDATE");
+  // A change signal is a revalidation, not a reason to blank the card.
+  expect(screen.getByText("Revoked wallet")).toBeTruthy();
+  expect(screen.queryByText("Loading report…")).toBeNull();
+
+  await act(async () => { settle(report({ title: "Edited wallet", updatedAt: "2026-09-02T00:00:00.000Z" })); });
+  expect(await screen.findByText("Edited wallet")).toBeTruthy();
   expect(screen.queryByText("Revoked wallet")).toBeNull();
+});
+
+it("revokes a loaded subject at once on a feed DELETE without a loading flash", async () => {
+  fetchPost.mockResolvedValueOnce(report({ title: "Deleted wallet", attachments: [{ fileUrl: "/wallet.jpg", mimeType: "image/jpeg" }] }));
+  const view = render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
+  await screen.findByText("Deleted wallet");
+
+  // The confirming read never settles: concealment cannot wait for it.
+  fetchPost.mockReturnValue(new Promise(() => {}));
+  await feedChange(REPORT, "DELETE");
+  expect(screen.queryByText("Deleted wallet")).toBeNull();
   expect(screen.queryByRole("img")).toBeNull();
   expect(view.container.querySelector(".fb-chat-report-preview-title")).toBeNull();
-  const state = screen.getByRole("link", { name: "Loading report…" });
-  expect(state.getAttribute("data-chat-report")).toBe("loading");
+  expect(screen.queryByText("Loading report…")).toBeNull();
+  const state = screen.getByRole("link", { name: "Report unavailable" });
+  expect(state.getAttribute("data-chat-report")).toBe("unavailable");
   expect(state.getAttribute("href")).toBe(`/posts/${REPORT}`);
-  await act(async () => { rejectRead(new Error("Post unavailable")); });
-  expect(await screen.findByText("Report unavailable")).toBeTruthy();
   view.unmount();
   expect(realtime.get("feed:changed")?.size).toBe(0);
 });
@@ -149,12 +265,12 @@ it("ignores unrelated feed changes and cannot restore a stale read after revocat
   let resolveOld!: (post: unknown) => void;
   fetchPost.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; }));
   render(<MemoryRouter><ChatReportContext reportId={REPORT} /></MemoryRouter>);
-  act(() => { realtime.get("feed:changed")?.forEach(handler => handler({ postId: "other", op: "UPDATE" })); });
+  await feedChange("other", "UPDATE");
   expect(fetchPost).toHaveBeenCalledTimes(1);
   fetchPost.mockRejectedValue(new Error("Hidden"));
   await act(async () => { realtime.get("feed:changed")?.forEach(handler => handler({ postId: REPORT, op: "UPDATE" })); });
   expect(await screen.findByText("Report unavailable")).toBeTruthy();
-  await act(async () => { resolveOld({ id: REPORT, title: "Stale private wallet", type: "FOUND" }); });
+  await act(async () => { resolveOld(report({ title: "Stale private wallet" })); });
   expect(screen.queryByText("Stale private wallet")).toBeNull();
 });
 

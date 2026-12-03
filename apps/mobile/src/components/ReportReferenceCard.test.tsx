@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostItem } from "@norfold/shared";
 
 const { fetchPost } = vi.hoisted(() => ({ fetchPost: vi.fn() }));
@@ -10,6 +10,7 @@ vi.mock("../services/posts", () => ({ fetchPost }));
 import { ReportReferenceCard } from "./ReportReferenceCard";
 import { ReportPreviewProvider } from "./CommentReportPreviews";
 import { ApiError } from "../services/session";
+import { clearReportPreviewCache } from "../services/reportPreviewCache";
 
 function post(overrides: Partial<PostItem> = {}): PostItem {
   return {
@@ -67,6 +68,11 @@ function renderCard(postId: string | null) {
     </MemoryRouter>,
   );
 }
+
+beforeEach(() => {
+  // Report previews are module-level memory now: one test must not warm the next.
+  clearReportPreviewCache();
+});
 
 afterEach(() => {
   cleanup();

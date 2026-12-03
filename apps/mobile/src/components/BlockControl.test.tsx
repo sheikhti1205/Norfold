@@ -6,13 +6,15 @@ import { ApiError } from "../services/session";
 import { subscribeSafetyChanged } from "../services/safetySignals";
 import { ChatReportContext } from "../screens/Messaging";
 import { MemoryRouter } from "react-router";
+import { clearReportPreviewCache } from "../services/reportPreviewCache";
 const mocks = vi.hoisted(() => ({ list: vi.fn(), block: vi.fn(), unblock: vi.fn(), mutual: vi.fn(), fetchPost: vi.fn(), viewer: "me" }));
-vi.mock("../auth", () => ({ useAuth: () => ({ user: { id: mocks.viewer } }) }));
+vi.mock("../auth", () => ({ useAuth: () => ({ user: { id: mocks.viewer } }), useOptionalAuth: () => ({ user: { id: mocks.viewer } }) }));
 vi.mock("../services/blocks", () => ({ listMyBlocks: mocks.list, blockUser: mocks.block, unblockUser: mocks.unblock, isBlockedWithMe: mocks.mutual }));
 vi.mock("../services/posts", () => ({ fetchPost: mocks.fetchPost }));
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks(); mocks.viewer = "me";
+  clearReportPreviewCache();
   mocks.list.mockResolvedValue([]); mocks.block.mockResolvedValue(undefined);
   mocks.unblock.mockResolvedValue({ stillHidden: true });
 });

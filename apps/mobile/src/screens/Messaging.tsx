@@ -63,7 +63,10 @@ import { announce, announceQuietly } from "../components/LiveRegion";
 import { SAVE_FAILED_MESSAGE } from "../services/exportCopy";
 import { shouldReduceMotion } from "../components/uiMotion";
 import { fetchAccountIdentities, readCachedAccountIdentities } from "../services/accountLabels";
-import { fetchPost } from "../services/posts";
+import {
+  concealReportPreview, ensureReportPreview, readReportPreview, subscribeReportPreview,
+  type ReportPreviewSnapshot,
+} from "../services/reportPreviewCache";
 import { subscribeShareHandoff, takePendingShareFor } from "../services/shareTarget";
 import { useMessaging } from "../services/messaging/useMessaging";
 import { BackupPrompt } from "../components/BackupPrompt";
@@ -152,7 +155,11 @@ function ReceiptTicks({ read }: { read: boolean }) {
  * message; readability is resolved here, so a later-hidden report reads
  * "Report unavailable" instead of showing a stale private snapshot. In a
  * message every state keeps the canonical report route as a link, so a body
- * whose only content was the URL still navigates instead of going dead. */
+ * whose only content was the URL still navigates instead of going dead.
+ *
+ * The snapshot itself lives in `services/reportPreviewCache`, so leaving the
+ * thread and coming back repaints the finished card on the first frame and the
+ * revalidation that follows is silent. */
 export function ChatReportContext({ reportId, preview = false, safetyKey = "" }: {
   reportId: string;
   preview?: boolean;
@@ -160,46 +167,67 @@ export function ChatReportContext({ reportId, preview = false, safetyKey = "" }:
    * The caller's current relationship/concealment state for this conversation.
    * A block in this tab must revoke a loaded preview, not wait for a focus
    * event, so a changed key starts a fresh session instead of keeping a
-   * snapshot that was read under the previous authority.
+   * snapshot that was read under the previous authority. It is also part of the
+   * cache scope, so the two authorities can never share a snapshot.
    */
   safetyKey?: string;
 }) {
-  return <ReportContextSession key={`${reportId}:${safetyKey}`} reportId={reportId} preview={preview} />;
+  return <ReportContextSession key={`${reportId}:${safetyKey}`} reportId={reportId} preview={preview} safetyKey={safetyKey} />;
 }
 
-function ReportContextSession({ reportId, preview }: { reportId: string; preview: boolean }) {
-  const [state, setState] = useState<{ status: "loading" | "ready" | "unavailable"; post?: PostItem }>({ status: "loading" });
+type ChatReportState =
+  | { status: "loading" }
+  | { status: "ready"; post: PostItem }
+  | { status: "unavailable" };
+
+/**
+ * The card state a cached snapshot paints. A chat preview has no shield, so a
+ * blocked report is unavailable here — never a title, photo or place — and a
+ * failed read of a cold id stays "unavailable" exactly as before. A settled
+ * snapshot can only be ready or unavailable, which is what removes the loading
+ * flash: there is no path back to `loading` once the cache has settled.
+ */
+function chatReportState(snapshot: ReportPreviewSnapshot): ChatReportState {
+  if (snapshot.status === "ready") {
+    return snapshot.post.blockedAuthor === true
+      ? { status: "unavailable" }
+      : { status: "ready", post: snapshot.post };
+  }
+  return snapshot.status === "loading" ? { status: "loading" } : { status: "unavailable" };
+}
+
+function ReportContextSession({ reportId, preview, safetyKey }: { reportId: string; preview: boolean; safetyKey: string }) {
+  // The scope carries the reader, so switching accounts can never serve the
+  // previous account's snapshot even for the same report id.
+  const { user } = useAuth();
+  const scope = `${user?.id ?? "anon"}:${safetyKey}`;
+  // Seeded synchronously from memory: a remount (route change, dock <-> full)
+  // paints the finished card on the first frame instead of "Loading report…".
+  const [state, setState] = useState<ChatReportState>(() => chatReportState(readReportPreview(scope, reportId)));
   useEffect(() => {
-    let generation = 0, cancelled = false;
-    const refresh = () => {
-      const request = ++generation;
-      setState({ status: "loading" });
-      void fetchPost(reportId).then((post) => {
-        if (cancelled || request !== generation) return;
-        // fetchPost is not exclusion-only: it can return a public row the reader
-        // has blocked and leave concealment to presentation. A chat preview has
-        // no shield, so a blocked report is unavailable here — never a title,
-        // photo or place.
-        setState(post.blockedAuthor === true ? { status: "unavailable" } : { status: "ready", post });
-      }).catch(() => { if (!cancelled && request === generation) setState({ status: "unavailable" }); });
-    };
-    const onVisible = () => { if (document.visibilityState === "visible") refresh(); };
+    const sync = () => setState(chatReportState(readReportPreview(scope, reportId)));
+    // Every trigger below is a SILENT revalidation: the cache republishes only
+    // when the rendered fields actually changed, so none of them can blank a
+    // ready card. Focus and visibility are owned by the cache itself, which
+    // revalidates every live entry once with a 1 s stampede gap.
+    const unsubscribe = subscribeReportPreview(scope, reportId, sync);
+    void ensureReportPreview(scope, reportId);
     // A block made in this tab (the quick card, a profile) must revoke what is
     // already on screen even when the peer's own projection is unrelated: the
     // subject here may be a third person's report.
-    const unsubscribe = subscribeSafetyChanged(refresh);
+    const unsubscribeSafety = subscribeSafetyChanged(() => { void ensureReportPreview(scope, reportId, { force: true }); });
     // The canonical feed channel already carries every report UPDATE/DELETE,
     // including moderation. Do not open one private room per history preview
     // (rooms are shared with detail); invalidate only this report's subject.
+    // A DELETE is a fact, so the content goes at once; anything else waits for
+    // the payload and repaints only if it differs.
     const offPost = onRealtime("feed:changed", payload => {
-      if (payload.postId === reportId) refresh();
+      if (payload.postId !== reportId) return;
+      if (String(payload.op ?? payload.change ?? "").toUpperCase() === "DELETE") concealReportPreview(scope, reportId);
+      void ensureReportPreview(scope, reportId, { force: true });
     });
-    refresh(); window.addEventListener("focus", refresh); document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      cancelled = true; unsubscribe(); offPost();
-      window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [reportId]);
+    return () => { unsubscribe(); unsubscribeSafety(); offPost(); };
+  }, [scope, reportId]);
   const firstImageUrl =
     state.status === "ready"
       ? state.post?.attachments?.find((attachment) => attachment.mimeType.startsWith("image/"))?.fileUrl

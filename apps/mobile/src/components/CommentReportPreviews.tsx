@@ -1,30 +1,29 @@
 import { createContext, useContext, useRef, type ReactNode } from "react";
-import type { PostItem } from "@norfold/shared";
-import { fetchPost } from "../services/posts";
-import { friendlyError } from "../utils/friendlyErrors";
+import {
+  ensureReportPreview, readReportPreview, retryReportPreview, subscribeReportPreview,
+  type ReportPreviewSnapshot,
+} from "../services/reportPreviewCache";
 
 /**
  * One shared owner for comment report-reference resolution (M2 D5).
  *
- * A hook living inside each card could not dedupe five comments that point at
- * the same report, so this provider owns the per-render `Map<postId, entry>`
- * and every card reads through it. The map is in memory only — nothing is
- * persisted — and `resetKey` drops it:
+ * The map itself now lives in `services/reportPreviewCache` so it survives this
+ * provider: a comment list that refetches (a new `resetKey`) or a report bubble
+ * the reader returns to no longer restarts from "Loading report…". This file is
+ * only the React adapter — one store per `resetKey`, scoped so a payload read
+ * under one account can never render for another.
  *
- * - a comment-list refetch passes a new key, so the map is rebuilt; and
+ * - a comment-list refetch passes a new key, so the store asks the cache for a
+ *   different scope and never reads the previous list's snapshot; and
  * - an account switch passes a different key, so a late payload for the
  *   previous account can neither render nor suppress the new account's read.
  *
- * The in-flight promise is recorded synchronously, before the first `await`,
- * so a second render that starts while a read is still unsettled reuses that
- * entry instead of issuing a duplicate call.
+ * `read` returns `{ status: "loading" }` only for a genuinely cold id; every
+ * other state comes from the cache, and a settled card is never blanked by a
+ * revalidation.
  */
 
-export type ReportPreviewEntry =
-  | { status: "loading" }
-  | { status: "ready"; post: PostItem }
-  | { status: "unavailable" }
-  | { status: "error" };
+export type ReportPreviewEntry = ReportPreviewSnapshot;
 
 export interface ReportPreviewStore {
   read(postId: string): ReportPreviewEntry;
@@ -33,50 +32,35 @@ export interface ReportPreviewStore {
   subscribe(listener: () => void): () => void;
 }
 
-function createReportPreviewStore(): ReportPreviewStore {
-  const entries = new Map<string, ReportPreviewEntry>();
+function createReportPreviewStore(scope: string): ReportPreviewStore {
   const listeners = new Set<() => void>();
-  const emit = () => {
-    for (const listener of listeners) listener();
+  let scopeSubscription: (() => void) | null = null;
+  const fanOut = () => {
+    for (const listener of [...listeners]) listener();
   };
-
-  function start(postId: string) {
-    entries.set(postId, { status: "loading" });
-    emit();
-    void (async () => {
-      try {
-        const post = await fetchPost(postId);
-        entries.set(postId, { status: "ready", post });
-      } catch (err) {
-        // 404 is the same read path whether the target is absent or not
-        // readable, so both collapse to the one unavailable state (M2 D5).
-        entries.set(
-          postId,
-          friendlyError(err).code === "NOT_FOUND" ? { status: "unavailable" } : { status: "error" },
-        );
-      } finally {
-        emit();
-      }
-    })();
-  }
 
   return {
     read(postId) {
-      return entries.get(postId) ?? { status: "loading" };
+      return readReportPreview(scope, postId);
     },
     ensure(postId) {
-      if (entries.has(postId)) return;
-      start(postId);
+      void ensureReportPreview(scope, postId);
     },
     retry(postId) {
-      if (entries.get(postId)?.status !== "error") return;
-      entries.delete(postId);
-      start(postId);
+      void retryReportPreview(scope, postId);
     },
     subscribe(listener) {
       listeners.add(listener);
+      // The cache only keeps its ticker and its focus/visibility listeners
+      // alive while something is subscribed; one scope subscription covers
+      // every card in this list.
+      if (!scopeSubscription) scopeSubscription = subscribeReportPreview(scope, null, fanOut);
       return () => {
         listeners.delete(listener);
+        if (listeners.size === 0 && scopeSubscription) {
+          scopeSubscription();
+          scopeSubscription = null;
+        }
       };
     },
   };
@@ -95,16 +79,16 @@ export function ReportPreviewProvider({
   resetKey,
 }: {
   children: ReactNode;
-  /** Change to drop every resolved/in-flight entry (list refetch, account switch). */
+  /** Change to read a different cache scope (list refetch, account switch). */
   resetKey: string;
 }) {
-  // A new key means a new store: pending reads settle into the discarded
-  // store, so they cannot deliver a stale payload to the new render. The ref
+  // A new key means a new store: pending reads settle into the cache under the
+  // old scope, so they cannot deliver a stale payload to the new render. The ref
   // makes the store lifetime explicit — React does not guarantee `useMemo`
   // retention, and a silently discarded cache would re-read every card.
   const storeRef = useRef<{ key: string; store: ReportPreviewStore } | null>(null);
   if (!storeRef.current || storeRef.current.key !== resetKey) {
-    storeRef.current = { key: resetKey, store: createReportPreviewStore() };
+    storeRef.current = { key: resetKey, store: createReportPreviewStore(resetKey) };
   }
   return (
     <ReportPreviewContext.Provider value={storeRef.current.store}>

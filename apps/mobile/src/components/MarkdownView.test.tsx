@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { MarkdownView } from "./MarkdownView";
@@ -7,9 +7,12 @@ import { ReportPreviewProvider } from "./CommentReportPreviews";
 import { ApiError } from "../services/session";
 import type { PostItem } from "@norfold/shared";
 import { stripMarkdown } from "../utils/stripMarkdown";
+import { clearReportPreviewCache } from "../services/reportPreviewCache";
 
 const { fetchPost } = vi.hoisted(() => ({ fetchPost: vi.fn() }));
 vi.mock("../services/posts", () => ({ fetchPost }));
+
+beforeEach(() => { clearReportPreviewCache(); });
 
 afterEach(() => {
   cleanup();
