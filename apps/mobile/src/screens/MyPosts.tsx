@@ -663,7 +663,7 @@ export function MyPosts() {
               ? (hasMore ? "Load more reports to continue searching." : "Try another search.")
               : getActiveFilterCount(advanced) > 0
                 ? "Remove a filter to see your reports."
-                : "Tap Report to post a lost or found item."}
+                : "Tap Create report to post a lost or found item."}
             density="owner-feed"
             masonryColumns={ownerColumns}
           />

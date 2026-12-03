@@ -42,6 +42,11 @@ export const ACTION_RAIL_HOVER_MS = 180;
 /** Horizontal drag distance (px) that commits a swipe action. */
 export const SWIPE_THRESHOLD_PX = 72;
 
+/** One treatment for the header's icon-only actions, so the settings gear and
+ *  the Inbox/Deleted toggle cannot drift into different pills. */
+const HEADER_ICON_BUTTON =
+  "flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-full px-2 text-on-surface-variant";
+
 /** Pure swipe decision: right toggles read, left deletes, short drags do nothing. */
 export function swipeActionFor(offsetX: number): "toggle-read" | "delete" | null {
   if (offsetX <= -SWIPE_THRESHOLD_PX) return "delete";
@@ -659,7 +664,7 @@ function AccountNotifications({ preview, onNavigate, onReport }: NotificationsPr
             to="/settings/notifications"
             onClick={onNavigate}
             aria-label="Notification settings"
-            className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full px-2 text-on-surface-variant"
+            className={HEADER_ICON_BUTTON}
           >
             <Settings size={18} aria-hidden />
           </Link>
@@ -671,8 +676,7 @@ function AccountNotifications({ preview, onNavigate, onReport }: NotificationsPr
               clearUndo();
             }}
             aria-label={view === "inbox" ? "Deleted" : "Inbox"}
-            aria-pressed={view === "deleted"}
-            className="fb-notification-view-toggle inline-flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-full border border-outline-variant text-on-surface"
+            className={HEADER_ICON_BUTTON}
           >
             {view === "inbox" ? <Trash2 size={18} aria-hidden /> : <Inbox size={18} aria-hidden />}
           </button>

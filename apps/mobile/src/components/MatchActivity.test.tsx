@@ -55,16 +55,35 @@ describe("account match discovery", () => {
     await screen.findByText("Action waiting");
   });
 
-  it("states the empty panel instead of leaving an empty shell and claims nothing when closed", async () => {
+  it("renders a plain labelled band, not a focusable dead end, when there is nothing to review", async () => {
     list.mockResolvedValue([]);
     render(tree());
-    const area = surface();
-    expect(area.textContent).toContain("Match activity");
-    expect(area.textContent).not.toContain("Action waiting");
-    open();
-    expect(await screen.findByText("No match activity yet.")).toBeTruthy();
+    // A role query ignores the DialogTrigger's aria-hidden anchor, so this waits
+    // for the settled, non-interactive band rather than the loading surface.
+    const band = await screen.findByRole("region", { name: "Match activity" });
+    expect(band.tagName).toBe("SECTION");
+    expect(band.getAttribute("tabindex")).toBeNull();
+    expect(band.getAttribute("aria-haspopup")).toBeNull();
+    expect(band.textContent).toContain("Match activity");
+    expect(band.textContent).not.toContain("Action waiting");
+    // The empty line is stated in place; there is no dialog to open.
+    expect(screen.getByText("No match activity yet.")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: /Match activity/i })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Match activity" })).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByText("Proposal to review")).toBeNull();
+  });
+
+  it("keeps the surface openable while loading", async () => {
+    let resolve!: (rows: MyMatch[]) => void;
+    list.mockImplementationOnce(() => new Promise<MyMatch[]>((done) => { resolve = done; }));
+    render(tree());
+    // Loading has a real state to show, so the surface stays.
+    expect(screen.getByRole("group", { name: /Match activity/i })).toBeTruthy();
+    await act(async () => resolve([]));
+    // Settled empty is the plain band.
+    await waitFor(() => expect(screen.queryByRole("group", { name: /Match activity/i })).toBeNull());
+    expect(screen.getByRole("region", { name: "Match activity" }).tagName).toBe("SECTION");
   });
 
   it.each([

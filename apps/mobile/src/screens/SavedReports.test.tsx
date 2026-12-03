@@ -96,6 +96,10 @@ describe("SavedReports", () => {
     renderScreen();
     expect(await screen.findByText("No saved reports yet")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1, name: "Saved reports" })).toBeTruthy();
+    // The copy names the control that exists ("Save report", inside More report
+    // actions), not a Save button beside Like/Dislike/Share.
+    expect(screen.getByText("Open More report actions and choose Save report to keep it here for later.")).toBeTruthy();
+    expect(screen.queryByText(/Tap Save/)).toBeNull();
     expect(screen.queryByTestId("saved-reports-list")).toBeNull();
   });
 

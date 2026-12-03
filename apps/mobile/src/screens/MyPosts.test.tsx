@@ -207,6 +207,17 @@ describe("MyPosts (My Reports alignment)", () => {
     expect(await screen.findByText("Report p1")).toBeTruthy();
   });
 
+  it("points the empty state at the control that actually exists", async () => {
+    fetchFeedMock.mockResolvedValue({ items: [], nextCursor: null, total: 0 });
+    renderMyPosts();
+
+    expect(await screen.findByText("You have no reports yet")).toBeTruthy();
+    // The real control is the "Create report" link (rail action / floating +),
+    // never a bare "Report" button.
+    expect(screen.getByText("Tap Create report to post a lost or found item.")).toBeTruthy();
+    expect(screen.queryByText(/Tap Report/)).toBeNull();
+  });
+
   it("keeps the userId feed restriction on every fetch", async () => {
     renderMyPosts();
     await waitFor(() => expect(fetchFeedMock).toHaveBeenCalled());

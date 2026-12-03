@@ -249,7 +249,7 @@ export function SavedReports() {
         <EmptyView
           icon={<Bookmark size={28} />}
           title="No saved reports yet"
-          subtitle="Tap Save on a report to keep it here for later."
+          subtitle="Open More report actions and choose Save report to keep it here for later."
         />
       ) : (
         <>

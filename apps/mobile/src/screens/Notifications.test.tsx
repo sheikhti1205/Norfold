@@ -582,12 +582,34 @@ describe("Notifications inbox", () => {
     expect(markAll.querySelector("svg")).toBeTruthy();
 
     const view = screen.getByRole("button", { name: "Deleted" });
-    expect(view.getAttribute("aria-pressed")).toBe("false");
+    // The label names the DESTINATION, so the control is a plain button: an
+    // `aria-pressed` here would announce "Deleted, pressed" while the inbox is
+    // on screen. The glyph swap is the only state indicator.
+    expect(view.getAttribute("aria-pressed")).toBeNull();
     expect(view.classList.contains("min-h-[48px]")).toBe(true);
     expect(view.classList.contains("min-w-[48px]")).toBe(true);
-    // The glyph carries the destination; the state stays on `aria-pressed`.
     expect(view.textContent).toBe("");
     expect(view.querySelector("svg")).toBeTruthy();
+
+    // The gear and the Inbox/Deleted toggle sit side by side and share one
+    // icon-button treatment; no border/colour drift between them.
+    const gear = screen.getByRole("link", { name: /notification settings/i });
+    expect(gear.className).toBe(view.className);
+  });
+
+  it("labels the view toggle by the action it performs, never a pressed state", async () => {
+    fetchMock.mockResolvedValue([]);
+    renderNotifications();
+
+    const toDeleted = await screen.findByRole("button", { name: "Deleted" });
+    expect(toDeleted.getAttribute("aria-pressed")).toBeNull();
+    fireEvent.click(toDeleted);
+
+    // In the deleted view the same control names the way back, still with no
+    // pressed model to contradict it.
+    const toInbox = await screen.findByRole("button", { name: "Inbox" });
+    expect(toInbox.getAttribute("aria-pressed")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Deleted" })).toBeNull();
   });
 
   it("sends the gear to notification settings instead of inline controls", async () => {

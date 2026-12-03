@@ -325,6 +325,14 @@ function ReportSearch(props: SearchScreenProps) {
     place={{ value: placeParam, applied: place, onChange: setPlaceParam }}
   />;
 
+  // One text for the count. The visible copy is hidden from assistive tech and
+  // the same words live in the single sr-only live region, so the count is not
+  // read from the paragraph and announced again from a nested status.
+  const showCount = !loading && (!error || items.length > 0);
+  const countText = placeInForce
+    ? `${visibleItems.length} matching report${visibleItems.length === 1 ? "" : "s"} loaded for ${place}`
+    : `${total} result${total === 1 ? "" : "s"}`;
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <AppBar
@@ -332,12 +340,11 @@ function ReportSearch(props: SearchScreenProps) {
         // The count is route chrome, not a second heading row. At 320dp the
         // bar drops the subtitle by its own container rule and the list still
         // carries the answer.
-        subtitle={!loading && (!error || items.length > 0) ? (
-          <span role="status">
-            {placeInForce
-              ? `${visibleItems.length} matching report${visibleItems.length === 1 ? "" : "s"} loaded for ${place}`
-              : `${total} result${total === 1 ? "" : "s"}`}
-          </span>
+        subtitle={showCount ? (
+          <>
+            <span aria-hidden="true">{countText}</span>
+            <span className="sr-only" role="status">{countText}</span>
+          </>
         ) : undefined}
         backTo="/"
         backLabel="Back"

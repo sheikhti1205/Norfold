@@ -70,10 +70,23 @@ function ScopedMatchActivity({ accountId }: { accountId: string }) {
     (match.state === "PENDING" && !match.myConfirmed) || (match.state === "CONFIRMED" && !match.myHandover)
   ));
   const last = matches.at(-1);
+  // Nothing to review. A long-press surface with no rows is a focusable dead
+  // end: it advertises a dialog that can only say "no activity". Render the
+  // label as plain, non-interactive copy instead. Loading and error keep the
+  // surface because those states DO have something to show (progress, retry).
+  if (!loading && !error && matches.length === 0) {
+    return <section
+      aria-label="Match activity"
+      className="mx-4 mb-3 min-w-0 rounded-[18px] bg-surface-container-low px-2.5"
+    >
+      <span className="flex min-h-12 items-center gap-2 py-3 text-sm font-medium">Match activity</span>
+      <p className="pb-3 text-sm text-on-surface-variant">No match activity yet.</p>
+    </section>;
+  }
   // The closed state is a whole row, not the top half of a card: the same 18px
   // tone surface the owner's report cards use below it, with a trailing
-  // disclosure chevron. The panel (and its explicit empty line) lives in the
-  // long-press dialog, so nothing is left empty underneath the label.
+  // disclosure chevron. The settled-empty state above never renders this
+  // surface, so the band is only focusable when it actually has a panel.
   return <LongPressArea label="Match activity" popup="dialog" className="mx-4 mb-3 min-w-0 rounded-[18px] bg-surface-container-low px-2.5">
     {({ open, setOpen }) => <>
       <span className="flex min-h-12 items-center gap-2 py-3 text-sm font-medium">
@@ -94,7 +107,6 @@ function ScopedMatchActivity({ accountId }: { accountId: string }) {
       </div>
       {error && <p role="alert" className="text-sm text-error">Couldn't load match activity. Try again.</p>}
       {loading && matches.length === 0 && <p role="status" className="text-sm text-on-surface-variant">Loading match activity…</p>}
-      {!loading && !error && matches.length === 0 && <p className="text-sm text-on-surface-variant">No match activity yet.</p>}
       <ul className="divide-y divide-outline-variant" aria-busy={loading}>
         {matches.map((match) => <li key={match.matchId} className="min-w-0 py-2">
           {match.myReportId ? <PostLink to={`/posts/${match.myReportId}#detail-matches`}

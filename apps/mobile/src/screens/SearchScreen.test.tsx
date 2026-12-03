@@ -193,7 +193,31 @@ describe("SearchScreen URL filters", () => {
     renderSearch();
     expect(screen.queryByText("0 results")).toBeNull();
     resolve({ items: [], nextCursor: null, total: 0 });
-    expect(await screen.findByText("0 results")).toBeTruthy();
+    // The single live region carries the count; the visible copy is hidden
+    // from assistive tech (see the next test).
+    const status = await screen.findByText("0 results", { selector: '[role="status"]' });
+    expect(status.textContent).toBe("0 results");
+  });
+
+  it("announces the result count through one live region, not a visible duplicate", async () => {
+    fetchFeedMock.mockResolvedValue({
+      items: [makePost("only-result", { title: "Only result" })],
+      nextCursor: null,
+      total: 1,
+    });
+    renderSearch();
+
+    const status = await screen.findByText("1 result", { selector: '[role="status"]' });
+    expect(status.getAttribute("class")).toContain("sr-only");
+    // Exactly one live region carries the count.
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+
+    // Two nodes carry the words, but only the live region is exposed: the
+    // visible copy is aria-hidden, so the box is announced once.
+    const copies = screen.getAllByText("1 result");
+    expect(copies).toHaveLength(2);
+    const exposed = copies.filter((node) => node.getAttribute("aria-hidden") !== "true");
+    expect(exposed).toEqual([status]);
   });
 
   it("does not announce a zero count after a failed first request", async () => {
