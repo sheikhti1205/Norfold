@@ -102,7 +102,10 @@ describe("Option B chat surfaces stay chat-scoped", () => {
     // 8px as two half-pixel grid gaps around its 7px track, never as padding.
     expect(splitGutters).not.toMatch(/padding-inline:/);
     expect(DIVIDER_WIDTH).toBe(7);
-    const halfGap = Number(/column-gap:\s*([.\d]+)px;/.exec(splitGutters)?.[1] ?? "");
+    // The base chat split also declares an 8px gap, so read the splitter's own
+    // rule: the half-gap only exists in the state that renders the 7px track.
+    const splitterGap = bodiesFor(splitRules, ".fb-split-wide:has(.fb-chat-page):has(> .fb-split-resize)")[0] ?? "";
+    const halfGap = Number(/(?:^|[;\s])column-gap\s*:\s*([.\d]+)px\s*;/.exec(splitterGap)?.[1] ?? "");
     expect(halfGap).toBe(0.5);
     expect(halfGap * 2 + DIVIDER_WIDTH).toBe(8);
     // Only the state that renders the splitter changes; a single pane keeps

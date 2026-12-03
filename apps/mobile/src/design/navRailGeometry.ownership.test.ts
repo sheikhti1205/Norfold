@@ -93,12 +93,34 @@ function valueOf(body: string, property: string) {
 }
 
 /**
+ * Split a value on whitespace that is outside any parentheses. A shorthand
+ * pair such as `calc(8px + var(--fb-rail-cutout)) 8px` is two components, not
+ * four: the spaces inside `calc()` and `var()` do not separate them.
+ */
+function splitTopLevel(value: string) {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of value) {
+    if (char === "(") depth += 1;
+    else if (char === ")") depth = Math.max(0, depth - 1);
+    if (depth === 0 && /\s/.test(char)) {
+      if (current) { parts.push(current); current = ""; }
+      continue;
+    }
+    current += char;
+  }
+  if (current) parts.push(current);
+  return parts;
+}
+
+/**
  * The column's start and end gutters in px. Option B keeps them as one
  * `padding-inline` pair: `calc(8px + the cutout)` on the start, a bare 8px on
  * the end.
  */
 function columnGutters() {
-  const [start = "", end = ""] = valueOf(railColumn, "padding-inline").split(/\s+/).filter(Boolean);
+  const [start = "", end = ""] = splitTopLevel(valueOf(railColumn, "padding-inline"));
   expect(start).toBe("calc(8px + var(--fb-rail-cutout))");
   expect(end).toBe("8px");
   // Both block edges are 0: the viewport owns the shell's top and bottom
@@ -261,7 +283,9 @@ describe("Option B navigation rail", () => {
     // top and bottom gutter instead of a per-column margin.
     expect(valueOf(railColumn, "padding-block")).toBe("0");
     expect(railColumn).not.toMatch(/padding-top|padding-block-start|padding-bottom|padding-block-end/);
-    expect(railColumn).not.toMatch(/margin-block|margin-top|margin-bottom|margin-inline/);
+    // Declaration-scoped: the `transition` value names `margin-inline-end` and
+    // must not read as a margin of its own.
+    expect(railColumn).not.toMatch(/(?:^|[;\s])margin-(?:block|inline|top|bottom|left|right)(?:-(?:start|end))?\s*:/);
     expect(outsideCss).toMatch(/\.fb-rail-anchor \{[^}]*min-width: 0;/);
     expect(outsideCss).not.toMatch(/\.fb-rail-anchor \{[^}]*padding/);
   });
