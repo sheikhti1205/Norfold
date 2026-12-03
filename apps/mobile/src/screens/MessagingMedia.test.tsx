@@ -2614,9 +2614,8 @@ it("names an unknown locally hidden row instead of claiming a relationship", asy
   render(connectionsList());
   // All hides it; a name search is the way back, labelled for what is known.
   expect(screen.queryByText("Hidden conversation")).toBeNull();
-  // The list owner's one search control: the phone magnifier opens the shared field.
-  fireEvent.click(screen.getByRole("button", { name: "Search conversations" }));
-  expect(document.querySelector(".fb-chat-page [data-search-field]")).toBeTruthy();
+  // The list owner renders the shared search field.
+  expect(document.querySelector(".fb-chat-list")?.parentElement?.querySelector("[data-search-field]")).toBeTruthy();
   fireEvent.change(screen.getByRole("searchbox", { name: "Search people or chats" }), { target: { value: "rowan" } });
   expect(await screen.findByRole("link", { name: "Open conversation with Rowan Lee" })).toBeTruthy();
   expect(screen.getByText("Hidden conversation")).toBeTruthy();
