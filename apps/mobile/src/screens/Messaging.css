@@ -123,11 +123,12 @@
    line, staged photo strip, composer), so none of those can cover it. */
 .fb-chat-viewport { position:relative; display:flex; flex-direction:column; flex:1; min-height:0; }
 .fb-chat-list ul, .fb-chat-transcript { margin:0; padding:0; list-style:none; }
-/* A row is a surface, not a table cell: it carries the shape, the hover and the
-   selection tint, so the stretched link can stay transparent and never paints
-   over the name. */
-.fb-chat-row { position:relative; display:flex; align-items:center; gap:.75rem; padding:.7rem .75rem;
-  margin:.125rem .375rem; min-height:68px; border-radius:.9rem;
+/* A conversation row is a full-bleed line, not a card: the reference has no
+   per-row margin, radius or separator. The row owns the whole pane width and
+   its hover/selection tint runs edge to edge, while the stretched link stays
+   transparent so it never paints over the name. */
+.fb-chat-row { position:relative; display:flex; align-items:center; gap:.75rem;
+  padding:.5rem 1rem; min-height:72px;
   transition:background-color .16s cubic-bezier(.2,0,0,1); }
 .fb-chat-row-avatar { pointer-events:none; }
 .fb-chat-row:has(.fb-chat-row-open[aria-current="page"]) { background:var(--fb-surface-container-high, var(--fb-surface-container)); }
@@ -138,11 +139,14 @@
 .fb-chat-row-open { position:absolute; inset:0; border-radius:inherit; }
 .fb-chat-row-open:focus-visible { outline:2px solid var(--fb-focus); outline-offset:-2px; }
 .fb-chat-row-identity { position:relative; display:flex; align-items:center; gap:.75rem; min-width:0; pointer-events:none; }
-.fb-chat-row-identity strong { font-size:.95rem; overflow-wrap:anywhere; }
 .fb-chat-row:hover { background:var(--fb-surface-container); }
-.fb-chat-row-copy { display:flex; flex:1; min-width:0; flex-direction:column; gap:.15rem; }
-.fb-chat-row-copy strong { overflow-wrap:anywhere; font-size:.95rem; }
-.fb-chat-preview { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; font-size:.875rem; white-space:pre-wrap; }
+.fb-chat-row-copy { display:flex; flex:1; min-width:0; flex-direction:column; gap:.1rem; }
+/* The reference's one name line and one message line. A report-linked row keeps
+   its context on that same line instead of growing a third row of text. */
+.fb-chat-row-identity strong, .fb-chat-row-copy strong { overflow-wrap:anywhere; font-size:1rem; font-weight:600; }
+.fb-chat-row-previewline { display:flex; align-items:center; gap:.4rem; min-width:0; }
+.fb-chat-preview { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.875rem; }
+.fb-chat-row-previewline .fb-chat-row-context { flex:0 1 auto; min-width:0; max-width:50%; }
 .fb-chat-secondary, .fb-chat-sync { font-size:.8rem; color:var(--fb-on-surface-variant); }
 .fb-chat-sync { padding:.3rem 1rem; margin:0; }
 .fb-chat-sync:empty { display:none; }

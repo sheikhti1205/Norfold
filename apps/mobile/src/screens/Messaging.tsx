@@ -1374,13 +1374,15 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
           return <li key={row.conversationId}>
             <div className="fb-chat-row">
               <UserAvatar className="fb-chat-row-avatar" shape="squircle"
-                username={name} avatarUrl={person?.avatarUrl} size={44} />
+                username={name} avatarUrl={person?.avatarUrl} size={56} />
               <div className="fb-chat-row-copy">
                 <span className="fb-chat-row-identity" aria-hidden="true">
                   <strong>{name || person?.username || "Member"}</strong>
                 </span>
-                <span className="fb-chat-preview">{row.lastMessage ? messagePreview(row.lastMessage) : state}</span>
-                {row.lastMessage?.contextReportId && row.lastMessage.unsentAt === undefined && <ChatReportContext reportId={row.lastMessage.contextReportId} safetyKey={view?.ownBlocked ? "blocked" : "clear"} preview />}
+                <span className="fb-chat-row-previewline">
+                  <span className="fb-chat-preview">{row.lastMessage ? messagePreview(row.lastMessage) : state}</span>
+                  {row.lastMessage?.contextReportId && row.lastMessage.unsentAt === undefined && <ChatReportContext reportId={row.lastMessage.contextReportId} safetyKey={view?.ownBlocked ? "blocked" : "clear"} preview />}
+                </span>
               </div>
               <span className="fb-chat-row-meta">
                 {row.updatedAt > 0 && <time dateTime={new Date(row.updatedAt).toISOString()}
