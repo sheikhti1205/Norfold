@@ -10,7 +10,7 @@ import { announce } from "../components/LiveRegion";
 import {
   PreferenceSwitchRow,
   SettingsGroup,
-  SettingsIconTile,
+  SettingIconTile,
   SettingsPage,
   SettingsRow,
   StatusPill,
