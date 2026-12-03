@@ -106,6 +106,13 @@
 .fb-chat-filters { display:flex; flex-wrap:wrap; gap:.25rem; padding:.25rem .75rem; }
 .fb-chat-filters button { min-height:48px; min-width:48px; padding:.4rem .65rem; font-size:.875rem; border-bottom:2px solid transparent; }
 .fb-chat-filters button[aria-pressed="true"] { border-color:var(--fb-primary); font-weight:650; }
+/* The request surface's own dismiss control: the same 48px circle as the app
+   bar's icons, inside the filter row so leaving Requests never needs a second
+   header or a route change. */
+.fb-chat-filters .fb-chat-filter-back { display:inline-flex; align-items:center; justify-content:center;
+  width:48px; min-width:48px; padding:0; border:0; border-radius:50%; background:transparent;
+  color:var(--fb-on-surface-variant); }
+.fb-chat-filters .fb-chat-filter-back:hover { background:var(--fb-surface-container); color:var(--fb-on-surface); }
 /* The wide sidebar keeps only its collapse control in the header. The list
    filter menu moved into this row, where it cannot squeeze the "Chats" title. */
 .fb-chat-filter-tools { display:flex; align-items:center; margin-inline-start:auto; }

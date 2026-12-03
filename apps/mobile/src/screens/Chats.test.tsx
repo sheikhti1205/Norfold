@@ -48,6 +48,15 @@ it("counts visible incoming requests and separates archived/unread filters", asy
   fireEvent.click(screen.getByRole("button",{name:"Filter chats"}));fireEvent.click(await screen.findByRole("menuitem",{name:"Archived"}));
   expect(screen.getByRole("link",{name:"Open conversation with Rowan Lee"})).toBeTruthy();expect(screen.queryByRole("link",{name:"Open conversation with Robin Lane"})).toBeNull();
 });
+it("opens message requests as its own list surface and dismisses back to All", async () => {
+  render(app());await screen.findByRole("link",{name:"Open conversation with River Jones"});
+  fireEvent.click(screen.getByRole("button",{name:"Requests, 1"}));
+  expect(screen.getByRole("link",{name:"Open conversation with Robin Lane"})).toBeTruthy();
+  expect(screen.queryByRole("link",{name:"Open conversation with River Jones"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Back to all chats"}));
+  expect(screen.getByRole("link",{name:"Open conversation with River Jones"})).toBeTruthy();
+  expect(screen.queryByRole("button",{name:"Back to all chats"})).toBeNull();
+});
 it("finds a hidden conversation by name so it can be moved back to the inbox", async () => {
   render(app());await screen.findByRole("link",{name:"Open conversation with River Jones"});
   // All stays the clean inbox: a hidden chat is not listed until it is searched.

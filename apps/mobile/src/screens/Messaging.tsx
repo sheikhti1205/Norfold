@@ -1245,6 +1245,9 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
 }) {
   const chat = useMessaging(selectChatRail, sameChatRail);
   const [filter, setFilter] = useState("All");
+  // Requests is its own list surface, not a third set of rows inside All. The
+  // pill swaps the surface; the filter menu only ever narrows the inbox view.
+  const [surface, setSurface] = useState<"conversations" | "requests">("conversations");
   const [query, setQuery] = useState("");
   // Compact widths own one search control: the app bar's magnifier opens this
   // list's field instead of a second always-open pill under the bar.
@@ -1279,13 +1282,15 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
     const { hidden, declined } = privacy(shown, row);
     const dismissed = hidden || declined;
     if (normalized && !`${labels.get(row.peerId) ?? ""} ${identities.get(row.peerId)?.username ?? ""} ${row.lastMessage?.unsentAt === undefined ? row.lastMessage?.body ?? "" : ""}`.toLowerCase().includes(normalized)) return false;
+    // Requests is its own surface: the inbox filters never narrow it, and a
+    // name search can still reveal a hidden request with its known state.
+    if (surface === "requests") return (!dismissed || !!normalized) && !!shown && shown.mode === "REQUEST" && shown.request === "INCOMING";
     if (filter === "Archived") return dismissed;
     // A name search is also how a hidden chat is found again: show it with its
     // known state ("Archived" / "Hidden request", or "Hidden conversation" when
     // only the local flag survives) so it can be opened and moved back to the
     // inbox. Browsing All stays the clean inbox.
     if (dismissed && !normalized) return false;
-    if (filter === "Requests") return !!shown && shown.mode === "REQUEST" && shown.request === "INCOMING";
     if (filter === "Unread") return row.unreadCount > 0;
     return true;
   });
@@ -1332,7 +1337,7 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
         <PanelLeftClose size={20} aria-hidden="true" />
       </button>}
       <RetrySync accountId={accountId} />
-      <ActionMenu label="Filter chats" icon={<ListFilter size={20} aria-hidden="true" />} items={["All", "Unread", "Archived"].map(value => ({ id: value, label: value, onAction: () => setFilter(value) }))} />
+      <ActionMenu label="Filter chats" icon={<ListFilter size={20} aria-hidden="true" />} items={["All", "Unread", "Archived"].map(value => ({ id: value, label: value, onAction: () => { setFilter(value); setSurface("conversations"); } }))} />
       {compact && <button ref={searchTrigger} type="button" className="fb-chat-icon" aria-label="Search conversations"
         aria-expanded={searchOpen} aria-controls={searchOpen ? "fb-chat-list-search" : undefined}
         onClick={() => { if (searchOpen) closeSearch(); else setSearchOpen(true); }}
@@ -1343,15 +1348,19 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
     {!compact && searchField("fb-chat-list-search", false)}
     <BackupPrompt sequences={chat.conversations.reduce((total, row) => total + row.lastSequence, 0)} />
     <div className="fb-chat-filters" role="group" aria-label="Show conversations">
+      {surface === "requests" && <button type="button" className="fb-chat-filter-back" aria-label="Back to all chats"
+        onClick={() => { setSurface("conversations"); setFilter("All"); }}><ArrowLeft size={20} aria-hidden="true" /></button>}
       {["All", "Requests"].map((value) => <button key={value} type="button" aria-label={value === "Requests" ? `Requests, ${requests}` : "All"}
-        aria-pressed={filter === value} onClick={() => setFilter(value)}>{value}{value === "Requests" && requests > 0 && <span className="fb-chat-count" aria-hidden="true">{requests}</span>}</button>)}
-      {["Unread", "Archived"].includes(filter) && <span className="fb-chat-active-filter">{filter}</span>}
+        aria-pressed={value === "Requests" ? surface === "requests" : surface === "conversations" && filter === "All"}
+        onClick={() => { if (value === "Requests") setSurface("requests"); else { setSurface("conversations"); setFilter("All"); } }}>{value}{value === "Requests" && requests > 0 && <span className="fb-chat-count" aria-hidden="true">{requests}</span>}</button>)}
+      {surface === "conversations" && ["Unread", "Archived"].includes(filter) && <span className="fb-chat-active-filter">{filter}</span>}
     </div>
     <div className="fb-chat-list">
+      {surface === "requests" && <h2 className="sr-only">Message requests</h2>}
       <p className="fb-chat-sync" role="status">{chat.status === "opening" && !chat.localReady ? "Opening your chats…"
         : chat.error ?? (chat.status === "offline" ? "You’re offline. Saved chats are still available." : "")}</p>
       {rows.length === 0 && chat.status !== "opening" && <div className="fb-chat-empty">
-        <h2>{filter === "All" ? "Your conversations start here" : `No ${filter.toLowerCase()} conversations`}</h2>
+        <h2>{surface === "requests" ? "No requests conversations" : filter === "All" ? "Your conversations start here" : `No ${filter.toLowerCase()} conversations`}</h2>
         <p>{chat.status === "error" ? "Your chat history could not open. Use Sync messages to try again."
           : "Open someone’s profile to send a message. New people can reply after accepting your request."}</p>
       </div>}
