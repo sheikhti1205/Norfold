@@ -237,7 +237,7 @@ describe("bottom bar disclosure paint", () => {
     expect(panel).toContain("visibility 0s linear 220ms");
   });
 
-  it("settles the open panel and all six cells from the open state", () => {
+  it("settles the open panel and every tile from the open state", () => {
     const open = body('.fb-nav-panel[data-open="true"]');
     expect(declaration(open, "opacity")).toBe("1");
     expect(declaration(open, "visibility")).toBe("visible");
