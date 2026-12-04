@@ -1,11 +1,12 @@
 /* The viewport owns the safe-area inset; this in-flow row reserves its own
    height, keeping route content visible and the pill above the gesture bar. */
 .fb-nav-slot {
-  /* Consumer accent: selection + more-destinations action follow the
-     accent-driven primary tokens (Tailwind-mapped --fb-*), so they track the
-     Appearance accent. Status colors (error badge, Lost/Found) are never
-     recolored. `position: relative` anchors the disclosure panel and its scrim
-     above this in-flow bar. */
+  /* The more-destinations action follows the accent-driven primary tokens
+     (Tailwind-mapped --fb-*), so it tracks the Appearance accent. The selected
+     destination is a neutral surface thumb, not an accent chip, matching the
+     filter row. Status colors (error badge, Lost/Found) are never recolored.
+     `position: relative` anchors the disclosure panel and its scrim above this
+     in-flow bar. */
   position: relative;
   padding: 8px 16px 12px; background: transparent;
 }
@@ -31,12 +32,13 @@
   }
 }
 .fb-nav-pill {
-  display: flex; flex: 1 1 0; min-width: 0; align-items: stretch;
-  padding: 4px; border-radius: 999px;
-  /* The bar is the navigation, not a second surface over the page (owner
-     2026-12-01): no plate, border or shadow. The selected row keeps its own
-     filled highlight below, so the current destination is still unmistakable. */
-  background: transparent;
+  display: flex; flex: 1 1 0; min-width: 0; height: 56px;
+  align-items: center; justify-content: space-between;
+  padding: 0 3px; border-radius: 999px;
+  /* The slot and row paint nothing; this capsule is the same neutral control
+     track the filter row uses (approved demo), not a second surface over the
+     page. The selected destination gets its own thumb below. */
+  background: var(--fb-surface-container);
   border: 0;
   box-shadow: none;
 }
@@ -54,6 +56,12 @@
   background: color-mix(in srgb, var(--scrim) 62%, transparent);
 }
 .fb-app-viewport[data-settings-open] .fb-nav-row { position: relative; z-index: 1; }
+/* The capsule is a painted track, so it must dim with the band: left bright it
+   would read as a lit plate on the scrim, the exact effect the scrim prevents.
+   Icon controls above the band may stay bright; a whole capsule may not. */
+.fb-app-viewport[data-settings-open] .fb-nav-pill {
+  background: color-mix(in srgb, var(--scrim) 62%, var(--fb-surface-container));
+}
 .fb-app-viewport[data-settings-open] .fb-nav-slot .fb-nav-link:not(.fb-nav-link-active) {
   color: var(--fb-on-surface);
 }
@@ -95,15 +103,40 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
   min-width: 0; text-align: center; font-size: 0.75rem;
   line-height: 1.2; overflow: hidden; white-space: nowrap;
 }
-/* At narrow widths OR large text, spend the available width on intact touch
-   targets rather than clipping a selected word between adjacent icons. Names
-   remain accessible and show on keyboard focus / fine-pointer hover. */
-@container (max-width: 24rem) {
-  .fb-nav-pill .fb-nav-label {
-    position: absolute; width: 1px !important; height: 1px; padding: 0;
-    margin: -1px; overflow: hidden !important; clip-path: inset(50%);
-  }
-  .fb-nav-pill .fb-nav-link-active { flex: 1 1 0; }
+/* Phone bar: the approved demo's control track, scoped so the rail and the
+   temporary drawer keep the shared geometry and their accent highlight above.
+   Only `data-layout="bottom"` gets the fixed 48px destinations, the
+   word-sized active row, the surface thumb and the 13px/650 word. */
+.fb-nav-slot[data-layout="bottom"] .fb-nav-link {
+  flex: 0 0 48px; width: 48px; padding: 0; gap: 6px;
+}
+.fb-nav-slot[data-layout="bottom"] .fb-nav-link-active {
+  flex: 0 1 auto; width: auto; padding: 0 10px;
+}
+.fb-nav-slot[data-layout="bottom"] .fb-nav-label {
+  max-width: 130px; font-size: 0.8125rem; font-weight: 650;
+  text-overflow: ellipsis; opacity: 1;
+}
+.fb-nav-slot[data-layout="bottom"] .fb-nav-active-bg {
+  inset: 4px; border-radius: 999px; background: var(--fb-surface);
+}
+/* Dark and AMOLED: `--fb-surface` sits BEHIND the track there, so a surface
+   thumb would read as a hole. Lift it by the foreground tone exactly like the
+   segmented control's SEGMENT-DARK thumb, and keep a shadow that still reads on
+   near-black. `.dark` also covers AMOLED; tokens only, no literal palette. */
+:root.dark .fb-nav-slot[data-layout="bottom"] .fb-nav-active-bg {
+  background: color-mix(in srgb, var(--fb-on-surface) 12%, var(--fb-surface-container-high));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.45), 0 2px 10px rgb(0 0 0 / 0.3);
+}
+.fb-nav-slot[data-layout="bottom"] .fb-nav-link-active .fb-nav-icon { transform: none; }
+/* The phone bar always names the selected destination (approved demo). The
+   tight tier only shrinks the word and its padding once the row is 336px or
+   narrower, so four fixed 48px destinations and the 52px More action still fit
+   down to a 320px viewport; the label ellipsizes instead of ever being clipped
+   to an invisible box. */
+@container (max-width: 21rem) {
+  .fb-nav-slot[data-layout="bottom"] .fb-nav-link-active { padding: 0 8px; gap: 4px; }
+  .fb-nav-slot[data-layout="bottom"] .fb-nav-label { font-size: 0.78125rem; }
 }
 .fb-nav-more {
   display: inline-flex; flex: none; width: 52px; height: 52px;

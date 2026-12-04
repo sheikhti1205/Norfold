@@ -13,12 +13,37 @@ vi.mock("../services/accountLabels", () => ({ readCachedAccountIdentities: () =>
 ]) }));
 vi.mock("../services/people", async original => ({ ...await original<typeof import("../services/people")>(), searchPeople: async () => ({ items: [], nextCursor: null }) }));
 vi.mock("../services/posts", () => ({ fetchPost: async () => ({ id:"report", title:"Blue wallet", type:"FOUND" }) }));
-import { Connections, LegacyChatsRedirect, replyPreview, replySwipeFor } from "./Messaging";
+vi.mock("../services/messaging/runtime", () => ({
+  getCachedMessagingThreadState: () => null,
+  watchMessagingThread: () => () => undefined,
+  readMessagingThreadState: async () => ({ messages: [], media: [], outbox: [] }),
+  fetchMessagingReceiptView: async () => ({ context: "authority", readIds: [] }),
+  observeMessagingReceipt: async () => false,
+  markMessagingConversationRead: async () => {},
+  refreshMessaging: async () => {},
+  searchMessagingHistory: async () => [],
+  sendMessagingText: vi.fn(), sendMessagingMedia: vi.fn(), sendMessagingVoice: vi.fn(),
+  sendMessagingLocation: vi.fn(), clearMessagingConversation: async () => {},
+  removeMessagingMessage: vi.fn(), changeMessagingRelationship: vi.fn(),
+  readMessagingMedia: vi.fn(), downloadMessagingMedia: vi.fn(),
+  recoverMessagingText: vi.fn(), retryMessagingMessage: vi.fn(),
+  retryMessagingMedia: vi.fn(), setMessagingMuted: vi.fn(), pinMessagingMessage: vi.fn(),
+  readMessagingUnsentHoldIds: async () => [],
+  readMessagingUnsentHold: async () => null,
+  purgeMessagingUnsentHold: async () => undefined,
+}));
+import { Connections, LegacyChatsRedirect, replyPreview, replySwipeFor, ThreadSession } from "./Messaging";
+import { GlobalSearchOverlay } from "../components/GlobalSearchOverlay";
+import { resetGlobalSearch } from "../components/globalSearch";
 import { RouteTransition } from "../components/RouteTransition";
 function Location() { return <p data-testid="location">{useLocation().pathname}</p>; }
 function app() { return <MemoryRouter initialEntries={["/chats"]}><Routes><Route element={<RouteTransition />}>
   <Route path="/chats" element={<Connections />}><Route path=":conversationId" element={<><Location/><a href="#unused">Thread body</a></>} /></Route>
 </Route></Routes></MemoryRouter>; }
+function thread() { return <MemoryRouter initialEntries={["/chats/chat"]}>
+  <ThreadSession accountId="viewer" conversationId="chat" />
+  <GlobalSearchOverlay />
+</MemoryRouter>; }
 beforeEach(() => {
   const views = [
     { conversationId:"chat",peerId:"peer", mode:"CONNECTED" as const,request:"NONE" as const,ownHidden:false },
@@ -28,7 +53,10 @@ beforeEach(() => {
   state.chat={accountId:"viewer",status:"ready",revision:1,error:null,threadSync:null,currentProjections:Object.fromEntries(views.map(v=>[v.conversationId,v])),conversations:views.map(v=>({conversationId:v.conversationId,peerId:v.peerId,cachedProjection:v,lastMessage:null,lastSequence:0,unreadCount:v.conversationId==="request"?2:0,pendingCount:0,updatedAt:0,projectionObservedAt:0}))};
   Object.defineProperty(window,"innerWidth",{value:1200,configurable:true});
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetGlobalSearch();
+});
 it("uses canonical thread links and keeps the list app bar's magnifier across navigation", async () => {
   render(app());
   const link=await screen.findByRole("link",{name:"Open conversation with River Jones"});expect(link.getAttribute("href")).toBe("/chats/chat");
@@ -44,6 +72,29 @@ it("uses canonical thread links and keeps the list app bar's magnifier across na
   expect(screen.getAllByRole("button",{name:"Search"})).toHaveLength(1);
   expect(screen.getByRole("button",{name:"Search"})).toBe(search);
   expect(screen.getAllByTestId("route-transition")).toHaveLength(1);
+});
+it("opens the shared chat-scoped search from the conversation header", async () => {
+  Object.defineProperty(window,"innerWidth",{value:390,configurable:true});
+  render(thread());
+  const conversation=await screen.findByRole("region",{name:"Conversation"});
+  const search=within(conversation).getByRole("button",{name:"Search"});
+  expect(search.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(search);
+  const overlay=await screen.findByRole("search",{name:"Search chats"});
+  expect(within(overlay).getByRole("searchbox",{name:"Search chats"})).toBeTruthy();
+  await waitFor(()=>expect(search.getAttribute("aria-expanded")).toBe("true"));
+});
+it("names each empty filter state instead of interpolating its label", async () => {
+  state.chat={...state.chat,conversations:[],currentProjections:{}};
+  render(app());
+  await screen.findByRole("button",{name:"Requests, 0"});
+  expect(screen.getByRole("heading",{name:"Your conversations start here"})).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Requests, 0"}));
+  expect(screen.getByRole("heading",{name:"No requests yet"})).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Unread"}));
+  expect(screen.getByRole("heading",{name:"No unread conversations"})).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Archived"}));
+  expect(screen.getByRole("heading",{name:"No archived conversations"})).toBeTruthy();
 });
 it("counts visible incoming requests and separates archived/unread filters", async () => {
   render(app());await screen.findByRole("link",{name:"Open conversation with River Jones"});

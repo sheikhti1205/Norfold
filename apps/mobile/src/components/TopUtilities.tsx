@@ -15,6 +15,9 @@ import "./adaptiveFoundation.css";
 
 interface TopUtilitiesProps {
   showSearch?: boolean;
+  /** Rail-layout Create report control. A bar that already carries a create
+   *  action (the wide chat list's collapse row) turns it off. */
+  showCreate?: boolean;
   liveBadge?: boolean;
   unreadCount?: number;
   account?: ReactNode;
@@ -27,7 +30,7 @@ export function TopUtilities({ liveBadge = true, ...props }: TopUtilitiesProps) 
   return <AccountTopUtilities key={user?.id ?? "signed-out"} {...props} liveBadge={liveBadge && !!user} allowPreview={!!user} />;
 }
 
-function AccountTopUtilities({ showSearch = true, liveBadge, unreadCount, account, allowPreview }: TopUtilitiesProps & { allowPreview: boolean }) {
+function AccountTopUtilities({ showSearch = true, showCreate = true, liveBadge, unreadCount, account, allowPreview }: TopUtilitiesProps & { allowPreview: boolean }) {
   const width = useViewportWidth();
   const rail = useStoredNavLayout() === "rail";
   const location = useLocation();
@@ -76,7 +79,7 @@ function AccountTopUtilities({ showSearch = true, liveBadge, unreadCount, accoun
         the action lives here, beside the bell, as an icon at the same weight as
         its neighbours; phones keep the floating + in the bottom bar and must
         not show a second one. */}
-    {rail && <Link to="/report" aria-label="Create report" className="fb-icon-control" {...hoverLabel("Create report")}>
+    {rail && showCreate && <Link to="/report" aria-label="Create report" className="fb-icon-control" {...hoverLabel("Create report")}>
       <Plus size={20} aria-hidden="true" />
     </Link>}
     {allowPreview && width >= COMPACT_MAX_PX && location.pathname !== "/notifications"

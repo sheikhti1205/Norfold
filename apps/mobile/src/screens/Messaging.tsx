@@ -44,6 +44,7 @@ import { LongPressArea } from "../components/LongPressArea";
 import { AppBar } from "../components/AppBar";
 import { SearchField } from "../components/SearchField";
 import { TopUtilities } from "../components/TopUtilities";
+import { toggleGlobalSearch, useGlobalSearchOpen } from "../components/globalSearch";
 import { MEDIUM_MAX_PX, useContentWidth, useRootFontPx, useViewportWidth } from "../components/responsive";
 import { LayeredPopover } from "../components/overlayFoundation";
 import { layeredPopoverMaxHeight } from "../components/popoverViewportCap";
@@ -1244,6 +1245,15 @@ const FILTER_OPTIONS = [
   { value: "Requests", Icon: UserPlus },
 ] as const;
 
+/** Empty-list copy per filter. The Requests state names the state itself:
+ *  "No requests conversations" was neither grammatical nor scannable. */
+const EMPTY_FILTER_HEADING: Record<string, string> = {
+  All: "Your conversations start here",
+  Unread: "No unread conversations",
+  Archived: "No archived conversations",
+  Requests: "No requests yet",
+};
+
 function ConnectionsSession({ accountId, selectedId, pane }: {
   accountId: string; selectedId?: string; pane?: SplitPaneState;
 }) {
@@ -1291,7 +1301,7 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
       onExpand={pane.toggle} toggleRef={pane.railToggleRef} />;
   }
   return <section className="fb-chat-page" aria-label="Chats">
-    <AppBar title="Chats" autoFocus actions={<>
+    <AppBar title="Chats" autoFocus showUtilityCreate={!(sidebar && pane && selectedId)} actions={<>
       {/* One control per state: this hides the list while it is open, and the
           rail's own head brings it back once it is collapsed. Only the surface
           that can actually collapse offers it: a wide split with a thread
@@ -1324,7 +1334,7 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
       <p className="fb-chat-sync" role="status">{chat.status === "opening" && !chat.localReady ? "Opening your chats…"
         : chat.error ?? (chat.status === "offline" ? "You’re offline. Saved chats are still available." : "")}</p>
       {rows.length === 0 && chat.status !== "opening" && <div className="fb-chat-empty">
-        <h2>{filter === "All" ? "Your conversations start here" : `No ${filter.toLowerCase()} conversations`}</h2>
+        <h2>{EMPTY_FILTER_HEADING[filter]}</h2>
         <p>{chat.status === "error" ? "Your chat history could not open. Trying again automatically."
           : "Open someone’s profile to send a message. New people can reply after accepting your request."}</p>
       </div>}
@@ -1921,6 +1931,9 @@ export function ThreadSession({
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const chat = useMessaging();
   const { hoverLabel } = useHoverLabel();
+  // The compact thread header owns the shared magnifier the same way the app
+  // bar does; the overlay it opens is route-scoped to the chat search.
+  const searchOpen = useGlobalSearchOpen();
   // The dock's conversation-info popover: anchored a few pixels from its own
   // trigger instead of opening the modal sheet.
   const [infoOpen, setInfoOpen] = useState(false);
@@ -4516,7 +4529,7 @@ export function ThreadSession({
     {row && <button type="button" className="fb-chat-info-row" onClick={() => { setSheet(null); setReportTarget("account"); }}><Flag size={20} aria-hidden="true" /><span>Report account</span></button>}
   </div>;
   return <ChatDetailsLayout details={conversationInfo()} onCompactOpen={() => setSheet("actions")}
-    utilities={<TopUtilities showSearch={false} />} onExpandedChange={setDetailsExpanded}
+    utilities={<TopUtilities />} onExpandedChange={setDetailsExpanded}
     identity={<><UserAvatar username={name || person?.username} avatarUrl={person?.avatarUrl} size={72} shape="squircle" />
       <strong dir="auto">{name || "Conversation"}</strong><span className="fb-chat-secondary">{!presentationView ? "Saved chat" : presentationView.mode === "CONNECTED" ? "Friends" : "Message request"}</span></>}>
     {detailsToggle => <section ref={pageRef} className="fb-chat-page" aria-label="Conversation" data-surface={surface} tabIndex={-1}>
@@ -4527,6 +4540,17 @@ export function ThreadSession({
       <ChatIdentity peerId={row?.peerId} name={name} username={person?.username} avatarUrl={person?.avatarUrl} muted={presentationView?.ownMuted === true}
         conversationId={conversationId} variant={surface === "dock" ? "dock" : undefined}
         status={!presentationView ? "Saved chat" : presentationView.mode === "CONNECTED" ? "Friends" : "Message request"} />
+      {/* The compact header carries the shared magnifier beside the identity,
+          before the conversation options. The dock keeps its fixed four-control
+          row, and a wide thread already paints the utilities cluster. The
+          details pane only takes over while it is expanded, so it owns the one
+          copy then even in the narrow band where the workspace is wide enough
+          for the pane but the page is not wide enough for the header cluster. */}
+      {!dock && !wideApp && !detailsExpanded && <button type="button" className="fb-chat-icon" aria-label="Search"
+        aria-expanded={searchOpen} onClick={(event) => toggleGlobalSearch(event.currentTarget)}
+        {...hoverLabel("Search")}>
+        <Search size={20} aria-hidden="true" />
+      </button>}
       {/* Bulk selection is entered from a message's own actions. The dock keeps
           its fixed four-control header, and entering the mode replaces this
           header row with the selection bar. */}
@@ -4561,7 +4585,7 @@ export function ThreadSession({
       {/* The app utilities are the thread header's while it owns the width.
           Once the details pane opens they move there (same controls, one
           copy); the compact header keeps only back, identity and collapse. */}
-      {wideApp && !detailsExpanded && <TopUtilities showSearch={false} />}
+      {wideApp && !detailsExpanded && <TopUtilities />}
     </header>
     {/* The selection bar is the mode's only header treatment: it replaces the
         entry control, names the count and owns the destructive action. It stays

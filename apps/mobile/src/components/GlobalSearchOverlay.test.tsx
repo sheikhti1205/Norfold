@@ -97,6 +97,14 @@ const person = {
   displayName: "Amira Saleh",
   avatarUrl: null,
 } as SearchedProfile;
+// A second person for the chat scope, where the message row already carries
+// "Amira Saleh" as the conversation name.
+const matchingPerson = {
+  id: "person-2",
+  username: "bilal",
+  displayName: "Bilal Haddad",
+  avatarUrl: null,
+} as SearchedProfile;
 const chatMessage = {
   id: "message-1",
   conversationId: "conversation-1",
@@ -349,7 +357,7 @@ describe("app-wide search", () => {
     render(<Harness />);
     const { overlay, trigger } = await openSearch();
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    const field = within(overlay).getByRole("searchbox", { name: "Search people and posts" });
+    const field = within(overlay).getByRole("searchbox", { name: "Search reports and people" });
     expect(document.activeElement).toBe(field);
     expect(within(overlay).getByText("Recent searches")).toBeTruthy();
     expect(within(overlay).getByText("No recent searches")).toBeTruthy();
@@ -982,7 +990,7 @@ describe("app-wide search", () => {
     await waitFor(() => expect(screen.queryByRole("search")).toBeNull());
   });
 
-  it("searches only chats on the chats tab", async () => {
+  it("searches chats and people on the chats tab", async () => {
     io.conversations = [chatConversation];
     io.identities = new Map([["peer-1", peerIdentity]]);
     io.fetchIdentities.mockResolvedValue(io.identities);
@@ -997,10 +1005,10 @@ describe("app-wide search", () => {
     expect(row.getAttribute("href")).toBe("/chats/conversation-1");
     expect(row.textContent).toContain("See you at the library");
     await waitFor(() => expect(io.searchMessagingHistory).toHaveBeenCalledWith("searcher", "library", 40));
+    await waitFor(() => expect(io.searchPeople).toHaveBeenCalledWith("library", expect.objectContaining({ limit: 5 })));
 
-    // Only the chat path ran: no post/person request and no NL extraction.
+    // The chat and people paths ran; the feed and NL extraction did not.
     expect(io.fetchFeed).not.toHaveBeenCalled();
-    expect(io.searchPeople).not.toHaveBeenCalled();
     expect(io.extract).not.toHaveBeenCalled();
 
     // The chat scope shows no report filter controls, but keeps Close.
@@ -1010,19 +1018,74 @@ describe("app-wide search", () => {
     expect(within(overlay).getByRole("button", { name: "Close search" })).toBeTruthy();
   });
 
+  it("renders chat messages and people together in the chat scope", async () => {
+    io.conversations = [chatConversation];
+    io.identities = new Map([["peer-1", peerIdentity]]);
+    io.fetchIdentities.mockResolvedValue(io.identities);
+    io.searchMessagingHistory.mockResolvedValue([chatMessage]);
+    io.searchPeople.mockResolvedValue({ items: [matchingPerson], nextCursor: null });
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search chats" }), { target: { value: "library" } });
+
+    const messageRow = await within(overlay).findByRole("link", { name: /See you at the library/ });
+    const personRow = await within(overlay).findByRole("link", { name: /Bilal Haddad/ });
+    expect(messageRow.getAttribute("href")).toBe("/chats/conversation-1");
+    expect(personRow.getAttribute("href")).toBe("/u/bilal");
+
+    // Message rows come first, then people: one list, one order.
+    const rows = within(overlay).getAllByRole("link");
+    expect(rows[0]).toBe(messageRow);
+    expect(rows[1]).toBe(personRow);
+  });
+
+  it("says no chats or people match in the chat scope", async () => {
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search chats" }), { target: { value: "zzzz" } });
+    expect(await within(overlay).findByText("No chats or people found")).toBeTruthy();
+  });
+
+  it("asks a signed-out chat reader to sign in for chats and people", async () => {
+    io.user = null;
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search chats" }), { target: { value: "library" } });
+    expect(await within(overlay).findByText("Sign in to search chats and people.")).toBeTruthy();
+    expect(io.searchMessagingHistory).not.toHaveBeenCalled();
+    expect(io.searchPeople).not.toHaveBeenCalled();
+  });
+
   it("keeps the people and posts path outside the chats tab", async () => {
     io.fetchFeed.mockResolvedValue({ items: [report], nextCursor: null, total: 1 });
     io.searchPeople.mockResolvedValue({ items: [person], nextCursor: null });
     render(<Harness />);
     const { overlay } = await openSearch();
 
-    const field = within(overlay).getByRole("searchbox", { name: "Search people and posts" });
+    const field = within(overlay).getByRole("searchbox", { name: "Search reports and people" });
     fireEvent.change(field, { target: { value: "wallet" } });
 
     expect(await within(overlay).findByText("Blue wallet near the library")).toBeTruthy();
     expect(await within(overlay).findByText("Amira Saleh")).toBeTruthy();
     expect(within(overlay).getByRole("button", { name: "Advanced search" })).toBeTruthy();
     expect(io.searchMessagingHistory).not.toHaveBeenCalled();
+  });
+
+  it("searches reports and people from My reports without widening the report half", async () => {
+    io.fetchFeed.mockResolvedValue({ items: [report], nextCursor: null, total: 1 });
+    io.searchPeople.mockResolvedValue({ items: [person], nextCursor: null });
+    render(<Harness initialPath="/my" />);
+    const { overlay } = await openSearch();
+
+    const field = within(overlay).getByRole("searchbox", { name: "Search reports and people" });
+    fireEvent.change(field, { target: { value: "wallet" } });
+
+    expect(await within(overlay).findByText("Blue wallet near the library")).toBeTruthy();
+    expect(await within(overlay).findByText("Amira Saleh")).toBeTruthy();
+    // The report half stays the reader's own; people are still searched.
+    expect(io.fetchFeed).toHaveBeenCalledWith(expect.objectContaining({ q: "wallet", userId: "searcher" }));
+    expect(io.searchPeople).toHaveBeenCalledWith("wallet", expect.objectContaining({ limit: 5 }));
   });
 
   it("focuses the first chat result on Enter instead of leaving the tab", async () => {

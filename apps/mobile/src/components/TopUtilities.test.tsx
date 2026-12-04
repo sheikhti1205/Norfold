@@ -110,6 +110,17 @@ describe("notification utility quick view", () => {
     expect(screen.getByRole("link", { name: "Create report" }).getAttribute("href")).toBe("/report");
   });
 
+  it("hides the rail Create report control when the bar owns a create action", () => {
+    // The wide chat list already carries a create action in its own row; the
+    // rail utility must not add a second one there while keeping search/bell.
+    window.innerWidth = 1000;
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "rail" }));
+    render(<MemoryRouter initialEntries={["/my"]}><TopUtilities showCreate={false} /></MemoryRouter>);
+    expect(screen.queryByRole("link", { name: "Create report" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Notifications" })).toBeTruthy();
+  });
+
   it("orders the default app-bar utility set Search, create, bell", () => {
     // Every AppBar surface without its own search trigger (Insights, Reactions,
     // the chat list) renders this set, so its order is the one the routes that

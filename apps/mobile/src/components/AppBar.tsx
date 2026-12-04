@@ -16,6 +16,9 @@ export interface AppBarProps {
   /** An in-place replacement for the title, without changing the bar height. */
   inlineSearch?: ReactNode;
   showUtilitySearch?: boolean;
+  /** Rail-layout Create report control. Off where the bar already carries a
+   *  create action of its own. */
+  showUtilityCreate?: boolean;
   /** Global search/notification utilities. Off only where the route owns them
    * inside its own row (Home) or where the surface is immersive (conversation). */
   utilities?: boolean;
@@ -41,6 +44,7 @@ export function AppBar({
   actions,
   inlineSearch,
   showUtilitySearch = true,
+  showUtilityCreate = true,
   utilities = true,
   headingLevel = 1,
   autoFocus = false,
@@ -71,7 +75,7 @@ export function AppBar({
         {inlineSearch && <div className="fb-app-bar-inline-search">{inlineSearch}</div>}
       </div>
       {actions && <div className="fb-app-bar-actions">{actions}</div>}
-      {utilities && <TopUtilities showSearch={showUtilitySearch} />}
+      {utilities && <TopUtilities showSearch={showUtilitySearch} showCreate={showUtilityCreate} />}
     </header>
   );
 }

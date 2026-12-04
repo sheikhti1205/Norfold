@@ -867,7 +867,7 @@ export function PrimaryNav({
           // briefly coexist at the breakpoint, and repeated fixture demos
           // would otherwise share (and lose) the pill.
           layoutId={`fb-nav-active-${layout}-${layoutScope}`}
-          className="fb-nav-active-bg bg-primary-container"
+          className={`fb-nav-active-bg${layout === "bottom" ? "" : " bg-primary-container"}`}
           transition={motionSprings.snappy}
           aria-hidden="true"
         />
@@ -916,7 +916,7 @@ export function PrimaryNav({
         }}
         whileTap={pressFeedback.iconButton}
         transition={{ duration: motionDurations.instant }}
-        className={`fb-nav-link ${selected ? "fb-nav-link-active text-on-primary-container" : "text-on-surface-variant"}`}
+        className={`fb-nav-link ${selected ? `fb-nav-link-active${layout === "bottom" ? "" : " text-on-primary-container"}` : "text-on-surface-variant"}`}
       >
         {body}
       </MotionLink>
@@ -944,14 +944,14 @@ export function PrimaryNav({
     <ActionMenu
       key="fb-nav-more"
       label="More"
-      triggerClassName={`fb-nav-link ${moreActive ? "fb-nav-link-active text-on-primary-container" : "text-on-surface-variant"}`}
+      triggerClassName={`fb-nav-link ${moreActive ? `fb-nav-link-active${layout === "bottom" ? "" : " text-on-primary-container"}` : "text-on-surface-variant"}`}
       placement="bottom start"
       labelPlacement="right"
       icon={<>
         {moreActive && (
           <motion.span
             layoutId={`fb-nav-active-${layout}-${layoutScope}`}
-            className="fb-nav-active-bg bg-primary-container"
+            className={`fb-nav-active-bg${layout === "bottom" ? "" : " bg-primary-container"}`}
             transition={motionSprings.snappy}
             aria-hidden="true"
           />

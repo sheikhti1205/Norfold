@@ -34,16 +34,35 @@ afterEach(() => {
 });
 
 describe("Shell accent consumers", () => {
-  it("paints the selected link and active pill with primary tokens", () => {
+  it("keeps the accent nail on the rail's selected destination", () => {
     unreadMock.mockResolvedValue(0);
+    localStorage.setItem("norfold.appearance.v1", JSON.stringify({ navLayout: "rail", navLayoutChosen: true }));
     renderShell("/");
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const home = within(nav).getByRole("link", { name: "Home" });
     expect(home.getAttribute("aria-current")).toBe("page");
+    expect(home.className).toContain("fb-nav-link-active");
     expect(home.className).toContain("text-on-primary-container");
     const pill = nav.querySelector(".fb-nav-active-bg");
     expect(pill).toBeTruthy();
+    // The rail keeps its accent nail; scoping the phone thumb must not strip it.
     expect(pill!.className).toContain("bg-primary-container");
+  });
+
+  it("keeps the bottom bar's selected destination on a surface thumb", () => {
+    unreadMock.mockResolvedValue(0);
+    localStorage.setItem("norfold.appearance.v1", JSON.stringify({ navLayout: "bottom", navLayoutChosen: true }));
+    renderShell("/");
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    const home = within(nav).getByRole("link", { name: "Home" });
+    expect(home.getAttribute("aria-current")).toBe("page");
+    // The active destination is named on a surface thumb, not an accent chip.
+    expect(home.className).toContain("fb-nav-link-active");
+    expect(home.className).not.toContain("text-on-primary-container");
+    const pill = nav.querySelector(".fb-nav-active-bg");
+    expect(pill).toBeTruthy();
+    expect(pill!.className).not.toContain("bg-primary-container");
+    expect(pill!.className).not.toContain("bg-primary");
   });
 
   it("leaves unselected links on the neutral variant tone", () => {

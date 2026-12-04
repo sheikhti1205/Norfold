@@ -92,28 +92,41 @@
 .fb-chat-page :is(button,a,textarea):focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
 /* Chats list filter: one unbroken line with four states. The outer row is the
    size container so the track reacts to the pane it actually sits in; the padded
-   host keeps the phone gutter, the compact pane's 4px inset, and the track's own
-   4px rim. Only the pressed option paints its word, so the row cannot wrap. */
+   host keeps the phone gutter and the compact pane's 4px inset, and the 48px
+   track has no rim of its own: the 40px thumb is a pseudo-element inset 4px
+   inside the pressed option. Only the pressed option paints its word, so the
+   row cannot wrap. */
 .fb-chat-filters { container-type:inline-size; }
-.fb-chat-filter-host { display:block; padding:.5rem .75rem 0; }
+.fb-chat-filter-host { display:block; padding:.25rem .75rem; }
 .fb-chat-filter-track { display:flex; align-items:center; flex-wrap:nowrap; box-sizing:border-box;
-  width:100%; padding:4px; border-radius:999px; background:var(--fb-surface-container); }
-.fb-chat-filter-item { display:inline-flex; align-items:center; justify-content:center; gap:.375rem;
+  width:100%; height:48px; padding:0; border-radius:999px; background:var(--fb-surface-container-high); }
+.fb-chat-filter-item { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:.375rem;
   flex:1 1 0; min-width:44px; min-height:48px; padding:0; border:0; border-radius:999px;
   background:transparent; color:var(--fb-on-surface-variant); font:inherit;
   font-size:.84375rem; font-weight:650; white-space:nowrap; cursor:pointer; }
 .fb-chat-filter-item:hover { color:var(--fb-on-surface); }
 .fb-chat-filter-item[aria-pressed="true"] { flex:0 1 auto; min-width:0; padding:0 .875rem;
-  background:var(--fb-surface-container-high, var(--fb-surface-container)); color:var(--fb-on-surface); }
-.fb-chat-filter-icon { flex:none; }
+  color:var(--fb-on-surface); }
+/* The pressed thumb is the demo's 40px pill, inset 4px on every side inside the
+   pressed option, so its width is the option width minus 8px. The icon and
+   label above it stay unpainted text, so the item itself carries no background. */
+.fb-chat-filter-item[aria-pressed="true"]::before { content:""; position:absolute; inset:4px;
+  border-radius:999px; background:var(--fb-surface); box-shadow:var(--shadow-sm); z-index:0; }
+/* Dark and AMOLED: `--fb-surface` sits behind the raised track there, so a
+   surface thumb would read as a hole. Lift it by the foreground tone with the
+   same mix and shadow the shared segmented control uses. */
+:root.dark .fb-chat-filter-item[aria-pressed="true"]::before {
+  background:color-mix(in srgb, var(--fb-on-surface) 12%, var(--fb-surface-container-high));
+  box-shadow:0 1px 2px rgb(0 0 0 / .45), 0 2px 10px rgb(0 0 0 / .3); }
+.fb-chat-filter-icon { flex:none; position:relative; z-index:1; }
 /* The word never pushes the row to a second line: the pressed item may shrink
    and its label elides instead. Inactive items render no word at all. */
-.fb-chat-filter-label { display:block; min-width:0; max-width:100%; overflow:hidden;
+.fb-chat-filter-label { position:relative; z-index:1; display:block; min-width:0; max-width:100%; overflow:hidden;
   text-overflow:ellipsis; white-space:nowrap; }
 /* The 260px desktop pane is the icon-only form: the pressed option keeps its
    48px target and the other three split the remainder. */
 @container (max-width: 300px) {
-  .fb-chat-filter-host { padding:.25rem .25rem 0; }
+  .fb-chat-filter-host { padding:.25rem; }
   .fb-chat-filter-item { min-width:0; }
   .fb-chat-filter-item[aria-pressed="true"] { flex:0 0 48px; width:48px; padding:0; }
   .fb-chat-filter-label { display:none; }
@@ -129,12 +142,16 @@
    line, staged photo strip, composer), so none of those can cover it. */
 .fb-chat-viewport { position:relative; display:flex; flex-direction:column; flex:1; min-height:0; }
 .fb-chat-list ul, .fb-chat-transcript { margin:0; padding:0; list-style:none; }
-/* A row is a surface, not a table cell: it carries the shape, the hover and the
-   selection tint, so the stretched link can stay transparent and never paints
-   over the name. */
+/* A row is a surface, not a table cell: it carries the hover, the selection
+   tint and one separating hairline, full-bleed across the list. It has no card
+   margin or corner radius, so the stretched link stays transparent and never
+   paints over the name. */
 .fb-chat-row { position:relative; display:flex; align-items:center; gap:.75rem; padding:.7rem .75rem;
-  margin:.125rem .375rem; min-height:68px; border-radius:.9rem;
+  min-height:68px;
   transition:background-color .16s cubic-bezier(.2,0,0,1); }
+/* One hairline between neighbours only: nothing above the first row and
+   nothing below the last. */
+.fb-chat-list li + li > .fb-chat-row { border-top:1px solid var(--fb-outline-variant); }
 .fb-chat-row-avatar { pointer-events:none; }
 .fb-chat-row:has(.fb-chat-row-open[aria-current="page"]) { background:var(--fb-surface-container-high, var(--fb-surface-container)); }
 .fb-chat-row:has(.fb-chat-row-open:focus-visible) { outline:2px solid var(--fb-focus); outline-offset:-2px; }
