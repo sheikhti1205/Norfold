@@ -73,7 +73,7 @@ export function ChatIdentity({ peerId, name, username = name, avatarUrl, status,
     <>
       <div className="fb-chat-heading">
         <h1 ref={heading} tabIndex={-1}>{username && peerId
-          ? <UserIdentityTrigger person={{ id: peerId, username, displayName: name, avatarUrl, contextConversationId: conversationId }} trigger={identity} />
+          ? <UserIdentityTrigger person={{ id: peerId, username, displayName: name, avatarUrl, contextConversationId: conversationId }} trigger={identity} activeConversation />
           : identity}
         </h1>
         {!dock && <p className="fb-chat-secondary">{relationship}</p>}

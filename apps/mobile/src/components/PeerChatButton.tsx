@@ -21,7 +21,9 @@ import type { PublicIdentity } from "./identity";
  * friend request. The cache is never used for a block decision, which only the
  * live state can settle.
  */
-export function PeerChatButton({ person, className = "" }: { person: PublicIdentity; className?: string }) {
+export function PeerChatButton({ person, className = "", activeConversation = false }: {
+  person: PublicIdentity; className?: string; activeConversation?: boolean;
+}) {
   // The card that hosts this button can be opened outside the signed-in shell
   // (a public profile page, a test harness). The optional session decides
   // whether there is an action at all; everything below needs a real session,
@@ -29,10 +31,12 @@ export function PeerChatButton({ person, className = "" }: { person: PublicIdent
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
   if (!user || user.id === person.id) return null;
-  return <PeerChatSession key={JSON.stringify([user.id, person.id, person.contextReportId])} accountId={user.id} person={person} className={className} />;
+  return <PeerChatSession key={JSON.stringify([user.id, person.id, person.contextReportId])} accountId={user.id} person={person} className={className} activeConversation={activeConversation} />;
 }
 
-function PeerChatSession({ accountId, person, className }: { accountId: string; person: PublicIdentity; className: string }) {
+function PeerChatSession({ accountId, person, className, activeConversation }: {
+  accountId: string; person: PublicIdentity; className: string; activeConversation: boolean;
+}) {
   const chat = useMessaging();
   const navigate = useNavigate();
   const alive = useSafetyLifetime();
@@ -100,17 +104,19 @@ function PeerChatSession({ accountId, person, className }: { accountId: string; 
 
   return (
     <>
-      <button
-        type="button"
-        className={`fb-peer-chat-primary ${className}`.trim()}
-        onClick={() => void run()}
-        disabled={busy}
-        aria-busy={busy}
-        aria-label={`${label} ${person.displayName?.trim() || person.username}`}
-      >
-        <Icon size={17} aria-hidden="true" />
-        <span>{busy ? "Opening…" : label}</span>
-      </button>
+      {!activeConversation && (
+        <button
+          type="button"
+          className={`fb-peer-chat-primary ${className}`.trim()}
+          onClick={() => void run()}
+          disabled={busy}
+          aria-busy={busy}
+          aria-label={`${label} ${person.displayName?.trim() || person.username}`}
+        >
+          <Icon size={17} aria-hidden="true" />
+          <span>{busy ? "Opening…" : label}</span>
+        </button>
+      )}
       {connected && (
         <span className="fb-peer-chat-friends">
           <UserCheck size={16} aria-hidden="true" />

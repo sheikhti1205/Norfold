@@ -84,7 +84,7 @@ type PreviewState =
   | { status: "ready"; profile: PublicProfile }
   | { status: "error" };
 
-export function ProfilePreview({ person, className = "", openOnFocus = true, children }: {
+export function ProfilePreview({ person, className = "", openOnFocus = true, activeConversation = false, children }: {
   person: PublicIdentity;
   className?: string;
   /**
@@ -93,17 +93,25 @@ export function ProfilePreview({ person, className = "", openOnFocus = true, chi
    * avatar inside a larger navigation target, whose focus must not be hijacked.
    */
   openOnFocus?: boolean;
+  /**
+   * This card belongs to the conversation already open on screen. Its primary
+   * action is omitted because it would only reopen the same thread; the
+   * Friends state and any request note stay. Discovery cards leave it false.
+   */
+  activeConversation?: boolean;
   children: ReactNode;
 }) {
   const finePointer = useFinePointer();
-  return <PreviewCard person={person} className={className} finePointer={finePointer} openOnFocus={openOnFocus}>{children}</PreviewCard>;
+  return <PreviewCard person={person} className={className} finePointer={finePointer} openOnFocus={openOnFocus}
+    activeConversation={activeConversation}>{children}</PreviewCard>;
 }
 
-function PreviewCard({ person, className, finePointer, openOnFocus, children }: {
+function PreviewCard({ person, className, finePointer, openOnFocus, activeConversation, children }: {
   person: PublicIdentity;
   className?: string;
   finePointer: boolean;
   openOnFocus: boolean;
+  activeConversation: boolean;
   children: ReactNode;
 }) {
   const triggerRef = useRef<HTMLSpanElement>(null);
@@ -431,7 +439,7 @@ function PreviewCard({ person, className, finePointer, openOnFocus, children }: 
             ) : null}
 
             <div className="fb-profile-preview-actions">
-              <PeerChatButton person={person} />
+              <PeerChatButton person={person} activeConversation={activeConversation} />
               <Link to={href} className="fb-profile-preview-action" aria-label="View full profile">
                 View full profile
               </Link>

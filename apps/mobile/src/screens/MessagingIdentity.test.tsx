@@ -1,8 +1,37 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { ChatIdentity } from "./Messaging";
+
+// Record the flag the header passes while still rendering the real card.
+const previews = vi.hoisted(() => ({ active: [] as Array<boolean | undefined> }));
+vi.mock("../components/ProfilePreview", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../components/ProfilePreview")>();
+  const { createElement } = await import("react");
+  return {
+    ...actual,
+    ProfilePreview: (props: Parameters<typeof actual.ProfilePreview>[0]) => {
+      previews.active.push(props.activeConversation);
+      return createElement(actual.ProfilePreview, props);
+    },
+  };
+});
+vi.mock("../components/inputCapabilities", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../components/inputCapabilities")>()),
+  useFinePointer: () => false,
+}));
+vi.mock("../services/profile", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/profile")>()),
+  fetchPublicProfile: vi.fn().mockResolvedValue({
+    id: "peer", username: "peer_name", displayName: "peer_name", avatarUrl: null,
+    emailVerified: false, phoneVerified: false, bio: null, locationLabel: null, createdAt: null,
+  }),
+}));
+vi.mock("../services/connections", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/connections")>()),
+  fetchConnectionCount: vi.fn().mockResolvedValue(null),
+}));
 
 afterEach(cleanup);
 
@@ -47,6 +76,15 @@ it("carries the conversation context the profile page revalidates", () => {
   expect(link.textContent).toContain("Sam Rivera");
   expect(link.textContent).not.toContain("@sam_r");
   expect(link.getAttribute("href")).toBe("/u/sam_r?conversation=c1");
+});
+
+it("opens the real header card with the conversation context intact", async () => {
+  previews.active.length = 0;
+  render(<MemoryRouter><ChatIdentity peerId="peer" username="peer_name" name="peer_name" status="Friends" conversationId="c1" /></MemoryRouter>);
+  fireEvent.click(screen.getByRole("link", { name: "Open peer_name's profile" }), { detail: 1 });
+  const card = await screen.findByTestId("profile-preview");
+  expect(previews.active[previews.active.length - 1]).toBe(true);
+  expect(within(card).getByRole("link", { name: "View full profile" }).getAttribute("href")).toBe("/u/peer_name?conversation=c1");
 });
 
 it("keeps the default full-page identity on its 44px squircle", () => {

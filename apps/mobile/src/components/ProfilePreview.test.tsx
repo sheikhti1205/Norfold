@@ -6,17 +6,22 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProfilePreview, clearProfilePreviewCache } from "./ProfilePreview";
 
 const mocks = vi.hoisted(() => ({ fine: true, fetch: vi.fn() }));
+const messaging = vi.hoisted(() => ({
+  accountId: null as string | null,
+  status: "closed" as string,
+  currentProjections: null as Record<string, unknown> | null,
+  conversations: [] as Array<{ peerId: string; cachedProjection: unknown }>,
+}));
 
 vi.mock("./inputCapabilities", () => ({ useFinePointer: () => mocks.fine }));
 vi.mock("../services/profile", () => ({ fetchPublicProfile: mocks.fetch }));
 // A signed-in reader with no live messaging snapshot: the card must still carry
 // the one people action, and it must not invent a relationship.
 vi.mock("../auth", () => ({ useOptionalAuth: () => ({ user: { id: "viewer" } }) }));
-vi.mock("../services/messaging/useMessaging", () => ({
-  useMessaging: () => ({ accountId: null, status: "closed", currentProjections: null }),
-}));
+vi.mock("../services/messaging/useMessaging", () => ({ useMessaging: () => messaging }));
 
 const person = { id: "u1", username: "samira", displayName: "Samira" };
+const connected = { conversationId: "chat", peerId: "u1", mode: "CONNECTED", request: "NONE", ownBlocked: false };
 const profile = {
   id: "u1", username: "samira", displayName: "Samira", avatarUrl: null,
   emailVerified: true, phoneVerified: false,
@@ -29,10 +34,10 @@ function RouteProbe() {
   return <output data-testid="route">{location.pathname + location.search}</output>;
 }
 
-function mount() {
+function mount(activeConversation = false) {
   const view = render(
     <MemoryRouter>
-      <ProfilePreview person={person}>
+      <ProfilePreview person={person} activeConversation={activeConversation}>
         <a href="/u/samira">Samira</a>
       </ProfilePreview>
       <RouteProbe />
@@ -46,6 +51,10 @@ beforeEach(() => {
   mocks.fine = true;
   mocks.fetch.mockReset();
   mocks.fetch.mockResolvedValue(profile);
+  messaging.accountId = null;
+  messaging.status = "closed";
+  messaging.currentProjections = null;
+  messaging.conversations = [];
   clearProfilePreviewCache();
 });
 
@@ -102,6 +111,63 @@ it("opens after a rest and shows the facts, the action and both destinations", a
   expect(within(card).getByRole("button", { name: "Connect Samira" })).toBeTruthy();
   expect(within(card).getByRole("button", { name: "Close profile preview" })).toBeTruthy();
   await waitFor(() => expect(mocks.fetch).toHaveBeenCalledWith("samira"));
+});
+
+it("keeps the conversation action off a card for the thread already open", async () => {
+  messaging.accountId = "viewer";
+  messaging.status = "ready";
+  messaging.currentProjections = { chat: connected };
+  const { trigger } = mount(true);
+  fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+  const card = await screen.findByTestId("profile-preview");
+  expect(within(card).queryByRole("button", { name: "Message Samira" })).toBeNull();
+  expect(within(card).queryByRole("button", { name: "Connect Samira" })).toBeNull();
+  expect(within(card).getByText("Friends")).toBeTruthy();
+  expect(within(card).getByRole("link", { name: "View full profile" }).getAttribute("href")).toBe("/u/samira");
+  expect(within(card).getByRole("button", { name: "Close profile preview" })).toBeTruthy();
+});
+
+it("offers no Connect to the open peer while the relationship is loading", async () => {
+  messaging.accountId = "viewer";
+  messaging.status = "opening";
+  const { trigger } = mount(true);
+  fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+  const card = await screen.findByTestId("profile-preview");
+  expect(within(card).queryByRole("button", { name: /Connect|Message|Open chat|View request/ })).toBeNull();
+  expect(within(card).queryByText("Friends")).toBeNull();
+  expect(within(card).getByRole("link", { name: "View full profile" })).toBeTruthy();
+});
+
+it("keeps Friends while the live snapshot opens for the open conversation", async () => {
+  messaging.accountId = "viewer";
+  messaging.status = "opening";
+  messaging.conversations = [{ peerId: "u1", cachedProjection: connected }];
+  const { trigger } = mount(true);
+  fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+  const card = await screen.findByTestId("profile-preview");
+  expect(within(card).queryByRole("button", { name: "Message Samira" })).toBeNull();
+  expect(within(card).getByText("Friends")).toBeTruthy();
+});
+
+it("keeps the request note on the open conversation without a second shortcut", async () => {
+  messaging.accountId = "viewer";
+  messaging.status = "ready";
+  messaging.currentProjections = { chat: { ...connected, mode: "REQUEST", request: "INCOMING" } };
+  const { trigger } = mount(true);
+  fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+  const card = await screen.findByTestId("profile-preview");
+  expect(within(card).queryByRole("button", { name: "View request Samira" })).toBeNull();
+  expect(within(card).getByText("This person asked to message you. Accept or decline in the chat.")).toBeTruthy();
+});
+
+it("still offers Message on a discovery card for a friend", async () => {
+  messaging.accountId = "viewer";
+  messaging.status = "ready";
+  messaging.currentProjections = { chat: connected };
+  const { trigger } = mount();
+  fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+  const card = await screen.findByTestId("profile-preview");
+  expect(within(card).getByRole("button", { name: "Message Samira" })).toBeTruthy();
 });
 
 it("keeps a long bio partial until See more is pressed", async () => {

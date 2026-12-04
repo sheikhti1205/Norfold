@@ -20,14 +20,15 @@ export type { PublicIdentity };
  * Rows that also do something else (a chat row, a helper picker) split their hit
  * targets instead of making the identity a selector.
  */
-export function UserIdentityTrigger({ person, trigger, className = "" }: {
+export function UserIdentityTrigger({ person, trigger, className = "", activeConversation = false }: {
   person: PublicIdentity;
   trigger?: ReactNode;
   className?: string;
+  activeConversation?: boolean;
 }) {
   const name = identityDisplayName(person);
   return (
-    <ProfilePreview person={person}>
+    <ProfilePreview person={person} activeConversation={activeConversation}>
       <Link to={identityHref(person)} className={`fb-identity-link ${className}`} aria-label={`Open ${name}'s profile`}>
         {trigger ?? <>
           <UserAvatar username={name} avatarUrl={person.avatarUrl} size={28} />
