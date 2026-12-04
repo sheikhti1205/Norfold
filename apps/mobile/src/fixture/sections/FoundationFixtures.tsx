@@ -57,7 +57,7 @@ export function FoundationDemo({ state = "normal" }: { state?: "normal" | "loadi
         </div>} />
       </div>
     </div>
-    {!rail && <PrimaryNav layout="bottom" activePath="/chats" layoutScope="foundation" />}
+    {!rail && <PrimaryNav layout="bottom" activePath="/chats" layoutScope="foundation" floating={false} />}
     <AdaptiveTaskSurface open={task} onClose={() => setTask(false)} title="Filters" description="Choose which conversations to show." footer={<button className="fb-surface-button" onClick={() => setTask(false)}>Done</button>}>
       <label className="flex flex-col gap-2 text-sm">Search conversations<input className="min-h-[44px] rounded-lg border border-outline-variant bg-surface px-3" placeholder="Name or message" /></label>
       <label className="mt-4 flex min-h-[44px] items-center gap-3 text-sm"><input type="checkbox" />Unread only</label>

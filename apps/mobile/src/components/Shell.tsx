@@ -349,10 +349,12 @@ export function Shell() {
   const bottomNavVisible = showNav && !rail;
   // The bottom bar floats over the page instead of painting a band beneath it.
   // The viewport marker gives the route scrollers their own end clearance, so
-  // content travels behind the transparent bar but never rests under it. The
-  // bar also unmounts for the keyboard (owned inside PrimaryNav); leaving the
-  // clearance in place there is harmless and avoids a second keyboard probe.
-  const floatingBar = bottomNavVisible && !fullscreen;
+  // content travels behind the transparent bar but never rests under it. A chat
+  // thread is the exception: its composer owns the bottom edge, so there the bar
+  // keeps flow space instead of covering the field the reader is typing in.
+  // The bar also unmounts for the keyboard (owned inside PrimaryNav); leaving
+  // the clearance in place there is harmless and avoids a second keyboard probe.
+  const floatingBar = bottomNavVisible && !fullscreen && !chatThread;
   const dockBottom = bottomNavVisible
     ? "calc(66px + env(safe-area-inset-bottom) + 8px)"
     : "max(12px, env(safe-area-inset-bottom))";
@@ -621,7 +623,15 @@ export function Shell() {
           </>
         )}
         <AnimatePresence key={`fb-bottom-boundary-${navLayout}`} initial={false}>
-          {showNav && !rail && <PrimaryNav key="fb-bottom-nav" layout="bottom" onOpenSettings={openSettingsWindow} fullscreen={fullscreen} />}
+          {showNav && !rail && (
+            <PrimaryNav
+              key="fb-bottom-nav"
+              layout="bottom"
+              onOpenSettings={openSettingsWindow}
+              fullscreen={fullscreen}
+              floating={floatingBar}
+            />
+          )}
         </AnimatePresence>
         <LiveRegion />
         {/* R19 T3: one chat window host for the whole app. It is a sibling of
@@ -703,6 +713,7 @@ export function PrimaryNav({
   onOpenSettings,
   onCloseDrawer,
   fullscreen = false,
+  floating = true,
 }: {
   layout?: NavLayout;
   activePath?: string;
@@ -725,6 +736,12 @@ export function PrimaryNav({
    * never arms a second listener: the dock reads the same value.
    */
   fullscreen?: boolean;
+  /**
+   * The bottom bar floats over the route instead of taking flow space. The
+   * shell turns it off where a surface owns the bottom edge (a chat thread's
+   * composer), so the bar keeps its old in-flow band there.
+   */
+  floating?: boolean;
 }) {
   const { notifyTabTap } = useTabTap();
   const { pathname, search, hash } = useLocation();
@@ -1211,6 +1228,7 @@ export function PrimaryNav({
     <motion.nav
       aria-label="Primary"
       data-layout="bottom"
+      data-floating={floating ? "true" : "false"}
       className="fb-nav-slot shrink-0"
       variants={fadeUpVariants}
       initial="hidden"

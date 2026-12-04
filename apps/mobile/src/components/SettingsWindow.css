@@ -143,8 +143,8 @@
    (`min-width: 600px`). The layer is anchored to `<main>`'s content box and the
    surface keeps the same small gutter the phone dialog family uses, so there is
    a dimmed page margin to press and a window that never becomes a fixed
-   full-viewport backdrop. `<main>` is position: relative and ends where the
-   bottom navigation slot begins, so the bar - a sibling of `<main>` - is
+   full-viewport backdrop. `<main>` is position: relative; index.css stops this
+   layer at the floating bar's capsule, so the bar - a sibling of `<main>` - is
    neither covered nor disabled while settings is open. The desktop block above
    is untouched. */
 @media (max-width: 599.98px) {

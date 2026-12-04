@@ -61,7 +61,7 @@ function LiveNavigationDemo({ variant }: { variant: FixtureVariant }) {
           <p className="min-h-[96px] flex-1 p-4 text-sm text-on-surface-variant">
             Route content (placeholder)
           </p>
-          {!rail && <PrimaryNav layout="bottom" activePath={rail ? railActivePath : "/"} layoutScope={variant} />}
+          {!rail && <PrimaryNav layout="bottom" activePath={rail ? railActivePath : "/"} layoutScope={variant} floating={false} />}
         </div>
       </TabTapProvider>
     </div>

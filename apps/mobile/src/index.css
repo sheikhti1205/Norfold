@@ -220,10 +220,13 @@ body,
 .fb-settings-layer[data-compact="true"] .fb-settings-window-compact {
   inset: calc(10px + var(--fb-top-inset)) 10px 10px;
 }
-/* The compact card is hosted inside <main>, and the bar now floats over it:
-   keep the card's foot clear of the capsule instead of ending under it. */
+/* The compact card is hosted inside <main>, which now runs to the bottom of the
+   viewport because the bar floats. Keep the card's foot above the capsule (12px
+   bottom padding + 56px) so the bar never covers a control in the window; the
+   scrim still spans the whole box behind it. The viewport already pays the
+   gesture inset in its padding, so only the capsule's own box is measured. */
 .fb-app-viewport[data-bottom-nav="true"][data-settings-open] .fb-settings-layer[data-compact="true"] .fb-settings-window-compact {
-  inset-block-end: calc(10px + var(--fb-nav-clearance));
+  inset-block-end: calc(10px + 68px);
 }
 
 /* Floating top pills. The pull-to-refresh capsule is a zero-height sticky slot

@@ -16,12 +16,12 @@ import { describe, expect, it } from "vitest";
  * `.fb-nav-label` rules belong to the rail and the temporary drawer, which keep
  * their own geometry, accent highlight and icon emphasis.
  *
- * While the compact settings window is open the bar stays live, so the scrim
- * must continue across its in-flow band instead of stopping at `<main>` and
- * leaving a bright strip under the card; the painted capsule dims with the
- * band so the track cannot read as a lit plate. This is source inspection only:
- * rendered geometry at a phone width remains a deployed-device check and is not
- * claimed here.
+ * The bar floats over the page (`data-floating="true"`); a surface that owns the
+ * bottom edge, such as a chat thread's composer, keeps the in-flow arm. While
+ * the compact settings window is open the scrim reaches the bottom of `<main>` -
+ * which now runs behind the floating bar - and the nav lifts above that layer so
+ * it stays live and bright. This is source inspection only: rendered geometry at
+ * a phone width remains a deployed-device check and is not claimed here.
  */
 const css = readFileSync(new URL("./Shell.nav.css", import.meta.url), "utf8");
 
@@ -63,7 +63,13 @@ function declaration(source: string, property: string): string | null {
 describe("bottom bar surface", () => {
   it("paints nothing on the slot and the control track on the pill", () => {
     expect(declaration(body(".fb-nav-slot"), "background")).toBe("transparent");
+    expect(declaration(body(".fb-nav-slot"), "position")).toBe("relative");
+    // The floating arm is the shipped phone bar; the in-flow arm covers the chat
+    // thread, whose composer owns the bottom edge.
+    expect(declaration(body('.fb-nav-slot[data-floating="true"]'), "position")).toBe("fixed");
+    expect(declaration(body('.fb-nav-slot[data-floating="true"]'), "bottom")).toBe("0");
     expect(declaration(body(".fb-nav-row"), "background")).toBeNull();
+    expect(declaration(body(".fb-nav-row"), "justify-content")).toBe("center");
 
     const pill = body(".fb-nav-pill");
     expect(declaration(pill, "background")).toBe("var(--fb-surface-container)");
@@ -72,7 +78,11 @@ describe("bottom bar surface", () => {
     expect(declaration(pill, "padding")).toBe("0 3px");
     expect(declaration(pill, "align-items")).toBe("center");
     expect(declaration(pill, "justify-content")).toBe("space-between");
-    expect(declaration(pill, "flex")).toBe("1 1 0");
+    // The capsule hugs its destinations instead of stretching the row: no
+    // distributed dead gaps between four buttons.
+    expect(declaration(pill, "flex")).toBe("0 1 auto");
+    expect(declaration(pill, "width")).toBe("max-content");
+    expect(declaration(pill, "max-width")).toBe("calc(100% - 60px)");
     expect(declaration(pill, "border-radius")).toBe("999px");
     // The capsule owns the measured indicator's containing block.
     expect(declaration(pill, "position")).toBe("relative");
@@ -198,40 +208,25 @@ describe("bottom bar surface", () => {
     expect(css).toContain('.fb-nav-slot[data-layout="bottom"] .fb-nav-pill.instant > .fb-nav-active-bg');
   });
 
-  it("dims the bar's band while the compact settings window is open", () => {
-    expect(declaration(body(".fb-app-viewport[data-settings-open] .fb-nav-slot"), "position"))
-      .toBe("relative");
-    const scrim = body(".fb-app-viewport[data-settings-open] .fb-nav-slot::before");
-    expect(declaration(scrim, "position")).toBe("absolute");
-    expect(declaration(scrim, "z-index")).toBe("0");
-    expect(declaration(scrim, "pointer-events")).toBe("none");
-    expect(declaration(scrim, "background"))
-      .toBe("color-mix(in srgb, var(--scrim) 62%, transparent)");
-    // The painted capsule dims with the band; a bright track would read as a
-    // lit plate on the scrim, which is what this dim exists to prevent.
+  it("lifts the floating bar above the compact settings scrim", () => {
+    // <main> now reaches the bottom of the viewport, so the scrim dims the page
+    // behind the bar; the bar itself must keep painting (and working) above it.
     expect(
-      declaration(body(".fb-app-viewport[data-settings-open] .fb-nav-pill"), "background"),
-    ).toBe("color-mix(in srgb, var(--scrim) 62%, var(--fb-surface-container))");
-    // The band reaches through the viewport's safe-area padding.
-    expect(declaration(scrim, "inset"))
-      .toContain("calc(-1 * var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))");
-    // Controls stay above the scrim and readable on the dimmed composite.
-    expect(declaration(body(".fb-app-viewport[data-settings-open] .fb-nav-row"), "z-index"))
-      .toBe("1");
-    expect(
-      declaration(
-        body(".fb-app-viewport[data-settings-open] .fb-nav-slot .fb-nav-link:not(.fb-nav-link-active)"),
-        "color",
-      ),
-    ).toBe("var(--fb-on-surface)");
+      declaration(body(".fb-app-viewport[data-settings-open] .fb-nav-slot"), "z-index"),
+    ).toBe("90");
+    // The in-band dim and the recoloured capsule belonged to the in-flow bar;
+    // with the scrim behind the whole box they would be a second treatment.
+    expect(css).not.toContain(".fb-nav-slot::before");
+    expect(css).not.toContain(".fb-app-viewport[data-settings-open] .fb-nav-pill");
+    expect(css).not.toContain(".fb-nav-slot .fb-nav-link:not(.fb-nav-link-active)");
   });
 });
 
 /**
- * Phone bar disclosure paint. A jsdom test can find all six links while the
- * panel is blank in Chrome, so the resting visibility is pinned here as a CSS
- * state: the open selector is the settled value, and the closed selector keeps
- * its paint for the exit by delaying `visibility` instead of cutting it.
+ * Phone bar disclosure paint. A jsdom test can find every cell while the panel
+ * is blank in Chrome, so the resting visibility is pinned here as a CSS state:
+ * the open selector is the settled value, and the closed selector keeps its
+ * paint for the exit by delaying `visibility` instead of cutting it.
  */
 describe("bottom bar disclosure paint", () => {
   it("keeps the closed panel mounted but hidden until the exit paints", () => {
@@ -252,6 +247,31 @@ describe("bottom bar disclosure paint", () => {
     expect(declaration(cells, "opacity")).toBe("1");
     expect(declaration(cells, "transition-delay"))
       .toBe("calc(40ms + var(--i, 0) * 16ms)");
+  });
+
+  it("centres a compact tile grid and turns the More glyph into the close", () => {
+    const panel = body(".fb-nav-panel");
+    expect(declaration(panel, "width")).toBe("calc(100% - 24px)");
+    expect(declaration(panel, "max-width")).toBe("22rem");
+    expect(declaration(panel, "margin-inline")).toBe("auto");
+    expect(declaration(panel, "border-radius")).toBe("24px");
+
+    // The owner's tool-grid reference: four rounded tiles per row, labels under.
+    const grid = body(".fb-nav-panel-grid");
+    expect(declaration(grid, "grid-template-columns")).toBe("repeat(4, minmax(0, 1fr))");
+    const tile = body(".fb-nav-panel-tile");
+    expect(declaration(tile, "width")).toBe("48px");
+    expect(declaration(tile, "height")).toBe("48px");
+    expect(declaration(tile, "border-radius")).toBe("16px");
+
+    // One plus glyph rotating into the close cross: the bar's More control is
+    // the panel's own close, so there is no second control to swap in.
+    expect(declaration(body(".fb-nav-more-icon"), "transition"))
+      .toContain("transform 220ms");
+    expect(css).toContain(
+      '.fb-nav-more[data-open="true"] .fb-nav-more-icon { transform: rotate(135deg); }',
+    );
+    expect(css).not.toContain("rotate(180deg)");
   });
 
   it("removes the rejected visible heading rule", () => {

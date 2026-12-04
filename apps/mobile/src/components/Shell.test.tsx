@@ -574,6 +574,7 @@ describe("Shell P1 viewport (screenshots 08/11/12)", () => {
           <Route path="/search" element={<p>Search screen</p>} />
           <Route path="/help" element={<p>Assistant screen</p>} />
           <Route path="/my" element={<p>My reports</p>} />
+          <Route path="/chats/:id" element={<p>Chat thread</p>} />
           <Route path="/ai-connection" element={<p>AI connection</p>} />
         </Route></Routes>
       </MemoryRouter>,
@@ -618,14 +619,38 @@ describe("Shell P1 viewport (screenshots 08/11/12)", () => {
   });
 
   it("floats the bottom bar and marks the viewport for scroller clearance", () => {
+    localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "bottom", navLayoutChosen: true }),
+    );
     renderShellAt("/");
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const viewport = document.querySelector(".fb-app-viewport");
     expect(nav.getAttribute("data-layout")).toBe("bottom");
+    expect(nav.getAttribute("data-floating")).toBe("true");
     // The bar is an overlay: the viewport carries the marker the stylesheet
     // uses to add each scroller's end clearance, so a route's last row never
     // rests under the capsule.
     expect(viewport?.getAttribute("data-bottom-nav")).toBe("true");
+  });
+
+  it("keeps the bar in flow on a chat thread, where the composer owns the edge", () => {
+    // Wide enough that a thread keeps the bar; the field is the reason it must
+    // not float over it.
+    const previousWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1200 });
+    localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "bottom", navLayoutChosen: true }),
+    );
+    try {
+      renderShellAt("/chats/c1");
+      const nav = screen.getByRole("navigation", { name: "Primary" });
+      expect(nav.getAttribute("data-floating")).toBe("false");
+      expect(document.querySelector(".fb-app-viewport")?.getAttribute("data-bottom-nav")).toBeNull();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: previousWidth });
+    }
   });
 });
 
@@ -1563,8 +1588,8 @@ describe("Shell adaptive navigation", () => {
     expect(host.hasAttribute("inert")).toBe(true);
     expect(host.getAttribute("aria-hidden")).toBe("true");
     expect(main.className).toContain("overflow-hidden");
-    // The viewport carries the state the CSS uses to dim the bar's in-flow
-    // band, so the card's scrim does not stop above it as a bright strip.
+    // The viewport carries the state the stylesheet uses to lift the floating
+    // bar above the card's scrim and to keep the card clear of the capsule.
     const viewport = main.closest(".fb-app-viewport") as HTMLElement;
     expect(viewport.getAttribute("data-settings-open")).toBe("true");
 
