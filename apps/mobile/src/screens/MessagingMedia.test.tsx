@@ -1860,7 +1860,7 @@ it("keeps a refused explicit retry failed and explains the failure without dupli
   m.retry.mockRejectedValue(new Error("synthetic boundary refusal"));
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  expect(await screen.findByText("Could not retry. Try syncing again.")).toBeTruthy();
+  expect(await screen.findByText("Could not retry. Try again.")).toBeTruthy();
   // The refusal stays a failed mark: its sr-only meaning names the failure,
   // never a visible sentence, and nothing claims a send in flight.
   expect(document.querySelector(".fb-chat-status-failed .sr-only")?.textContent).toBe("Message not sent");
@@ -2599,8 +2599,7 @@ it("keeps locally archived and dismissed chats out of All when presentation is c
   expect(await screen.findByText("Plain body")).toBeTruthy();
   expect(screen.queryByText("Hidden body")).toBeNull();
   expect(screen.queryByText("Declined body")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Filter chats" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Archived" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Archived" }));
   expect(await screen.findByText("Hidden body")).toBeTruthy();
   expect(screen.getByText("Declined body")).toBeTruthy();
   expect(screen.queryByText("Plain body")).toBeNull();
@@ -2612,15 +2611,15 @@ it("names an unknown locally hidden row instead of claiming a relationship", asy
   m.chat.displayProjections = null;
   m.chat.conversations = [listRow("localized", { ownHidden: true })] as never;
   render(connectionsList());
-  // All hides it; a name search is the way back, labelled for what is known.
+  // All hides it. The app bar's shared magnifier is the list's only search
+  // entry, so a hidden chat is reached through Archived, labelled for what is
+  // actually known.
   expect(screen.queryByText("Hidden conversation")).toBeNull();
-  // The list owner renders the shared search field.
-  expect(document.querySelector(".fb-chat-list")?.parentElement?.querySelector("[data-search-field]")).toBeTruthy();
-  fireEvent.change(screen.getByRole("searchbox", { name: "Search people or chats" }), { target: { value: "rowan" } });
+  expect(document.querySelector(".fb-chat-list")?.parentElement?.querySelector("[data-search-field]")).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Archived" }));
   expect(await screen.findByRole("link", { name: "Open conversation with Rowan Lee" })).toBeTruthy();
   expect(screen.getByText("Hidden conversation")).toBeTruthy();
   // The cached relationship is never repainted as a label.
-  expect(screen.queryByText("Archived")).toBeNull();
   expect(screen.queryByText("Friends")).toBeNull();
   expect(screen.queryByText("Message request")).toBeNull();
   expect(screen.queryByText("Request sent")).toBeNull();
@@ -2649,8 +2648,7 @@ it("lets a fresh accepted unhide override the durable hidden flag", async () => 
   // hidden conversation, and it leaves the local archived bucket.
   expect(await screen.findByText("Friends")).toBeTruthy();
   expect(screen.queryByText("Hidden conversation")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Filter chats" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Archived" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Archived" }));
   expect(await screen.findByText("No archived conversations")).toBeTruthy();
 });
 

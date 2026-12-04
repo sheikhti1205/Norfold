@@ -236,7 +236,7 @@ describe("bulk message selection", () => {
     expect(checked).toHaveLength(1);
     expect(checked[0]!.getAttribute("aria-label")).toBe("Select message from this member: Two");
     expect(screen.getByRole("alert").textContent).toBe(
-      "2 deleted · 1 message couldn't be deleted. Could not confirm this change. Sync and check your chat before trying again.",
+      "2 deleted · 1 message couldn't be deleted. Could not confirm this change. Check your chat before trying again.",
     );
   });
 

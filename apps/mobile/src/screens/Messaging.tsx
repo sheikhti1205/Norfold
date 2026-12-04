@@ -1,8 +1,8 @@
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { motion, type PanInfo } from "framer-motion";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
-import { AlertCircle, Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, Clock3, ExternalLink, FileText, Film, Flag, Forward, ImageOff, Images, Info, ListFilter, LogOut, MapPin, Maximize2, Navigation, PanelLeftClose, PanelLeftOpen, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserRound, X } from "lucide-react";
+import { AlertCircle, Archive, ArrowLeft, BellOff, ChevronDown, ChevronUp, Clock3, ExternalLink, FileText, Film, Flag, Forward, ImageOff, Images, Inbox, Info, LogOut, Mail, MapPin, Maximize2, Navigation, PanelLeftClose, PanelLeftOpen, Pin, RefreshCw, Search, Settings2, ShieldBan, Trash2, UserPlus, UserRound, X } from "lucide-react";
 import { Button, Dialog, DialogTrigger } from "react-aria-components";
 import { Capacitor } from "@capacitor/core";
 import type { PostItem } from "@norfold/shared";
@@ -47,7 +47,6 @@ import { TopUtilities } from "../components/TopUtilities";
 import { MEDIUM_MAX_PX, useContentWidth, useRootFontPx, useViewportWidth } from "../components/responsive";
 import { LayeredPopover } from "../components/overlayFoundation";
 import { layeredPopoverMaxHeight } from "../components/popoverViewportCap";
-import { PeopleSearch } from "../components/PeopleSearch";
 import { PeerChatComposer } from "../components/PeerChatComposer";
 import { CameraCapture } from "../components/CameraCapture";
 import { ChatLocationComposer } from "../components/ChatLocationComposer";
@@ -61,7 +60,7 @@ import { VOICE_WAVEFORM_BARS, VoiceMessagePlayer, VoiceRecordingPanel } from "..
 import { useMediaUrl } from "../services/media/privateMedia";
 import { announce, announceQuietly } from "../components/LiveRegion";
 import { SAVE_FAILED_MESSAGE } from "../services/exportCopy";
-import { shouldReduceMotion, motionSprings } from "../components/uiMotion";
+import { shouldReduceMotion } from "../components/uiMotion";
 import { fetchAccountIdentities, readCachedAccountIdentities } from "../services/accountLabels";
 import {
   concealReportPreview, ensureReportPreview, readReportPreview, subscribeReportPreview,
@@ -103,13 +102,12 @@ import { captureChatWakeFloorsOnResume, reportConversationRead } from "../servic
 import { unreadAfterRead } from "../services/chatNotifications";
 import { FOLLOW_PX, JUMP_PX, useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import "./Messaging.css";
-import "../components/SegmentedControl.css";
 
 /**
  * The one failure sentence for a delete-for-me the runtime refused. A single
  * delete and a bulk delete must never describe the same failure differently.
  */
-const DELETE_FAILED_COPY = "Could not confirm this change. Sync and check your chat before trying again.";
+const DELETE_FAILED_COPY = "Could not confirm this change. Check your chat before trying again.";
 
 /**
  * A photo that is the whole message: no caption, quote, report, location or
@@ -1145,21 +1143,17 @@ export function chatPaneBounds(rootFontPx: number): PaneBounds {
 export function Connections() {
   const { user } = useAuth();
   const { conversationId } = useParams();
-  const width = useViewportWidth();
   // A reader who enlarges text keeps the screen open, so the bounds have to
   // follow the live root size rather than a mount-time snapshot.
   const rootFontPx = useRootFontPx();
   const pane = useMemo(() => chatPaneBounds(rootFontPx), [rootFontPx]);
-  // On a wide window the app utilities belong to the content side (top-right),
-  // never inside the conversation sidebar. Phones keep them in the list page's
-  // own top bar, where that page is the whole app.
-  const showAppUtilities = width >= MEDIUM_MAX_PX;
+  // The list app bar owns the app utilities on every layout, including a wide
+  // split with a thread open, so the empty detail pane paints no second copy.
   return user ? <SplitView selected={!!conversationId}
     pane={{ ...pane, label: "Resize conversation list" }}
     list={(pane) => <ConnectionsSession key={user.id} accountId={user.id} selectedId={conversationId} pane={pane} />}
     detail={conversationId ? <Outlet /> : <div className="fb-chat-empty">
-      {showAppUtilities && <div className="fb-chat-empty-utilities"><TopUtilities /></div>}
-      <h2>Choose a conversation</h2><p>Open a chat, or search for someone to message.</p>
+      <h2>Choose a conversation</h2><p>Open a chat from the list, or start one from People.</p>
     </div>} /> : null;
 }
 
@@ -1241,17 +1235,23 @@ function sameChatRail(a: ChatRailState, b: ChatRailState): boolean {
     && a.currentProjections === b.currentProjections && a.displayProjections === b.displayProjections;
 }
 
+/** The four conversation states, in the order the list filter renders them. Only
+ *  the pressed option paints its word; the rest are named icon targets. */
+const FILTER_OPTIONS = [
+  { value: "All", Icon: Inbox },
+  { value: "Unread", Icon: Mail },
+  { value: "Archived", Icon: Archive },
+  { value: "Requests", Icon: UserPlus },
+] as const;
+
 function ConnectionsSession({ accountId, selectedId, pane }: {
   accountId: string; selectedId?: string; pane?: SplitPaneState;
 }) {
   const chat = useMessaging(selectChatRail, sameChatRail);
   const [filter, setFilter] = useState("All");
-  const [query, setQuery] = useState("");
   const identities = useLabels(accountId, chat.conversations.map((row) => row.peerId));
   const labels = new Map([...identities].map(([id, person]) => [id, person.displayName || person.username]));
   const { hoverLabel } = useHoverLabel();
-  // The filter bar's pill: one shared-layout id per mounted chat list.
-  const filterThumbId = `fb-seg-${useId()}`;
   // One backup ticker per open Chat surface; it stops when the last one closes.
   // The badge is presentation: a routine refresh revokes authority for one pass,
   // and a request count must not flicker. Nothing here grants an action.
@@ -1269,19 +1269,15 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
     const cached = chat.accountId === accountId ? row.cachedProjection : undefined;
     return { hidden: cached?.ownHidden === true, declined: cached?.ownDeclined === true };
   };
-  const normalized = query.trim().replace(/^@/, "").toLowerCase();
   const rows = chat.conversations.filter((row) => {
     // Presentation only; the row's send/read gates are elsewhere and stay live.
     const shown = presentationProjection(chat, accountId, row.conversationId, row.cachedProjection);
     const { hidden, declined } = privacy(shown, row);
     const dismissed = hidden || declined;
-    if (normalized && !`${labels.get(row.peerId) ?? ""} ${identities.get(row.peerId)?.username ?? ""} ${row.lastMessage?.unsentAt === undefined ? row.lastMessage?.body ?? "" : ""}`.toLowerCase().includes(normalized)) return false;
     if (filter === "Archived") return dismissed;
-    // A name search is also how a hidden chat is found again: show it with its
-    // known state ("Archived" / "Hidden request", or "Hidden conversation" when
-    // only the local flag survives) so it can be opened and moved back to the
-    // inbox. Browsing All stays the clean inbox.
-    if (dismissed && !normalized) return false;
+    // All stays the clean inbox: a hidden or dismissed chat is reached through
+    // Archived, never mixed into the ordinary list.
+    if (dismissed) return false;
     if (filter === "Requests") return !!shown && shown.mode === "REQUEST" && shown.request === "INCOMING";
     if (filter === "Unread") return row.unreadCount > 0;
     return true;
@@ -1295,7 +1291,7 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
       onExpand={pane.toggle} toggleRef={pane.railToggleRef} />;
   }
   return <section className="fb-chat-page" aria-label="Chats">
-    <AppBar title="Chats" autoFocus utilities={!sidebar && !selectedId} actions={<>
+    <AppBar title="Chats" autoFocus actions={<>
       {/* One control per state: this hides the list while it is open, and the
           rail's own head brings it back once it is collapsed. Only the surface
           that can actually collapse offers it: a wide split with a thread
@@ -1305,30 +1301,31 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
         aria-expanded={true} onClick={pane.toggle} {...hoverLabel("Hide conversation list")}>
         <PanelLeftClose size={20} aria-hidden="true" />
       </button>}
-      <RetrySync accountId={accountId} />
-      <ActionMenu label="Filter chats" icon={<ListFilter size={20} aria-hidden="true" />} items={["All", "Unread", "Archived"].map(value => ({ id: value, label: value, onAction: () => setFilter(value) }))} />
     </>} />
-    <SearchField className="fb-chat-list-search" value={query} onChange={setQuery} ariaLabel="Search people or chats"
-      placeholder="Search people or chats" onClear={() => setQuery("")} />
     <BackupPrompt sequences={chat.conversations.reduce((total, row) => total + row.lastSequence, 0)} />
     <div className="fb-chat-filters" role="group" aria-label="Show conversations">
-      <div className="fb-seg">
-        {["All", "Requests"].map((value) => <button key={value} type="button" className="fb-seg-item"
-          aria-label={value === "Requests" ? `Requests, ${requests}` : "All"}
-          aria-pressed={filter === value} onClick={() => setFilter(value)}>
-          {filter === value && <motion.span layoutId={filterThumbId} className="fb-seg-thumb"
-            transition={motionSprings.snappy} aria-hidden="true" />}
-          <span className="fb-seg-label">{value}{value === "Requests" && requests > 0 && <span className="fb-chat-count" aria-hidden="true">{requests}</span>}</span>
-        </button>)}
+      <div className="fb-chat-filter-host">
+        <div className="fb-chat-filter-track">
+          {FILTER_OPTIONS.map(({ value, Icon }) => {
+            const active = filter === value;
+            const count = value === "Requests" ? requests : 0;
+            return <button key={value} type="button" className="fb-chat-filter-item"
+              aria-label={value === "Requests" ? `Requests, ${count}` : value}
+              aria-pressed={active} onClick={() => setFilter(value)}>
+              <Icon size={18} aria-hidden="true" className="fb-chat-filter-icon" />
+              {active && <span className="fb-chat-filter-label">{value}{value === "Requests" && count > 0
+                && <span className="fb-chat-count" aria-hidden="true">{count}</span>}</span>}
+            </button>;
+          })}
+        </div>
       </div>
-      {["Unread", "Archived"].includes(filter) && <span className="fb-chat-active-filter">{filter}</span>}
     </div>
     <div className="fb-chat-list">
       <p className="fb-chat-sync" role="status">{chat.status === "opening" && !chat.localReady ? "Opening your chats…"
         : chat.error ?? (chat.status === "offline" ? "You’re offline. Saved chats are still available." : "")}</p>
       {rows.length === 0 && chat.status !== "opening" && <div className="fb-chat-empty">
         <h2>{filter === "All" ? "Your conversations start here" : `No ${filter.toLowerCase()} conversations`}</h2>
-        <p>{chat.status === "error" ? "Your chat history could not open. Use Sync messages to try again."
+        <p>{chat.status === "error" ? "Your chat history could not open. Trying again automatically."
           : "Open someone’s profile to send a message. New people can reply after accepting your request."}</p>
       </div>}
       <ul>
@@ -1370,7 +1367,6 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
           </li>;
         })}
        </ul>
-       {normalized && <><h2 className="fb-chat-people-heading">People</h2><PeopleSearch query={query} /></>}
     </div>
   </section>;
 }
@@ -3308,7 +3304,7 @@ export function ThreadSession({
     setBusy(true); setError(null);
     try {
       await setMessagingMuted(accountId, conversationId, muted);
-    } catch { if (alive.current) setError("Your notifications change could not be saved. Sync and try again."); }
+    } catch { if (alive.current) setError("Your notifications change could not be saved. Try again."); }
     finally { if (alive.current) setBusy(false); }
   }
   /** Pins are conversation-wide; the server owns the three-item limit. */
@@ -3320,8 +3316,8 @@ export function ThreadSession({
       if (alive.current) announce(pinned ? "Message pinned." : "Message unpinned.");
     } catch {
       if (alive.current) setError(pinned
-        ? "This message could not be pinned. Sync and try again."
-        : "This message could not be unpinned. Sync and try again.");
+        ? "This message could not be pinned. Try again."
+        : "This message could not be unpinned. Try again.");
     } finally { if (alive.current) setBusy(false); }
   }
   /**
@@ -4058,7 +4054,7 @@ export function ThreadSession({
       // bytes are usually already stored; a row stuck behind the gate needs its
       // own read restarted, not another sync.
       setMediaRetryToken((token) => token + 1);
-      void retryMessagingMedia(accountId).catch(() => setError("Could not check for this attachment. Try syncing again."));
+      void retryMessagingMedia(accountId).catch(() => setError("Could not check for this attachment. Try again."));
     },
     retryLocalFailed: (message) => {
       void admitText(message).then(() => {
@@ -4084,7 +4080,7 @@ export function ThreadSession({
       const retry = !message.server && failedPending?.status === "FAILED"
         ? retryMessagingMessage(accountId, conversationId, message.id)
         : refreshMessaging(accountId);
-      void retry.catch(() => setError("Could not retry. Try syncing again."));
+      void retry.catch(() => setError("Could not retry. Try again."));
     },
     review: (message) => { setSelectedMessageId(message.id); setSheet("review"); },
     reviewRemove: (message) => {
@@ -4102,7 +4098,7 @@ export function ThreadSession({
       void (async () => {
         try { await removeMessagingMessage(accountId, conversationId, message.id, false); }
         catch {
-          setError("Could not confirm this change. Sync and check your chat.");
+          setError(DELETE_FAILED_COPY);
           void refreshMessaging(accountId).catch(() => undefined);
         }
       })();
@@ -4491,11 +4487,9 @@ export function ThreadSession({
     storedMessageIds, failedEchoIds, reviewIds, pinnedSet, readIds]);
   const confirmationTitle = sheet === "end" ? "Unfriend?" : sheet === "unsend" ? "Unsend message?" : sheet === "clear" ? "Clear chat for me?" : "Delete for me?";
   // One action list, rendered in the wide third pane and in the compact sheet.
-  // The labelled Sync row belongs to the compact surfaces only: while the wide
-  // pane is open its utilities heading carries the same Sync control, so the
-  // pane must not paint a second copy of it. `withSync` keeps one control per
-  // surface instead of depending on which copy happens to be visible.
-  const conversationInfo = (withSync: boolean) => <div className="fb-chat-sheet">
+  // The labelled Sync row is the product's only manual retry: no app bar and no
+  // utilities heading carries one, so this row is the single control per surface.
+  const conversationInfo = () => <div className="fb-chat-sheet">
     {person?.username && <Link className="fb-chat-info-row" to={`/u/${encodeURIComponent(person.username)}?conversation=${encodeURIComponent(conversationId)}`}><UserRound size={20} aria-hidden="true" /><span>View profile</span></Link>}
     <button type="button" className="fb-chat-info-row" onClick={() => setSheet("search")}><Search size={20} aria-hidden="true" /><span>Search chat</span></button>
     <button type="button" className="fb-chat-info-row" onClick={() => setSheet("media")}><Images size={20} aria-hidden="true" /><span>Media</span></button>
@@ -4505,8 +4499,8 @@ export function ThreadSession({
     <hr className="fb-chat-info-divider" />
     {typeof presentationView?.ownMuted === "boolean" ? <PreferenceSwitchRow className="fb-chat-mute" title="Mute notifications" icon={BellOff}
       checked={presentationView.ownMuted} disabled={busy || chat.status !== "ready" || typeof current?.ownMuted !== "boolean"}
-      onChange={muted => void setMuted(muted)} /> : <p className="fb-chat-secondary">Sync to change chat notifications.</p>}
-    {withSync && <RetrySync accountId={accountId} labelled />}
+      onChange={muted => void setMuted(muted)} /> : <p className="fb-chat-secondary">Chat notifications can change once this chat loads.</p>}
+    <RetrySync accountId={accountId} labelled />
     <Link className="fb-chat-info-row" to="/settings/privacy/messages"><Settings2 size={20} aria-hidden="true" /><span>Message settings</span></Link>
     <hr className="fb-chat-info-divider" />
     {presentationView && <button type="button" className="fb-chat-info-row" disabled={busy || !current}
@@ -4521,8 +4515,8 @@ export function ThreadSession({
       onChanged={() => { void refreshMessaging(accountId).catch(() => undefined); }} /></div>}
     {row && <button type="button" className="fb-chat-info-row" onClick={() => { setSheet(null); setReportTarget("account"); }}><Flag size={20} aria-hidden="true" /><span>Report account</span></button>}
   </div>;
-  return <ChatDetailsLayout details={conversationInfo(false)} onCompactOpen={() => setSheet("actions")}
-    utilities={<><RetrySync accountId={accountId} /><TopUtilities /></>} onExpandedChange={setDetailsExpanded}
+  return <ChatDetailsLayout details={conversationInfo()} onCompactOpen={() => setSheet("actions")}
+    utilities={<TopUtilities showSearch={false} />} onExpandedChange={setDetailsExpanded}
     identity={<><UserAvatar username={name || person?.username} avatarUrl={person?.avatarUrl} size={72} shape="squircle" />
       <strong dir="auto">{name || "Conversation"}</strong><span className="fb-chat-secondary">{!presentationView ? "Saved chat" : presentationView.mode === "CONNECTED" ? "Friends" : "Message request"}</span></>}>
     {detailsToggle => <section ref={pageRef} className="fb-chat-page" aria-label="Conversation" data-surface={surface} tabIndex={-1}>
@@ -4547,7 +4541,7 @@ export function ThreadSession({
               trigger, all owned by React Aria. */}
           <LayeredPopover isNonModal placement="bottom end" offset={4} maxHeight={infoMaxHeight} className="fb-chat-info-popover">
             <Dialog aria-label="Conversation info" className="fb-chat-info-dialog">
-              <div className="fb-chat-info-scroll">{conversationInfo(true)}</div>
+              <div className="fb-chat-info-scroll">{conversationInfo()}</div>
             </Dialog>
           </LayeredPopover>
         </DialogTrigger>
@@ -4567,7 +4561,7 @@ export function ThreadSession({
       {/* The app utilities are the thread header's while it owns the width.
           Once the details pane opens they move there (same controls, one
           copy); the compact header keeps only back, identity and collapse. */}
-      {wideApp && !detailsExpanded && <><RetrySync accountId={accountId} /><TopUtilities /></>}
+      {wideApp && !detailsExpanded && <TopUtilities showSearch={false} />}
     </header>
     {/* The selection bar is the mode's only header treatment: it replaces the
         entry control, names the count and owns the destructive action. It stays
@@ -4809,7 +4803,7 @@ export function ThreadSession({
       width={sheet === "actions" || sheet === "search" ? "compact" : "standard"}
       bodyClassName={sheet === "actions" ? "fb-chat-info-scroll" : undefined}
       title={sheet === "search" ? "Search chat" : sheet === "media" ? "Conversation media" : sheet === "review" ? "Resend message" : sheet === "forward" ? "Forward messages" : "Conversation info"}>
-      {sheet === "actions" ? conversationInfo(true) : sheet === "search" ? <div className="fb-chat-search-task">
+      {sheet === "actions" ? conversationInfo() : sheet === "search" ? <div className="fb-chat-search-task">
         <SearchField className="fb-chat-sheet-search" value={messageQuery} onChange={setMessageQuery} ariaLabel="Search messages"
           placeholder="Search messages" onClear={() => setMessageQuery("")} />
         <p role="status" className="fb-chat-secondary">{!searchTerm ? "Search this conversation." : `${searchMatches.length} ${searchMatches.length === 1 ? "message" : "messages"} found${searchMatches.length > 100 ? ". Showing the first 100." : ""}`}</p>

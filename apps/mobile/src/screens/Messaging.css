@@ -27,14 +27,10 @@
 .fb-chat-pin-author { flex:none; font-weight:650; }
 .fb-chat-pin-preview { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--fb-on-surface-variant); }
 .fb-chat-list-title { flex:1; padding-inline:.35rem; }
-/* The shared SearchField is a flex row; inside Chat's column lists it must not
-   grow to fill the pane. The list pill keeps the old inline margins; the in-chat
-   sheet keeps the task's own gap and no margin. */
-.fb-chat-page .fb-chat-list-search { flex:0 0 auto; margin:.5rem .75rem; }
+/* The shared SearchField is a flex row; inside the conversation search task it
+   must not grow to fill the pane, so it keeps the task's own gap and no margin. */
 .fb-chat-search-task > .fb-chat-sheet-search { flex:0 0 auto; }
 .fb-chat-count { margin-inline-start:.4rem; font-size:.75rem; }
-.fb-chat-active-filter { display:flex; align-items:center; margin-inline-start:auto; font-size:.8rem; color:var(--fb-on-surface-variant); }
-.fb-chat-people-heading { padding:.75rem 1rem 0; font-size:.9rem; font-weight:650; }
 /* Selection is drawn by the row (see :has above); a painted link would cover
    the name, because a positioned background paints above static content. */
 .fb-chat-row-open[aria-current="page"] { background:transparent; }
@@ -94,13 +90,34 @@
 .fb-chat-icon:hover, .fb-chat-icon:active { background:var(--fb-surface-container); }
 .fb-chat-page button:disabled { opacity:.5; cursor:default; }
 .fb-chat-page :is(button,a,textarea):focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
-.fb-chat-filters { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; padding:.25rem .75rem; }
-/* The wide sidebar keeps only its collapse control in the header. The list
-   filter menu moved into this row, where it cannot squeeze the "Chats" title. */
-.fb-chat-filter-tools { display:flex; align-items:center; margin-inline-start:auto; }
-/* Wide split with nothing selected: the app utilities sit at the content
-   top-right, not inside the conversation sidebar. */
-.fb-chat-empty-utilities { display:flex; justify-content:flex-end; margin:-.75rem -.75rem .5rem 0; }
+/* Chats list filter: one unbroken line with four states. The outer row is the
+   size container so the track reacts to the pane it actually sits in; the padded
+   host keeps the phone gutter, the compact pane's 4px inset, and the track's own
+   4px rim. Only the pressed option paints its word, so the row cannot wrap. */
+.fb-chat-filters { container-type:inline-size; }
+.fb-chat-filter-host { display:block; padding:.5rem .75rem 0; }
+.fb-chat-filter-track { display:flex; align-items:center; flex-wrap:nowrap; box-sizing:border-box;
+  width:100%; padding:4px; border-radius:999px; background:var(--fb-surface-container); }
+.fb-chat-filter-item { display:inline-flex; align-items:center; justify-content:center; gap:.375rem;
+  flex:1 1 0; min-width:44px; min-height:48px; padding:0; border:0; border-radius:999px;
+  background:transparent; color:var(--fb-on-surface-variant); font:inherit;
+  font-size:.84375rem; font-weight:650; white-space:nowrap; cursor:pointer; }
+.fb-chat-filter-item:hover { color:var(--fb-on-surface); }
+.fb-chat-filter-item[aria-pressed="true"] { flex:0 1 auto; min-width:0; padding:0 .875rem;
+  background:var(--fb-surface-container-high, var(--fb-surface-container)); color:var(--fb-on-surface); }
+.fb-chat-filter-icon { flex:none; }
+/* The word never pushes the row to a second line: the pressed item may shrink
+   and its label elides instead. Inactive items render no word at all. */
+.fb-chat-filter-label { display:block; min-width:0; max-width:100%; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap; }
+/* The 260px desktop pane is the icon-only form: the pressed option keeps its
+   48px target and the other three split the remainder. */
+@container (max-width: 300px) {
+  .fb-chat-filter-host { padding:.25rem .25rem 0; }
+  .fb-chat-filter-item { min-width:0; }
+  .fb-chat-filter-item[aria-pressed="true"] { flex:0 0 48px; width:48px; padding:0; }
+  .fb-chat-filter-label { display:none; }
+}
 /* The thread scrolls down, never sideways: a conversation that can be dragged
    left and right reads as a broken page. Intentionally horizontal strips
    (pins, staged photos) own their own overflow-x. */

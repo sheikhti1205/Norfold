@@ -1731,6 +1731,20 @@ export async function readMessagingThread(accountId: string, conversationId: str
 }
 
 /**
+ * Bounded search across the signed-in account's own local message bodies. No
+ * server RPC: the history adapters read only this device's visible rows, and an
+ * empty query returns before any scan.
+ */
+export async function searchMessagingHistory(accountId: string, query: string,
+  limit?: number): Promise<StoredHumanMessage[]> {
+  const owner = ownerFor(accountId);
+  if (typeof query !== "string" || !query.trim()) return [];
+  const rows = await owner.handle.history.searchMessages(query, limit);
+  assertOwner(owner);
+  return rows;
+}
+
+/**
  * Message ids whose unsent copy is still inside its hidden hold window. The
  * transcript uses this only to offer "Report message"; bodies never enter the
  * thread state.

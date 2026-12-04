@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { MessagingThread } from "./Messaging";
+import { Connections, MessagingThread } from "./Messaging";
 import { LiveRegion } from "../components/LiveRegion";
 import { MessagingRestoration } from "../components/MessagingRestoration";
 import type { MessagingThreadSync } from "../services/messaging/runtime";
@@ -232,5 +232,69 @@ describe("message actions", () => {
     m.messages = [message("m4", "Old words", { unsentAt: 1, authorId: "account", recipientId: "peer" })];
     await open();
     expect(await openActions()).toEqual(["Select", "Delete for me"]);
+  });
+});
+
+/**
+ * The Chats list chrome. The filter is now one full-width four-state row, so it
+ * is no longer an `ActionMenu` and no longer a two-item segment with a stray
+ * chip. The list app bar's shared magnifier is its only search entry; the inline
+ * "Search people or chats" field and its People results are gone.
+ */
+describe("chats list chrome", () => {
+  it("renders one four-state filter row, not a filter menu, and no inline search", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 400, configurable: true });
+    // A second conversation in an incoming request so the Requests target names
+    // its real count rather than a hard-coded zero.
+    const incoming = { mode: "REQUEST", request: "INCOMING", ownBlocked: false, ownMuted: false,
+      epoch: "relationship-b", revision: 1, pinnedMessageIds: [] as string[] };
+    m.chat.conversations = [
+      ...m.conversations,
+      { conversationId: "req", peerId: "req-peer", cachedProjection: incoming, lastMessage: null,
+        lastSequence: 0, unreadCount: 0, pendingCount: 0, updatedAt: 0, projectionObservedAt: 0 },
+    ] as never;
+    m.chat.currentProjections = { chat: m.view, req: incoming } as never;
+
+    render(<MemoryRouter initialEntries={["/chats"]}><Connections /></MemoryRouter>);
+
+    // The list app bar owns the shared magnifier; the old inline field and its
+    // People results are not painted anywhere on the list.
+    const chats = await screen.findByRole("region", { name: "Chats" });
+    expect(within(chats).getByRole("button", { name: "Search" })).toBeTruthy();
+    expect(document.querySelector(".fb-chat-page [data-search-field]")).toBeNull();
+
+    // The old filter menu and the All/Requests segment with its active chip are
+    // gone; the list app bar carries no sync control either.
+    expect(screen.queryByRole("button", { name: "Filter chats" })).toBeNull();
+    expect(document.querySelector(".fb-chat-filters [role='menu'], .fb-chat-filters .fb-seg, .fb-chat-active-filter")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sync messages" })).toBeNull();
+
+    // Four explicit, pressable targets in one row.
+    const all = screen.getByRole("button", { name: "All" });
+    const unread = screen.getByRole("button", { name: "Unread" });
+    const archived = screen.getByRole("button", { name: "Archived" });
+    const requestsButton = screen.getByRole("button", { name: "Requests, 1" });
+    expect(all.getAttribute("aria-pressed")).toBe("true");
+    for (const button of [unread, archived, requestsButton]) {
+      expect(button.getAttribute("aria-pressed")).toBe("false");
+    }
+
+    // Only the pressed option paints its word; the other three are icon targets.
+    expect(within(all).getByText("All")).toBeTruthy();
+    expect(within(unread).queryByText("Unread")).toBeNull();
+    expect(within(archived).queryByText("Archived")).toBeNull();
+    expect(within(requestsButton).queryByText("Requests")).toBeNull();
+
+    // Pressing another option moves both the state and the one visible word.
+    fireEvent.click(unread);
+    expect(unread.getAttribute("aria-pressed")).toBe("true");
+    expect(all.getAttribute("aria-pressed")).toBe("false");
+    expect(within(unread).getByText("Unread")).toBeTruthy();
+    expect(within(all).queryByText("All")).toBeNull();
+
+    // Requests keeps its count badge inside the label while pressed.
+    fireEvent.click(requestsButton);
+    expect(within(requestsButton).getByText("Requests")).toBeTruthy();
+    expect(within(requestsButton).getByText("1")).toBeTruthy();
   });
 });

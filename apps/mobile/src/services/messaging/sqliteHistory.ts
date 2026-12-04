@@ -812,6 +812,24 @@ export async function openSqliteMessagingHistory(
     return (await driver.all<MessageRow>(S.listMessages, [uuid(conversationId)])).map(toStored);
   }
 
+  function searchLimit(limit?: number): number {
+    if (limit === undefined || !Number.isFinite(limit)) return 50;
+    return Math.min(100, Math.max(1, Math.trunc(limit)));
+  }
+
+  /**
+   * Bounded cross-conversation search over this account's own visible bodies.
+   * The statement reuses `MESSAGE_COLUMNS` and the `listMessages` visibility
+   * predicates, so deleted, cleared and erased rows never surface; `limit`
+   * reaches SQLite so the account-wide result is never materialised.
+   */
+  async function searchMessages(query: string, limit?: number): Promise<StoredHumanMessage[]> {
+    await assertOpen();
+    const needle = query.trim().toLocaleLowerCase();
+    if (!needle) return [];
+    return (await driver.all<MessageRow>(S.searchMessages, [needle, searchLimit(limit)])).map(toStored);
+  }
+
   async function listOutbox(): Promise<OutboxEntry[]> {
     await assertOpen();
     return (await driver.all<OutboxRow>(S.listOutbox)).map((row) => {
@@ -2173,7 +2191,7 @@ export async function openSqliteMessagingHistory(
     sweepOrphanMedia: serial(sweepOrphanMedia), removeMediaForMessage: serial(removeMediaForMessage),
     clearMedia: serial(clearMedia), purgeHistory: serial(purgeHistory, true),
     enqueueOutgoing: serial(enqueueOutgoing), getMessage: serial(getMessage),
-    listMessages: serial(listMessages), listOutbox: serial(listOutbox),
+    listMessages: serial(listMessages), searchMessages: serial(searchMessages), listOutbox: serial(listOutbox),
     listConversations: serial(listConversations), getConversationEpoch: serial(getConversationEpoch),
     cacheConversation: serial(cacheConversation),
     markConversationRead: serial(markConversationRead),

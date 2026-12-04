@@ -22,6 +22,10 @@ import { useAuth } from "../auth";
 import { fetchFeed } from "../services/posts";
 import { searchPeople } from "../services/people";
 import { useMediaUrl } from "../services/media/privateMedia";
+import type { StoredHumanMessage } from "../services/messaging/history";
+import { searchMessagingHistory } from "../services/messaging/runtime";
+import { useMessaging } from "../services/messaging/useMessaging";
+import { fetchAccountIdentities, readCachedAccountIdentities } from "../services/accountLabels";
 import { friendlyError } from "../utils/friendlyErrors";
 import { asNlExtractOutcome, nlExtractLive } from "../services/liveNarrowTasks";
 import { modalLayerCount } from "../hooks/modalLayers";
@@ -40,21 +44,25 @@ import "./GlobalSearchOverlay.css";
 
 /**
  * The app's one search surface: a magnifier in a top bar opens a floating pill
- * bar - search icon, `Search reports, messages and people…`, filter, close -
- * over a blurred page. An empty field shows recent searches; typing replaces
- * that card with live report and people results; no match says so and offers to
- * clear the filters.
+ * bar - search icon, prompt, filter, close - over a blurred page. Outside the
+ * chats tab the field searches posts and people. On the chats tab the same
+ * surface searches the signed-in account's own messages and files instead.
  *
- * The overlay never navigates on open. Picking a result goes to the result;
- * Enter goes to the full `/search` page with the same query and filters, so the
- * deep-linkable destination still exists without being a second search entry.
- * Messages are not searchable yet, so the field never fabricates one.
+ * An empty field shows recent searches; typing replaces that card with live
+ * results; no match says so and offers to clear the filters.
+ *
+ * The overlay never navigates on open. Picking a result goes to the result. In
+ * the reports/people scope Enter goes to the full `/search` page with the same
+ * query and filters, so the deep-linkable destination still exists without
+ * being a second search entry. The chat scope has no full search page, so Enter
+ * focuses the first result there. Messages are only searched in that scope.
  *
  * Filters are one compact pill row, not a form. Each pill opens an app-styled
  * panel and writes its value straight into the pill, so the reader can see the
  * live query without a separate chip summary. Report dates use the item's
  * lost/found date (`event_date`), which is the bound the feed has always
- * supported, through the shared date sheet (`ReportDatePicker`).
+ * supported, through the shared date sheet (`ReportDatePicker`). The chat scope
+ * shows no report filters.
  */
 
 interface SearchFilters {
@@ -137,6 +145,57 @@ function useDebounced(value: string, delay: number) {
     return () => clearTimeout(timer);
   }, [value, delay]);
   return debounced;
+}
+
+type ChatIdentity = Pick<SearchedProfile, "id" | "username" | "displayName" | "avatarUrl">;
+
+/** A readable account name, or null when the public label is absent. */
+function identityName(identity: ChatIdentity | undefined): string | null {
+  if (!identity) return null;
+  return identity.displayName?.trim() || identity.username.trim() || null;
+}
+
+/**
+ * One line of a message for a result row: its collapsed body, or the type it
+ * carries when the body is empty (a photo or voice note has no text).
+ */
+function messageSnippet(message: StoredHumanMessage): string {
+  const body = message.body.trim().replace(/\s+/g, " ");
+  if (body) return body;
+  switch (message.messageType) {
+    case "MEDIA": return "Photo";
+    case "VOICE": return "Voice message";
+    case "LOCATION": return "Location";
+    default: return "Message";
+  }
+}
+
+/**
+ * Public account labels for the chat result rows, read the same way the chats
+ * list does: cached names first, then one fetch for the ids that are missing.
+ * A missing label never becomes a raw id; the row falls back to "Chat".
+ */
+function useChatLabels(accountId: string | null, peerIds: string[]) {
+  const key = [...new Set(peerIds)].sort().join(",");
+  const [labels, setLabels] = useState<Map<string, ChatIdentity>>(() => (
+    accountId ? readCachedAccountIdentities(accountId, peerIds) : new Map<string, ChatIdentity>()
+  ));
+  useEffect(() => {
+    if (!accountId) {
+      setLabels(new Map<string, ChatIdentity>());
+      return;
+    }
+    let cancelled = false;
+    const ids = key ? key.split(",") : [];
+    setLabels(readCachedAccountIdentities(accountId, ids));
+    if (ids.length > 0) {
+      void fetchAccountIdentities(accountId, ids).then((next) => {
+        if (!cancelled) setLabels(next);
+      }).catch(() => undefined); // A missing label never implies a deleted account.
+    }
+    return () => { cancelled = true; };
+  }, [accountId, key]);
+  return labels;
 }
 
 /** A parsed calendar day, or null when the string is not a real date. */
@@ -273,6 +332,9 @@ function SearchSurface() {
   // Opened from My reports, the one search surface searches that owner's
   // reports: same pill filters, no people, and `/search` keeps the scope.
   const myReports = location.pathname === "/my";
+  // On the chats tab the same surface searches the signed-in account's own
+  // message history; everywhere else it searches posts and people.
+  const chatScope = location.pathname === "/chats" || location.pathname.startsWith("/chats/");
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<SearchFilters>(EMPTY_FILTERS);
   const filterRevision = useRef(0);
@@ -286,6 +348,7 @@ function SearchSurface() {
   const [recent, setRecent] = useState<string[]>(() => readRecent(user?.id));
   const [reports, setReports] = useState<PostItem[]>([]);
   const [people, setPeople] = useState<SearchedProfile[]>([]);
+  const [messages, setMessages] = useState<StoredHumanMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -305,6 +368,20 @@ function SearchSurface() {
   const filtersId = useId();
   const dateFromId = `${filtersId}-date-from`;
   const dateToId = `${filtersId}-date-to`;
+
+  // Conversation names come from the live conversation list, then from the one
+  // account-label read. A conversation the snapshot does not know, or an
+  // account with no public label, renders as "Chat" - never as a raw id.
+  const messaging = useMessaging();
+  const conversationPeers = new Map(
+    (messaging.conversations ?? []).map((conversation) => [conversation.conversationId, conversation.peerId] as const),
+  );
+  const chatPeerIds = chatScope
+    ? [...new Set(messages
+      .map((message) => conversationPeers.get(message.conversationId))
+      .filter((id): id is string => Boolean(id)))]
+    : [];
+  const chatLabels = useChatLabels(chatScope ? accountId : null, chatPeerIds);
 
   // A printable keystroke elsewhere in the app opens search with that
   // character already in the field, so the reader never types it twice.
@@ -329,9 +406,11 @@ function SearchSurface() {
   const range = appliedRange(filters);
   const activeCount = activeFilterCount(filters);
   const shouldSearch = deferred.length > 0 || activeCount > 0;
+  // The chat scope has no report filters, so a word alone is its query state.
+  const scopeShouldSearch = chatScope ? deferred.length > 0 : shouldSearch;
 
   useEffect(() => {
-    if (!accountId || !settled || settled !== trimmed) return;
+    if (chatScope || !accountId || !settled || settled !== trimmed) return;
     let cancelled = false;
     const revision = filterRevision.current;
     void nlExtractLive(settled).then((result) => {
@@ -355,7 +434,7 @@ function SearchSurface() {
       });
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [accountId, settled, trimmed]);
+  }, [accountId, chatScope, settled, trimmed]);
 
   // The phone overlay sits 8px under the measured app bar, not under a guessed
   // height: 200% text makes the bar taller and must move the overlay with it.
@@ -447,6 +526,7 @@ function SearchSurface() {
   }, [openMenu]);
 
   useEffect(() => {
+    if (chatScope) return;
     if (!shouldSearch) {
       setReports([]);
       setPeople([]);
@@ -486,6 +566,7 @@ function SearchSurface() {
   }, [
     accountId,
     attempt,
+    chatScope,
     deferred,
     filters.type,
     filters.category,
@@ -496,6 +577,38 @@ function SearchSurface() {
     shouldSearch,
     myReports,
   ]);
+
+  // The chat scope has its own request policy: the signed-in account's own
+  // message history, never the feed, people or NL extraction. A late answer is
+  // dropped when the query, account or scope moves on.
+  useEffect(() => {
+    if (!chatScope) return;
+    if (!scopeShouldSearch) {
+      setMessages([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    if (!accountId) {
+      setMessages([]);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    searchMessagingHistory(accountId, deferred, 40).then((items) => {
+      if (cancelled) return;
+      setMessages(items);
+      setLoading(false);
+    }).catch((reason) => {
+      if (cancelled) return;
+      setMessages([]);
+      setError(friendlyError(reason).message);
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [accountId, attempt, chatScope, deferred, scopeShouldSearch]);
 
   function remember(value: string) {
     setRecent((current) => {
@@ -577,10 +690,15 @@ function SearchSurface() {
     closeGlobalSearch();
   }
 
-  const searchLabel = myReports ? "Search your reports" : "Search reports, messages and people";
-  const resultCount = reports.length + people.length;
-  const showRecent = !shouldSearch;
-  const showEmpty = Boolean(accountId) && shouldSearch && !loading && !error && resultCount === 0;
+  const searchLabel = chatScope
+    ? "Search chats"
+    : myReports ? "Search your reports" : "Search people and posts";
+  const searchPlaceholder = chatScope
+    ? "Search messages and files…"
+    : myReports ? "Search your reports…" : "Search people and posts…";
+  const resultCount = chatScope ? messages.length : reports.length + people.length;
+  const showRecent = !scopeShouldSearch;
+  const showEmpty = Boolean(accountId) && scopeShouldSearch && !loading && !error && resultCount === 0;
   const typeValue = filters.type === "LOST" ? "Lost" : filters.type === "FOUND" ? "Found" : "Type";
   const categoryValue = filters.category || "Category";
   const statusValue = filters.status ? statusLabel(filters.status) : "Status";
@@ -632,7 +750,7 @@ function SearchSurface() {
           value={query}
           onChange={setQuery}
           ariaLabel={searchLabel}
-          placeholder={myReports ? "Search your reports…" : "Search reports, messages and people…"}
+          placeholder={searchPlaceholder}
           inputRef={input}
           onClear={() => setQuery("")}
           className="fb-search-overlay-field"
@@ -640,11 +758,17 @@ function SearchSurface() {
             "data-global-search-input": "",
             autoFocus: true,
             autoComplete: "off",
-            "aria-controls": shouldSearch ? resultsId : undefined,
+            "aria-controls": scopeShouldSearch ? resultsId : undefined,
             onKeyDown: (event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
-                seeAll();
+                // There is no chat-search page, so Enter lands on the first
+                // result there instead of navigating away from the tab.
+                if (chatScope) {
+                  document.getElementById(resultsId)?.querySelector<HTMLElement>("a")?.focus();
+                } else {
+                  seeAll();
+                }
               } else if (event.key === "ArrowDown" && resultCount > 0) {
                 event.preventDefault();
                 document.getElementById(resultsId)?.querySelector<HTMLElement>("a")?.focus();
@@ -655,33 +779,36 @@ function SearchSurface() {
         {/* Clearing filters is a real control beside the filter button, not
             an underlined link hiding at the end of the pill row. It exists
             only while a filter is in force: a disabled button would spend the
-            phone bar's width on nothing. */}
-        {activeCount > 0 && <button
-          type="button"
-          className="fb-search-iconbtn fb-search-clear-filters"
-          aria-label="Clear filters"
-          onClick={clearFilters}
-        >
-          <FilterX size={18} aria-hidden="true" />
-        </button>}
-        <button
-          ref={filterToggle}
-          type="button"
-          className="fb-search-iconbtn fb-search-filter-toggle"
-          aria-label={filterToggleName}
-          aria-expanded={filtersOpen}
-          aria-controls={filtersOpen ? filtersId : undefined}
-          data-active={filtersOpen || activeCount > 0 || undefined}
-          onClick={() => {
-            setOpenMenu(null);
-            setFiltersOpen(!filtersOpen);
-          }}
-        >
-          <SlidersHorizontal size={18} aria-hidden="true" />
-          {activeCount > 0 && (
-            <span className="fb-search-filter-count" aria-hidden="true">{activeCount}</span>
-          )}
-        </button>
+            phone bar's width on nothing. The chat scope has no report filters,
+            so neither this nor the toggle is rendered there. */}
+        {!chatScope && <>
+          {activeCount > 0 && <button
+            type="button"
+            className="fb-search-iconbtn fb-search-clear-filters"
+            aria-label="Clear filters"
+            onClick={clearFilters}
+          >
+            <FilterX size={18} aria-hidden="true" />
+          </button>}
+          <button
+            ref={filterToggle}
+            type="button"
+            className="fb-search-iconbtn fb-search-filter-toggle"
+            aria-label={filterToggleName}
+            aria-expanded={filtersOpen}
+            aria-controls={filtersOpen ? filtersId : undefined}
+            data-active={filtersOpen || activeCount > 0 || undefined}
+            onClick={() => {
+              setOpenMenu(null);
+              setFiltersOpen(!filtersOpen);
+            }}
+          >
+            <SlidersHorizontal size={18} aria-hidden="true" />
+            {activeCount > 0 && (
+              <span className="fb-search-filter-count" aria-hidden="true">{activeCount}</span>
+            )}
+          </button>
+        </>}
         <button
           type="button"
           className="fb-search-iconbtn"
@@ -692,7 +819,7 @@ function SearchSurface() {
         </button>
       </div>
 
-      {filtersOpen && <div
+      {!chatScope && filtersOpen && <div
         className="fb-search-filterbar"
         id={filtersId}
         role="group"
@@ -777,40 +904,66 @@ function SearchSurface() {
             </ul>}
         </>}
 
-        {shouldSearch && <>
+        {scopeShouldSearch && <>
           {loading && <p className="fb-search-note" role="status">Searching…</p>}
           {error && <div className="fb-search-note" role="alert">
             <p>{error}</p>
             <button type="button" className="fb-search-reset" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
           </div>}
           {resultCount > 0 && <ul className="fb-search-list" id={resultsId} aria-label="Search results">
-            {reports.map((report) => <li key={`report-${report.id}`}>
-              <SearchReportRow report={report} onPick={pickResult} />
-            </li>)}
-            {people.map((person) => <li key={`person-${person.id}`}>
-              {/* The same person card the people directory carries: a rest or a
-                  tap answers "who is this?" in place, and the row itself is the
-                  destination only when the card did not take the gesture. */}
-              <ProfilePreview person={person} className="w-full" openOnFocus={false}>
-                <Link
-                  to={identityHref(person)}
-                  className="fb-gsearch-row"
-                  onClick={(event) => { if (!event.defaultPrevented) pickResult(); }}
-                >
-                  <UserAvatar username={person.displayName?.trim() || person.username} avatarUrl={person.avatarUrl} size={32} />
-                  <span className="fb-gsearch-row-copy">
-                    <span className="fb-gsearch-row-title">{person.displayName?.trim() || person.username}</span>
-                    <span className="fb-gsearch-row-meta">@{person.username}</span>
-                  </span>
-                </Link>
-              </ProfilePreview>
-            </li>)}
+            {chatScope
+              ? messages.map((message) => {
+                const peerId = conversationPeers.get(message.conversationId);
+                const peerIdentity = peerId ? chatLabels.get(peerId) : undefined;
+                const conversationName = identityName(peerIdentity) ?? "Chat";
+                const senderName = message.authorId === accountId
+                  ? "You"
+                  : identityName(chatLabels.get(message.authorId)) ?? conversationName;
+                return <li key={`message-${message.id}`}>
+                  <SearchMessageRow
+                    message={message}
+                    conversationName={conversationName}
+                    avatarUrl={peerIdentity?.avatarUrl ?? null}
+                    senderName={senderName}
+                    onPick={pickResult}
+                  />
+                </li>;
+              })
+              : <>
+                {reports.map((report) => <li key={`report-${report.id}`}>
+                  <SearchReportRow report={report} onPick={pickResult} />
+                </li>)}
+                {people.map((person) => <li key={`person-${person.id}`}>
+                  {/* The same person card the people directory carries: a rest or a
+                      tap answers "who is this?" in place, and the row itself is the
+                      destination only when the card did not take the gesture. */}
+                  <ProfilePreview person={person} className="w-full" openOnFocus={false}>
+                    <Link
+                      to={identityHref(person)}
+                      className="fb-gsearch-row"
+                      onClick={(event) => { if (!event.defaultPrevented) pickResult(); }}
+                    >
+                      <UserAvatar username={person.displayName?.trim() || person.username} avatarUrl={person.avatarUrl} size={32} />
+                      <span className="fb-gsearch-row-copy">
+                        <span className="fb-gsearch-row-title">{person.displayName?.trim() || person.username}</span>
+                        <span className="fb-gsearch-row-meta">@{person.username}</span>
+                      </span>
+                    </Link>
+                  </ProfilePreview>
+                </li>)}
+              </>}
           </ul>}
-          {showEmpty && <div className="fb-search-note">
-            <p><strong>No results found</strong><br />Try another search.</p>
-            <button type="button" className="fb-search-reset" onClick={clearAll}>Start over</button>
-          </div>}
-          {!accountId && <p className="fb-search-note">Sign in to search reports and people.</p>}
+          {showEmpty && (chatScope
+            ? <div className="fb-search-note">
+              <p><strong>No messages found</strong><br />Try another word.</p>
+            </div>
+            : <div className="fb-search-note">
+              <p><strong>No results found</strong><br />Try another search.</p>
+              <button type="button" className="fb-search-reset" onClick={clearAll}>Start over</button>
+            </div>)}
+          {!accountId && <p className="fb-search-note">
+            {chatScope ? "Sign in to search your chats." : "Sign in to search reports and people."}
+          </p>}
         </>}
       </div>
     </motion.div>
@@ -836,6 +989,43 @@ function SearchReportRow({ report, onPick }: { report: PostItem; onPick: () => v
       </span>
     </PostLink>
   </ReportPhotoPreview>;
+}
+
+/**
+ * One chat-message result. It keeps the report/people row shell - avatar, title,
+ * meta line - but the title is the conversation and the meta line is the sender
+ * plus the message body. The snippet is its own bidi-isolated line, so an
+ * Arabic or Hebrew message keeps its direction inside an LTR row. The
+ * conversation name is never a raw id; the caller resolves it, falling back to
+ * "Chat".
+ */
+function SearchMessageRow({
+  message,
+  conversationName,
+  avatarUrl,
+  senderName,
+  onPick,
+}: {
+  message: StoredHumanMessage;
+  conversationName: string;
+  avatarUrl: string | null;
+  senderName: string;
+  onPick: () => void;
+}) {
+  return <Link
+    to={`/chats/${message.conversationId}`}
+    className="fb-gsearch-row"
+    onClick={onPick}
+  >
+    <UserAvatar username={conversationName} avatarUrl={avatarUrl} size={32} />
+    <span className="fb-gsearch-row-copy">
+      <span className="fb-gsearch-row-title">{conversationName}</span>
+      <span className="fb-gsearch-row-meta fb-gsearch-row-chatmeta">
+        <span className="fb-gsearch-row-chatsender">{senderName}</span>
+        <span className="fb-gsearch-row-chatsnippet" dir="auto">{messageSnippet(message)}</span>
+      </span>
+    </span>
+  </Link>;
 }
 
 /**

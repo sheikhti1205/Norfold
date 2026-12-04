@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { Capacitor } from "@capacitor/core";
 import { Link, UNSAFE_NavigationContext, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "framer-motion";
-import { Archive, BarChart3, Bell, Bookmark, ClipboardList, Heart, Home, MessageCircle, MoreHorizontal, Plus, Settings as SettingsIcon, UserRound, X, type LucideIcon } from "lucide-react";
+import { Archive, BarChart3, Bell, Bookmark, ChevronUp, ClipboardList, Heart, Home, MessageCircle, MoreHorizontal, Plus, Settings as SettingsIcon, UserRound, X, type LucideIcon } from "lucide-react";
 import { Focusable, Tooltip, TooltipTrigger } from "react-aria-components";
 import { TabTapProvider, useTabTap } from "./TabTap";
 import { LiveRegion } from "./LiveRegion";
@@ -70,9 +70,10 @@ const NAV_MORE: readonly NavRow[] = [
 ];
 
 /**
- * The bottom bar stays four destinations plus the create action, which is what
- * the same prototype draws for a phone. Send and Settings both open from the
- * account control or the route header, so the bar stays scannable.
+ * The bottom bar stays four destinations plus one more-destinations action,
+ * which is what the same prototype draws for a phone. Send and Settings both
+ * open from the account control or the route header, so the bar stays
+ * scannable; the destinations it omits live in one opaque panel above it.
  */
 const BAR_NAV = [
   { to: "/", label: "Home", icon: Home },
@@ -80,6 +81,15 @@ const BAR_NAV = [
   { to: "/chats", label: "Chats", icon: MessageCircle },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
 ] as const;
+
+/**
+ * The panel's destinations are derived from the nav data, never listed again:
+ * every named destination that the bottom bar does not already carry, in the
+ * rail's order. Insights and the five secondary rows qualify today.
+ */
+const PANEL_NAV: readonly NavRow[] = [...NAV, ...NAV_MORE].filter(
+  (destination) => !BAR_NAV.some((bar) => bar.to === destination.to),
+);
 
 const HIDE_NAV = ["/help", "/posts/", "/ai-connection", "/connections/", "/chats/", "/report", "/my/"];
 
@@ -761,6 +771,51 @@ export function PrimaryNav({
   // return above the hover-intent state changed the hook order the moment the
   // keyboard or fullscreen flipped.)
 
+  // More destinations (phone bar). The four bar destinations stay in place; the
+  // rest live in one opaque panel anchored above the bar, so the bar never
+  // repeats a destination and never grows an icon-only overflow row. The state
+  // is local to the bar: the rail and the temporary drawer keep their own,
+  // unchanged navigation.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const moreCloseRef = useRef<HTMLButtonElement>(null);
+  const morePanelRef = useRef<HTMLDivElement>(null);
+  const moreWasOpen = useRef(false);
+  const morePanelId = `fb-nav-more-panel-${layoutScope}`;
+  const closeMore = useCallback(() => setMoreOpen(false), []);
+  // One decision, not a session: Escape, a destination, the close control or
+  // the scrim closes it. The listener only exists while the panel is open.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setMoreOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [moreOpen]);
+  // `inert` is a boolean property in a browser but only an attribute in jsdom,
+  // so write the attribute explicitly instead of relying on the prop alone.
+  useEffect(() => {
+    morePanelRef.current?.toggleAttribute("inert", !moreOpen);
+  }, [moreOpen]);
+  // Open moves focus into the panel; close returns it to the control that
+  // opened it. The first render must not steal focus from the route.
+  useEffect(() => {
+    if (moreOpen) moreCloseRef.current?.focus({ preventScroll: true });
+    else if (moreWasOpen.current) moreButtonRef.current?.focus({ preventScroll: true });
+    moreWasOpen.current = moreOpen;
+  }, [moreOpen]);
+  // A real route change is a decision too (a panel destination, a back step or
+  // a deep link), so a panel can never outlive the page it was opened over.
+  useEffect(() => { setMoreOpen(false); }, [pathname]);
+  // The bar unmounts for the keyboard and fullscreen; never restore an open
+  // panel when it returns.
+  useEffect(() => {
+    if (fullscreen || (keyboardOpen && !rail)) setMoreOpen(false);
+  }, [fullscreen, keyboardOpen, rail]);
+
   const belongsTo = (root: string) => pathname === root || pathname.startsWith(`${root}/`);
   // People is a Search scope, so the selection cannot be read from the
   // pathname alone. Recovered is a Settings child but a named secondary
@@ -772,12 +827,6 @@ export function PrimaryNav({
     : belongsTo("/my") ? "/my" : belongsTo("/insights") ? "/insights" : belongsTo("/reactions") ? "/reactions"
     : belongsTo("/saved") ? "/saved" : belongsTo("/notifications") ? "/notifications"
     : pathname === "/search" ? (peopleScope ? "/search?scope=people" : "/search") : pathname);
-
-  const createAction = (
-    <Link to="/report" aria-label="Create report" className="fb-nav-create bg-primary text-on-primary" {...hoverLabel("Create report")}>
-      <Plus size={26} aria-hidden="true" />
-    </Link>
-  );
 
   const railPinned = rail && (drawer || railPinnedState);
   // Hovering the icon rail must not open the named
@@ -1013,11 +1062,75 @@ export function PrimaryNav({
       exit="exit"
       transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
     >
+      {moreOpen && <div className="fb-nav-scrim" aria-hidden="true" onClick={closeMore} />}
+      {/* The panel stays mounted so its closed geometry is stable, but a closed
+          disclosure is not a dialog. The shell's typing guard and HoverLabel
+          both treat any mounted `[role="dialog"]` as a layer that owns the
+          screen, so the hidden panel must not register as one. */}
+      <motion.div
+        ref={morePanelRef}
+        id={morePanelId}
+        className="fb-nav-panel"
+        role={moreOpen ? "dialog" : undefined}
+        aria-label="More destinations"
+        aria-hidden={!moreOpen || undefined}
+        inert={!moreOpen || undefined}
+        data-open={moreOpen ? "true" : "false"}
+        initial={false}
+        animate={{ opacity: moreOpen ? 1 : 0, y: moreOpen ? 0 : 10 }}
+        transition={{ duration: motionDurations.standard, ease: motionEasings.out }}
+      >
+        <div className="fb-nav-panel-head">
+          <span className="fb-nav-panel-title">More destinations</span>
+          <button
+            ref={moreCloseRef}
+            type="button"
+            className="fb-nav-panel-close"
+            aria-label="Close destinations"
+            onClick={closeMore}
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
+        <Link to="/report" className="fb-nav-panel-create bg-primary text-on-primary" onClick={closeMore}>
+          <Plus size={20} aria-hidden="true" />
+          <span>Create report</span>
+        </Link>
+        <div className="fb-nav-panel-grid">
+          {PANEL_NAV.map((destination) => {
+            const { to, label, icon: Icon } = destination;
+            const selected = selectedPath === to;
+            return (
+              <Link
+                key={to}
+                to={to}
+                aria-current={selected ? "page" : undefined}
+                className={`fb-nav-panel-cell ${selected ? "fb-nav-panel-cell-current" : ""}`}
+                onClick={closeMore}
+              >
+                <Icon size={22} className="fb-nav-panel-cell-icon" aria-hidden="true" />
+                <span className="fb-nav-panel-cell-label">{label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </motion.div>
       <div className="fb-nav-row">
         <div className="fb-nav-pill">{barItems}</div>
-        <motion.div className="fb-nav-create-wrap" whileTap={pressFeedback.iconButton}>
-          {createAction}
-        </motion.div>
+        <motion.button
+          ref={moreButtonRef}
+          type="button"
+          className="fb-nav-more bg-primary text-on-primary"
+          aria-label="More destinations"
+          aria-expanded={moreOpen}
+          aria-controls={morePanelId}
+          data-open={moreOpen ? "true" : "false"}
+          onClick={() => setMoreOpen((open) => !open)}
+          whileTap={pressFeedback.iconButton}
+          transition={{ duration: motionDurations.instant }}
+        >
+          <ChevronUp size={26} className="fb-nav-more-icon" aria-hidden="true" />
+        </motion.button>
       </div>
     </motion.nav>
   );

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import type { MessagingRuntimeSnapshot } from "../services/messaging/runtime";
@@ -29,39 +29,49 @@ beforeEach(() => {
   Object.defineProperty(window,"innerWidth",{value:1200,configurable:true});
 });
 afterEach(cleanup);
-it("uses canonical thread links and retains the actual list/search owner across navigation", async () => {
+it("uses canonical thread links and keeps the list app bar's magnifier across navigation", async () => {
   render(app());
   const link=await screen.findByRole("link",{name:"Open conversation with River Jones"});expect(link.getAttribute("href")).toBe("/chats/chat");
-  const search=screen.getByRole("searchbox",{name:"Search people or chats"});
-  // One shared field, one magnifier, on the list surface too.
-  expect(document.querySelector(".fb-chat-page [data-search-field]")).toBeTruthy();
-  fireEvent.change(search,{target:{value:"river"}});fireEvent.click(link);
+  // The app bar's shared magnifier is the list's one search entry; the inline
+  // "Search people or chats" field is gone.
+  const chats=screen.getByRole("region",{name:"Chats"});
+  const search=within(chats).getByRole("button",{name:"Search"});
+  expect(document.querySelector(".fb-chat-page [data-search-field]")).toBeNull();
+  fireEvent.click(link);
   await waitFor(()=>expect(screen.getByTestId("location").textContent).toBe("/chats/chat"));
-  expect(screen.getByRole("searchbox",{name:"Search people or chats"})).toBe(search);
-  expect(search).toHaveProperty("value","river");
+  // The list pane (and its magnifier) survives the navigation, and the detail
+  // pane adds no second identical control.
+  expect(screen.getAllByRole("button",{name:"Search"})).toHaveLength(1);
+  expect(screen.getByRole("button",{name:"Search"})).toBe(search);
   expect(screen.getAllByTestId("route-transition")).toHaveLength(1);
 });
 it("counts visible incoming requests and separates archived/unread filters", async () => {
   render(app());await screen.findByRole("link",{name:"Open conversation with River Jones"});
-  // The two filters are one segmented bar; the thumb lives inside whichever
-  // option is pressed and only moves when that changes.
-  expect(document.querySelector(".fb-chat-filters .fb-seg")).not.toBeNull();
+  // One full-width four-state row: only the pressed option paints its word.
+  expect(document.querySelector(".fb-chat-filters .fb-seg")).toBeNull();
   const all=screen.getByRole("button",{name:"All"});
+  const unread=screen.getByRole("button",{name:"Unread"});
+  const archived=screen.getByRole("button",{name:"Archived"});
   const requestsTab=screen.getByRole("button",{name:"Requests, 1"});
-  expect(all.querySelector(".fb-seg-thumb")).not.toBeNull();
-  expect(requestsTab.querySelector(".fb-seg-thumb")).toBeNull();
+  expect(all.getAttribute("aria-pressed")).toBe("true");
+  expect(within(all).getByText("All")).toBeTruthy();
+  expect(within(requestsTab).queryByText("Requests")).toBeNull();
   fireEvent.click(requestsTab);
-  expect(requestsTab.querySelector(".fb-seg-thumb")).not.toBeNull();
-  expect(all.querySelector(".fb-seg-thumb")).toBeNull();
+  expect(requestsTab.getAttribute("aria-pressed")).toBe("true");
+  expect(all.getAttribute("aria-pressed")).toBe("false");
+  expect(within(requestsTab).getByText("Requests")).toBeTruthy();
   expect(screen.getByRole("link",{name:"Open conversation with Robin Lane"})).toBeTruthy();expect(screen.queryByRole("link",{name:"Open conversation with River Jones"})).toBeNull();
-  fireEvent.click(screen.getByRole("button",{name:"Filter chats"}));fireEvent.click(await screen.findByRole("menuitem",{name:"Archived"}));
+  fireEvent.click(archived);
   expect(screen.getByRole("link",{name:"Open conversation with Rowan Lee"})).toBeTruthy();expect(screen.queryByRole("link",{name:"Open conversation with Robin Lane"})).toBeNull();
+  // Unread lists only rows that still hold unread messages (River has none).
+  fireEvent.click(unread);
+  expect(screen.queryByRole("link",{name:"Open conversation with River Jones"})).toBeNull();
 });
-it("finds a hidden conversation by name so it can be moved back to the inbox", async () => {
+it("reaches a hidden conversation through the Archived filter so it can be moved back", async () => {
   render(app());await screen.findByRole("link",{name:"Open conversation with River Jones"});
-  // All stays the clean inbox: a hidden chat is not listed until it is searched.
+  // All stays the clean inbox: a hidden chat is reached through Archived.
   expect(screen.queryByRole("link",{name:"Open conversation with Rowan Lee"})).toBeNull();
-  fireEvent.change(screen.getByRole("searchbox",{name:"Search people or chats"}),{target:{value:"rowan"}});
+  fireEvent.click(screen.getByRole("button",{name:"Archived"}));
   expect(await screen.findByRole("link",{name:"Open conversation with Rowan Lee"})).toBeTruthy();
 });
 it("mirrors the bubble direction for the reply swipe and names a quoted attachment", () => {

@@ -319,6 +319,12 @@ export interface MessagingHistory {
   enqueueOutgoing(message: HumanMessage, expectedEpoch?: string): Promise<void>;
   getMessage(id: string): Promise<StoredHumanMessage | null>;
   listMessages(conversationId: string): Promise<StoredHumanMessage[]>;
+  /**
+   * Bounded local search across this account's own visible message bodies.
+   * Case-insensitive substring match; newest first; never reads an unsent hold,
+   * an erased body or another account's row. `limit` defaults to 50, max 100.
+   */
+  searchMessages(query: string, limit?: number): Promise<StoredHumanMessage[]>;
   /** Local inbox remains enumerable offline, including cached relationship rows. */
   listConversations(): Promise<ConversationSummary[]>;
   /** The relationship boundary this device last cached for one conversation.

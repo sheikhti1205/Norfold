@@ -481,6 +481,52 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
     });
   }
 
+  /** Newest first; a missing creation time sorts last, then id for a stable tie. */
+  function searchOrder(a: StoredHumanMessage, b: StoredHumanMessage): number {
+    return (b.createdAt ?? -Infinity) - (a.createdAt ?? -Infinity) || a.id.localeCompare(b.id);
+  }
+
+  function searchLimit(limit?: number): number {
+    if (limit === undefined || !Number.isFinite(limit)) return 50;
+    return Math.min(100, Math.max(1, Math.trunc(limit)));
+  }
+
+  /**
+   * One read transaction over the whole account's message store. Visibility
+   * reuses `visibleMessages`, so a deleted, cleared or erased row cannot match;
+   * read facts come from the same conversation store and peer floors as
+   * `listMessages`.
+   */
+  async function searchMessages(query: string, limit?: number): Promise<StoredHumanMessage[]> {
+    assertOpen();
+    const needle = query.trim().toLocaleLowerCase();
+    if (!needle) return [];
+    const bounded = searchLimit(limit);
+    return transaction("readonly", (tx, result, guard) => {
+      const request = tx.objectStore("messages").getAll();
+      request.onsuccess = guard(() => {
+        // The transcript filter `listMessages` applies: an unpositioned unsent
+        // tombstone has no place in a result, and its erased body cannot match.
+        const messages = (request.result as StoredHumanMessage[])
+          .filter((message) => message.server !== undefined || message.unsentAt === undefined);
+        visibleMessages(tx, guard, messages, (visible) => {
+          const matches = visible.filter((message) => message.body.toLocaleLowerCase().includes(needle));
+          matches.sort(searchOrder);
+          const page = matches.slice(0, bounded);
+          if (page.length === 0) { result([]); return; }
+          const states = tx.objectStore("conversations").getAll();
+          states.onsuccess = guard(() => {
+            const byId = new Map((states.result as PortableConversation[])
+              .map((state) => [state.conversationId, state]));
+            const floors = peerFloors(messages);
+            result(page.map((message) => withReadFacts(message, byId.get(message.conversationId),
+              floors.get(message.conversationId) ?? 0)));
+          });
+        });
+      });
+    });
+  }
+
   async function listOutbox(): Promise<OutboxEntry[]> {
     return transaction("readonly", (tx, result, guard) => {
       const request = tx.objectStore("outbox").getAll();
@@ -1647,6 +1693,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
   }
 
   return { enqueueOutgoing: serial(enqueueOutgoing), getMessage: serial(getMessage), listMessages: serial(listMessages),
+    searchMessages: serial(searchMessages),
     getUnsentHold: serial(getUnsentHold), listUnsentHolds: serial(listUnsentHolds),
     deleteUnsentHold: serial(deleteUnsentHold), purgeUnsentHolds: serial(purgeUnsentHolds),
     listConversations: serial(listConversations), getConversationEpoch: serial(getConversationEpoch),

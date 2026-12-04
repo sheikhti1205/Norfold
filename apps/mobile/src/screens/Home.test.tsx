@@ -211,7 +211,7 @@ describe("Home realtime", () => {
     fireEvent.click(screen.getByTestId("home-search-open"));
     const overlay = await screen.findByRole("search");
     await waitFor(() =>
-      expect(document.activeElement).toBe(within(overlay).getByRole("searchbox", { name: "Search reports, messages and people" })),
+      expect(document.activeElement).toBe(within(overlay).getByRole("searchbox", { name: "Search people and posts" })),
     );
     expect(scroller.scrollTop).toBe(40);
   });
@@ -644,7 +644,7 @@ describe("Home feed redesign (reference-inspired)", () => {
     fireEvent.click(screen.getByTestId("home-search-open"));
     const overlay = await screen.findByRole("search");
     await waitFor(() =>
-      expect(document.activeElement).toBe(within(overlay).getByRole("searchbox", { name: "Search reports, messages and people" })),
+      expect(document.activeElement).toBe(within(overlay).getByRole("searchbox", { name: "Search people and posts" })),
     );
   });
 

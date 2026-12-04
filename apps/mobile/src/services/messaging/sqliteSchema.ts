@@ -450,6 +450,21 @@ export const MESSAGING_SQLITE_STATEMENTS = {
         (select c.through_sequence from conversation_cleared c
           where c.conversation_id = m.conversation_id), 0))
     order by (m.server_sequence is null), m.server_sequence, m.enqueue_order, m.id`,
+  /**
+   * Bounded cross-conversation search over this account's own visible bodies.
+   * `instr` keeps `%` and `_` literal; the visibility predicates mirror
+   * `listMessages`. Newest first, then id so equal timestamps stay stable.
+   */
+  searchMessages: `select ${MESSAGE_COLUMNS} from messages m
+    where m.body is not null
+      and instr(lower(m.body), ?) > 0
+      and not exists (select 1 from deleted_for_me d where d.message_id = m.id)
+      and not (m.unsent_at is not null and m.server_sequence is null)
+      and (m.server_sequence is null or m.server_sequence > coalesce(
+        (select c.through_sequence from conversation_cleared c
+          where c.conversation_id = m.conversation_id), 0))
+    order by m.created_at desc, m.id
+    limit ?`,
   listInboxMessages: `select ${MESSAGE_COLUMNS} from messages m
     where not exists (select 1 from deleted_for_me d where d.message_id = m.id)
       and (m.server_sequence is null or m.server_sequence > coalesce(

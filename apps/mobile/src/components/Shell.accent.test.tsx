@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -56,16 +56,20 @@ describe("Shell accent consumers", () => {
     expect(home.className).not.toContain("text-on-primary-container");
   });
 
-  it("paints the create action with primary bg/on-primary", () => {
+  it("paints the more-destinations action and the panel's create link with primary tokens", () => {
     unreadMock.mockResolvedValue(0);
     localStorage.setItem("norfold.appearance.v1", JSON.stringify({ navLayout: "bottom", navLayoutChosen: true }));
     renderShell();
-    const create = within(screen.getByRole("navigation", { name: "Primary" })).getByRole(
-      "link",
-      { name: "Create report" },
-    );
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    const more = within(nav).getByRole("button", { name: "More destinations" });
+    expect(more.className).toContain("bg-primary");
+    expect(more.className).toContain("text-on-primary");
+    fireEvent.click(more);
+    const create = within(screen.getByRole("dialog", { name: "More destinations" }))
+      .getByRole("link", { name: "Create report" });
     expect(create.className).toContain("bg-primary");
     expect(create.className).toContain("text-on-primary");
+    expect(create.getAttribute("href")).toBe("/report");
   });
 
   it("keeps the unread badge on the semantic error color", async () => {

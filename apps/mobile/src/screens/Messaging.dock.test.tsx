@@ -534,10 +534,21 @@ it("measures the window box, not the viewport, for utilities and the details pan
   act(() => { window.dispatchEvent(new Event("resize")); });
   view.rerender(dockApp({ active: true }));
   await waitFor(() => expect(screen.getByRole("navigation", { name: "App utilities" })).toBeTruthy());
-  // The now-visible third pane owns Sync once the header has handed it off, so
-  // count rather than assume a particular copy.
-  expect(screen.getAllByRole("button", { name: "Sync messages" }).length).toBeGreaterThan(0);
+  // The now-visible third pane owns the bell. Sync is not a header control any
+  // more: the labelled row in the details list is the one manual retry, and it
+  // is never the utilities heading's control.
   expect(screen.getByRole("button", { name: "Hide conversation details" })).toBeTruthy();
+  const details = screen.getByRole("complementary", { name: "Conversation info" });
+  const retry = await waitFor(() => {
+    const found = screen.getAllByRole("button", { name: "Sync messages" });
+    expect(found).toHaveLength(1);
+    return found;
+  });
+  expect(details.contains(retry[0]!)).toBe(true);
+  const paneUtilities = details.querySelector(".fb-chat-details-utilities");
+  expect(paneUtilities).toBeTruthy();
+  expect(paneUtilities!.contains(retry[0]!)).toBe(false);
+  expect(within(details).queryByRole("button", { name: "Search" })).toBeNull();
 });
 
 it("keeps the same rows and draft across a minimize, with no re-read or remount", async () => {

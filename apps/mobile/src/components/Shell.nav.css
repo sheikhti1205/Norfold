@@ -1,9 +1,12 @@
 /* The viewport owns the safe-area inset; this in-flow row reserves its own
    height, keeping route content visible and the pill above the gesture bar. */
 .fb-nav-slot {
-  /* Consumer accent: selection + create action follow the accent-driven
-     primary tokens (Tailwind-mapped --fb-*), so they track the Appearance
-     accent. Status colors (error badge, Lost/Found) are never recolored. */
+  /* Consumer accent: selection + more-destinations action follow the
+     accent-driven primary tokens (Tailwind-mapped --fb-*), so they track the
+     Appearance accent. Status colors (error badge, Lost/Found) are never
+     recolored. `position: relative` anchors the disclosure panel and its scrim
+     above this in-flow bar. */
+  position: relative;
   padding: 8px 16px 12px; background: transparent;
 }
 .fb-nav-row {
@@ -16,7 +19,8 @@
 }
 /* A reader who keeps the bottom bar on a wide screen keeps the same capsule
    controls, not a full-width slab. The strip still takes flow space, so it
-   never covers content; only the pill and the create button paint a surface. */
+   never covers content; only the pill and the more-destinations action paint a
+   surface. */
 @media (min-width: 600px) {
   .fb-nav-slot[data-layout="bottom"] {
     padding-top: 10px;
@@ -82,9 +86,11 @@ button.fb-nav-link:focus-visible { outline: 2px solid var(--fb-focus); outline-o
 @media (prefers-reduced-motion: reduce) {
   .fb-nav-icon { transition: none; }
   .fb-nav-link-active .fb-nav-icon { transform: none; }
+  .fb-nav-more-icon { transition: none; }
 }
 html.fb-reduce-motion .fb-nav-icon { transition: none; }
 html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
+html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
 .fb-nav-label {
   min-width: 0; text-align: center; font-size: 0.75rem;
   line-height: 1.2; overflow: hidden; white-space: nowrap;
@@ -99,14 +105,77 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
   }
   .fb-nav-pill .fb-nav-link-active { flex: 1 1 0; }
 }
-.fb-nav-create-wrap { flex: none; border-radius: 50%; }
-.fb-nav-create {
-  display: flex; width: 52px; min-height: 52px; align-items: center;
-  justify-content: center; border-radius: 50%;
-  box-shadow: var(--shadow-md); text-decoration: none;
+.fb-nav-more {
+  display: inline-flex; flex: none; width: 52px; height: 52px;
+  align-items: center; justify-content: center; padding: 0;
+  border: 0; border-radius: 50%; cursor: pointer; font: inherit;
+  box-shadow: var(--shadow-md);
 }
-.fb-nav-create:focus-visible, .fb-nav-link:focus-visible {
+/* Chevron up when closed, down when open. Transform-only, on the compositor. */
+.fb-nav-more-icon { transition: transform 220ms cubic-bezier(0.2, 0, 0, 1); }
+.fb-nav-more[data-open="true"] .fb-nav-more-icon { transform: rotate(180deg); }
+.fb-nav-more:focus-visible, .fb-nav-link:focus-visible {
   outline: 3px solid var(--fb-focus); outline-offset: 2px;
+}
+/* Phone bar disclosure. The panel is anchored to the in-flow bar, insets 12px
+   from the screen edge, and sits 8px above the bar's own band. It is an opaque
+   surface token with the existing shadow: no glass, no blur, no translucency.
+   The scrim covers only the page above the bar (its bottom edge is the bar's
+   top), so the bar's own controls stay live and undimmed. */
+.fb-nav-scrim {
+  position: absolute; z-index: 63;
+  inset-inline: 0; bottom: 100%; height: 100vh;
+  background: var(--scrim);
+}
+.fb-nav-panel {
+  position: absolute; z-index: 64;
+  inset-inline: 12px; bottom: calc(100% + 8px);
+  padding: 12px; border-radius: 20px;
+  background: var(--fb-surface-container-low);
+  color: var(--fb-on-surface);
+  box-shadow: var(--shadow-md);
+}
+.fb-nav-panel[data-open="false"] { visibility: hidden; pointer-events: none; }
+.fb-nav-panel-head {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 40px; padding-inline-start: 4px;
+}
+.fb-nav-panel-title {
+  font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.11em;
+  text-transform: uppercase; color: var(--fb-on-surface-variant);
+}
+.fb-nav-panel-close {
+  display: inline-flex; width: 40px; height: 40px; align-items: center;
+  justify-content: center; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--fb-on-surface-variant); cursor: pointer;
+}
+.fb-nav-panel-close:hover { background: var(--fb-surface-container); }
+.fb-nav-panel-close:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
+.fb-nav-panel-create {
+  display: flex; width: 100%; height: 52px; align-items: center; gap: 8px;
+  margin: 8px 0 10px; padding: 0 14px; border-radius: 14px;
+  font-size: 0.875rem; font-weight: 650; text-decoration: none;
+}
+.fb-nav-panel-create:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
+.fb-nav-panel-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+}
+.fb-nav-panel-cell {
+  display: flex; min-width: 0; height: 56px; flex-direction: column;
+  align-items: center; justify-content: center; gap: 4px;
+  border-radius: 10px; color: var(--fb-on-surface-variant);
+  text-decoration: none;
+}
+.fb-nav-panel-cell:hover { background: var(--fb-surface-container); }
+.fb-nav-panel-cell:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
+.fb-nav-panel-cell-current {
+  background: var(--fb-primary-container); color: var(--fb-on-primary-container);
+}
+.fb-nav-panel-cell-current:hover { background: var(--fb-primary-container); }
+.fb-nav-panel-cell-icon { flex: none; }
+.fb-nav-panel-cell-label {
+  font-size: 0.6875rem; font-weight: 500; line-height: 1.12;
+  text-align: center; overflow-wrap: anywhere;
 }
 /* Canonical rail geometry. `--fb-rail-head-center` is the vertical centre of
    the head's 48px brand row (8px rail padding plus half the row) and follows

@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostItem, SearchedProfile } from "@norfold/shared";
+import type { StoredHumanMessage } from "../services/messaging/history";
 
 const io = vi.hoisted(() => ({
   fetchFeed: vi.fn(),
@@ -12,6 +13,10 @@ const io = vi.hoisted(() => ({
   fetchProfile: vi.fn(),
   fetchConnections: vi.fn(),
   extract: vi.fn(),
+  searchMessagingHistory: vi.fn(),
+  fetchIdentities: vi.fn(),
+  conversations: [] as { conversationId: string; peerId: string }[],
+  identities: new Map<string, { id: string; username: string; displayName: string | null; avatarUrl: string | null }>(),
   user: { id: "searcher" } as { id: string } | null,
   pointer: { fine: false },
 }));
@@ -33,7 +38,19 @@ vi.mock("../services/connections", async (importOriginal) => {
   return { ...actual, fetchConnectionCount: io.fetchConnections };
 });
 vi.mock("../services/messaging/useMessaging", () => ({
-  useMessaging: () => ({ accountId: null, status: "closed", currentProjections: null }),
+  useMessaging: () => ({ accountId: null, status: "closed", conversations: io.conversations, currentProjections: null }),
+}));
+// The chat scope reads its own history and labels. Only the new search entry
+// point is replaced; the rest of the runtime stays real so the transitively
+// imported messaging components keep their exports.
+vi.mock("../services/messaging/runtime", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/messaging/runtime")>(),
+  searchMessagingHistory: io.searchMessagingHistory,
+}));
+vi.mock("../services/accountLabels", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/accountLabels")>(),
+  readCachedAccountIdentities: () => io.identities,
+  fetchAccountIdentities: io.fetchIdentities,
 }));
 // Hover previews exist only on a fine pointer; jsdom has none. The switch is
 // explicit so the hover contract is tested without pretending jsdom can hover.
@@ -80,6 +97,17 @@ const person = {
   displayName: "Amira Saleh",
   avatarUrl: null,
 } as SearchedProfile;
+const chatMessage = {
+  id: "message-1",
+  conversationId: "conversation-1",
+  authorId: "peer-1",
+  recipientId: "searcher",
+  body: "See you at the library",
+  messageType: "TEXT",
+  createdAt: 1,
+} as StoredHumanMessage;
+const chatConversation = { conversationId: "conversation-1", peerId: "peer-1" };
+const peerIdentity = { id: "peer-1", username: "amira", displayName: "Amira Saleh", avatarUrl: null } as { id: string; username: string; displayName: string | null; avatarUrl: string | null };
 const publicProfile = {
   id: "person-1",
   username: "amira",
@@ -171,9 +199,9 @@ function RouteProbe() {
   return <output data-testid="route">{location.pathname + location.search}</output>;
 }
 
-function Harness() {
+function Harness({ initialPath = "/" }: { initialPath?: string }) {
   const open = useGlobalSearchOpen();
-  return <MemoryRouter initialEntries={["/"]}>
+  return <MemoryRouter initialEntries={[initialPath]}>
     <button type="button" aria-expanded={open}
       onClick={(event) => toggleGlobalSearch(event.currentTarget)}>Open search</button>
     <GlobalSearchOverlay />
@@ -225,9 +253,15 @@ beforeEach(() => {
   io.searchPeople.mockReset();
   io.fetchProfile.mockReset();
   io.fetchConnections.mockReset();
+  io.searchMessagingHistory.mockReset();
+  io.fetchIdentities.mockReset();
   io.extract.mockReset().mockResolvedValue({});
   io.fetchFeed.mockResolvedValue({ items: [], nextCursor: null, total: 0 });
   io.searchPeople.mockResolvedValue({ items: [], nextCursor: null });
+  io.searchMessagingHistory.mockResolvedValue([]);
+  io.fetchIdentities.mockImplementation(async () => io.identities);
+  io.conversations = [];
+  io.identities = new Map();
   io.fetchProfile.mockResolvedValue(publicProfile);
   io.fetchConnections.mockResolvedValue(null);
   clearProfilePreviewCache();
@@ -315,7 +349,7 @@ describe("app-wide search", () => {
     render(<Harness />);
     const { overlay, trigger } = await openSearch();
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    const field = within(overlay).getByRole("searchbox", { name: "Search reports, messages and people" });
+    const field = within(overlay).getByRole("searchbox", { name: "Search people and posts" });
     expect(document.activeElement).toBe(field);
     expect(within(overlay).getByText("Recent searches")).toBeTruthy();
     expect(within(overlay).getByText("No recent searches")).toBeTruthy();
@@ -946,5 +980,83 @@ describe("app-wide search", () => {
     await waitFor(() => expect(screen.getByTestId("route").textContent).toBe("/u/amira"));
     expect(screen.queryByTestId("profile-preview")).toBeNull();
     await waitFor(() => expect(screen.queryByRole("search")).toBeNull());
+  });
+
+  it("searches only chats on the chats tab", async () => {
+    io.conversations = [chatConversation];
+    io.identities = new Map([["peer-1", peerIdentity]]);
+    io.fetchIdentities.mockResolvedValue(io.identities);
+    io.searchMessagingHistory.mockResolvedValue([chatMessage]);
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+
+    const field = within(overlay).getByRole("searchbox", { name: "Search chats" });
+    fireEvent.change(field, { target: { value: "library" } });
+
+    const row = await within(overlay).findByRole("link", { name: /Amira Saleh/ });
+    expect(row.getAttribute("href")).toBe("/chats/conversation-1");
+    expect(row.textContent).toContain("See you at the library");
+    await waitFor(() => expect(io.searchMessagingHistory).toHaveBeenCalledWith("searcher", "library", 40));
+
+    // Only the chat path ran: no post/person request and no NL extraction.
+    expect(io.fetchFeed).not.toHaveBeenCalled();
+    expect(io.searchPeople).not.toHaveBeenCalled();
+    expect(io.extract).not.toHaveBeenCalled();
+
+    // The chat scope shows no report filter controls, but keeps Close.
+    expect(within(overlay).queryByRole("button", { name: /Advanced search/ })).toBeNull();
+    expect(within(overlay).queryByRole("button", { name: "Clear filters" })).toBeNull();
+    expect(within(overlay).queryByRole("group", { name: "Advanced search" })).toBeNull();
+    expect(within(overlay).getByRole("button", { name: "Close search" })).toBeTruthy();
+  });
+
+  it("keeps the people and posts path outside the chats tab", async () => {
+    io.fetchFeed.mockResolvedValue({ items: [report], nextCursor: null, total: 1 });
+    io.searchPeople.mockResolvedValue({ items: [person], nextCursor: null });
+    render(<Harness />);
+    const { overlay } = await openSearch();
+
+    const field = within(overlay).getByRole("searchbox", { name: "Search people and posts" });
+    fireEvent.change(field, { target: { value: "wallet" } });
+
+    expect(await within(overlay).findByText("Blue wallet near the library")).toBeTruthy();
+    expect(await within(overlay).findByText("Amira Saleh")).toBeTruthy();
+    expect(within(overlay).getByRole("button", { name: "Advanced search" })).toBeTruthy();
+    expect(io.searchMessagingHistory).not.toHaveBeenCalled();
+  });
+
+  it("focuses the first chat result on Enter instead of leaving the tab", async () => {
+    io.conversations = [chatConversation];
+    io.identities = new Map([["peer-1", peerIdentity]]);
+    io.searchMessagingHistory.mockResolvedValue([chatMessage]);
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+
+    const field = within(overlay).getByRole("searchbox", { name: "Search chats" });
+    fireEvent.change(field, { target: { value: "library" } });
+    const row = await within(overlay).findByRole("link", { name: /Amira Saleh/ });
+
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(document.activeElement).toBe(row);
+    expect(screen.getByTestId("route").textContent).toBe("/chats");
+    expect(screen.getByRole("search")).toBeTruthy();
+  });
+
+  it("links a chat result to its conversation and names it in the row", async () => {
+    io.conversations = [chatConversation];
+    io.identities = new Map([["peer-1", peerIdentity]]);
+    io.searchMessagingHistory.mockResolvedValue([chatMessage]);
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search chats" }), { target: { value: "library" } });
+    const row = await within(overlay).findByRole("link", { name: /See you at the library/ });
+
+    expect(row.getAttribute("href")).toBe("/chats/conversation-1");
+    expect(row.textContent).toContain("Amira Saleh");
+    expect(row.textContent).not.toContain("conversation-1");
+    const snippet = row.querySelector(".fb-gsearch-row-chatsnippet");
+    expect(snippet?.getAttribute("dir")).toBe("auto");
   });
 });

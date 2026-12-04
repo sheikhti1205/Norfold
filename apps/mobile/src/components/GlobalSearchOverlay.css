@@ -176,6 +176,23 @@
   white-space: nowrap;
 }
 
+/* A chat message reuses the row shell: the title is the conversation and the
+   meta line pairs the sender with the message body. The sender never shrinks;
+   the snippet owns the remaining width and elides, so a long message cannot
+   push the sender out or widen the row. */
+.fb-gsearch-row-chatmeta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.fb-gsearch-row-chatsender { flex: none; }
+.fb-gsearch-row-chatsnippet {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .fb-search-note {
   margin: 0;
   padding: 20px 12px;

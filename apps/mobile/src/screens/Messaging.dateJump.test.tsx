@@ -164,7 +164,7 @@ describe("jumping to a message's day", () => {
     expect(within(dialog).queryByRole("button", { name: "Today" })).toBeNull();
   });
 
-  it("keeps the thread's app utilities in the open pane, never duplicated in the header", async () => {
+  it("keeps the thread's bell in the open pane and no magnifier or sync control in the header", async () => {
     // jsdom has no layout engine, so `useContentWidth` only sees the mocked
     // measure. A wide workspace opens the third pane by default; the utilities
     // must be reachable there instead of vanishing with the header's width.
@@ -174,41 +174,33 @@ describe("jumping to a message's day", () => {
     await open();
     const details = screen.getByRole("complementary", { name: "Conversation info" });
     const header = document.querySelector<HTMLElement>(".fb-chat-header")!;
-    // Exactly one copy of each utility, and it lives in the details pane while
-    // that pane owns the width the header used to.
-    const search = await waitFor(() => {
-      const found = screen.getAllByRole("button", { name: "Search" });
+    // Exactly one bell, in the details pane while that pane owns the width the
+    // header used to. The Chats list app bar owns the shared magnifier, so the
+    // thread paints no second search control anywhere.
+    const notifications = await waitFor(() => {
+      const found = screen.getAllByRole("button", { name: "Notifications" });
       expect(found).toHaveLength(1);
       return found;
     });
-    expect(details.contains(search[0]!)).toBe(true);
-    expect(within(header).queryByRole("button", { name: "Search" })).toBeNull();
+    expect(details.contains(notifications[0]!)).toBe(true);
     expect(within(header).queryByRole("button", { name: "Notifications" })).toBeNull();
-    // Sync is the control the header hides, so the pane must repaint that same
-    // control: reachable in the utilities heading, mounted exactly once, and
-    // not also left behind as a second copy in the info list.
-    const retry = await waitFor(() => {
-      const found = screen.getAllByRole("button", { name: "Sync messages" });
-      expect(found).toHaveLength(1);
-      return found;
-    });
+    expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+    // Sync is no longer a header control. The labelled row in the details list
+    // is the one manual retry, and it is not the utilities heading's control.
+    const retry = screen.getByRole("button", { name: "Sync messages" });
     const paneUtilities = details.querySelector(".fb-chat-details-utilities");
     expect(paneUtilities).toBeTruthy();
-    expect(paneUtilities!.contains(retry[0]!)).toBe(true);
+    expect(details.contains(retry)).toBe(true);
+    expect(paneUtilities!.contains(retry)).toBe(false);
     expect(within(header).queryByRole("button", { name: "Sync messages" })).toBeNull();
 
-    // Collapsing the pane returns the utilities to the header: still one copy.
+    // Collapsing the pane returns the bell to the header: still one copy, and
+    // still no magnifier or sync control in the header.
     fireEvent.click(screen.getByRole("button", { name: "Hide conversation details" }));
     await screen.findByRole("button", { name: "Show conversation details" });
-    expect(within(header).getAllByRole("button", { name: "Search" })).toHaveLength(1);
-    const headerSearch = screen.getAllByRole("button", { name: "Search" });
-    expect(headerSearch).toHaveLength(1);
-    const headerRetry = await waitFor(() => {
-      const found = screen.getAllByRole("button", { name: "Sync messages" });
-      expect(found).toHaveLength(1);
-      return found;
-    });
-    expect(header.contains(headerRetry[0]!)).toBe(true);
+    expect(within(header).getByRole("button", { name: "Notifications" })).toBeTruthy();
+    expect(within(header).queryByRole("button", { name: "Search" })).toBeNull();
+    expect(within(header).queryByRole("button", { name: "Sync messages" })).toBeNull();
     // The collapse above wrote this device's layout habit; leave the default
     // for the rest of the file.
     localStorage.removeItem("norfold.chat.details.v1");

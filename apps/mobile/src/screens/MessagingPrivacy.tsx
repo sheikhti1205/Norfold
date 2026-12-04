@@ -72,7 +72,7 @@ function MessagingPrivacySession({ accountId }: { accountId: string }) {
         onChange={(enabled) => void change("readReceipts", enabled)} />
     </SettingsGroup>}
     {!preferences && !error && <p role="status" className="text-sm text-on-surface-variant">{chat.status === "error"
-      ? "Your chats could not open. Go to Chats to try syncing again." : "Loading message settings…"}</p>}
+      ? "Your chats could not open. Open Chats to retry." : "Loading message settings…"}</p>}
     {busy && <p role="status" className="text-sm text-on-surface-variant">Saving…</p>}
     {saved && <p role="status" className="text-sm text-on-surface-variant">Settings saved.</p>}
     {error && <div><p role="alert" className="text-sm text-error">{error}</p>

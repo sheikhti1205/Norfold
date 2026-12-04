@@ -75,14 +75,19 @@ function renderShell(entry = "/") {
 }
 
 describe("Shell floating primary navigation", () => {
-  it("offers four destinations and a separate create action", () => {
+  it("offers four destinations and a More destinations action", () => {
     localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "bottom", navLayoutChosen: true }));
     renderShell();
     const nav = screen.getByRole("navigation", { name: "Primary" });
     expect(within(nav).getAllByRole("link").map((t) => t.getAttribute("href"))).toEqual([
-      "/", "/my", "/chats", "/settings", "/report",
+      "/", "/my", "/chats", "/settings",
     ]);
-    expect(within(nav).getByRole("link", { name: "Create report" })).toBeTruthy();
+    // The create action moved into the disclosure panel, never onto the bar.
+    expect(within(nav).queryByRole("link", { name: "Create report" })).toBeNull();
+    expect(nav.querySelector(".fb-nav-create")).toBeNull();
+    const more = within(nav).getByRole("button", { name: "More destinations" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(more.getAttribute("aria-controls")).toBeTruthy();
     expect(screen.queryByTestId("assistant-entry")).toBeNull();
     expect(screen.queryByRole("button", { name: "Open assistant" })).toBeNull();
     localStorage.clear();
@@ -215,11 +220,12 @@ describe("Shell floating primary navigation", () => {
     expect(screen.getByRole("link", { name: "My Reports" }).getAttribute("aria-current")).toBe("page");
   });
 
-  it("leaves all tabs unselected on a non-destination route while keeping the create action available", () => {
+  it("leaves all tabs unselected on a non-destination route while keeping the More control available", () => {
     renderShell("/brand");
     const nav = screen.getByRole("navigation", { name: "Primary" });
     expect(within(nav).getAllByRole("link").every((link) => !link.hasAttribute("aria-current"))).toBe(true);
-    expect(within(nav).getByRole("link", { name: "Create report" }).getAttribute("href")).toBe("/report");
+    const more = within(nav).getByRole("button", { name: "More destinations" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("does not expose a scrolling-hide action and keeps the primary links named", () => {
@@ -227,16 +233,18 @@ describe("Shell floating primary navigation", () => {
     const nav = screen.getByRole("navigation", { name: "Primary" });
     expect(nav.className).not.toContain("translate-y-full");
     expect(within(nav).getAllByRole("link").map((link) => link.getAttribute("aria-label") ?? link.textContent)).toEqual([
-      "Home", "My Reports", "Chats", "Settings", "Create report",
+      "Home", "My Reports", "Chats", "Settings",
     ]);
   });
 
-  it.each([320, 360, 393, 420])("retains all five named actions at %ipx", (width) => {
+  it.each([320, 360, 393, 420])("retains all four destinations and the More control at %ipx", (width) => {
     const previous = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
     try {
       renderShell("/chats");
-      expect(within(screen.getByRole("navigation", { name: "Primary" })).getAllByRole("link")).toHaveLength(5);
+      const nav = screen.getByRole("navigation", { name: "Primary" });
+      expect(within(nav).getAllByRole("link")).toHaveLength(4);
+      expect(within(nav).getByRole("button", { name: "More destinations" })).toBeTruthy();
       expect(screen.getByRole("link", { name: "Chats" }).textContent).toBe("Chats");
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: previous });
@@ -267,8 +275,8 @@ describe("Shell floating primary navigation", () => {
     // Production always animates: no MotionConfig reducedMotion wrapper.
     renderShell();
     const nav = screen.getByRole("navigation", { name: "Primary" });
-    const create = within(nav).getByRole("link", { name: "Create report" });
-    fireEvent.pointerDown(create);
+    const home = within(nav).getByRole("link", { name: "Home" });
+    fireEvent.pointerDown(home);
     // The selected destination renders the animated active pill + label.
     expect(nav.querySelector(".fb-nav-active-bg")).toBeTruthy();
     expect(nav.querySelector(".fb-nav-label")).toBeTruthy();
@@ -328,6 +336,141 @@ describe("Shell floating primary navigation", () => {
       act(() => document.dispatchEvent(new Event("fullscreenchange")));
     }
     expect(screen.getByRole("navigation", { name: "Primary" })).toBeTruthy();
+  });
+});
+
+describe("Shell bottom bar more destinations", () => {
+  function storeLayout(navLayout: "bottom" | "rail") {
+    localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout, navLayoutChosen: true }),
+    );
+  }
+
+  function renderBottomShell(entry = "/") {
+    storeLayout("bottom");
+    return renderShell(entry);
+  }
+
+  function panelFor(control: HTMLElement) {
+    const id = control.getAttribute("aria-controls");
+    expect(id).toBeTruthy();
+    return document.getElementById(id!)!;
+  }
+
+  afterEach(() => { localStorage.clear(); });
+
+  it("keeps the closed panel hidden, inert and free of duplicated bar destinations", () => {
+    renderBottomShell("/");
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    const more = within(nav).getByRole("button", { name: "More destinations" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    const panel = panelFor(more);
+    expect(panel.getAttribute("aria-hidden")).toBe("true");
+    expect(panel.hasAttribute("inert")).toBe(true);
+    // ...and it is not a dialog while closed. The shell's typing guard and
+    // HoverLabel treat any mounted `[role="dialog"]` as an open layer, so a
+    // permanently mounted closed panel must not claim that role.
+    expect(panel.getAttribute("role")).toBeNull();
+    // The hidden panel is not exposed to assistive technology...
+    expect(within(panel).queryAllByRole("link")).toHaveLength(0);
+    // ...and its own list never repeats a destination the bar carries.
+    const panelHrefs = Array.from(panel.querySelectorAll("a")).map((link) => link.getAttribute("href"));
+    for (const barHref of ["/", "/my", "/chats", "/settings"]) {
+      expect(panelHrefs).not.toContain(barHref);
+    }
+    expect(new Set(panelHrefs).size).toBe(panelHrefs.length);
+  });
+
+  it("lists exactly the destinations the bar omits plus Create report when open", () => {
+    renderBottomShell("/");
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    const more = within(nav).getByRole("button", { name: "More destinations" });
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    const panel = screen.getByRole("dialog", { name: "More destinations" });
+    expect(panel.getAttribute("aria-hidden")).toBeNull();
+    expect(panel.hasAttribute("inert")).toBe(false);
+    const links = within(panel).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/report", "/insights", "/notifications", "/search?scope=people", "/reactions", "/saved", "/settings/returns",
+    ]);
+    expect(links.slice(1).map((link) => link.textContent?.trim())).toEqual([
+      "Insights", "Activity", "People", "Liked / Disliked", "Saved", "Recovered",
+    ]);
+    for (const barHref of ["/", "/my", "/chats", "/settings"]) {
+      expect(links.map((link) => link.getAttribute("href"))).not.toContain(barHref);
+    }
+  });
+
+  it("marks the current route inside the open panel", () => {
+    renderBottomShell("/saved");
+    const more = screen.getByRole("button", { name: "More destinations" });
+    fireEvent.click(more);
+    const saved = within(screen.getByRole("dialog", { name: "More destinations" }))
+      .getByRole("link", { name: "Saved" });
+    expect(saved.getAttribute("aria-current")).toBe("page");
+    expect(saved.className).toContain("fb-nav-panel-cell-current");
+  });
+
+  it("closes on Escape and returns focus to the arrow", () => {
+    renderBottomShell("/");
+    const more = screen.getByRole("button", { name: "More destinations" });
+    fireEvent.click(more);
+    // Opening moves focus to the panel's close control.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close destinations" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "More destinations" })).toBeNull();
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("closes from the close control and from the scrim, returning focus to the arrow", () => {
+    renderBottomShell("/");
+    const more = screen.getByRole("button", { name: "More destinations" });
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole("button", { name: "Close destinations" }));
+    expect(screen.queryByRole("dialog", { name: "More destinations" })).toBeNull();
+    expect(document.activeElement).toBe(more);
+
+    // The scrim dims the page, is not a tab stop and closes on press.
+    fireEvent.click(more);
+    const scrim = document.querySelector(".fb-nav-scrim")!;
+    expect(scrim.getAttribute("aria-hidden")).toBe("true");
+    fireEvent.click(scrim);
+    expect(screen.queryByRole("dialog", { name: "More destinations" })).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("closes after choosing a panel destination and follows it", () => {
+    renderBottomShell("/");
+    const more = screen.getByRole("button", { name: "More destinations" });
+    fireEvent.click(more);
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "More destinations" }))
+        .getByRole("link", { name: "Saved" }),
+    );
+    expect(screen.queryByRole("dialog", { name: "More destinations" })).toBeNull();
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByText("Saved screen")).toBeTruthy();
+  });
+
+  it("leaves the rail's own destinations unchanged", () => {
+    const previous = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    storeLayout("rail");
+    try {
+      renderShell("/my");
+      const nav = screen.getByRole("navigation", { name: "Primary" });
+      expect(nav.getAttribute("data-layout")).toBe("rail");
+      expect(within(nav).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+        "/", "/my", "/chats", "/insights",
+        "/notifications", "/search?scope=people", "/reactions", "/saved", "/settings/returns",
+      ]);
+      expect(within(nav).queryByRole("button", { name: "More destinations" })).toBeNull();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: previous });
+    }
   });
 });
 
@@ -418,6 +561,7 @@ describe("Shell nav hide/show with focusability (Wave A)", () => {
     // Hidden nav unmounts: no tab stops or labelled links leak.
     expect(document.querySelector(".fb-nav-slot")).toBeNull();
     expect(screen.queryByRole("link", { name: "Create report" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More destinations" })).toBeNull();
   });
 
   it("navigating detail → home restores the nav without losing content", async () => {
@@ -427,7 +571,7 @@ describe("Shell nav hide/show with focusability (Wave A)", () => {
     expect(screen.getByText(/Home screen/)).toBeTruthy();
     // ...and the nav returns to the tab order.
     expect(await screen.findByRole("navigation", { name: "Primary" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Create report" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "More destinations" })).toBeTruthy();
   });
 
   it("navigating home → detail swaps content immediately and the nav exits", async () => {

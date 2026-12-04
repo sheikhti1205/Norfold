@@ -173,5 +173,8 @@ it("keeps the 320px phone list as the only pane", () => {
   renderChats(320);
   expect(divider()).toBeNull();
   expect(screen.getByRole("region", { name: "Chats" })).toBeTruthy();
-  expect(screen.getByRole("searchbox", { name: "Search people or chats" })).toBeTruthy();
+  // The app bar's shared magnifier is the list's one search entry; there is no
+  // inline search field of its own.
+  expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
+  expect(document.querySelector(".fb-chat-page [data-search-field]")).toBeNull();
 });
