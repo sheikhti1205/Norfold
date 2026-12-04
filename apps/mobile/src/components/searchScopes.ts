@@ -68,6 +68,30 @@ export function resolveSearchScope(pathname: string, scopeParam: string | null):
   return { kind: "reports", modes: REPORTS, initialMode: "reports", label: "Search reports" };
 }
 
+/** Identity of one search surface: its page scope and its `scope` parameter. */
+export function searchScopeKey(scope: SearchScope, scopeParam: string | null): string {
+  return `${scope.kind}\u0001${scopeParam ?? ""}`;
+}
+
+/**
+ * Which mode a search surface shows.
+ *
+ * A chosen mode belongs to the surface that chose it. When the page or its
+ * `scope` parameter changes, the choice is discarded and the new scope starts
+ * on its own first mode; a mode the scope does not offer is never selected.
+ * This is what stops People chosen on Home from becoming the mode of a
+ * reports-only page that kept the same mounted surface during an exit.
+ */
+export function resolveSearchMode(
+  scope: SearchScope,
+  choice: { key: string; mode: SearchMode } | null,
+  scopeKey: string,
+): SearchMode {
+  return choice && choice.key === scopeKey && scope.modes.includes(choice.mode)
+    ? choice.mode
+    : scope.initialMode;
+}
+
 /** The fields My Reports has always matched, applied to one report. */
 export function reportMatchesQuery(post: PostItem, needle: string): boolean {
   const term = needle.trim().toLowerCase();

@@ -42,8 +42,10 @@ import {
   filterAndOrderReports,
   loadRecoveredCollection,
   peopleDirectoryHref,
+  resolveSearchMode,
   resolveSearchScope,
   searchRecoveredPosts,
+  searchScopeKey,
   type RecoveredCollection,
   type SearchMode,
 } from "./searchScopes";
@@ -537,9 +539,18 @@ function SearchSurface() {
   const surfaceStale = location.key !== entry.key;
   const scopeParam = new URLSearchParams(entry.search).get("scope");
   const scope = resolveSearchScope(entry.pathname, scopeParam);
+  // The identity of this surface. A new entry (or a new scope) is a new search.
+  const scopeKey = searchScopeKey(scope, scopeParam);
   // One typed query survives a mode change, so the reader can compare the same
-  // words in Reports and People without typing them twice.
-  const [mode, setMode] = useState<SearchMode>(scope.initialMode);
+  // words in Reports and People without typing them twice. The choice is tagged
+  // with the surface that owns it: People chosen on Home cannot become the mode
+  // of My Reports, which offers no People results, and Chats still opens on
+  // Messages.
+  const [modeChoice, setModeChoice] = useState<{ key: string; mode: SearchMode }>(() => ({
+    key: scopeKey,
+    mode: scope.initialMode,
+  }));
+  const mode: SearchMode = resolveSearchMode(scope, modeChoice, scopeKey);
   const reduceMotion = useShouldReduceMotion();
   const myReports = scope.kind === "my";
   const chatScope = scope.kind === "chats";
@@ -670,7 +681,6 @@ function SearchSurface() {
   // the stored rows with it also means a query, account or mode change cannot
   // paint the previous result set, even on the frame before the request effect
   // runs.
-  const scopeKey = `${scope.kind}\u0001${scopeParam ?? ""}`;
   const requestKey = [
     accountId ?? "", authSessionId ?? "", scopeKey, mode, deferred, requestFilterKey,
   ].join("\u0001");
@@ -1192,7 +1202,7 @@ function SearchSurface() {
           type="button"
           className="fb-search-mode"
           aria-pressed={mode === option}
-          onClick={() => setMode(option)}
+          onClick={() => setModeChoice({ key: scopeKey, mode: option })}
         >
           {MODE_LABELS[option]}
         </button>)}

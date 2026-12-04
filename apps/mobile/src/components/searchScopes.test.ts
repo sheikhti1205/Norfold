@@ -14,9 +14,11 @@ import {
   filterAndOrderReports,
   loadRecoveredCollection,
   peopleDirectoryHref,
+  resolveSearchMode,
   resolveSearchScope,
   searchRecoveredPosts,
   searchRecoveredReports,
+  searchScopeKey,
 } from "./searchScopes";
 
 function post(patch: Partial<PostItem> & { id: string }): PostItem {
@@ -88,6 +90,38 @@ describe("page search scope", () => {
     const saved = resolveSearchScope("/saved", null);
     expect(saved.kind).toBe("reports");
     expect(saved.modes).toEqual(["reports"]);
+  });
+});
+
+describe("search mode ownership", () => {
+  it("keeps a mode chosen by the surface that is still open", () => {
+    const home = resolveSearchScope("/", null);
+    const key = searchScopeKey(home, null);
+    expect(resolveSearchMode(home, { key, mode: "people" }, key)).toBe("people");
+    expect(resolveSearchMode(home, { key, mode: "reports" }, key)).toBe("reports");
+  });
+
+  it("does not carry People into a page that cannot search people", () => {
+    const home = resolveSearchScope("/", null);
+    const mine = resolveSearchScope("/my", null);
+    const choice = { key: searchScopeKey(home, null), mode: "people" as const };
+    // A kept-mounted surface from Home must not leave My Reports with a mode it
+    // cannot search; the new scope wins.
+    expect(resolveSearchMode(mine, choice, searchScopeKey(mine, null))).toBe("reports");
+    // Even inside `/search`, a different scope parameter is a different surface.
+    const directory = resolveSearchScope("/search", "people");
+    const directoryChoice = { key: searchScopeKey(directory, "people"), mode: "people" as const };
+    const reportsSearch = resolveSearchScope("/search", null);
+    expect(resolveSearchMode(reportsSearch, directoryChoice, searchScopeKey(reportsSearch, null)))
+      .toBe("reports");
+  });
+
+  it("starts Chats on Messages and refuses a mode it does not offer", () => {
+    const chats = resolveSearchScope("/chats", null);
+    const key = searchScopeKey(chats, null);
+    expect(resolveSearchMode(chats, null, key)).toBe("messages");
+    expect(resolveSearchMode(chats, { key, mode: "people" }, key)).toBe("people");
+    expect(resolveSearchMode(chats, { key, mode: "reports" }, key)).toBe("messages");
   });
 });
 

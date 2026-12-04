@@ -293,6 +293,12 @@ async function openFromPicker() {
   return { overlay, bar, menu, trigger, dialog };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   io.user = { id: "searcher" };
   io.session = "session-a";
@@ -1112,6 +1118,27 @@ describe("app-wide search", () => {
     expect(io.searchPeople).not.toHaveBeenCalled();
   });
 
+  it("opens each surface in its own mode instead of carrying People across pages", async () => {
+    render(<Harness />);
+    const { overlay } = await openSearch();
+    fireEvent.click(within(overlay).getByRole("button", { name: "People" }));
+    expect(within(overlay).getByRole("searchbox", { name: "Search people" })).toBeTruthy();
+
+    // Leaving the page closes this surface; the next one is a different search.
+    fireEvent.click(screen.getByRole("button", { name: "Leave this page" }));
+    await waitFor(() => expect(screen.queryByRole("search")).toBeNull());
+
+    const { overlay: mine } = await openSearch();
+    // My reports offers reports only, so People must not be the selected mode
+    // (that would leave the page with no searchable collection at all).
+    expect(within(mine).queryByRole("button", { name: "People" })).toBeNull();
+    expect(within(mine).queryByRole("button", { name: "Reports" })).toBeNull();
+    const field = within(mine).getByRole("searchbox", { name: "Search reports" });
+    fireEvent.change(field, { target: { value: "wallet" } });
+    await waitFor(() => expect(io.fetchFeed).toHaveBeenCalled());
+    expect(io.searchPeople).not.toHaveBeenCalled();
+  });
+
   it("shows only the People group when People is selected in chat", async () => {
     io.conversations = [chatConversation];
     io.identities = new Map([["peer-1", peerIdentity]]);
@@ -1471,10 +1498,10 @@ describe("app-wide search", () => {
 
   it("drops a prior session's reaction rows when the auth session changes", async () => {
     const liked = { ...report, id: "liked-1", title: "Liked blue wallet" } as unknown as PostItem;
-    let answerSecond: ((page: { items: PostItem[]; nextCursor: null; total: number }) => void) | null = null;
+    const secondAnswer = deferred<{ items: PostItem[]; nextCursor: null; total: number }>();
     io.fetchMyReactions
       .mockResolvedValueOnce({ items: [liked], nextCursor: null, total: 1 })
-      .mockImplementationOnce(() => new Promise((resolve) => { answerSecond = resolve; }))
+      .mockImplementationOnce(() => secondAnswer.promise)
       .mockResolvedValue({ items: [], nextCursor: null, total: 0 });
     const view = render(<Harness initialPath="/reactions" />);
     const { overlay } = await openSearch();
@@ -1488,7 +1515,7 @@ describe("app-wide search", () => {
 
     // The first session's answer is not the second session's collection.
     expect(within(current).queryByText("Liked blue wallet")).toBeNull();
-    answerSecond?.({ items: [], nextCursor: null, total: 0 });
+    secondAnswer.resolve({ items: [], nextCursor: null, total: 0 });
     await waitFor(() => expect(within(current).queryByText("Liked blue wallet")).toBeNull());
   });
 
@@ -1554,10 +1581,10 @@ describe("app-wide search", () => {
   });
 
   it("drops a prior session's report rows when the auth session changes", async () => {
-    let answerSecond: ((page: { items: PostItem[]; nextCursor: null; total: number }) => void) | null = null;
+    const secondAnswer = deferred<{ items: PostItem[]; nextCursor: null; total: number }>();
     io.fetchFeed
       .mockResolvedValueOnce({ items: [report], nextCursor: null, total: 1 })
-      .mockImplementationOnce(() => new Promise((resolve) => { answerSecond = resolve; }));
+      .mockImplementationOnce(() => secondAnswer.promise);
     const view = render(<Harness />);
     const { overlay } = await openSearch();
 
@@ -1570,7 +1597,7 @@ describe("app-wide search", () => {
 
     // The first session's answer is not the second session's result set.
     expect(within(current).queryByText("Blue wallet near the library")).toBeNull();
-    answerSecond?.({ items: [], nextCursor: null, total: 0 });
+    secondAnswer.resolve({ items: [], nextCursor: null, total: 0 });
     await waitFor(() => expect(within(current).queryByText("Blue wallet near the library")).toBeNull());
   });
 
