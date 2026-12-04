@@ -86,8 +86,11 @@ describe("Shell accent consumers", () => {
     fireEvent.click(more);
     const create = within(screen.getByRole("dialog", { name: "More destinations" }))
       .getByRole("link", { name: "Create report" });
-    expect(create.className).toContain("bg-primary");
-    expect(create.className).toContain("text-on-primary");
+    // Create report is the panel's leading accent tile: the leading cell marks
+    // the action and the stylesheet paints its tile with the primary pair, so
+    // the cell itself no longer carries the utility classes.
+    expect(create.className).toContain("fb-nav-panel-cell-create");
+    expect(create.querySelector(".fb-nav-panel-tile")).toBeTruthy();
     expect(create.getAttribute("href")).toBe("/report");
   });
 

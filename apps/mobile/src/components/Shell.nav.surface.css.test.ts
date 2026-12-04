@@ -264,6 +264,12 @@ describe("bottom bar disclosure paint", () => {
     expect(declaration(tile, "height")).toBe("48px");
     expect(declaration(tile, "border-radius")).toBe("16px");
 
+    // The leading Create report tile is the accent action, so the panel keeps
+    // one obvious primary control without a second full-width row.
+    const createTile = body(".fb-nav-panel-cell-create .fb-nav-panel-tile");
+    expect(declaration(createTile, "background")).toBe("var(--fb-primary)");
+    expect(declaration(createTile, "color")).toBe("var(--fb-on-primary)");
+
     // One plus glyph rotating into the close cross: the bar's More control is
     // the panel's own close, so there is no second control to swap in.
     expect(declaration(body(".fb-nav-more-icon"), "transition"))
