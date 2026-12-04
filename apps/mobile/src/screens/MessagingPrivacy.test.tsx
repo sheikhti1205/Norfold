@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   backup: {
     status: vi.fn(() => ({ kind: "off", enabled: false })),
     subscribe: vi.fn(() => () => undefined),
-    inspect: vi.fn(async () => ({ kind: "listed", backups: [] })),
+    inspect: vi.fn(async () => ({ kind: "listed", backups: [], readAt: 0, usage: { objects: 0, bytes: 0, complete: true } })),
   },
   update: vi.fn(),
 }));

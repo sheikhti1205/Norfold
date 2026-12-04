@@ -10,8 +10,8 @@
  */
 import type { HistorySnapshot } from "./history";
 import {
-  downloadBackup, inspectBackups, uploadBackup, BackupDriveError, type BackupDriveStore,
-  type BackupInventoryEntry, type BackupManifest, isBackupName,
+  downloadBackup, inspectBackupInventory, uploadBackup, BackupDriveError, type BackupDriveStore,
+  type BackupInventoryEntry, type BackupManifest, type BackupUsage, isBackupName,
 } from "./backupDrive";
 import { importBackupKey, BackupCryptoError } from "./backupCrypto";
 import { BackupError } from "./backup";
@@ -116,6 +116,17 @@ type BackupReadiness =
 export type BackupStatus = BackupReadiness & {
   /** Fixed stage/cause labels only. No errors, account/file ids, keys or tokens. */
   diagnostic?: BackupDiagnostic;
+  /**
+   * The live step of the admitted operation, using the same fixed labels as the
+   * failure diagnostic. Present only while this process still owns the operation,
+   * so a superseded pass cannot drive the surface.
+   */
+  stage?: BackupDiagnostic["stage"];
+  /**
+   * Encrypted bytes Drive has acknowledged for the live upload. There is no
+   * total to divide by, so a surface must not render this as a percentage.
+   */
+  uploadedBytes?: number;
   lastUploadAt?: number;
   /** The durable opt-in. The surface must never infer this from an error kind. */
   enabled: boolean;
@@ -146,12 +157,19 @@ export type BackupOperationResult =
   | { kind: "committed"; lastUploadAt: number; snapshotRevision: number }
   | { kind: "restored"; messages: number; manifest: BackupManifest }
   | { kind: "skipped"; reason: "off" | "not-ready" | "superseded" }
-  | { kind: "needs-connection" }
+  | { kind: "needs-connection"; auth?: "denied" | "failed" | "native" | "unconfigured" }
   | { kind: "failed"; reason: "offline" | "provider" | "throttled" | "integrity" | "snapshot" | "storage" | "device-limit" | "account" | "other" };
+
+/** The context of the live admitted pass, including the generation it adopted. */
+export type BackupAdmission = Readonly<{
+  id: number;
+  kind: "connect" | "upload" | "restore";
+  key: string;
+}>;
 
 /** A read-only inventory; it never changes policy, history or Drive objects. */
 export type BackupInventoryResult =
-  | { kind: "listed"; backups: BackupInventoryEntry[]; readAt: number }
+  | { kind: "listed"; backups: BackupInventoryEntry[]; readAt: number; usage: BackupUsage }
   | { kind: "busy" }
   | { kind: "needs-connection" }
   | { kind: "unavailable" }
@@ -160,8 +178,9 @@ export type BackupInventoryResult =
 export interface BackupDiagnostic {
   httpStatus?: number;
   providerReason?: DriveProviderReason;
-  stage: "authorization" | "policy" | "account-key" | "encryption" | "drive-list" | "drive-read"
-    | "drive-write" | "drive-delete" | "history-read" | "history-merge";
+  stage: "authorization" | "policy" | "account-key" | "prepare" | "chunks" | "media"
+    | "manifest" | "cleanup" | "finishing" | "drive-list" | "drive-read"
+    | "drive-delete" | "history-read" | "history-merge";
   cause: "unauthorized" | "throttled" | "unavailable" | "invalid" | "server" | "integrity" | "storage" | "auth" | "other";
   /**
    * A fixed internal code such as `backup: identity conflict`. Never a
@@ -207,6 +226,7 @@ function productionStore(auth: BackupAuthPort, signal: AbortSignal): BackupDrive
 }
 
 type Operation = {
+  id: number;
   kind: "connect" | "upload" | "restore";
   stage: BackupDiagnostic["stage"];
   lease: BackupLease;
@@ -214,9 +234,18 @@ type Operation = {
   promise: Promise<BackupOperationResult>;
   /** Restore only: the installation whose manifest was chosen. Omitted = all. */
   restoreDeviceId?: string;
+  /** Upload only: encrypted bytes Drive acknowledged in this pass. */
+  writtenBytes?: number;
+  /** Last byte count already painted, so a large attachment is not a paint storm. */
+  publishedBytes?: number;
 };
 class SupersededBackup extends Error {}
 class BackupPolicyUnavailable extends Error {}
+
+/** The durable context fence shared by the inventory and the live admission. */
+function contextKey(lease: BackupLease): string {
+  return `${lease.accountId}:${lease.sessionGeneration}:${lease.driveGeneration}`;
+}
 
 export class DriveBackup {
   private readonly states = new Map<string, BackupState>();
@@ -225,6 +254,7 @@ export class DriveBackup {
   private readonly listeners = new Set<() => void>();
   private operation: Operation | null = null;
   private operationGeneration = 0;
+  private admissionSequence = 0;
   private disposed = false;
   private recoveredLease: string | null = null;
   private readonly now: () => number;
@@ -276,6 +306,33 @@ export class DriveBackup {
     }
   }
 
+  /**
+   * Advance a live operation's fixed step. Repaint only on a real change so a
+   * long upload does not re-render the surface once per chunk.
+   */
+  private advanceStage(op: Operation, stage: BackupDiagnostic["stage"]): void {
+    if (op.stage === stage) return;
+    op.stage = stage;
+    if (this.operation === op) this.publish();
+  }
+
+  /**
+   * Record a measured upload step. Repaint on a real phase change, and at most
+   * once per 512 KiB within a phase, so a media blob with many parts neither
+   * re-renders per part nor hides the byte count. The number is reported, not a
+   * percentage: the pass cannot know its total before it has sealed the snapshot.
+   */
+  private reportProgress(op: Operation, stage: BackupDiagnostic["stage"], writtenBytes: number): void {
+    const changed = op.stage !== stage;
+    op.stage = stage;
+    op.writtenBytes = writtenBytes;
+    if (this.operation !== op) return;
+    if (changed || writtenBytes - (op.publishedBytes ?? 0) >= 512 * 1024) {
+      op.publishedBytes = writtenBytes;
+      this.publish();
+    }
+  }
+
   private state(accountId: string): BackupState {
     let state = this.states.get(accountId);
     if (!state) {
@@ -299,10 +356,39 @@ export class DriveBackup {
     const lease = this.capture();
     const state = lease ? this.state(lease.accountId) : null;
     return { ...readiness, enabled: state?.enabled ?? false,
+      // Only the live owner exposes its step; a stopping or superseded operation
+      // must not look like it is still progressing.
+      ...(this.operation && this.current(this.operation) ? { stage: this.operation.stage } : {}),
+      ...(this.operation && this.current(this.operation) && this.operation.kind !== "restore"
+        && this.operation.writtenBytes !== undefined ? { uploadedBytes: this.operation.writtenBytes } : {}),
       ...(lease && state?.lastError && this.diagnostics.has(lease.accountId)
         ? { diagnostic: { ...this.diagnostics.get(lease.accountId)! } } : {}),
       ...(lease && this.uploadVeto.has(lease.accountId) ? { optOutPending: true as const } : {}),
       ...(state?.lastUploadAt == null ? {} : { lastUploadAt: state.lastUploadAt }) };
+  }
+
+  /**
+   * Non-secret local fence for read-only surfaces. It changes with the Norfold
+   * account/session and the Drive connection generation, so a listing that
+   * resolves for an old context can be recognised and discarded instead of
+   * replacing a newer account's list. It is deliberately not part of `status()`
+   * so no consumer can mistake it for renderable state.
+   */
+  inventoryKey(): string | null {
+    const lease = this.capture();
+    return lease ? contextKey(lease) : null;
+  }
+
+  /**
+   * The live admitted pass and the context it currently owns. This lets a
+   * surface distinguish the generation its own connect adopted from an
+   * unrelated Drive switch. It is null once the pass stops being current, so a
+   * superseded attempt cannot claim a newer connection.
+   */
+  admission(): BackupAdmission | null {
+    const op = this.operation;
+    if (!op || !this.current(op)) return null;
+    return Object.freeze({ id: op.id, kind: op.kind, key: contextKey(op.lease) });
   }
 
   private readiness(): BackupReadiness {
@@ -342,9 +428,14 @@ export class DriveBackup {
     return messageCount >= BACKUP_PROMPT_MESSAGES ? "show" : null;
   }
 
-  dismissPrompt(): void {
+  /**
+   * Remember the decision for this account and report whether it was actually
+   * stored. A denied write must not hide the prompt behind a choice that will
+   * not survive the next launch.
+   */
+  dismissPrompt(): boolean {
     const lease = this.capture();
-    if (lease) this.persist(lease.accountId, { prompted: true });
+    return lease ? this.persist(lease.accountId, { prompted: true }) : false;
   }
 
   /** Opt in: ask Google once, then run a full first pass. */
@@ -447,9 +538,11 @@ export class DriveBackup {
       this.assertCurrent(op);
       if (material.accountId !== op.lease.accountId) return { kind: "failed" };
       const key = await importBackupKey(material.generation, material.keyHex);
-      const backups = await inspectBackups({ store: this.fencedStore(op), key, scope: op.lease });
+      const { entries: backups, usage } = await inspectBackupInventory({
+        store: this.fencedStore(op), key, scope: op.lease,
+      });
       this.assertCurrent(op);
-      return { kind: "listed", backups, readAt: this.now() };
+      return { kind: "listed", backups, readAt: this.now(), usage };
     } catch {
       return this.current(op) ? { kind: "failed" } : { kind: "busy" };
     }
@@ -466,7 +559,7 @@ export class DriveBackup {
     if (kind === "upload" && (!this.state(lease.accountId).enabled || this.uploadVeto.has(lease.accountId))) {
       return Promise.resolve({ kind: "skipped", reason: "off" });
     }
-    const op: Operation = { kind, lease, stage: "authorization", controller: new AbortController(), promise: Promise.resolve({ kind: "skipped", reason: "not-ready" }),
+    const op: Operation = { id: ++this.admissionSequence, kind, lease, stage: "authorization", controller: new AbortController(), promise: Promise.resolve({ kind: "skipped", reason: "not-ready" }),
       ...(restoreDeviceId ? { restoreDeviceId } : {}) };
     this.operation = op;
     op.promise = Promise.resolve().then(() => this.execute(op)).finally(() => {
@@ -487,7 +580,14 @@ export class DriveBackup {
         // Explicit consent may select a different Drive connection. Adopt only
         // the synchronous generation of this admitted request, never a late
         // generation after disconnect/another connection has revoked it.
-        op.lease = Object.freeze({ ...op.lease, driveGeneration: this.deps.auth.generation() });
+        const adopted = this.deps.auth.generation();
+        if (adopted !== op.lease.driveGeneration) {
+          op.lease = Object.freeze({ ...op.lease, driveGeneration: adopted });
+          // Surfaces must see the context change while this pass still owns it,
+          // so they can adopt this exact admission rather than treat it as an
+          // unrelated connection switch.
+          this.publish();
+        }
         await consent;
         this.assertCurrent(op);
         const state = this.state(op.lease.accountId);
@@ -502,9 +602,9 @@ export class DriveBackup {
       if (!access) throw new DriveStoreError("unauthorized");
       // Do not reach Drive with a dirty revision which cannot be persisted.
       // A successful retry can clear the storage warning, never the revisions.
-      op.stage = "policy";
+      this.advanceStage(op, "policy");
       if (!this.persist(op.lease.accountId, { lastError: null })) throw new BackupPolicyUnavailable();
-      op.stage = "account-key";
+      this.advanceStage(op, "account-key");
       const material = await this.deps.key(op.lease);
       this.assertCurrent(op);
       if (material.accountId !== op.lease.accountId) throw new BackupDriveError("backup: account mismatch");
@@ -515,16 +615,17 @@ export class DriveBackup {
       if (knownGeneration !== null && knownGeneration !== material.generation) {
         throw new BackupDriveError("backup: key generation changed");
       }
-      op.stage = "encryption";
       const key = await importBackupKey(material.generation, material.keyHex);
       this.assertCurrent(op);
       const store = this.fencedStore(op);
       if (op.kind === "restore") {
+        this.advanceStage(op, "drive-read");
         const restored = await downloadBackup({ store, key, scope: op.lease, deviceId: op.restoreDeviceId });
         this.assertCurrent(op);
-        op.stage = "history-merge";
+        this.advanceStage(op, "history-merge");
         await this.deps.importSnapshot(op.lease, restored.snapshot, restored.media);
         this.assertCurrent(op);
+        this.advanceStage(op, "finishing");
         const state = this.state(op.lease.accountId);
         if (!this.persist(op.lease.accountId, { dirtyRevision: state.dirtyRevision + 1,
           generation: material.generation })) throw new BackupPolicyUnavailable();
@@ -536,24 +637,31 @@ export class DriveBackup {
       // Mailbox ACK removes temporary server bodies; Drive may now be the only
       // recoverable copy. Never replace it with a smaller fresh-install snapshot.
       if (op.kind === "connect" || this.recoveredLease !== recoveryLease) {
+        this.advanceStage(op, "drive-list");
         const files = await store.list();
         this.assertCurrent(op);
         if (files.some(file => isBackupName(file.name, op.lease.accountId) && file.name.includes(".manifest."))) {
+          this.advanceStage(op, "drive-read");
           const restored = await downloadBackup({ store, key, scope: op.lease });
           this.assertCurrent(op);
-          op.stage = "history-merge";
+          this.advanceStage(op, "history-merge");
           await this.deps.importSnapshot(op.lease, restored.snapshot, restored.media);
           this.assertCurrent(op);
         }
       }
       const snapshotRevision = this.state(op.lease.accountId).dirtyRevision;
-      op.stage = "history-read";
+      this.advanceStage(op, "history-read");
       const snapshot = await this.deps.snapshot(op.lease);
       this.assertCurrent(op);
       const media = await this.deps.media(op.lease, snapshot);
       this.assertCurrent(op);
-      await uploadBackup({ store, key, scope: op.lease, snapshot, media, now: this.now() });
+      this.advanceStage(op, "prepare");
+      await uploadBackup({ store, key, scope: op.lease, snapshot, media, now: this.now(),
+        onProgress: progress => this.reportProgress(op, progress.stage, progress.writtenBytes) });
       this.assertCurrent(op);
+      // The manifest and cleanup are durable before this receipt write; the
+      // success is published only after it, never while the pass is still finishing.
+      this.advanceStage(op, "finishing");
       const next = this.now() + healthyDelayMs(this.random);
       if (!this.persist(op.lease.accountId, { uploadedRevision: snapshotRevision,
         lastUploadAt: this.now(), nextAttemptAt: next,
@@ -589,16 +697,28 @@ export class DriveBackup {
     };
     const store = this.store(auth, op.controller.signal);
     return {
-      list: async () => { this.assertCurrent(op); op.stage = "drive-list"; const result = await store.list(); this.assertCurrent(op); return result; },
-      read: async id => { this.assertCurrent(op); op.stage = "drive-read"; const result = await store.read(id); this.assertCurrent(op); return result; },
-      write: async file => { this.assertCurrent(op); op.stage = "drive-write"; const result = await store.write(file); this.assertCurrent(op); return result; },
-      remove: async id => { this.assertCurrent(op); op.stage = "drive-delete"; await store.remove(id); this.assertCurrent(op); },
+      // Listing belongs to whatever phase the caller is in (prepare/read), so it
+      // does not overwrite a measured phase. Reads and deletes are their own.
+      list: async () => { this.assertCurrent(op); const result = await store.list(); this.assertCurrent(op); return result; },
+      // A restore is reading the backup itself; an upload reads its own previous
+      // manifest as part of preparation, so it must not flip the label back to
+      // "checking your Drive" between measured upload phases.
+      read: async id => {
+        this.assertCurrent(op);
+        if (op.kind === "restore") this.advanceStage(op, "drive-read");
+        const result = await store.read(id);
+        this.assertCurrent(op);
+        return result;
+      },
+      write: async file => { this.assertCurrent(op); const result = await store.write(file); this.assertCurrent(op); return result; },
+      remove: async id => { this.assertCurrent(op); this.advanceStage(op, "drive-delete"); await store.remove(id); this.assertCurrent(op); },
     };
   }
 
   private recordFailure(accountId: string, error: unknown): BackupOperationResult {
     const failures = Math.min(this.state(accountId).failures + 1, 64);
     let lastError: NonNullable<BackupState["lastError"]> = "other", retryAfter = 0;
+    let authFailure: "denied" | "failed" | "native" | "unconfigured" | undefined;
     if (error instanceof DriveStoreError) {
       retryAfter = error.kind === "throttled" ? error.retryAfterMs : 0;
       lastError = error.kind === "throttled" ? "throttled"
@@ -619,7 +739,10 @@ export class DriveBackup {
     } else if (error instanceof DriveAuthError) {
       // A refused or unavailable Google consent cannot be fixed by retrying the
       // pass; the user has to reconnect (or this build cannot consent at all).
+      // Keep the exact kind so the surface can tell a cancelled window from a
+      // build that cannot ask at all.
       lastError = "auth";
+      authFailure = error.kind;
     } else if (error instanceof ApiError) {
       // The backup key is admission-gated. A removed/rebound installation or a
       // signed-out session needs Norfold sign-in, not another connection retry.
@@ -627,7 +750,9 @@ export class DriveBackup {
     }
     if (!this.persist(accountId, { failures, lastError,
       nextAttemptAt: this.now() + backoffDelayMs(failures, retryAfter, this.random) })) lastError = "storage";
-    return lastError === "auth" ? { kind: "needs-connection" } : { kind: "failed", reason: lastError };
+    return lastError === "auth"
+      ? { kind: "needs-connection", ...(authFailure ? { auth: authFailure } : {}) }
+      : { kind: "failed", reason: lastError };
   }
 
   private persist(accountId: string, patch: Partial<BackupState>): boolean {

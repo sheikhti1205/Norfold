@@ -70,9 +70,84 @@
   color: var(--fb-on-surface-variant);
 }
 
+/* One status panel: the current stage, an honest indeterminate bar while a pass
+   is admitted, last success, and the measured stored total. It keeps its shape
+   across states so the controls below never jump. */
+.fb-backup-status {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 0.25rem;
+}
+.fb-backup-status-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+}
+.fb-backup-status-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.fb-backup-progress {
+  position: relative;
+  height: 3px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--fb-outline-variant);
+}
+.fb-backup-progress::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: -45%;
+  width: 45%;
+  border-radius: inherit;
+  background: var(--fb-primary);
+  animation: fb-backup-sweep 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.fb-backup-progress[data-reduced="true"]::after {
+  left: 0;
+  width: 100%;
+  opacity: 0.45;
+  animation: none;
+}
+@keyframes fb-backup-sweep {
+  from { left: -45%; }
+  to { left: 100%; }
+}
+.fb-backup-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.65rem 1rem;
+  margin: 0;
+}
+.fb-backup-summary dt {
+  font-size: 0.75rem;
+  line-height: 1.3;
+  color: var(--fb-on-surface-variant);
+}
+.fb-backup-summary dd {
+  margin: 0.1rem 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.fb-backup-summary-note {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--fb-on-surface-variant);
+}
+
 @media (max-width: 480px) {
   .fb-backup-stats { padding-inline: 0.25rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .fb-backup-chevron { transition: none; }
+  .fb-backup-progress::after { left: 0; width: 100%; opacity: 0.45; animation: none; }
 }

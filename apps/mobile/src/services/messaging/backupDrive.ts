@@ -463,6 +463,22 @@ export interface BackupUploadReport {
   conversations: number;
   messages: number;
   attachments: number;
+  /** Encrypted bytes this pass had acknowledged by `store.write`. */
+  writtenBytes: number;
+}
+
+/** The real phases of a pass, not a single "drive-write" bucket. */
+export type BackupUploadStage = "prepare" | "chunks" | "media" | "manifest" | "cleanup";
+
+export interface BackupUploadProgress {
+  stage: BackupUploadStage;
+  /**
+   * Cumulative encrypted bytes Drive has acknowledged for this pass through
+   * `store.write`. It is deliberately not a fraction of a total: the pass does
+   * not know how many objects it will write before it has read and sealed the
+   * snapshot, so callers must not turn it into a percentage.
+   */
+  writtenBytes: number;
 }
 
 export interface BackupUploadInput {
@@ -477,6 +493,8 @@ export interface BackupUploadInput {
   crypto?: Crypto;
   /** Legacy caller hint. Never bypasses validation of an existing backup. */
   repair?: boolean;
+  /** Reports the phase actually reached and the bytes Drive has acknowledged. */
+  onProgress?: (progress: BackupUploadProgress) => void;
 }
 
 async function readManifestFile(store: BackupDriveStore, file: BackupDriveFile, key: BackupKey,
@@ -560,6 +578,10 @@ export async function uploadBackup(input: BackupUploadInput): Promise<BackupUplo
   const { store, key, scope, snapshot, now } = input;
   if (!Number.isSafeInteger(now) || now <= 0) throw fail("backup: invalid manifest");
   validateSnapshot(snapshot, scope.accountId);
+  let writtenBytes = 0;
+  const report = (stage: BackupUploadStage, bytes = writtenBytes) =>
+    input.onProgress?.({ stage, writtenBytes: bytes });
+  report("prepare", 0);
   const ownManifestName = manifestName(scope.accountId, scope.deviceId);
   const files = (await store.list()).filter((file) => isBackupName(file.name, scope.accountId));
   const existingManifests = files.filter((file) => file.name === ownManifestName);
@@ -613,6 +635,7 @@ export async function uploadBackup(input: BackupUploadInput): Promise<BackupUplo
   const written = new Set<string>();
   const covered = new Set<string>();
   let uploaded = 0, reused = 0, messages = 0;
+  report("chunks");
   for (const snapshotConversation of snapshot.conversations) {
     const rows = byConversation.get(snapshotConversation.id) ?? [];
     // An empty conversation carries no restorable content; the server's own
@@ -634,6 +657,8 @@ export async function uploadBackup(input: BackupUploadInput): Promise<BackupUplo
         if (bytes.byteLength > MAX_PART_BYTES) throw fail("backup: invalid manifest");
         const writtenFile = await store.write({ id: file?.id, name, bytes });
         existing.set(name, writtenFile);
+        writtenBytes += writtenFile.size;
+        report("chunks");
         uploaded++;
       }
       written.add(name);
@@ -665,6 +690,7 @@ export async function uploadBackup(input: BackupUploadInput): Promise<BackupUplo
   const media: BackupMedia[] = [];
   const writtenMedia = new Set<string>();
   let attachments = 0;
+  report("media");
   for (const attachment of snapshot.attachments ?? []) {
     const conversationId = conversationOfMessage.get(attachment.messageId);
     if (!conversationId || !covered.has(conversationId)) continue;
@@ -685,7 +711,10 @@ export async function uploadBackup(input: BackupUploadInput): Promise<BackupUplo
         if (!(file && previouslyReferencedMedia.has(name))) {
           const sealed = await sealBackupObject(key, name, slice, crypto);
           if (sealed.byteLength > MAX_PART_BYTES) throw fail("backup: invalid manifest");
-          existing.set(name, await store.write({ id: file?.id, name, bytes: sealed }));
+          const writtenMediaFile = await store.write({ id: file?.id, name, bytes: sealed });
+          existing.set(name, writtenMediaFile);
+          writtenBytes += writtenMediaFile.size;
+          report("media");
         }
         writtenMedia.add(name);
         // Plaintext length, not the sealed object size: the descriptor describes
@@ -725,7 +754,10 @@ export async function uploadBackup(input: BackupUploadInput): Promise<BackupUplo
   if (plaintext.byteLength > MAX_MANIFEST_BYTES) throw fail("backup: invalid manifest");
   const sealed = await sealBackupObject(key, ownManifestName, plaintext, crypto);
   if (sealed.byteLength > MAX_MANIFEST_BYTES) throw fail("backup: invalid manifest");
-  await store.write({ id: existingManifests[0]?.id, name: ownManifestName, bytes: sealed });
+  report("manifest");
+  const manifestFile = await store.write({ id: existingManifests[0]?.id, name: ownManifestName, bytes: sealed });
+  writtenBytes += manifestFile.size;
+  report("manifest");
 
   // Compaction now that the new manifest is durable: this installation's own
   // superseded chunks and orphans from an interrupted pass. Only objects in this
@@ -734,6 +766,7 @@ export async function uploadBackup(input: BackupUploadInput): Promise<BackupUplo
   // cleanup failure cannot invalidate a published backup — the caller keeps its
   // committed receipt and a later pass retries the bounded cleanup.
   let removed = 0;
+  report("cleanup");
   for (const file of files) {
     const superseded = isDeviceChunkName(file.name, scope.accountId, scope.deviceId)
       ? !written.has(file.name)
@@ -744,7 +777,7 @@ export async function uploadBackup(input: BackupUploadInput): Promise<BackupUplo
       removed++;
     } catch { /* retained for the next pass */ }
   }
-  return { uploaded, reused, removed, conversations: conversations.length, messages, attachments };
+  return { uploaded, reused, removed, conversations: conversations.length, messages, attachments, writtenBytes };
 }
 
 export interface BackupDownload {
@@ -882,18 +915,54 @@ export interface BackupInventoryEntry {
 }
 
 /**
- * Read and summarise the account's stored backups, newest first.
+ * Stored Drive bytes for this account's Norfold backup objects.
+ *
+ * `bytes` is the provider's own size for each distinct object the folder listing
+ * reports (sealed ciphertext plus manifest objects), never a manifest's plaintext
+ * size and never the whole Google account's Drive usage. `complete` is false when
+ * the listing itself could not be trusted for a size, so the figure is a lower
+ * bound. A successful listing is the folder's complete non-trashed contents: the
+ * REST store either returns every page or throws instead of truncating.
+ */
+export interface BackupUsage {
+  /** Distinct measurable objects contributing to `bytes`. */
+  objects: number;
+  bytes: number;
+  complete: boolean;
+}
+
+export interface BackupInventory {
+  entries: BackupInventoryEntry[];
+  usage: BackupUsage;
+}
+
+/**
+ * Read and summarise the account's stored backups and their stored size.
  *
  * Only manifests are downloaded and decrypted, so this is safe to call from a
  * settings screen: nothing is written, and no chunk or media object is read.
  * A manifest that cannot be opened becomes an unreadable row instead of hiding
  * the backups that can.
  */
-export async function inspectBackups(input: { store: BackupDriveStore; key: BackupKey;
-  scope: BackupScope; crypto?: Crypto }): Promise<BackupInventoryEntry[]> {
+export async function inspectBackupInventory(input: { store: BackupDriveStore; key: BackupKey;
+  scope: BackupScope; crypto?: Crypto }): Promise<BackupInventory> {
   const crypto = input.crypto ?? globalThis.crypto;
   const { store, key, scope } = input;
   const files = (await store.list()).filter((file) => isBackupName(file.name, scope.accountId));
+  // Each installation owns its own chunk names, so an object is normally
+  // referenced once. Legacy v1 chunks can be named by more than one manifest,
+  // which is why the total is deduplicated by Drive object id rather than by
+  // adding up per-manifest sizes.
+  const objects = new Set<string>();
+  let usageBytes = 0;
+  let measurable = true;
+  for (const file of files) {
+    if (objects.has(file.id)) continue;
+    if (!Number.isSafeInteger(file.size) || file.size < 0) { measurable = false; continue; }
+    objects.add(file.id);
+    usageBytes += file.size;
+  }
+  const usage: BackupUsage = { objects: objects.size, bytes: usageBytes, complete: measurable };
   const present = new Set(files.map((file) => file.name));
   const deviceManifests = files
     .filter((file) => MANIFEST.exec(file.name)?.[1] === scope.accountId)
@@ -930,8 +999,15 @@ export async function inspectBackups(input: { store: BackupDriveStore; key: Back
       });
     }
   }
-  return entries.sort((a, b) => (b.exportedAt ?? -1) - (a.exportedAt ?? -1)
+  const sorted = entries.sort((a, b) => (b.exportedAt ?? -1) - (a.exportedAt ?? -1)
     || a.name.localeCompare(b.name));
+  return { entries: sorted, usage };
+}
+
+/** Manifest summaries only, for callers that do not need the stored total. */
+export async function inspectBackups(input: { store: BackupDriveStore; key: BackupKey;
+  scope: BackupScope; crypto?: Crypto }): Promise<BackupInventoryEntry[]> {
+  return (await inspectBackupInventory(input)).entries;
 }
 
 /**

@@ -17,13 +17,16 @@ import {
   SettingsRow,
   StatusPill,
 } from "../components/settings";
+import { useShouldReduceMotion } from "../components/uiMotion";
 import { useAuth } from "../auth";
 import type {
+  BackupAdmission,
+  BackupDiagnostic,
   BackupInventoryResult,
   BackupOperationResult,
   BackupStatus,
 } from "../services/messaging/backupService";
-import type { BackupInventoryEntry } from "../services/messaging/backupDrive";
+import type { BackupInventoryEntry, BackupUsage } from "../services/messaging/backupDrive";
 import { driveBackup } from "../services/messaging/backupRuntime";
 import { refreshMessaging, webInstallationId } from "../services/messaging/runtime";
 import { friendlyError } from "../utils/friendlyErrors";
@@ -94,6 +97,32 @@ function plural(count: number, one: string, many = `${one}s`): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`;
 }
 
+/**
+ * The live step of an admitted pass. The mapping is deliberately coarse so a
+ * chat with many chunks does not re-announce the same stage for every object.
+ */
+function stageCopy(operation: "connect" | "upload" | "restore",
+  stage?: BackupDiagnostic["stage"]): string {
+  if (operation === "restore") {
+    if (stage === "history-merge") return "Adding restored chats…";
+    if (stage === "drive-list" || stage === "drive-read") return "Reading your backup…";
+    if (stage === "finishing") return "Finishing the restore…";
+    return "Getting ready to restore…";
+  }
+  if (stage === "authorization") {
+    return operation === "connect" ? "Waiting for Google Drive permission…" : "Checking Google Drive access…";
+  }
+  if (stage === "policy" || stage === "account-key" || stage === "prepare") return "Preparing your backup…";
+  if (stage === "history-read") return "Collecting your chats…";
+  if (stage === "history-merge") return "Checking your saved chats…";
+  if (stage === "drive-list" || stage === "drive-read") return "Checking your Drive…";
+  if (stage === "chunks") return "Encrypting and uploading your chats…";
+  if (stage === "media") return "Uploading photos and files…";
+  if (stage === "manifest" || stage === "finishing") return "Finishing your backup…";
+  if (stage === "cleanup" || stage === "drive-delete") return "Tidying older parts…";
+  return "Preparing your backup…";
+}
+
 function statusCopy(status: BackupStatus): { title: string; description: string;
   tone: "neutral" | "success" | "warning" | "error"; label: string } {
   switch (status.kind) {
@@ -121,7 +150,7 @@ function statusCopy(status: BackupStatus): { title: string; description: string;
           description: "Reconnect Google Drive to keep backing up." }
         : status.lastError === "account"
           ? { title: "Google Drive backup", label: "Sign in again", tone: "warning",
-            description: "This device can't use the backup key. Sign in again; if this device was removed, add it again." }
+            description: "This device can't use the backup key." }
         : status.lastError === "throttled"
           ? { title: "Google Drive backup", label: "Waiting on Google Drive", tone: "warning",
             description: "Google Drive asked us to slow down. We'll try again automatically." }
@@ -142,8 +171,22 @@ function statusCopy(status: BackupStatus): { title: string; description: string;
 
 type Inventory =
   | { state: "loading" }
-  | { state: "ready"; backups: BackupInventoryEntry[] }
+  | { state: "ready"; backups: BackupInventoryEntry[]; usage: BackupUsage }
   | { state: "unavailable"; message: string };
+
+/**
+ * The account/session is part of this surface's identity, not just its inputs.
+ * Keying the stateful body means a sign-out or account switch cannot paint the
+ * previous account's inventory for a frame before a passive effect resets it.
+ */
+export function BackupSettings() {
+  const { user, authSessionId } = useAuth();
+  return (
+    <BackupSettingsSurface
+      key={`${user?.id ?? ""}:${authSessionId ?? ""}`}
+    />
+  );
+}
 
 /**
  * Optional encrypted backup to the user's own Google Drive.
@@ -157,13 +200,23 @@ type Inventory =
  *
  * The backup list is a read-only manifest inventory. A backup contains chats,
  * photos and files; it never contains chat preferences, and the screen says so
- * rather than inventing a "preferences" statistic.
+ * rather than inventing a "preferences" statistic. The stored total is the
+ * provider's own size for this account's encrypted Drive objects, never a sum
+ * of manifest plaintext sizes or the whole Google account's Drive usage.
  */
-export function BackupSettings() {
+function BackupSettingsSurface() {
   const { user, authSessionId } = useAuth();
   const backup = useMemo(() => driveBackup(), [user?.id, authSessionId]);
   const actionGeneration = useRef(0);
+  const runSequence = useRef(0);
+  /** Immediate Norfold-account/session fence, updated on the same render as the screen. */
+  const sessionRef = useRef("");
+  sessionRef.current = `${user?.id ?? ""}:${authSessionId ?? ""}`;
   const alive = useRef(true);
+  const runningRef = useRef(false);
+  const contextKey = useRef<string | null>(null);
+  const localRun = useRef(false);
+  const reduced = useShouldReduceMotion();
   const [status, setStatus] = useState<BackupStatus>(() => backup.status());
   const [busy, setBusy] = useState<null | "connect" | "upload" | "restore">(null);
   const [restoring, setRestoring] = useState<string | null>(null);
@@ -172,71 +225,217 @@ export function BackupSettings() {
   const [confirm, setConfirm] = useState<null | "disconnect">(null);
   const [inventory, setInventory] = useState<Inventory>({ state: "loading" });
 
-  const refresh = useCallback(() => setStatus(backup.status()), [backup]);
+  /** The current account/session/Drive fence, or null when no context is ready. */
+  const currentKey = useCallback(() => (
+    typeof backup.inventoryKey === "function" ? backup.inventoryKey() : null
+  ), [backup]);
 
-  const loadInventory = useCallback(async () => {
-    if (!alive.current) return;
-    const result: BackupInventoryResult = await backup.inspect();
-    if (!alive.current) return;
-    if (result.kind === "listed") {
-      setInventory({ state: "ready", backups: result.backups });
-      return;
-    }
-    setInventory({
-      state: "unavailable",
-      message: result.kind === "needs-connection" || result.kind === "unavailable"
-        ? "Connect Google Drive to see your backups."
-        : result.kind === "busy"
-          ? "Backup is busy right now. Try again in a moment."
+  const currentAdmission = useCallback((): BackupAdmission | null => (
+    typeof backup.admission === "function" ? backup.admission() : null
+  ), [backup]);
+
+  /**
+   * One read-only listing. Requests for the same context are coalesced, and a
+   * result is applied only while it still belongs to the live context, so a
+   * superseded read can never replace a newer account's list. A failed read
+   * keeps a previously listed same-context list; without one it resolves to the
+   * explained unavailable state instead of leaving the screen on "Checking…".
+   *
+   * `fresh` is for a read issued after an action settled. It invalidates any
+   * request that may have been issued before the commit (a busy listing or a
+   * pre-commit scan) instead of coalescing with it, so the applied list always
+   * reflects the folder as it is after the settlement.
+   */
+  const loadInFlight = useRef<{ key: string | null; promise: Promise<void> } | null>(null);
+  const loadSequence = useRef(0);
+  /**
+   * The context whose listing is actually on screen. `null` means "never
+   * listed", not "listed for no context": a failure before any real listing
+   * must not be mistaken for a last-good list.
+   */
+  const listedKey = useRef<{ key: string | null } | null>(null);
+  const reload = useCallback((fresh = false) => {
+    const key = currentKey();
+    if (!fresh && loadInFlight.current?.key === key) return loadInFlight.current.promise;
+    if (fresh) loadInFlight.current = null;
+    const sequence = ++loadSequence.current;
+    const promise = (async () => {
+      let result: BackupInventoryResult;
+      try {
+        result = await backup.inspect();
+      } catch {
+        result = { kind: "failed" };
+      }
+      if (!alive.current || sequence !== loadSequence.current || currentKey() !== key) return;
+      if (result.kind === "listed") {
+        listedKey.current = { key };
+        setInventory({ state: "ready", backups: result.backups, usage: result.usage });
+        return;
+      }
+      if (result.kind === "busy") {
+        // A pass owns the folder. Keep a same-context list rather than replacing
+        // it with a connection prompt while an operation is visibly running.
+        if (listedKey.current?.key !== key) setInventory({ state: "loading" });
+        return;
+      }
+      // A transient read failure may keep the list it already proved; a refusal
+      // or a failure without a list must never stay on "Checking…" forever.
+      if (result.kind === "failed" && listedKey.current?.key === key) return;
+      listedKey.current = null;
+      setInventory({
+        state: "unavailable",
+        message: result.kind === "needs-connection" || result.kind === "unavailable"
+          ? "Connect Google Drive to see your backups."
           : "Your backups couldn't be read right now.",
+      });
+    })().finally(() => {
+      if (loadInFlight.current?.promise === promise) loadInFlight.current = null;
     });
-  }, [backup]);
+    loadInFlight.current = { key, promise };
+    return promise;
+  }, [backup, currentKey]);
 
   useEffect(() => {
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
   useEffect(() => {
+    // A new Norfold session invalidates every read and result from the old one.
+    loadSequence.current++;
+    loadInFlight.current = null;
     actionGeneration.current++;
-    setBusy(null); setError(null); setNotice(null); setConfirm(null);
+    // A settlement from the previous session must not own the next session's
+    // "local run" flag or refresh.
+    runSequence.current++;
+    localRun.current = false;
+    const initial = backup.status();
+    runningRef.current = initial.kind === "running" || initial.kind === "stopping";
+    setStatus(initial);
+    setBusy(null); setError(null); setNotice(null); setConfirm(null); setRestoring(null);
+    listedKey.current = null;
     setInventory({ state: "loading" });
-    const stop = backup.subscribe(refresh);
-    refresh();
-    void loadInventory();
-    return () => { actionGeneration.current++; stop(); };
-  }, [backup, refresh, loadInventory, user?.id, authSessionId]);
+    const stop = backup.subscribe(() => {
+      const next = backup.status();
+      const wasRunning = runningRef.current;
+      const isRunning = next.kind === "running" || next.kind === "stopping";
+      runningRef.current = isRunning;
+      setStatus(next);
+      const key = currentKey();
+      if (key !== contextKey.current) {
+        // Another Drive connection (or a new session) owns the next listing; the
+        // old list and any read for it must not survive this publish.
+        contextKey.current = key;
+        listedKey.current = null;
+        loadSequence.current++;
+        loadInFlight.current = null;
+        setInventory({ state: "loading" });
+        void reload();
+        return;
+      }
+      // A pass committed (here or elsewhere). The read must reflect the folder
+      // after the settlement, not a listing that was issued before the commit.
+      if (wasRunning && !isRunning && !localRun.current) void reload(true);
+    });
+    contextKey.current = currentKey();
+    void reload();
+    return () => {
+      loadSequence.current++;
+      loadInFlight.current = null;
+      actionGeneration.current++;
+      runSequence.current++;
+      localRun.current = false;
+      stop();
+    };
+  }, [backup, reload, currentKey, user?.id, authSessionId]);
 
-  const run = async (kind: NonNullable<typeof busy>, action: (current: () => boolean) => Promise<string | null>) => {
+  const run = async (
+    kind: NonNullable<typeof busy>,
+    action: (current: () => boolean, track: {
+      admit(id: number | null): void;
+      claimContext(): void;
+    }) => Promise<string | null>,
+  ) => {
     if (busy) return;
+    const runId = ++runSequence.current;
+    localRun.current = true;
     const ticket = actionGeneration.current;
+    const startedSession = sessionRef.current;
+    let ownedKey = currentKey();
+    let ownedAdmission: number | null = null;
+    /**
+     * A settlement may render its notice and refresh only while it still owns the
+     * surface. A new Norfold account/session always owns a different surface. A
+     * Drive connection switch belongs to a different context too, unless it is
+     * the exact generation this run's admitted connect adopted.
+     */
+    const owns = () => {
+      if (ticket !== actionGeneration.current || sessionRef.current !== startedSession) return false;
+      const live = currentAdmission();
+      if (ownedAdmission !== null && live !== null
+        && live.id === ownedAdmission && live.kind === kind) {
+        ownedKey = live.key;
+      }
+      return currentKey() === ownedKey;
+    };
+    const track = {
+      admit(id: number | null) { ownedAdmission = id; },
+      claimContext() { ownedKey = currentKey(); },
+    };
     setBusy(kind);
     setError(null);
     setNotice(null);
+    // Observe the admitted pass while it is live so its adopted generation is
+    // recorded before the promise settles and the operation is cleared.
+    const stopTracking = typeof backup.subscribe === "function" ? backup.subscribe(owns) : undefined;
     try {
-      const sentence = await action(() => ticket === actionGeneration.current);
-      if (ticket !== actionGeneration.current) return;
-      refresh();
+      const sentence = await action(owns, track);
+      if (!owns()) return;
+      setStatus(backup.status());
       if (sentence) {
         setNotice(sentence);
         announce(sentence);
       }
     } catch (err) {
-      if (ticket === actionGeneration.current) setError(backupError(err));
+      if (owns()) setError(backupError(err));
     } finally {
+      stopTracking?.();
       if (ticket === actionGeneration.current) {
         setBusy(null);
         setRestoring(null);
-        refresh();
-        void loadInventory();
+        setStatus(backup.status());
+        // The action may have changed the folder, so the next listing must be
+        // issued after this settlement. `fresh` invalidates a read that was
+        // already in flight (it may predate the commit and could report `busy`
+        // or the old folder) instead of reusing it. This runs for the current
+        // context even when a superseded upload drops its notice, so the new
+        // connection still gets a post-settlement listing.
+        void reload(true);
       }
+      // A settlement that no longer owns the surface must not clear the flag of
+      // the run that replaced it.
+      if (runSequence.current === runId) localRun.current = false;
     }
   };
 
-  const connect = () => run("connect", async () => {
-    const next = await backup.connect();
-    requireOutcome(next, "committed");
-    return "Backup is on. Your chats are saved to your Google Drive.";
-  });
+  const connect = () => {
+    // A new consent may select another Google account, so the previous Drive
+    // listing and every in-flight read for it must not survive into it.
+    loadSequence.current++;
+    loadInFlight.current = null;
+    listedKey.current = null;
+    setInventory({ state: "loading" });
+    return run("connect", async (_current, track) => {
+      const beforeAdmission = currentAdmission()?.id ?? null;
+      const pending = backup.connect();
+      const afterAdmission = currentAdmission();
+      // Capture only an admission this action created, before its generation
+      // change is published. Joining another surface's pass adopts nothing.
+      track.admit(beforeAdmission === null && afterAdmission ? afterAdmission.id : null);
+      const next = await pending;
+      requireOutcome(next, "committed");
+      return "Backup is on. Your chats are saved to your Google Drive.";
+    });
+  };
 
   const upload = () => run("upload", async () => {
     const next = await backup.uploadNow();
@@ -261,9 +460,16 @@ export function BackupSettings() {
       : `Restored ${count} message${count === 1 ? "" : "s"}. Chat is catching up.`;
   });
 
-  const disconnect = () => run("connect", async () => {
+  const disconnect = () => run("connect", async (_current, track) => {
     backup.forget();
+    loadSequence.current++;
+    loadInFlight.current = null;
+    listedKey.current = null;
+    setInventory({ state: "loading" });
     setConfirm(null);
+    // Disconnect intentionally revokes the Drive connection; the resulting
+    // context is this action's own, not an external supersession.
+    track.claimContext();
     return "Google Drive was disconnected. Existing backups stay in your Drive.";
   });
 
@@ -273,10 +479,10 @@ export function BackupSettings() {
   // The switch shows the durable opt-in, never an inference from an error kind.
   const optIn = status.enabled;
   const running = status.kind === "running" || status.kind === "stopping";
-  // A Google refusal or a sign-in problem hides the pass controls, because they
-  // cannot succeed without a fresh consent or session. Integrity needs the
-  // acceptance-gated repair protocol, so its upload/restore would be dead
-  // controls; the switch and Disconnect stay available there.
+  // A Google refusal needs a new consent. A device/account-key refusal needs a
+  // Norfold sign-in and must never be offered a Drive reconnect that cannot fix
+  // it. Integrity needs the acceptance-gated repair protocol, so its
+  // upload/restore would be dead controls; switch and Disconnect stay available.
   const actionable = optIn && (status.kind === "waiting" || status.kind === "up-to-date"
     || running
     || (status.kind === "attention" && status.lastError !== "auth"
@@ -284,12 +490,51 @@ export function BackupSettings() {
   const repairNeeded = status.kind === "attention" && status.lastError === "integrity";
   const canTransfer = actionable && !repairNeeded && !status.optOutPending;
   const needsConnect = status.kind === "off" || status.kind === "needs-connection"
-    || (status.kind === "attention" && (status.lastError === "auth" || status.lastError === "account"));
+    || (status.kind === "attention" && status.lastError === "auth");
+  const needsSession = status.kind === "attention" && status.lastError === "account";
+  // The stored total is only reported when the folder listing actually measured
+  // the objects; otherwise it is named unavailable rather than guessed.
+  const usage = inventory.state === "ready" ? inventory.usage : null;
+  // A "successful" backup is a readable manifest whose chunks are all still
+  // present. An incomplete or unreadable manifest is named as such, and its
+  // logical content size is never presented as a stored size.
+  const complete = inventory.state === "ready"
+    ? inventory.backups.find(entry => entry.readable && entry.complete && entry.exportedAt !== null)
+    : undefined;
+  const readable = inventory.state === "ready"
+    ? inventory.backups.find(entry => entry.readable && entry.exportedAt !== null)
+    : undefined;
+  const lastSuccess = inventory.state === "ready"
+    ? complete && complete.exportedAt !== null
+      // The logical plaintext size is named as unencrypted; the stored total is
+      // measured separately from Drive objects below.
+      ? `${formatBackupDate(complete.exportedAt)} · ${plural(complete.messages, "message")} · ${formatBackupBytes(complete.bytes)} unencrypted`
+      : readable ? "Newest backup is incomplete" : "None yet"
+    : status.lastUploadAt !== undefined
+      // A committed receipt without a listing that proves it is not a stored success.
+      ? `${formatBackupDate(status.lastUploadAt)} · not verified`
+      : inventory.state === "loading" ? "Checking…" : "Unknown";
+  const storedTotal = usage
+    ? usage.complete ? formatBackupBytes(usage.bytes) : `At least ${formatBackupBytes(usage.bytes)}`
+    : inventory.state === "loading" ? "Checking…" : "Unavailable";
+  const storedNote = usage
+    ? usage.complete
+      ? "Encrypted Norfold objects in Drive's private app folder, not your whole Drive."
+      : "Some objects couldn't be measured, so this is a partial total."
+    : inventory.state === "unavailable" ? "Stored size can't be measured right now." : null;
+  const stage = status.kind === "running"
+    ? stageCopy(status.operation, status.stage) : null;
+  const uploaded = status.kind === "running" && status.operation !== "restore"
+    && status.uploadedBytes !== undefined && status.uploadedBytes > 0
+    ? `${formatBackupBytes(status.uploadedBytes)} uploaded` : null;
+  // While a pass is admitted, a busy listing is "still checking", never a
+  // connection prompt beside an operation that is visibly running.
+  const checkingInventory = inventory.state === "loading" || (running && inventory.state !== "ready");
   // A build without a Drive client cannot ask for a connection; saying
   // "Connect Google Drive" beside "Not set up" would be a dead instruction.
   // The row explains why the list is empty without repeating the status row
   // and never claims the account has no backups.
-  const inventoryMessage = inventory.state === "loading" ? null
+  const inventoryMessage = checkingInventory ? null
     : status.kind === "unavailable"
       ? (status.reason === "native"
         ? "This build has no Google Drive connection, so there's nothing to list."
@@ -302,15 +547,41 @@ export function BackupSettings() {
         title="Chat backup"
         description="Save an encrypted copy of your chats privately in your Google Drive."
       >
-        <SettingsRow
-          title={copy.title}
-          description={status.lastUploadAt !== undefined && status.kind !== "up-to-date"
-            ? `${copy.description} Last backed up ${describeBackupTime(status.lastUploadAt)}.`
-            : copy.description}
-          icon={CloudUpload}
-          iconTone="blue"
-          value={<StatusPill tone={copy.tone}>{copy.label}</StatusPill>}
-        />
+        <div className="fb-backup-status">
+          <div className="fb-backup-status-head">
+            <SettingIconTile icon={CloudUpload} tone="brand" />
+            <div className="fb-backup-status-copy">
+              <span className="fb-settings-row-title">{copy.title}</span>
+              <span className="fb-settings-row-description" aria-live="polite">
+                {stage ?? copy.description}
+                {stage && uploaded ? ` · ${uploaded}` : null}
+              </span>
+            </div>
+            <StatusPill tone={copy.tone}>{copy.label}</StatusPill>
+          </div>
+
+          {running ? (
+            <div
+              className="fb-backup-progress"
+              role="progressbar"
+              data-testid="backup-progress"
+              aria-label={`${copy.title}: ${copy.label}`}
+              data-reduced={reduced ? "true" : undefined}
+            />
+          ) : null}
+
+          <dl className="fb-backup-summary">
+            <div>
+              <dt>Last successful backup</dt>
+              <dd>{lastSuccess}</dd>
+            </div>
+            <div>
+              <dt>Drive space used by Norfold backups</dt>
+              <dd>{storedTotal}</dd>
+            </div>
+          </dl>
+          {storedNote ? <p className="fb-backup-summary-note">{storedNote}</p> : null}
+        </div>
 
         {status.optOutPending ? (
           <p className="fb-backup-message" role="status">
@@ -337,6 +608,13 @@ export function BackupSettings() {
           />
         ) : null}
 
+        {available && needsSession ? (
+          <p className="fb-backup-message" role="status">
+            Sign in again on this device, then try backup. If this device was removed, add it again.
+            Reconnecting Google Drive won't fix a device or Norfold sign-in problem.
+          </p>
+        ) : null}
+
         {available && repairNeeded ? (
           <p className="fb-backup-message">
             Backup is paused so the copy already in your Drive stays intact. Nothing has been
@@ -355,7 +633,7 @@ export function BackupSettings() {
               onChange={(next) => {
                 if (next) { void connect(); return; }
                 const saved = backup.disable();
-                refresh();
+                setStatus(backup.status());
                 setNotice(null); setError(null);
                 if (!saved) {
                   const sentence = "Couldn't save this change. Try turning backup off again before reopening Norfold.";
@@ -408,7 +686,7 @@ export function BackupSettings() {
         title="Backups"
         description="Chats, photos and files stored in your Drive. Restoring a backup adds it here; it never deletes what you already have. Chat preferences stay in Chat and are not part of a backup."
       >
-        {inventory.state === "loading" ? (
+        {checkingInventory ? (
           <SettingsRow title="Checking your backups…" icon={CloudDownload} />
         ) : null}
         {inventoryMessage ? (
@@ -473,8 +751,9 @@ function BackupEntry({ entry, latest, busy, restoring, onRestore }: {
 }) {
   const [open, setOpen] = useState(false);
   const thisDevice = entry.deviceId !== null && entry.deviceId === webInstallationId();
+  const where = entry.deviceId === null ? null : thisDevice ? "This device" : "Another device";
   const summary = entry.readable
-    ? `${entry.exportedAt === null ? "Unknown time" : describeBackupTime(entry.exportedAt)} · ${plural(entry.messages, "message")} · ${plural(entry.attachments, "photo or file", "photos or files")}`
+    ? `${entry.exportedAt === null ? "Unknown time" : describeBackupTime(entry.exportedAt)}${where ? ` · ${where}` : ""} · ${plural(entry.messages, "message")} · ${plural(entry.attachments, "photo or file", "photos or files")} · ${formatBackupBytes(entry.bytes)} unencrypted`
     : "This backup couldn't be opened.";
   return (
     <div className="fb-backup-entry">
@@ -484,12 +763,16 @@ function BackupEntry({ entry, latest, busy, restoring, onRestore }: {
         aria-expanded={open}
         onClick={() => setOpen(value => !value)}
       >
-        <SettingIconTile icon={latest ? CloudDownload : CloudUpload} tone={latest ? "blue" : "neutral"} />
+        <SettingIconTile icon={latest ? CloudDownload : CloudUpload} tone={latest ? "brand" : "neutral"} />
         <span className="fb-settings-row-copy">
           <span className="fb-settings-row-title">{latest ? "Most recent backup" : "Earlier backup"}</span>
           <span className="fb-settings-row-description">{summary}</span>
         </span>
-        {latest && entry.readable ? <StatusPill tone="success">Latest</StatusPill> : null}
+        {latest && entry.readable ? (
+          <StatusPill tone={entry.complete ? "success" : "warning"}>
+            {entry.complete ? "Latest" : "Incomplete"}
+          </StatusPill>
+        ) : null}
         <ChevronDown size={18} aria-hidden="true" className="fb-settings-chevron fb-backup-chevron" />
       </button>
       {open ? (
@@ -522,7 +805,7 @@ function BackupEntry({ entry, latest, busy, restoring, onRestore }: {
               </div>
             ) : null}
             <div>
-              <dt>Size</dt>
+              <dt>Size (unencrypted)</dt>
               <dd>{formatBackupBytes(entry.bytes)}</dd>
             </div>
           </dl>

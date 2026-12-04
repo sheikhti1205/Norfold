@@ -95,6 +95,8 @@ function fakeAuth(options: { available?: boolean; reason?: "native" | "unconfigu
     invalidate: vi.fn(async (token: string) => { if (access?.token === token) access = null; }),
     forget: vi.fn(() => { generation++; access = null; }),
     drop: () => { access = null; },
+    grant: (value: DriveAccess) => { access = value; },
+    bump: () => { generation++; },
   };
   return state;
 }
@@ -561,11 +563,20 @@ describe("when backup may run", () => {
     const first = harness();
     expect(first.backup.promptDecision(19)).toBeNull();
     expect(first.backup.promptDecision(20)).toBe("show");
-    first.backup.dismissPrompt();
+    expect(first.backup.dismissPrompt()).toBe(true);
     expect(first.backup.promptDecision(200)).toBeNull();
 
     const unavailable = harness({ available: false });
     expect(unavailable.backup.promptDecision(200)).toBeNull();
+  });
+
+  it("reports a dismissed prompt that could not be persisted", () => {
+    // A denied write must not look like a remembered choice.
+    const run = harness();
+    const storage = run.storage;
+    run.storage.setItem = () => { throw new Error("synthetic quota"); };
+    expect(run.backup.dismissPrompt()).toBe(false);
+    expect(storage.raw()).toBeNull();
   });
 
   it("does nothing until the user enables it", async () => {
@@ -585,6 +596,40 @@ describe("when backup may run", () => {
     expect(parseBackupState(storage.raw()).dirtyRevision).toBe(parseBackupState(storage.raw()).uploadedRevision);
     expect(parseBackupState(storage.raw()).generation).toBe(GEN);
     await expect(deps.snapshot(deps.captureLease()!)).resolves.toBeTruthy();
+  });
+
+  it("publishes the admitted connect's own generation before consent settles", async () => {
+    const run = harness(), consent = deferred<DriveAccess>();
+    run.auth.drop();
+    const before = run.backup.inventoryKey();
+    const published: string[] = [];
+    run.backup.subscribe(() => {
+      const live = run.backup.admission();
+      if (live?.kind === "connect") published.push(live.key);
+    });
+    run.auth.authorize.mockImplementationOnce(() => {
+      run.auth.bump();
+      return consent.promise;
+    });
+
+    const pending = run.backup.connect();
+    await Promise.resolve();
+
+    const adopted = run.backup.inventoryKey();
+    expect(adopted).not.toBe(before);
+    expect(published[0]).toBe(before);
+    expect(published[published.length - 1]).toBe(adopted);
+    expect(run.backup.admission()).toEqual({
+      id: expect.any(Number), kind: "connect", key: adopted,
+    });
+    expect(run.backup.status()).toMatchObject({
+      kind: "running", operation: "connect", stage: "authorization",
+    });
+
+    consent.resolve({ token: "synthetic-grant-token", expiresAt: NOW + 3_600_000 });
+    run.auth.grant({ token: "synthetic-grant-token", expiresAt: NOW + 3_600_000 });
+    await expect(pending).resolves.toMatchObject({ kind: "committed" });
+    expect(run.backup.admission()).toBeNull();
   });
 
   it("batches marked changes and waits for the batching delay", async () => {
@@ -740,6 +785,14 @@ describe("inspection", () => {
     expect(listed.backups[0]).toMatchObject({
       deviceId: DEVICE, conversations: 1, messages: 4, readable: true, complete: true,
     });
+    // The stored total comes from the store's own object sizes, not manifests.
+    const filesOnDrive = await run.store.list();
+    expect(listed.usage).toEqual({
+      objects: filesOnDrive.length,
+      bytes: filesOnDrive.reduce((sum, file) => sum + file.size, 0),
+      complete: true,
+    });
+    expect(listed.usage.bytes).toBeGreaterThan(listed.backups[0]!.bytes);
     expect(run.store.names()).toEqual(files);
     // A listing reads manifests; it never restores into history.
     expect(run.imported).toBeNull();
@@ -766,6 +819,10 @@ describe("inspection", () => {
     run.store.list = async () => { await gate.promise; return list(); };
     const upload = run.backup.uploadNow();
     expect(await run.backup.inspect()).toEqual({ kind: "busy" });
+    // The surface can only show the step the service is actually on: the upload
+    // is stalled while it prepares the folder listing, before it seals a chunk.
+    await vi.waitFor(() => expect(run.backup.status())
+      .toMatchObject({ kind: "running", operation: "upload", stage: "prepare" }));
     gate.resolve();
     await upload;
     run.store.list = list;
@@ -778,5 +835,37 @@ describe("inspection", () => {
     expect(await anonymous.backup.inspect()).toEqual({ kind: "unavailable" });
     const native = harness({ available: false, reason: "native" });
     expect(await native.backup.inspect()).toEqual({ kind: "unavailable" });
+  });
+});
+
+describe("measured upload phase", () => {
+  it("shows the real phase and the acknowledged bytes, never a fabricated total", async () => {
+    const run = harness(); await run.backup.connect();
+    run.deps.snapshot = async () => snapshotOf(4, "changed");
+    run.backup.markDirty();
+    const entered = deferred(), release = deferred();
+    const write = run.store.write.bind(run.store);
+    run.store.write = async input => {
+      if (input.name.includes(".manifest.")) { entered.resolve(); await release.promise; }
+      return write(input);
+    };
+    const pass = run.backup.uploadNow(); await entered.promise;
+    // The pass reports the manifest phase before it writes it; the chunks it
+    // already wrote are the only byte figure available, and there is no total.
+    await vi.waitFor(() => expect(run.backup.status())
+      .toMatchObject({ kind: "running", operation: "upload", stage: "manifest" }));
+    const bytes = run.backup.status().uploadedBytes;
+    expect(bytes).toBeGreaterThan(0);
+    expect(run.backup.status()).not.toHaveProperty("percentage");
+    release.resolve(); await pass;
+    expect(run.backup.status()).not.toHaveProperty("uploadedBytes");
+  });
+
+  it("names a cancelled authorization separately from a token that is gone", async () => {
+    const run = harness();
+    run.auth.current = () => null;
+    run.auth.renew = vi.fn(async () => null);
+    run.auth.authorize = vi.fn(async () => { throw new DriveAuthError("denied"); });
+    await expect(run.backup.connect()).resolves.toEqual({ kind: "needs-connection", auth: "denied" });
   });
 });

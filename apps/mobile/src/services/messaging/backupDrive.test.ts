@@ -8,6 +8,7 @@ import {
   chunkName,
   downloadBackup,
   inspectBackups,
+  inspectBackupInventory,
   isBackupName,
   legacyChunkName,
   legacyManifestName,
@@ -140,7 +141,8 @@ describe("an encrypted Drive backup", () => {
       clears: [{ conversationId: CHAT, throughSequence: 2, clearedAt: 1_759_000_000_002 }],
     });
     const report = await upload(store, snapshot);
-    expect(report).toEqual({ uploaded: 1, reused: 0, removed: 0, conversations: 1, messages: 3, attachments: 0 });
+    expect(report).toMatchObject({ uploaded: 1, reused: 0, removed: 0, conversations: 1, messages: 3, attachments: 0 });
+    expect(report.writtenBytes).toBeGreaterThan(0);
     expect(store.names()).toHaveLength(2);
     expect(store.names()).toContain(MANIFEST);
     for (const name of chunkNames(store)) {
@@ -181,6 +183,34 @@ describe("an encrypted Drive backup", () => {
     expect(store.names()).toEqual(files);
     // Only the manifest is rewritten, so a crash before it cannot lose chunks.
     expect(store.writes).toEqual([MANIFEST]);
+  });
+
+  it("reports every real phase and only the bytes Drive acknowledged", async () => {
+    const store = memoryStore();
+    const progress: { stage: string; writtenBytes: number }[] = [];
+    const snapshot = snapshotOf([{ chat: CHAT, count: 501, base: 0x1000 }]);
+    const report = await upload(store, snapshot, { onProgress: step => progress.push(step) });
+    expect(progress[0]).toEqual({ stage: "prepare", writtenBytes: 0 });
+    expect(progress.map(step => step.stage))
+      .toEqual(expect.arrayContaining(["chunks", "manifest", "cleanup"]));
+    // The count is cumulative and never pretends to know a total.
+    const counts = progress.map(step => step.writtenBytes);
+    expect(counts).toEqual([...counts].sort((a, b) => a - b));
+    expect(progress.at(-1)!.writtenBytes).toBe(report.writtenBytes);
+    const written = (await store.list()).filter(file => store.writes.includes(file.name));
+    expect(report.writtenBytes).toBe(written.reduce((sum, file) => sum + file.size, 0));
+  });
+
+  it("counts only objects a pass writes, not chunks it reused", async () => {
+    const store = memoryStore();
+    const snapshot = snapshotOf([{ chat: CHAT, count: 3, base: 0x1000 }]);
+    await upload(store, snapshot);
+    const progress: number[] = [];
+    const report = await upload(store, snapshot, { onProgress: step => progress.push(step.writtenBytes) });
+    expect(report.uploaded).toBe(0);
+    const manifest = (await store.list()).find(file => file.name === MANIFEST)!;
+    expect(report.writtenBytes).toBe(manifest.size);
+    expect(Math.max(...progress)).toBe(report.writtenBytes);
   });
 
   it("reuses a full part and uploads only the appended one across the 500-message bound", async () => {
@@ -761,6 +791,32 @@ describe("the read-only backup inventory", () => {
     });
     expect(entries[1]!.bytes).toBeGreaterThan(0);
     expect(entries[0]).toMatchObject({ conversations: 1, messages: 3, exportedAt: NOW + 1 });
+  });
+
+  it("reports the stored object total from the folder listing, deduped by object", async () => {
+    const store = memoryStore();
+    await upload(store, snapshotOf([{ chat: CHAT, count: 2, base: 0x1000 }]));
+    const listed = (await store.list()).filter((file) => isBackupName(file.name, A));
+    const inventory = await inspectBackupInventory({ store, key: await key(), scope });
+    expect(inventory.entries).toHaveLength(1);
+    expect(inventory.usage).toEqual({
+      objects: new Set(listed.map((file) => file.id)).size,
+      bytes: listed.reduce((sum, file) => sum + file.size, 0),
+      complete: true,
+    });
+    // The stored (sealed) bytes are not the manifest's plaintext size.
+    expect(inventory.usage.bytes).toBeGreaterThan(inventory.entries[0]!.bytes);
+  });
+
+  it("labels a stored total partial when an object size cannot be trusted", async () => {
+    const store = memoryStore();
+    await upload(store, snapshotOf([{ chat: CHAT, count: 2, base: 0x1000 }]));
+    const files = await store.list();
+    store.list = async () => files.map((file, index) => index === 0 ? { ...file, size: -1 } : file);
+    const inventory = await inspectBackupInventory({ store, key: await key(), scope });
+    expect(inventory.usage.complete).toBe(false);
+    expect(inventory.usage.objects).toBe(files.length - 1);
+    expect(inventory.usage.bytes).toBe(files.slice(1).reduce((sum, file) => sum + file.size, 0));
   });
 
   it("restores one chosen installation instead of the whole account", async () => {

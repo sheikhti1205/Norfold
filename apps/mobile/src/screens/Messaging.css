@@ -911,12 +911,28 @@ a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:under
 .fb-chat-row-meta { display:flex; flex-direction:column; align-items:flex-end; flex:none; gap:.3rem; font-size:.75rem; color:var(--fb-on-surface-variant); }
 .fb-chat-row-meta time { font-variant-numeric:tabular-nums; }
 
-/* One optional backup prompt above the conversation list. */.fb-chat-backup-prompt { display:flex; flex-direction:column; gap:.75rem; margin:0 .75rem .75rem; padding:.9rem 1rem; border:1px solid var(--fb-outline-variant); border-radius:.9rem; background:var(--fb-surface-container); }
-.fb-chat-backup-prompt h2 { margin:0; font-size:1rem; font-weight:650; }
-.fb-chat-backup-prompt p { margin:.35rem 0 0; font-size:.875rem; line-height:1.45; color:var(--fb-on-surface-variant); }
+/* One optional backup prompt above the conversation list: the same compact row
+   language as Settings, one status area from consent to completion. */
+.fb-chat-backup-prompt { display:flex; flex-direction:column; gap:.7rem; margin:0 .75rem .75rem; padding:.8rem .875rem; border:1px solid var(--fb-outline-variant); border-radius:.9rem; background:var(--fb-surface-container); }
+.fb-chat-backup-main { display:flex; align-items:flex-start; gap:.7rem; }
+.fb-chat-backup-icon { flex:none; display:inline-flex; align-items:center; justify-content:center; width:2rem; height:2rem; border-radius:.6rem; border:1px solid var(--fb-outline-variant); background:var(--fb-surface-container-high, var(--fb-surface)); color:var(--fb-primary); }
+.fb-chat-backup-prompt h2 { margin:0; font-size:.95rem; line-height:1.3; font-weight:650; }
+.fb-chat-backup-prompt p { margin:.25rem 0 0; font-size:.8125rem; line-height:1.45; color:var(--fb-on-surface-variant); }
+.fb-chat-backup-stage { display:flex; flex-direction:column; gap:.4rem; }
+.fb-chat-backup-stage p { margin:0; font-size:.8125rem; line-height:1.4; color:var(--fb-on-surface); font-variant-numeric:tabular-nums; }
+.fb-chat-backup-progress { position:relative; height:3px; border-radius:999px; overflow:hidden; background:var(--fb-outline-variant); }
+.fb-chat-backup-progress::after { content:""; position:absolute; inset-block:0; left:-45%; width:45%; border-radius:inherit; background:var(--fb-primary); animation:fb-chat-backup-sweep 1.15s cubic-bezier(.4,0,.2,1) infinite; }
+.fb-chat-backup-progress[data-reduced="true"]::after { left:0; width:100%; opacity:.45; animation:none; }
 .fb-chat-backup-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
 .fb-chat-backup-settings { font-size:.8125rem; color:var(--fb-primary); text-decoration:underline; }
 .fb-chat-backup-error { color:var(--fb-error) !important; }
+.fb-chat-backup-prompt[data-done="true"] { border-color:var(--fb-success); }
+.fb-chat-backup-prompt[data-done="true"] .fb-chat-backup-icon { color:var(--fb-success); border-color:var(--fb-success); }
+.fb-chat-backup-prompt[data-done="true"] p { margin-top:.15rem; }
+@keyframes fb-chat-backup-sweep { from { left:-45%; } to { left:100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .fb-chat-backup-progress::after { left:0; width:100%; opacity:.45; animation:none; }
+}
 
 /* Desktop Chat: a wide pane keeps a 48rem measure for the thread's
    own status rows instead of stretching a short line across the whole monitor.

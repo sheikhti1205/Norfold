@@ -2,14 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import type { BackupInventoryEntry } from "../services/messaging/backupDrive";
+import type { BackupInventoryEntry, BackupUsage } from "../services/messaging/backupDrive";
 
 const mocks = vi.hoisted(() => ({
   backup: {
     subscribe: vi.fn(),
     status: vi.fn(), promptDecision: vi.fn(), connect: vi.fn(), disable: vi.fn(),
     forget: vi.fn(), markDirty: vi.fn(), uploadNow: vi.fn(), restore: vi.fn(), tick: vi.fn(),
-    inspect: vi.fn(),
+    inspect: vi.fn(), inventoryKey: vi.fn(), admission: vi.fn(),
   },
   rotate: vi.fn(),
   refresh: vi.fn(),
@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   accountId: "00000000-0000-4000-9a01-000000000001",
   deviceId: "00000000-0000-4000-9a01-0000000000aa",
   authSessionId: "synthetic-session-a",
+  driveGeneration: 0,
 }));
 
 // `webInstallationId` labels the current device in the stats, so the mock must
@@ -59,8 +60,9 @@ function backup(deviceId: string, ageHours: number, overrides: Partial<BackupInv
 }
 const BACKUP = backup(DEVICE, 0.0167);
 
-function listBackups(...entries: BackupInventoryEntry[]) {
-  mocks.backup.inspect.mockResolvedValue({ kind: "listed", backups: entries, readAt: NOW });
+function listBackups(entries: BackupInventoryEntry[] = [],
+  usage: BackupUsage = { objects: entries.length, bytes: entries.reduce((sum, entry) => sum + entry.bytes, 0), complete: true }) {
+  mocks.backup.inspect.mockResolvedValue({ kind: "listed", backups: entries, readAt: NOW, usage });
 }
 
 /** Expand the newest row, which is where its stats and restore action live. */
@@ -75,12 +77,16 @@ beforeEach(() => {
   mocks.accountId = ACCOUNT;
   mocks.deviceId = DEVICE;
   mocks.authSessionId = "synthetic-session-a";
+  mocks.driveGeneration = 0;
   mocks.listeners.clear();
   mocks.backup.subscribe.mockImplementation((listener: () => void) => {
     mocks.listeners.add(listener); return () => mocks.listeners.delete(listener);
   });
   vi.spyOn(Date, "now").mockReturnValue(NOW);
   mocks.backup.status.mockReturnValue(OFF);
+  mocks.backup.inventoryKey.mockImplementation(() =>
+    `${mocks.accountId}:${mocks.authSessionId}:${mocks.driveGeneration}`);
+  mocks.backup.admission.mockReturnValue(null);
   mocks.backup.disable.mockReturnValue(true);
   mocks.backup.connect.mockResolvedValue(COMMITTED);
   mocks.backup.uploadNow.mockResolvedValue(COMMITTED);
@@ -144,7 +150,7 @@ describe("the backup settings surface", () => {
 
   it.each(["account", "session"])("drops late restore notices and HEAD work after %s changes", async change => {
     mocks.backup.status.mockReturnValue(UP_TO_DATE);
-    listBackups(BACKUP);
+    listBackups([BACKUP]);
     let resolve!: (value: unknown) => void;
     mocks.backup.restore.mockReturnValueOnce(new Promise(done => { resolve = done; }));
     const view = renderScreen();
@@ -156,6 +162,20 @@ describe("the backup settings surface", () => {
     await act(async () => { resolve({ kind: "restored", messages: 3, manifest: {} }); });
     expect(mocks.refresh).not.toHaveBeenCalled();
     expect(screen.queryByTestId("backup-notice")).toBeNull();
+  });
+
+  it("never paints the previous account's inventory while the new account loads", async () => {
+    mocks.backup.status.mockReturnValue(UP_TO_DATE);
+    listBackups([BACKUP]);
+    const view = renderScreen();
+    await screen.findByRole("button", { name: /Most recent backup/ });
+
+    mocks.accountId = "00000000-0000-4000-9a01-000000000002";
+    mocks.backup.inspect.mockReturnValue(new Promise(() => undefined));
+    view.rerender(<MemoryRouter><BackupSettings /></MemoryRouter>);
+
+    expect(screen.getByText("Checking your backups…")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Most recent backup/ })).toBeNull();
   });
 
   it("offers a connection when backup is off", () => {
@@ -219,7 +239,7 @@ describe("the backup settings surface", () => {
 
   it("does not claim restored chat caught up when HEAD reconciliation fails", async () => {
     mocks.backup.status.mockReturnValue(UP_TO_DATE);
-    listBackups(BACKUP);
+    listBackups([BACKUP]);
     mocks.refresh.mockRejectedValueOnce(new Error("synthetic HEAD offline")); renderScreen();
     await openNewestBackup();
     fireEvent.click(screen.getByRole("button", { name: "Restore this backup" }));
@@ -238,7 +258,7 @@ describe("the backup settings surface", () => {
 
   it("backs up on demand and restores the chosen installation", async () => {
     mocks.backup.status.mockReturnValue(UP_TO_DATE);
-    listBackups(BACKUP);
+    listBackups([BACKUP]);
     renderScreen();
     fireEvent.click(screen.getByRole("button", { name: "Back up now" }));
     await waitFor(() => expect(mocks.backup.uploadNow).toHaveBeenCalledTimes(1));
@@ -340,15 +360,56 @@ describe("the backup settings surface", () => {
     expect(screen.getByText("On")).toBeTruthy();
     expect(screen.getByText(/Changes are backed up while Norfold is open/)).toBeTruthy();
   });
+
+  it("shows the live stage and the previous success while a pass runs", async () => {
+    mocks.backup.status.mockReturnValue({ kind: "running", operation: "upload", stage: "chunks",
+      uploadedBytes: 2048, lastUploadAt: NOW, enabled: true });
+    listBackups([BACKUP], { objects: 5, bytes: 9216, complete: true });
+    renderScreen();
+    expect(screen.getByText(/Encrypting and uploading your chats…/)).toBeTruthy();
+    expect(screen.getByText(/2 KB uploaded/)).toBeTruthy();
+    expect(screen.getByTestId("backup-progress")).toBeTruthy();
+    const last = screen.getByText("Last successful backup");
+    await waitFor(() => expect(last.nextElementSibling?.textContent).toContain("12 messages"));
+    expect(last.nextElementSibling?.textContent).toContain("4 KB unencrypted");
+    expect(last.nextElementSibling?.textContent).not.toBe("Unknown");
+    expect(screen.getByRole("button", { name: /Most recent backup/ })).toBeTruthy();
+  });
+
+  it("sends an account-key problem to sign-in, never to a Drive reconnect", () => {
+    mocks.backup.status.mockReturnValue({ kind: "attention", lastError: "account", enabled: true });
+    renderScreen();
+    expect(screen.queryByRole("button", { name: "Reconnect Google Drive" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Connect Google Drive" })).toBeNull();
+    expect(screen.getByText(/Sign in again on this device/)).toBeTruthy();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("reports the measured stored total, not a sum of manifest sizes", async () => {
+    mocks.backup.status.mockReturnValue(UP_TO_DATE);
+    listBackups([BACKUP], { objects: 6, bytes: 2048, complete: true });
+    renderScreen();
+    const term = screen.getByText("Drive space used by Norfold backups");
+    await waitFor(() => expect(term.nextElementSibling?.textContent).toBe("2 KB"));
+    expect(screen.getByText(/not your whole Drive/)).toBeTruthy();
+  });
+
+  it("marks an incomplete stored total partial instead of inventing a number", async () => {
+    mocks.backup.status.mockReturnValue(UP_TO_DATE);
+    listBackups([BACKUP], { objects: 2, bytes: 4096, complete: false });
+    renderScreen();
+    expect(await screen.findByText("At least 4 KB")).toBeTruthy();
+    expect(screen.getByText(/partial total/)).toBeTruthy();
+  });
 });
 
 describe("the stored backup list", () => {
   it("lists the four most recent backups and says how many it is not showing", async () => {
     mocks.backup.status.mockReturnValue(UP_TO_DATE);
-    listBackups(
+    listBackups([
       backup(DEVICE, 0), backup(OTHER_DEVICE, 1), backup(OTHER_DEVICE, 2),
       backup(OTHER_DEVICE, 3), backup(OTHER_DEVICE, 4),
-    );
+    ]);
     const view = renderScreen();
     await screen.findByRole("button", { name: /Most recent backup/ });
     expect(view.container.querySelectorAll(".fb-backup-row")).toHaveLength(4);
@@ -358,7 +419,7 @@ describe("the stored backup list", () => {
 
   it("shows the real manifest statistics when a backup is expanded", async () => {
     mocks.backup.status.mockReturnValue(UP_TO_DATE);
-    listBackups(BACKUP);
+    listBackups([BACKUP]);
     renderScreen();
     await openNewestBackup();
     const stats = screen.getByText("Backed up").closest("dl")!;
@@ -378,7 +439,7 @@ describe("the stored backup list", () => {
   it("restores exactly the installation whose backup was chosen", async () => {
     mocks.backup.status.mockReturnValue(UP_TO_DATE);
     const older = backup(OTHER_DEVICE, 2);
-    listBackups(BACKUP, older);
+    listBackups([BACKUP, older]);
     renderScreen();
     await screen.findByRole("button", { name: /Most recent backup/ });
     fireEvent.click(screen.getAllByRole("button", { name: /Earlier backup/ })[0]!);
@@ -390,7 +451,7 @@ describe("the stored backup list", () => {
 
   it("asks for the whole backup when a legacy manifest has no installation", async () => {
     mocks.backup.status.mockReturnValue(UP_TO_DATE);
-    listBackups(backup(OTHER_DEVICE, 0, { version: 1 }));
+    listBackups([backup(OTHER_DEVICE, 0, { version: 1 })]);
     renderScreen();
     await openNewestBackup();
     fireEvent.click(screen.getByRole("button", { name: "Restore this backup" }));
@@ -399,10 +460,10 @@ describe("the stored backup list", () => {
 
   it("refuses to offer a restore for a backup that cannot be opened safely", async () => {
     mocks.backup.status.mockReturnValue(UP_TO_DATE);
-    listBackups(
+    listBackups([
       backup(DEVICE, 0, { complete: false }),
       backup(OTHER_DEVICE, 1, { readable: false }),
-    );
+    ]);
     renderScreen();
     await openNewestBackup();
     expect(screen.getByText(/Some parts of this backup are missing from Drive/)).toBeTruthy();
@@ -436,11 +497,283 @@ describe("the stored backup list", () => {
     expect(screen.queryByText("Connect Google Drive to see your backups.")).toBeNull();
   });
 
-  it("names the busy state rather than showing a stale empty list", async () => {
+  it("shows an admitted pass as checking, never as a missing connection", async () => {
     mocks.backup.status.mockReturnValue(UP_TO_DATE);
     mocks.backup.inspect.mockResolvedValue({ kind: "busy" });
     renderScreen();
+    expect(await screen.findByText("Checking your backups…")).toBeTruthy();
+    expect(screen.queryByText("Backups unavailable")).toBeNull();
+    expect(screen.queryByText("Connect Google Drive to see your backups.")).toBeNull();
+  });
+
+  it("never offers a reconnect beside a pass that is already running", () => {
+    mocks.backup.status.mockReturnValue({ kind: "running", operation: "upload", stage: "chunks", enabled: true });
+    mocks.backup.inspect.mockResolvedValue({ kind: "busy" });
+    renderScreen();
+    expect(screen.queryByRole("button", { name: /Reconnect Google Drive/ })).toBeNull();
+    expect(screen.queryByText("Connect Google Drive to see your backups.")).toBeNull();
+    expect(screen.getByText("In progress")).toBeTruthy();
+    expect(screen.getByText(/Encrypting and uploading your chats…/)).toBeTruthy();
+  });
+
+  it("does not carry the previous session's backups into the next one", async () => {
+    mocks.backup.status.mockReturnValue(UP_TO_DATE);
+    listBackups([BACKUP]);
+    const view = renderScreen();
+    await screen.findByRole("button", { name: /Most recent backup/ });
+
+    mocks.authSessionId = "synthetic-session-b";
+    listBackups();
+    view.rerender(<MemoryRouter><BackupSettings /></MemoryRouter>);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Most recent backup/ })).toBeNull());
+    expect(await screen.findByText("No backups yet")).toBeTruthy();
+  });
+
+  it("keeps the saved list through a pass and refreshes it after the pass commits", async () => {
+    mocks.backup.status.mockReturnValue(UP_TO_DATE);
+    listBackups([BACKUP]);
+    renderScreen();
+    await screen.findByRole("button", { name: /Most recent backup/ });
+
+    // A pass started elsewhere owns the folder; a refused inspection must not
+    // replace the listed backup with a connection prompt.
+    mocks.backup.inspect.mockResolvedValue({ kind: "busy" });
+    act(() => {
+      mocks.backup.status.mockReturnValue({ kind: "running", operation: "upload", stage: "chunks", lastUploadAt: NOW, enabled: true });
+      for (const listener of mocks.listeners) listener();
+    });
+    expect(screen.getByRole("button", { name: /Most recent backup/ })).toBeTruthy();
+
+    // Committing refreshes the list even though this screen did not start it.
+    listBackups([BACKUP, backup(OTHER_DEVICE, 1)]);
+    await act(async () => {
+      mocks.backup.status.mockReturnValue(UP_TO_DATE);
+      for (const listener of mocks.listeners) listener();
+    });
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /Earlier backup/ })).toHaveLength(1));
+  });
+
+  it("leaves the checking state when a read fails without a same-context list", async () => {
+    mocks.backup.status.mockReturnValue(UP_TO_DATE);
+    let resolve!: (value: unknown) => void;
+    mocks.backup.inspect.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    renderScreen();
+    expect(await screen.findByText("Checking your backups…")).toBeTruthy();
+    await act(async () => { resolve({ kind: "failed" }); });
     expect(await screen.findByText("Backups unavailable")).toBeTruthy();
-    expect(screen.getByText("Backup is busy right now. Try again in a moment.")).toBeTruthy();
+    expect(screen.getByText("Your backups couldn't be read right now.")).toBeTruthy();
+  });
+
+  it("discards a read that resolves for a previous Drive connection", async () => {
+    mocks.backup.status.mockReturnValue(UP_TO_DATE);
+    let stale!: (value: unknown) => void;
+    mocks.backup.inspect
+      .mockReturnValueOnce(new Promise(done => { stale = done; }))
+      .mockResolvedValueOnce({ kind: "listed", backups: [BACKUP], readAt: NOW,
+        usage: { objects: 1, bytes: 2048, complete: true } });
+    renderScreen();
+
+    // A new Drive connection owns the next listing.
+    mocks.driveGeneration = 1;
+    act(() => { for (const listener of mocks.listeners) listener(); });
+    expect(await screen.findByRole("button", { name: /Most recent backup/ })).toBeTruthy();
+
+    // The superseded read must not replace the new connection's list.
+    await act(async () => {
+      stale({ kind: "listed", backups: [backup(OTHER_DEVICE, 5)], readAt: NOW,
+        usage: { objects: 1, bytes: 512, complete: true } });
+    });
+    expect(screen.getAllByRole("button", { name: /Most recent backup/ })).toHaveLength(1);
+    expect(screen.queryByText(/5 hours ago/)).toBeNull();
+  });
+
+  it("reads once per local pass instead of refreshing twice on settle", async () => {
+    const running = { kind: "running" as const, operation: "upload" as const, stage: "chunks" as const, enabled: true };
+    let current = UP_TO_DATE as typeof UP_TO_DATE | typeof running;
+    mocks.backup.status.mockImplementation(() => current);
+    listBackups([BACKUP]);
+    renderScreen();
+    await screen.findByRole("button", { name: /Most recent backup/ });
+    const before = mocks.backup.inspect.mock.calls.length;
+
+    mocks.backup.uploadNow.mockImplementation(async () => {
+      current = running;
+      for (const listener of mocks.listeners) listener();
+      current = UP_TO_DATE;
+      for (const listener of mocks.listeners) listener();
+      return COMMITTED;
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Back up now" }));
+    await screen.findByTestId("backup-notice");
+    await waitFor(() => expect(mocks.backup.inspect.mock.calls.length).toBe(before + 1));
+    await act(async () => { await Promise.resolve(); });
+    expect(mocks.backup.inspect.mock.calls.length).toBe(before + 1);
+  });
+
+  it("does not call an incomplete manifest a successful backup", async () => {
+    mocks.backup.status.mockReturnValue(UP_TO_DATE);
+    listBackups([backup(DEVICE, 0, { complete: false })]);
+    renderScreen();
+    const term = screen.getByText("Last successful backup");
+    await waitFor(() => expect(term.nextElementSibling?.textContent).toBe("Newest backup is incomplete"));
+    expect(term.nextElementSibling?.textContent).not.toContain("KB");
+  });
+
+  it("does not mistake an initial failure with no context for a saved list", async () => {
+    mocks.backup.status.mockReturnValue(UP_TO_DATE);
+    mocks.backup.inventoryKey.mockReturnValue(null);
+    mocks.backup.inspect.mockResolvedValue({ kind: "failed" });
+    renderScreen();
+    // A null key is a real context (no lease); a null sentinel must still mean
+    // "never listed" rather than "last good".
+    expect(await screen.findByText("Backups unavailable")).toBeTruthy();
+    expect(screen.getByText("Your backups couldn't be read right now.")).toBeTruthy();
+    expect(screen.queryByText("Checking your backups…")).toBeNull();
+  });
+
+  it("refreshes after a pass settles instead of reusing a pre-commit read", async () => {
+    mocks.backup.status.mockReturnValue(UP_TO_DATE);
+    listBackups([BACKUP]);
+    renderScreen();
+    await screen.findByRole("button", { name: /Most recent backup/ });
+
+    // A Drive change during an admitted pass starts a read that stays pending.
+    let stale!: (value: unknown) => void;
+    mocks.backup.inspect.mockReturnValueOnce(new Promise(done => { stale = done; }));
+    mocks.driveGeneration = 1;
+    act(() => { for (const listener of mocks.listeners) listener(); });
+
+    // The pass commits; its settlement must issue a read against the new folder,
+    // not coalesce with the pre-commit request.
+    listBackups([BACKUP, backup(OTHER_DEVICE, 1)]);
+    fireEvent.click(screen.getByRole("button", { name: "Back up now" }));
+    expect(await screen.findByRole("button", { name: /Earlier backup/ })).toBeTruthy();
+
+    // The superseded read resolving late cannot replace the newer listing.
+    await act(async () => {
+      stale({ kind: "listed", backups: [], readAt: NOW, usage: { objects: 0, bytes: 0, complete: true } });
+    });
+    expect(screen.getByRole("button", { name: /Earlier backup/ })).toBeTruthy();
+    expect(screen.queryByText("No backups yet")).toBeNull();
+  });
+
+  it("does not let a stale settlement clear a run that replaced it", async () => {
+    mocks.backup.status.mockReturnValue(UP_TO_DATE);
+    listBackups([BACKUP]);
+    let first!: (value: unknown) => void;
+    let second!: (value: unknown) => void;
+    mocks.backup.uploadNow
+      .mockReturnValueOnce(new Promise(done => { first = done; }))
+      .mockReturnValueOnce(new Promise(done => { second = done; }));
+    const view = renderScreen();
+    await screen.findByRole("button", { name: /Most recent backup/ });
+    fireEvent.click(screen.getByRole("button", { name: "Back up now" }));
+
+    // A new Norfold session replaces the surface while the first action is open.
+    mocks.authSessionId = "synthetic-session-b";
+    view.rerender(<MemoryRouter><BackupSettings /></MemoryRouter>);
+    await waitFor(() => expect(
+      (screen.getByRole("button", { name: "Back up now" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Back up now" }));
+
+    // The stale settlement may not render a notice...
+    await act(async () => { first({ ...COMMITTED }); await Promise.resolve(); });
+    expect(screen.queryByTestId("backup-notice")).toBeNull();
+    expect(screen.queryByTestId("backup-error")).toBeNull();
+
+    // ...or clear the replacement run's flag: an external settle in the middle
+    // of it must not issue a second pre-commit listing.
+    const before = mocks.backup.inspect.mock.calls.length;
+    act(() => {
+      mocks.backup.status.mockReturnValue({ kind: "running", operation: "upload", stage: "chunks", enabled: true });
+      for (const listener of mocks.listeners) listener();
+      mocks.backup.status.mockReturnValue(UP_TO_DATE);
+      for (const listener of mocks.listeners) listener();
+    });
+    expect(mocks.backup.inspect.mock.calls.length).toBe(before);
+
+    await act(async () => { second({ ...COMMITTED }); await Promise.resolve(); });
+    expect(await screen.findByTestId("backup-notice")).toBeTruthy();
+  });
+
+  it("drops a notice for an upload a Drive change superseded", async () => {
+    mocks.backup.status.mockReturnValue(UP_TO_DATE);
+    listBackups([BACKUP]);
+    let finish!: (value: unknown) => void;
+    mocks.backup.uploadNow.mockReturnValue(new Promise(done => { finish = done; }));
+    renderScreen();
+    await screen.findByRole("button", { name: /Most recent backup/ });
+    fireEvent.click(screen.getByRole("button", { name: "Back up now" }));
+
+    // The Drive connection is replaced while the pass is still open.
+    mocks.driveGeneration = 1;
+    listBackups([]);
+    act(() => { for (const listener of mocks.listeners) listener(); });
+
+    await act(async () => {
+      finish({ kind: "skipped", reason: "superseded" });
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId("backup-error")).toBeNull();
+    expect(screen.queryByTestId("backup-notice")).toBeNull();
+    await waitFor(() => expect(
+      (screen.getByRole("button", { name: "Back up now" }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("keeps a successful connect notice across the generation it adopted", async () => {
+    mocks.backup.status.mockReturnValue(OFF);
+    listBackups([]);
+    let finish!: (value: unknown) => void;
+    let live = false;
+    mocks.backup.admission.mockImplementation(() => (
+      live ? {
+        id: 41, kind: "connect" as const,
+        key: `${mocks.accountId}:${mocks.authSessionId}:${mocks.driveGeneration}`,
+      } : null
+    ));
+    mocks.backup.connect.mockImplementation(() => {
+      live = true;
+      return new Promise(done => { finish = done; });
+    });
+    renderScreen();
+    fireEvent.click(screen.getByRole("button", { name: "Connect Google Drive" }));
+
+    // Consent adopts a new Drive generation before the connect resolves.
+    mocks.driveGeneration = 1;
+    act(() => { for (const listener of mocks.listeners) listener(); });
+
+    live = false;
+    await act(async () => {
+      finish(COMMITTED);
+      await Promise.resolve();
+    });
+    expect(await screen.findByTestId("backup-notice")).toBeTruthy();
+    expect(screen.getByTestId("backup-notice").textContent)
+      .toBe("Backup is on. Your chats are saved to your Google Drive.");
+    expect(screen.queryByTestId("backup-error")).toBeNull();
+  });
+
+  it("drops a connect result when an external Drive connection replaced it", async () => {
+    mocks.backup.status.mockReturnValue(OFF);
+    listBackups([]);
+    let finish!: (value: unknown) => void;
+    mocks.backup.admission.mockReturnValue(null);
+    mocks.backup.connect.mockReturnValue(new Promise(done => { finish = done; }));
+    renderScreen();
+    fireEvent.click(screen.getByRole("button", { name: "Connect Google Drive" }));
+
+    // Another connection replaces the one this attempt started. No live
+    // admission claims the new generation, so this attempt is superseded.
+    mocks.driveGeneration = 1;
+    act(() => { for (const listener of mocks.listeners) listener(); });
+
+    await act(async () => {
+      finish(COMMITTED);
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId("backup-notice")).toBeNull();
+    expect(screen.queryByTestId("backup-error")).toBeNull();
+    await waitFor(() => expect(
+      (screen.getByRole("button", { name: "Connect Google Drive" }) as HTMLButtonElement).disabled).toBe(false));
   });
 });
