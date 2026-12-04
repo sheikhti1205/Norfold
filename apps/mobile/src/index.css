@@ -167,6 +167,30 @@ body,
    * already clear of the camera. */
   --fb-route-edge-top: var(--fb-top-inset);
 }
+
+/* Floating bottom bar clearance. The bar no longer takes flow space, so each
+ * route scroller owns the end gap itself: a generated last child adds real
+ * scrollable height after the content. Content still travels behind the
+ * transparent band while scrolling, but the last row always comes to rest above
+ * the capsule instead of underneath it. The marker lives on the viewport only
+ * while the bar is actually painted, so the rail, a hidden bar and the
+ * keyboard/fullscreen states add no phantom space. */
+.fb-app-viewport[data-bottom-nav="true"] { --fb-nav-clearance: 84px; }
+@media (min-width: 600px) {
+  .fb-app-viewport[data-bottom-nav="true"] { --fb-nav-clearance: 88px; }
+}
+.fb-app-viewport[data-bottom-nav="true"] :is(
+  main.fb-route-scroller,
+  .fb-route-scroller,
+  .fb-nav-clearance,
+  .fb-chat-list,
+  .fb-chat-messages
+)::after {
+  content: "";
+  display: block;
+  flex: none;
+  height: var(--fb-nav-clearance);
+}
 .fb-route-top-chrome {
   padding-top: var(--fb-top-inset);
 }
@@ -195,6 +219,11 @@ body,
  * untouched. */
 .fb-settings-layer[data-compact="true"] .fb-settings-window-compact {
   inset: calc(10px + var(--fb-top-inset)) 10px 10px;
+}
+/* The compact card is hosted inside <main>, and the bar now floats over it:
+   keep the card's foot clear of the capsule instead of ending under it. */
+.fb-app-viewport[data-bottom-nav="true"][data-settings-open] .fb-settings-layer[data-compact="true"] .fb-settings-window-compact {
+  inset-block-end: calc(10px + var(--fb-nav-clearance));
 }
 
 /* Floating top pills. The pull-to-refresh capsule is a zero-height sticky slot

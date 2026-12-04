@@ -38,9 +38,9 @@ describe("bottom nav layout", () => {
     expect(next.widths[2]).toBe(89);
     // The indicator is the selected box inset 4 px each side.
     expect(next.indicatorWidth).toBe(81);
-    // Home + one gap + My Reports + one gap, then the 3 px pill padding + 4.
-    const space = (292 - (89 + 3 * BOTTOM_NAV_TARGET)) / 3;
-    expect(next.indicatorLeft).toBeCloseTo(3 + BOTTOM_NAV_TARGET + space + BOTTOM_NAV_TARGET + space + 4, 6);
+    // The capsule hugs its destinations: Home + My Reports then the 3 px pill
+    // padding + the 4 px thumb inset, with no distributed gap between them.
+    expect(next.indicatorLeft).toBeCloseTo(3 + BOTTOM_NAV_TARGET + BOTTOM_NAV_TARGET + 4, 6);
   });
 
   it("clamps My Reports at 320 so the three 48 px targets stay whole", () => {

@@ -642,7 +642,7 @@ export function MyPosts() {
       )}
 
       <OwnerReportActionsProvider value={actions}>
-        <PullToRefresh ref={scrollRef} onRefresh={refresh} disabled={loading || refreshing} className="flex-1">
+        <PullToRefresh ref={scrollRef} onRefresh={refresh} disabled={loading || refreshing} className="flex-1 fb-nav-clearance">
           <NewPostsPill count={0} hasUpdates={updatesAvailable} onTap={() => { void refresh(); scrollRef.current?.scrollToTop(); }} />
           <MatchActivity accountId={user?.id ?? null} />
           <PostList

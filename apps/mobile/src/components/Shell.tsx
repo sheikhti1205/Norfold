@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, us
 import { Capacitor } from "@capacitor/core";
 import { Link, UNSAFE_NavigationContext, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "framer-motion";
-import { Archive, BarChart3, Bell, Bookmark, ChevronUp, ClipboardList, Heart, Home, MessageCircle, MoreHorizontal, Plus, Settings as SettingsIcon, UserRound, X, type LucideIcon } from "lucide-react";
+import { Archive, BarChart3, Bell, Bookmark, ClipboardList, Heart, Home, MessageCircle, MoreHorizontal, Plus, Settings as SettingsIcon, UserRound, X, type LucideIcon } from "lucide-react";
 import { Focusable, Tooltip, TooltipTrigger } from "react-aria-components";
 import { TabTapProvider, useTabTap } from "./TabTap";
 import { LiveRegion } from "./LiveRegion";
@@ -347,6 +347,12 @@ export function Shell() {
   // The same condition that paints the bar (`showNav && !rail`), published once
   // so the dock's launcher and panel share one inset with the real navigation.
   const bottomNavVisible = showNav && !rail;
+  // The bottom bar floats over the page instead of painting a band beneath it.
+  // The viewport marker gives the route scrollers their own end clearance, so
+  // content travels behind the transparent bar but never rests under it. The
+  // bar also unmounts for the keyboard (owned inside PrimaryNav); leaving the
+  // clearance in place there is harmless and avoids a second keyboard probe.
+  const floatingBar = bottomNavVisible && !fullscreen;
   const dockBottom = bottomNavVisible
     ? "calc(66px + env(safe-area-inset-bottom) + 8px)"
     : "max(12px, env(safe-area-inset-bottom))";
@@ -490,6 +496,7 @@ export function Shell() {
       <div
         data-global-search={searchOpen ? "true" : undefined}
         data-settings-open={compactSettings ? "true" : undefined}
+        data-bottom-nav={floatingBar ? "true" : undefined}
         style={{ "--fb-chat-dock-bottom": dockBottom } as CSSProperties}
         className={`fb-app-viewport flex w-full ${
           inlineRail && showNav ? "bg-surface-container" : "bg-surface"
@@ -833,7 +840,9 @@ export function PrimaryNav({
   // The panel/scrim paint from `data-open` in Shell.nav.css; reduced motion is
   // the stylesheet's transition-free arm.
   const moreButtonRef = useRef<HTMLButtonElement>(null);
-  const moreCloseRef = useRef<HTMLButtonElement>(null);
+  // The panel has no separate close control: the More control itself turns into
+  // the X, so opening moves focus to the first destination instead.
+  const moreFirstRef = useRef<HTMLAnchorElement>(null);
   const morePanelRef = useRef<HTMLDivElement>(null);
   const moreWasOpen = useRef(false);
   // Closing because the reader chose a destination is navigation, not a
@@ -866,7 +875,7 @@ export function PrimaryNav({
   useEffect(() => {
     if (moreOpen) {
       restoreMoreFocus.current = true;
-      moreCloseRef.current?.focus({ preventScroll: true });
+      moreFirstRef.current?.focus({ preventScroll: true });
     } else if (moreWasOpen.current && restoreMoreFocus.current) {
       moreButtonRef.current?.focus({ preventScroll: true });
     }
@@ -919,14 +928,21 @@ export function PrimaryNav({
     const pill = pillRef.current;
     if (!pill) { barHasLayout.current = false; setBarLayout(null); return; }
     const apply = (animate: boolean) => {
-      const inner = pill.clientWidth - 6;
+      const row = pill.parentElement;
+      // The capsule hugs its content, so its own width cannot be the budget:
+      // that would freeze the selected word at whatever the previous selection
+      // needed. The budget is the row minus the More control, its gap and the
+      // capsule's inline padding. The fallback keeps a host without layout
+      // (jsdom) on the old pill measurement.
+      const more = row?.querySelector<HTMLElement>(".fb-nav-more");
+      const budget = (row?.clientWidth ?? 0) - (more?.offsetWidth ?? 52) - 8 - 6;
+      const inner = budget > 0 ? budget : pill.clientWidth - 6;
       if (!(inner > 0) || barState.current.activeIndex < 0) {
         barHasLayout.current = false;
         setBarLayout(null);
         setBarInstant(false);
         return;
       }
-      const row = pill.parentElement;
       const tight = (row?.clientWidth ?? 0) > 0 && row!.clientWidth <= 21 * rootFontPx;
       // Measure with the font the selected word is actually painted in: the
       // tight tier and the reader's text scale both change it.
@@ -1222,24 +1238,24 @@ export function PrimaryNav({
         inert={!moreOpen || undefined}
         data-open={moreOpen ? "true" : "false"}
       >
-        {/* The owner removed the visible heading. The close affordance keeps a
-            compact row at the panel's trailing edge instead of a title band. */}
-        <div className="fb-nav-panel-head">
-          <button
-            ref={moreCloseRef}
-            type="button"
-            className="fb-nav-panel-close"
-            aria-label="Close destinations"
-            onClick={() => closeMore()}
-          >
-            <X size={20} aria-hidden="true" />
-          </button>
-        </div>
-        <Link to="/report" className="fb-nav-panel-create bg-primary text-on-primary" onClick={() => closeMore(false)}>
-          <Plus size={20} aria-hidden="true" />
-          <span>Create report</span>
-        </Link>
+        {/* The panel follows the compact tool-grid treatment: square tiles
+            over their labels, four to a row, with Create report as the leading
+            action tile. There is no heading and no in-panel close control: the
+            More control itself is the X (`fb-nav-more`), so the panel holds
+            only destinations. */}
         <div className="fb-nav-panel-grid">
+          <Link
+            ref={moreFirstRef}
+            to="/report"
+            className="fb-nav-panel-cell fb-nav-panel-cell-create"
+            style={{ "--i": 0 } as CSSProperties}
+            onClick={() => closeMore(false)}
+          >
+            <span className="fb-nav-panel-tile">
+              <Plus size={22} aria-hidden="true" />
+            </span>
+            <span className="fb-nav-panel-cell-label">Create report</span>
+          </Link>
           {PANEL_NAV.map((destination, index) => {
             const { to, label, icon: Icon } = destination;
             const selected = selectedPath === to;
@@ -1249,10 +1265,12 @@ export function PrimaryNav({
                 to={to}
                 aria-current={selected ? "page" : undefined}
                 className={`fb-nav-panel-cell ${selected ? "fb-nav-panel-cell-current" : ""}`}
-                style={{ "--i": index } as CSSProperties}
+                style={{ "--i": index + 1 } as CSSProperties}
                 onClick={() => closeMore(false)}
               >
-                <Icon size={22} className="fb-nav-panel-cell-icon" aria-hidden="true" />
+                <span className="fb-nav-panel-tile">
+                  <Icon size={22} aria-hidden="true" />
+                </span>
                 <span className="fb-nav-panel-cell-label">{label}</span>
               </Link>
             );
@@ -1281,7 +1299,7 @@ export function PrimaryNav({
           ref={moreButtonRef}
           type="button"
           className="fb-nav-more bg-primary text-on-primary"
-          aria-label="More destinations"
+          aria-label={moreOpen ? "Close destinations" : "More destinations"}
           aria-expanded={moreOpen}
           aria-controls={morePanelId}
           data-open={moreOpen ? "true" : "false"}
@@ -1289,7 +1307,7 @@ export function PrimaryNav({
           whileTap={pressFeedback.iconButton}
           transition={{ duration: motionDurations.instant }}
         >
-          <ChevronUp size={26} className="fb-nav-more-icon" aria-hidden="true" />
+          <Plus size={24} className="fb-nav-more-icon" aria-hidden="true" />
         </motion.button>
       </div>
     </motion.nav>

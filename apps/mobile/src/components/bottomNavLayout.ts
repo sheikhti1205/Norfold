@@ -2,11 +2,11 @@
  * Geometry for the phone bottom bar's single selection indicator, following the
  * approved demo (`bottom-rail-lab.html`, `createRail`).
  *
- * The four destinations keep a fixed 48 px target; the selected one takes its
- * icon plus word width. `justify-content: space-between` then spreads the rest
- * as equal gaps. Pure and DOM-free so the widths and the pill box can be pinned
- * without a browser; the component supplies the measured pill width and a text
- * measurer.
+ * The four destinations keep a fixed 48 px target and the selected one takes
+ * its icon plus word width. The capsule hugs that sum instead of stretching to
+ * the row, so the destinations sit next to one another with no distributed
+ * dead gaps; only the available budget clamps the selected word on the
+ * narrowest phone.
  */
 
 /** Every resting destination keeps this target. */
@@ -21,7 +21,9 @@ const PILL_INSET = 4;
 const ICON = 24;
 
 export interface BottomNavLayoutInput {
-  /** Pill content width: `clientWidth` minus the 3 px inline padding each side. */
+  /** Available content width for the capsule: the row's content box minus the
+   *  More control, its gap and the capsule's own 3 px inline padding. The
+   *  capsule itself hugs the widths this returns. */
   container: number;
   activeIndex: number;
   labels: readonly string[];
@@ -63,13 +65,10 @@ export function computeBottomNavLayout(input: BottomNavLayoutInput): BottomNavLa
   );
   const widths = new Array<number>(count).fill(BOTTOM_NAV_TARGET);
   widths[activeIndex] = activeWidth;
-  const total = widths.reduce((sum, width) => sum + width, 0);
-  // `space-between` gives every pair the same gap; the tabs themselves are
-  // fixed widths, unlike the filter row that fills its track.
-  const free = Math.max(0, input.container - total);
-  const space = count > 1 ? free / (count - 1) : 0;
+  // The capsule hugs these widths, so the destinations are adjacent: the
+  // indicator sums the boxes before it instead of adding distributed gaps.
   let before = 0;
-  for (let index = 0; index < activeIndex; index += 1) before += (widths[index] ?? BOTTOM_NAV_TARGET) + space;
+  for (let index = 0; index < activeIndex; index += 1) before += widths[index] ?? BOTTOM_NAV_TARGET;
   return {
     activeWidth,
     widths,

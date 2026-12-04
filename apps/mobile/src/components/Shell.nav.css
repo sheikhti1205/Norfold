@@ -1,21 +1,30 @@
-/* The viewport owns the safe-area inset; this in-flow row reserves its own
-   height, keeping route content visible and the pill above the gesture bar. */
+/* The bar floats over the page: only the capsule and its More control paint a
+   surface, so the band around them is the page itself, not a strip of shell
+   chrome. `data-bottom-nav` on the viewport gives every scroller the matching
+   end clearance, so content can travel behind the bar but never rest under it.
+   The fixed layer is pinned to the physical bottom and pays the gesture inset
+   itself, because fixed positioning ignores the viewport's padded box. */
 .fb-nav-slot {
   /* The more-destinations action follows the accent-driven primary tokens
      (Tailwind-mapped --fb-*), so it tracks the Appearance accent. The selected
      destination is a neutral surface thumb, not an accent chip, matching the
      filter row. Status colors (error badge, Lost/Found) are never recolored.
-     `position: relative` anchors the disclosure panel and its scrim above this
-     in-flow bar. */
-  position: relative;
-  padding: 8px 16px 12px; background: transparent;
+     The fixed layer is also the containing block for the disclosure panel and
+     its scrim above this floating bar. */
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  padding: 8px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: transparent;
 }
 .fb-nav-row {
-  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; min-width: 0;
   container-type: inline-size;
-  /* CF-010: on a wide canvas the bar stays full-width but its contents keep a
-     comfortable width, so the pill does not stretch across a tablet. Below this
-     width (every phone, portrait and landscape) nothing changes. */
+  /* The pair stays centred at every width; the row is only the measuring
+     container and the centring frame, never a full-width track. On a wide
+     canvas this keeps the compact bar from stretching across a tablet. Below
+     this width (every phone, portrait and landscape) nothing changes. */
   max-width: 44rem; margin-inline: auto;
 }
 /* A reader who keeps the bottom bar on a wide screen keeps the same capsule
@@ -33,7 +42,13 @@
 }
 .fb-nav-pill {
   position: relative;
-  display: flex; flex: 1 1 0; min-width: 0; height: 56px;
+  /* The capsule hugs its four destinations and the selected word; it is never
+     stretched to the row's width. `max-width` only takes over on the narrowest
+     phone, where the selected one absorbs the remaining room instead of the row
+     overflowing. */
+  display: flex; flex: 0 1 auto; width: max-content;
+  max-width: calc(100% - 60px);
+  min-width: 0; height: 56px;
   align-items: center; justify-content: space-between;
   padding: 0 3px; border-radius: 999px;
   /* The slot and row paint nothing; this capsule is the same neutral control
@@ -178,19 +193,21 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
   border: 0; border-radius: 50%; cursor: pointer; font: inherit;
   box-shadow: var(--shadow-md);
 }
-/* Chevron up when closed, down when open. Transform-only, on the compositor.
-   The approved demo turns it 180 deg over 220ms on the position curve; the
-   previous cubic-bezier(.2,0,0,1) matched the duration but not the movement. */
+/* The More control is the panel's own toggle: a plus at rest that turns into
+   the close cross while the panel is open. One glyph rotating 135deg keeps both
+   states identical in weight and hit target, instead of swapping icons. */
 .fb-nav-more-icon { transition: transform 220ms cubic-bezier(0.2, 0.9, 0.25, 1.05); }
-.fb-nav-more[data-open="true"] .fb-nav-more-icon { transform: rotate(180deg); }
+.fb-nav-more[data-open="true"] .fb-nav-more-icon { transform: rotate(135deg); }
 .fb-nav-more:focus-visible, .fb-nav-link:focus-visible {
   outline: 3px solid var(--fb-focus); outline-offset: 2px;
 }
-/* Phone bar disclosure. The panel is anchored to the in-flow bar, insets 12px
-   from the screen edge, and sits 8px above the bar's own band. It is an opaque
-   surface token with the existing shadow: no glass, no blur, no translucency.
-   The scrim covers only the page above the bar (its bottom edge is the bar's
-   top), so the bar's own controls stay live and undimmed.
+/* Phone bar disclosure. The panel is a compact floating card, centred above
+   the bar at every width (never stretched edge to edge on a tablet or desktop),
+   with a four-column grid of tile-over-label actions following the owner's
+   tool-grid reference. It is an opaque surface token with the existing shadow:
+   no glass, no blur, no translucency. The scrim covers only the page above the
+   bar (its bottom edge is the bar's top), so the bar's own controls stay live
+   and undimmed.
 
    Open state paints from `data-open`, not from an entrance animation finishing:
    the open selector IS the resting value, so a cell whose transition is
@@ -208,8 +225,10 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
 .fb-nav-scrim[data-open="true"] { opacity: 1; pointer-events: auto; }
 .fb-nav-panel {
   position: absolute; z-index: 64;
-  inset-inline: 12px; bottom: calc(100% + 8px);
-  padding: 12px; border-radius: 20px;
+  inset-inline: 0; margin-inline: auto;
+  width: calc(100% - 24px); max-width: 22rem;
+  bottom: calc(100% + 8px);
+  padding: 12px; border-radius: 24px;
   background: var(--fb-surface-container-low);
   color: var(--fb-on-surface);
   box-shadow: var(--shadow-md);
@@ -227,34 +246,14 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
    even before `inert` is written. */
 .fb-nav-panel[data-open="false"],
 .fb-nav-panel[data-open="false"] * { pointer-events: none; }
-/* The owner removed the visible heading, so the head holds only the close
-   control: a compact 32px row instead of a full title band. The 40px control
-   keeps its hit target while overhanging the row by 4px each side. */
-.fb-nav-panel-head {
-  display: flex; height: 32px; align-items: center; justify-content: flex-end;
-}
-.fb-nav-panel-close {
-  display: inline-flex; width: 40px; height: 40px; align-items: center;
-  justify-content: center; margin-block: -4px; padding: 0; border: 0;
-  border-radius: 999px; background: transparent;
-  color: var(--fb-on-surface-variant); cursor: pointer;
-}
-.fb-nav-panel-close:hover { background: var(--fb-surface-container); }
-.fb-nav-panel-close:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
-.fb-nav-panel-create {
-  display: flex; width: 100%; height: 52px; align-items: center; gap: 8px;
-  margin: 4px 0 10px; padding: 0 14px; border-radius: 14px;
-  font-size: 0.875rem; font-weight: 650; text-decoration: none;
-}
-.fb-nav-panel-create:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
 .fb-nav-panel-grid {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
 }
 .fb-nav-panel-cell {
-  display: flex; min-width: 0; height: 56px; flex-direction: column;
-  align-items: center; justify-content: center; gap: 4px;
-  border-radius: 10px; color: var(--fb-on-surface-variant);
-  text-decoration: none;
+  display: flex; min-width: 0; flex-direction: column;
+  align-items: center; justify-content: flex-start; gap: 6px;
+  padding: 6px 2px; border-radius: 14px;
+  color: var(--fb-on-surface); text-decoration: none;
   opacity: 0; transform: translateY(6px);
   transition: opacity 180ms ease, transform 180ms ease;
 }
@@ -262,18 +261,39 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
   opacity: 1; transform: none;
   transition-delay: calc(40ms + var(--i, 0) * 16ms);
 }
-.fb-nav-panel-cell:hover { background: var(--fb-surface-container); }
-.fb-nav-panel-cell:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
-.fb-nav-panel-cell-current {
+/* The rounded square is the control: hover, focus and the current route tint it
+   while the label stays a caption. */
+.fb-nav-panel-tile {
+  display: inline-flex; width: 48px; height: 48px; flex: none;
+  align-items: center; justify-content: center; border-radius: 16px;
+  background: var(--fb-surface-container); color: var(--fb-on-surface);
+  transition: background 140ms ease;
+}
+.fb-nav-panel-cell:hover .fb-nav-panel-tile { background: var(--fb-surface-container-high); }
+.fb-nav-panel-cell:focus-visible { outline: none; }
+.fb-nav-panel-cell:focus-visible .fb-nav-panel-tile {
+  outline: 2px solid var(--fb-focus); outline-offset: 2px;
+}
+.fb-nav-panel-cell-current .fb-nav-panel-tile {
   background: var(--fb-primary-container); color: var(--fb-on-primary-container);
 }
-.fb-nav-panel-cell-current:hover { background: var(--fb-primary-container); }
-.fb-nav-panel-cell-icon { flex: none; }
+.fb-nav-panel-cell-current:hover .fb-nav-panel-tile { background: var(--fb-primary-container); }
+/* Create report is the leading action tile, in the accent rather than buried in
+   a separate full-width row; it still reads apart from the destination tiles. */
+.fb-nav-panel-cell-create .fb-nav-panel-tile {
+  background: var(--fb-primary); color: var(--fb-on-primary);
+}
+.fb-nav-panel-cell-create:hover .fb-nav-panel-tile {
+  background: color-mix(in srgb, var(--fb-primary) 88%, var(--fb-on-primary));
+}
 .fb-nav-panel-cell-label {
+  display: flex; min-height: 2.25em; align-items: flex-start;
+  justify-content: center;
   font-size: 0.6875rem; font-weight: 500; line-height: 1.12;
+  color: var(--fb-on-surface-variant);
   text-align: center; overflow-wrap: anywhere;
 }
-/* The six cells must be visible at rest under both motion preferences; the
+/* Every cell must be visible at rest under both motion preferences; the
    reduced-motion arms remove the stagger, travel and delayed visibility. An
    explicit "full" override is excluded from the OS media arm, because the
    effective preference (not the OS alone) decides. */

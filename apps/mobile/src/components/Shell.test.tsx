@@ -404,7 +404,7 @@ describe("Shell bottom bar more destinations", () => {
     }
   });
 
-  it("shows no visible panel heading, keeping the name on the dialog and control", () => {
+  it("shows no visible panel heading and uses the More control as its close", () => {
     renderBottomShell("/");
     const more = screen.getByRole("button", { name: "More destinations" });
     fireEvent.click(more);
@@ -412,19 +412,20 @@ describe("Shell bottom bar more destinations", () => {
     // The owner rejected the visible heading; the name is nonvisual now.
     expect(within(panel).queryByText("More destinations")).toBeNull();
     expect(panel.querySelector(".fb-nav-panel-title")).toBeNull();
-    // The close control keeps the panel's leading row without a title band.
-    expect(
-      within(panel).getByRole("button", { name: "Close destinations" }).parentElement?.className,
-    ).toContain("fb-nav-panel-head");
+    // The panel carries destinations only: the More control itself is the X.
+    expect(panel.querySelector(".fb-nav-panel-head")).toBeNull();
+    expect(within(panel).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "Close destinations" })).toBe(more);
   });
 
-  it("keeps all six cells mounted, with their resting paint owned by CSS", () => {
+  it("keeps every cell mounted, with their resting paint owned by CSS", () => {
     renderBottomShell("/");
     const more = screen.getByRole("button", { name: "More destinations" });
     const panel = panelFor(more);
     expect(panel.getAttribute("data-open")).toBe("false");
     const cells = Array.from(panel.querySelectorAll<HTMLElement>(".fb-nav-panel-cell"));
-    expect(cells).toHaveLength(6);
+    // Create report plus the six destinations the bar omits.
+    expect(cells).toHaveLength(7);
     // An interrupted entrance must not be able to freeze a cell at zero: the
     // resting opacity/offset are CSS state, never inline values.
     for (const cell of cells) {
@@ -443,19 +444,21 @@ describe("Shell bottom bar more destinations", () => {
     expect(saved.className).toContain("fb-nav-panel-cell-current");
   });
 
-  it("closes on Escape and returns focus to the arrow", () => {
+  it("closes on Escape and returns focus to the More control", () => {
     renderBottomShell("/");
     const more = screen.getByRole("button", { name: "More destinations" });
     fireEvent.click(more);
-    // Opening moves focus to the panel's close control.
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close destinations" }));
+    // Opening moves focus into the panel's first destination; the More control
+    // itself is the close affordance now.
+    const panel = screen.getByRole("dialog", { name: "More destinations" });
+    expect(document.activeElement).toBe(within(panel).getByRole("link", { name: "Create report" }));
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "More destinations" })).toBeNull();
     expect(more.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(more);
   });
 
-  it("closes from the close control and from the scrim, returning focus to the arrow", () => {
+  it("closes from the More control and from the scrim, returning focus to it", () => {
     renderBottomShell("/");
     const more = screen.getByRole("button", { name: "More destinations" });
     fireEvent.click(more);
@@ -614,10 +617,15 @@ describe("Shell P1 viewport (screenshots 08/11/12)", () => {
     expect(viewport?.className).not.toContain("fb-route-scroller");
   });
 
-  it("keeps the bottom nav in normal flex flow, not a fixed overlay", () => {
+  it("floats the bottom bar and marks the viewport for scroller clearance", () => {
     renderShellAt("/");
     const nav = screen.getByRole("navigation", { name: "Primary" });
-    expect(nav.className).not.toMatch(/fixed/);
+    const viewport = document.querySelector(".fb-app-viewport");
+    expect(nav.getAttribute("data-layout")).toBe("bottom");
+    // The bar is an overlay: the viewport carries the marker the stylesheet
+    // uses to add each scroller's end clearance, so a route's last row never
+    // rests under the capsule.
+    expect(viewport?.getAttribute("data-bottom-nav")).toBe("true");
   });
 });
 
