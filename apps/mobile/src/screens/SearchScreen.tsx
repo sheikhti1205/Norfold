@@ -54,30 +54,25 @@ function AccountSearchScreen(props: SearchScreenProps) {
   const people = params.get("scope") === "people";
   // Opened from My reports, search is scoped to that owner's reports.
   const mine = params.get("scope") === "mine";
-  const [peopleQuery, setPeopleQuery] = useUrlParam("people");
+  const [peopleQuery] = useUrlParam("people");
   // People and Search are different places, not two tabs of one screen:
   // People is the directory, Search is the report search. Rendering
   // ReportSearch under the directory mounted a second, unreachable search
   // screen and offered a Reports tab on a page that is about people.
-  if (people) return <PeopleDirectory query={peopleQuery} onQueryChange={setPeopleQuery} />;
+  if (people) return <PeopleDirectory query={peopleQuery} />;
   return <div className="fb-search-screen">
     <ReportSearch {...props} mineAccountId={mine ? user?.id : undefined} />
   </div>;
 }
 
-function PeopleDirectory({ query, onQueryChange }: { query: string; onQueryChange: (value: string) => void }) {
+function PeopleDirectory({ query }: { query: string }) {
+  // One search system: the page keeps its directory and suggestions, and the
+  // shared top-bar search opens the same overlay Home uses. That overlay is
+  // already scoped to People on this route, so the page never mounts a second,
+  // competing field of its own.
   return <div className="fb-search-screen">
-    <AppBar title="People" backTo="/" backLabel="Back" utilities={false} className="fb-route-top-chrome" />
-    <div className="fb-connect-canvas px-3 pt-2">
-      <SearchField
-        value={query}
-        onChange={onQueryChange}
-        ariaLabel="Search people"
-        placeholder="Name or @username"
-        onClear={() => onQueryChange("")}
-      />
-    </div>
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <AppBar title="People" backTo="/" backLabel="Back" className="fb-route-top-chrome" />
+    <div className="min-h-0 flex-1 overflow-y-auto fb-nav-clearance">
       <div className="fb-connect-canvas px-4">
         <PeopleSearch query={query} />
       </div>
@@ -381,7 +376,7 @@ function ReportSearch(props: SearchScreenProps) {
           whole screen would leave the reader with a sliver of a list and no
           way to tell an empty search from a broken one. The floor holds the
           list at a usable height, and the column gives up the difference. */}
-      <div ref={scrollRef} data-testid="search-results-scroller" className="min-h-[4rem] flex-1 overflow-y-auto">
+      <div ref={scrollRef} data-testid="search-results-scroller" className="min-h-[4rem] flex-1 overflow-y-auto fb-nav-clearance">
         <div className="fb-search-canvas fb-search-results">
         <NewPostsPill count={0} hasUpdates={updatesAvailable} onTap={() => { void refreshReports(); scrollRef.current?.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" }); }} />
         {feedEmpty || placeEmpty ? (

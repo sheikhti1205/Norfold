@@ -103,10 +103,15 @@ describe("SearchScreen URL filters", () => {
     clearFeedCaches();
   });
 
-  it("renders People as a people directory without a Reports tab or report search", async () => {
+  it("renders People as a people directory without a second search bar", async () => {
     renderSearch("/search?scope=people");
     expect(screen.getByRole("heading", { name: "People" })).toBeTruthy();
-    expect(screen.getByRole("searchbox", { name: "Search people" })).toBeTruthy();
+    // One search system: the page keeps the directory and its suggestions, and
+    // the shared top-bar search opens the People-scoped overlay. A page-level
+    // field would be the duplicate the owner rejected.
+    expect(await screen.findByRole("heading", { name: "Suggested people" })).toBeTruthy();
+    expect(screen.queryByRole("searchbox", { name: "Search people" })).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
     // The old Connect page mounted the whole report search behind a hidden
     // attribute and offered a Reports tab. Neither belongs on a people page.
     expect(screen.queryByRole("searchbox", { name: "Search posts" })).toBeNull();
@@ -1109,10 +1114,10 @@ describe("People directory route", () => {
     });
     renderSearch("/search?scope=people&people=amira");
 
-    // The deep link seeds the one shared people field.
-    expect((screen.getByRole("searchbox", { name: "Search people" }) as HTMLInputElement).value)
-      .toBe("amira");
+    // The deep link seeds the shared People search without mounting a second
+    // field on the directory page.
     expect(await screen.findByText("Amira Haddad")).toBeTruthy();
+    expect(screen.queryByRole("searchbox", { name: "Search people" })).toBeNull();
     await waitFor(() =>
       expect(peopleSearchMock).toHaveBeenCalledWith("amira", expect.objectContaining({ cursor: null })),
     );
