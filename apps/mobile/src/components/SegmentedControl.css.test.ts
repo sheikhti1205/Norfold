@@ -57,6 +57,17 @@ describe("segmented control contract", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
+  it("lifts the thumb above the track on dark and AMOLED", () => {
+    const dark = rule(":root.dark .fb-seg-thumb");
+    // `--fb-surface` sits behind the track in dark, so the pill would read as a
+    // hole; mix the foreground tone into the track to keep the raised cue.
+    expect(dark).toContain("color-mix(in srgb, var(--fb-on-surface)");
+    expect(dark).toContain("var(--fb-surface-container-high)");
+    expect(dark).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    // The light theme keeps its white pill, so the base rule must not move.
+    expect(rule(".fb-seg-thumb")).toContain("background: var(--fb-surface);");
+  });
+
   it("raises the label and icon above the thumb", () => {
     const above = rule(".fb-seg-label, .fb-seg-item > svg");
     expect(above).toContain("position: relative;");

@@ -44,6 +44,15 @@
   background: var(--fb-surface);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.16), 0 2px 8px rgb(0 0 0 / 0.08);
 }
+/* Dark and AMOLED: `--fb-surface` sits BEHIND the track there, so a surface
+   pill would read as a hole and its shadow is invisible on near-black. Lift
+   the track by the foreground tone instead - the same raised cue the light
+   theme gets from a white pill - and keep a stronger shadow so the edge still
+   reads on AMOLED black. Tokens only; no literal colours. */
+:root.dark .fb-seg-thumb {
+  background: color-mix(in srgb, var(--fb-on-surface) 12%, var(--fb-surface-container-high));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.45), 0 2px 10px rgb(0 0 0 / 0.3);
+}
 /* Text and icons paint above the thumb; nothing else in the item is raised. */
 .fb-seg-label, .fb-seg-item > svg {
   position: relative;
