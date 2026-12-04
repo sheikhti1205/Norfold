@@ -701,7 +701,6 @@ describe("consumer route map", () => {
     ["/settings/privacy/blocked", "BlockedUsers screen", "Settings"],
     ["/settings/privacy/reports", "SafetyReports screen", "Settings"],
     ["/settings/feedback", "FeedbackForm screen", "Settings"],
-    ["/settings/returns", "Returns screen", "Settings"],
     ["/settings/ai", "AiSettings screen", "Settings"],
     ["/settings/ai/connections", "AiConnection screen", "Settings"],
     ["/settings/ai/models", "LocalIntelligence screen", "Settings"],
@@ -717,6 +716,20 @@ describe("consumer route map", () => {
     expect(screen.getByText(markerText)).toBeTruthy();
     expect(screen.getByText("Home screen")).toBeTruthy();
     expect(router?.state.location.pathname).toBe("/");
+  });
+
+  // Recovered left the settings window for its own page, beside My reports and
+  // Saved. A retired `/settings/returns` address replaces straight into it
+  // instead of opening the window over Home only to leave it again.
+  it.each(["/recovered", "/settings/returns"])("renders recovered items at %s as a page", async (route) => {
+    signedIn();
+    renderAt(route);
+    expect(await screen.findByText("Returns screen")).toBeTruthy();
+    expect(router?.state.location.pathname).toBe("/recovered");
+    expect(screen.getByRole("navigation", { name: "Primary" })).toBeTruthy();
+    // No settings window opened over Home: this is a page swap.
+    expect(screen.queryByText("Home screen")).toBeNull();
+    expect(screen.queryByText("Settings screen")).toBeNull();
   });
 
   it.each([

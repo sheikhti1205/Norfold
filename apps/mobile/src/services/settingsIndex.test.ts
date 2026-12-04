@@ -58,7 +58,6 @@ describe("settingsIndex", () => {
         "/settings/privacy/appeals",
         "/settings/privacy/blocked",
         "/settings/privacy/reports",
-        "/settings/returns",
         "/settings/feedback",
         // The three consumer documents. They postdate the 2026-10-03 route map
         // this test was written against, like the local-intelligence rows.
@@ -84,11 +83,20 @@ describe("settingsIndex", () => {
   it("finds consumer safety and trust destinations without advertising restricted setup", () => {
     expect(searchSettings("blocked").map((r) => r.route)).toContain("/settings/privacy/blocked");
     expect(searchSettings("safety reports").map((r) => r.route)).toContain("/settings/privacy/reports");
-    expect(searchSettings("rating").map((r) => r.route)).toContain("/settings/returns");
     expect(searchSettings("feedback").map((r) => r.route)).toContain("/settings/feedback");
     expect(SETTINGS_INDEX.some((r) => typeof r.route === "string" && (
       r.route === "/settings/administrator" || r.route.startsWith("/settings/team") || r.route.startsWith("/settings/moderation")
     ))).toBe(false);
+  });
+
+  it("no longer offers recovered items now that it is a page, not a setting", () => {
+    // Recovered sits beside My reports and Saved, so Settings search must not
+    // advertise it or send the reader to a settings address for it.
+    expect(SETTINGS_INDEX.map((entry) => entry.id)).not.toContain("recovered-items");
+    for (const term of ["recovered", "recovery", "rating"]) {
+      expect(searchSettings(term).map((row) => row.route), term).not.toContain("/recovered");
+      expect(searchSettings(term).map((row) => row.id), term).not.toContain("recovered-items");
+    }
   });
 
   it("matches alias terms from settings_search_index.csv", () => {

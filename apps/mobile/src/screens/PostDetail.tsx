@@ -1582,7 +1582,7 @@ export function PostDetail({ contextual = false }: { contextual?: boolean } = {}
         }}
         onRate={() => {
           setRecoveryPost(null);
-          navigate("/settings/returns");
+          navigate("/recovered");
         }}
       />
 

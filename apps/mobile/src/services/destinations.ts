@@ -80,8 +80,10 @@ export const DESTINATIONS: readonly Destination[] = [
     platforms: ["web", "android"],
   },
   {
+    // Recovered is a page beside My reports and Saved, not a settings row.
+    // It stays in the catalogue so help topics and announcements can name it.
     id: "recovered-items",
-    route: "/settings/returns",
+    route: "/recovered",
     title: "Recovered items",
     summary: "Returned items, ratings and your standing.",
     keywords: ["recovery", "returned", "return", "rating", "ratings", "reputation", "standing", "helper"],
@@ -440,7 +442,6 @@ export const DESTINATIONS: readonly Destination[] = [
 
 /** Settings placement, in reading order per section. */
 export const SETTINGS_PLACEMENT: readonly { id: string; section: SettingsSection }[] = [
-  { id: "recovered-items", section: "account" },
   { id: "devices", section: "account" },
   { id: "chat-preferences", section: "chat" },
   { id: "appearance", section: "preferences" },

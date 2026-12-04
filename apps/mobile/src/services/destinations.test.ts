@@ -63,6 +63,14 @@ describe("the navigation catalogue", () => {
     });
   });
 
+  it("keeps recovered items as a page, not a Settings row", () => {
+    // Recovered is a first-class page beside My reports and Saved. It stays in
+    // the catalogue for help topics, but Settings must not render or place it.
+    expect(resolveDestination("recovered-items", WEB)).toEqual({ kind: "available", route: "/recovered" });
+    expect(settingsSectionFor("recovered-items")).toBeNull();
+    expect(settingsDestinations(WEB).map((destination) => destination.id)).not.toContain("recovered-items");
+  });
+
   it("refuses unknown, retired and caller-incompatible ids instead of defaulting", () => {
     // The retired pre-S5 id and a staff-only console destination are both
     // unknown to the consumer catalogue: neither may resolve to a route.

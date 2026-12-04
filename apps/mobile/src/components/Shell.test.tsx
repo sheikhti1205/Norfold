@@ -60,7 +60,7 @@ function renderShell(entry = "/") {
         <Route path="/chats/:id" element={<p>Chat thread</p>} />
         <Route path="/connections/:id" element={<p>Legacy chat thread</p>} />
         <Route path="/settings/appearance" element={<p>Appearance screen</p>} />
-        <Route path="/settings/returns" element={<p>Recovered screen</p>} />
+        <Route path="/recovered" element={<p>Recovered screen</p>} />
         <Route path="/saved" element={<p>Saved screen</p>} />
         <Route path="/reactions" element={<p>Reactions screen</p>} />
         <Route path="/my/:id/edit" element={<p>Edit report screen</p>} />
@@ -393,7 +393,7 @@ describe("Shell bottom bar more destinations", () => {
     expect(panel.hasAttribute("inert")).toBe(false);
     const links = within(panel).getAllByRole("link");
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "/report", "/insights", "/notifications", "/search?scope=people", "/reactions", "/saved", "/settings/returns",
+      "/report", "/insights", "/notifications", "/search?scope=people", "/reactions", "/saved", "/recovered",
     ]);
     expect(links.slice(1).map((link) => link.textContent?.trim())).toEqual([
       "Insights", "Activity", "People", "Liked / Disliked", "Saved", "Recovered",
@@ -465,7 +465,7 @@ describe("Shell bottom bar more destinations", () => {
       expect(nav.getAttribute("data-layout")).toBe("rail");
       expect(within(nav).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
         "/", "/my", "/chats", "/insights",
-        "/notifications", "/search?scope=people", "/reactions", "/saved", "/settings/returns",
+        "/notifications", "/search?scope=people", "/reactions", "/saved", "/recovered",
       ]);
       expect(within(nav).queryByRole("button", { name: "More destinations" })).toBeNull();
     } finally {
@@ -1003,7 +1003,7 @@ describe("Shell adaptive navigation", () => {
     ["/search", null],
     ["/search?scope=people", "/search?scope=people"],
     ["/saved", "/saved"],
-    ["/settings/returns", "/settings/returns"],
+    ["/recovered", "/recovered"],
     ["/reactions", "/reactions"],
     ["/notifications", "/notifications"],
   ])("selects the rail destination for %s", (path, selectedHref) => {
@@ -1030,7 +1030,7 @@ describe("Shell adaptive navigation", () => {
     // has room to name, with no More disclosure between them.
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "/", "/my", "/chats", "/insights",
-      "/notifications", "/search?scope=people", "/reactions", "/saved", "/settings/returns",
+      "/notifications", "/search?scope=people", "/reactions", "/saved", "/recovered",
     ]);
     expect(
       links.map((link) => link.getAttribute("aria-label") ?? link.textContent?.trim()),
@@ -1075,7 +1075,7 @@ describe("Shell adaptive navigation", () => {
     expect(within(nav).queryByRole("button", { name: "More" })).toBeNull();
     const secondary = within(nav).getAllByRole("link").slice(4);
     expect(secondary.map((link) => link.getAttribute("href"))).toEqual([
-      "/notifications", "/search?scope=people", "/reactions", "/saved", "/settings/returns",
+      "/notifications", "/search?scope=people", "/reactions", "/saved", "/recovered",
     ]);
     for (const name of ["Activity", "People", "Liked / Disliked", "Saved", "Recovered"]) {
       expect(within(nav).getByRole("link", { name })).toBeTruthy();
@@ -1155,17 +1155,17 @@ describe("Shell adaptive navigation", () => {
     await waitFor(() => expect(screen.queryByRole("menu", { name: "More" })).toBeNull());
   });
 
-  it("opens Recovered from the rail in the settings window, not a page swap", async () => {
+  it("opens Recovered from the rail as its own page, not the settings window", async () => {
     setWidth(1280);
     storeNavLayout("rail");
     renderShell("/");
     const nav = screen.getByRole("navigation", { name: "Primary" });
     fireEvent.click(within(nav).getByRole("link", { name: "Recovered" }));
-    await waitFor(() =>
-      expect(screen.getByTestId("settings-window").textContent).toBe("/settings/returns"),
-    );
-    // The page behind the window never swapped to a separate settings page.
-    expect(screen.getByText("Home screen")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("Recovered screen")).toBeTruthy());
+    // Recovered is a peer of Saved and Reactions now: a real page swap, with
+    // no settings window opened over the route.
+    expect(screen.queryByTestId("settings-window")).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Primary" })).toBeTruthy();
   });
 
   it("names a rail destination on pointer dwell without widening the column", () => {

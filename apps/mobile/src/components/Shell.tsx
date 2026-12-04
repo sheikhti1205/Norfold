@@ -74,7 +74,7 @@ const NAV_MORE: readonly NavRow[] = [
   { to: "/search?scope=people", label: "People", icon: UserRound },
   { to: "/reactions", label: "Liked / Disliked", icon: Heart },
   { to: "/saved", label: "Saved", icon: Bookmark },
-  { to: "/settings/returns", label: "Recovered", icon: Archive },
+  { to: "/recovered", label: "Recovered", icon: Archive },
 ];
 
 /**
@@ -142,7 +142,7 @@ function settingsPathFromHref(href: string | null): string | null {
  * laid out for wide viewports — no screen ever gets a wide layout nobody
  * designed.
  */
-const WIDE_CANVAS = ["/", "/search", "/chats", "/connections", "/my", "/insights", "/notifications", "/saved", "/reactions"];
+const WIDE_CANVAS = ["/", "/search", "/chats", "/connections", "/my", "/insights", "/notifications", "/saved", "/reactions", "/recovered"];
 
 /** The document never scrolls: routes own the bounded viewport scroller. */
 export function Shell() {
@@ -155,17 +155,18 @@ export function Shell() {
   // is a prefix like a chat thread; `/profile/edit` keeps the readable column.
   const profileRoute = pathname === "/profile" || pathname.startsWith("/u/");
   const wideCanvas = WIDE_CANVAS.includes(pathname) || chatThread || profileRoute;
-  // Routes that own a bounded scroll surface inside <main>. /insights and
-  // /reactions render their own full-height scroller; /my keeps a static app
-  // bar above its pull-to-refresh list (which shrinks as a flex scroll item, so
-  // <main> never scrolls); the others use the chat or feed contract below. The
-  // cutout inset follows the same split: the route edge carries it, <main> must
-  // not carry it as well, or the strip it reserves on a full-height route never
-  // scrolls away.
+  // Routes that own a bounded scroll surface inside <main>. /insights,
+  // /reactions and /recovered render their own full-height scroller; /my keeps
+  // a static app bar above its pull-to-refresh list (which shrinks as a flex
+  // scroll item, so <main> never scrolls); the others use the chat or feed
+  // contract below. The cutout inset follows the same split: the route edge
+  // carries it, <main> must not carry it as well, or the strip it reserves on a
+  // full-height route never scrolls away.
   const ownsInternalScroll =
     pathname === "/" || pathname === "/search" || pathname.startsWith("/help")
     || pathname.startsWith("/connections") || pathname.startsWith("/chats")
-    || pathname === "/my" || pathname === "/insights" || pathname === "/reactions";
+    || pathname === "/my" || pathname === "/insights" || pathname === "/reactions"
+    || pathname === "/recovered";
   // The stored preference is the reader's navigation style.
   // `auto` turns into the rail only where a side column fits. A chosen rail is
   // honoured on a phone too, where `Shell` renders it as a temporary overlay
@@ -843,11 +844,11 @@ export function PrimaryNav({
 
   const belongsTo = (root: string) => pathname === root || pathname.startsWith(`${root}/`);
   // People is a Search scope, so the selection cannot be read from the
-  // pathname alone. Recovered is a Settings child but a named secondary
-  // destination, so it is claimed before the Settings fallback.
+  // pathname alone. Recovered is a named secondary destination with its own
+  // route, so it is claimed here like the rows beside it.
   const peopleScope = new URLSearchParams(search).get("scope") === "people";
   const selectedPath = activePath ?? (belongsTo("/chats") || belongsTo("/connections") ? "/chats"
-    : pathname === "/settings/returns" ? "/settings/returns"
+    : pathname === "/recovered" ? "/recovered"
     : belongsTo("/settings") || belongsTo("/profile") ? "/settings"
     : belongsTo("/my") ? "/my" : belongsTo("/insights") ? "/insights" : belongsTo("/reactions") ? "/reactions"
     : belongsTo("/saved") ? "/saved" : belongsTo("/notifications") ? "/notifications"

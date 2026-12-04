@@ -65,6 +65,7 @@ const Insights = lazy(() => import("./screens/Insights").then((m) => ({ default:
 const Notifications = lazy(() => import("./screens/Notifications").then((m) => ({ default: m.Notifications })));
 const SavedReports = lazy(() => import("./screens/SavedReports").then((m) => ({ default: m.SavedReports })));
 const Reactions = lazy(() => import("./screens/Reactions").then((m) => ({ default: m.Reactions })));
+const Returns = lazy(() => import("./screens/Returns").then((m) => ({ default: m.Returns })));
 const MyPosts = lazy(() => import("./screens/MyPosts").then((m) => ({ default: m.MyPosts })));
 const CreateReport = lazy(() => import("./screens/CreateReport").then((m) => ({ default: m.CreateReport })));
 const PostDetail = lazy(() => import("./screens/PostDetail").then((m) => ({ default: m.PostDetail })));
@@ -313,6 +314,11 @@ function AppRouteTree() {
             <Route path="/forgot" element={<ForgotPassword />} />
               <Route path="/recovery" element={<Recovery />} />
               <Route path="/create-password" element={<Navigate to="/" replace />} />
+              {/* Recovered is an ordinary page now, beside My reports and
+                  Saved. A retired `/settings/returns` address replaces straight
+                  into it instead of opening the settings window over Home and
+                  leaving it again. */}
+              <Route path="/settings/returns" element={<RequireAuth><Navigate to="/recovered" replace /></RequireAuth>} />
               {/* Settings is a window, never a page.
                   Every retired `/settings...` address is a replace-redirect to
                   Home; Shell opens the exact destination in the floating
@@ -335,6 +341,7 @@ function AppRouteTree() {
               <Route path="/saved" element={<SavedReports />} />
               <Route path="/insights" element={<Insights />} />
               <Route path="/reactions" element={<Reactions />} />
+              <Route path="/recovered" element={<Returns />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/profile/edit" element={<ProfileEdit />} />
               <Route path="/u/:username" element={<PublicProfile />} />

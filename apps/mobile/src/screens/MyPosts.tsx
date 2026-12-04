@@ -686,7 +686,7 @@ export function MyPosts() {
         onRecovered={onRecovered}
         onRate={() => {
           setRecoveryPost(null);
-          navigate("/settings/returns");
+          navigate("/recovered");
         }}
       />
 

@@ -13,7 +13,6 @@ import { BlockedUsers } from "./BlockedUsers";
 import { SafetyReports } from "./SafetyReports";
 import { MyAppeals } from "./MyAppeals";
 import { FeedbackForm } from "./FeedbackForm";
-import { Returns } from "./Returns";
 import { ModerationQueue } from "./ModerationQueue";
 import { ModerationHub } from "./ModerationHub";
 import { StaffAppeals, StaffAppeal } from "./StaffAppeals";
@@ -64,7 +63,10 @@ export function settingsRouteElements() {
     <Route path="/settings/privacy/reports" element={<SafetyReports />} />
     <Route path="/settings/privacy/appeals" element={<MyAppeals />} />
     <Route path="/settings/feedback" element={<FeedbackForm />} />
-    <Route path="/settings/returns" element={<Returns />} />
+    {/* Recovered is a page beside My reports and Saved. The old settings
+        address hands off to the real router (the window's catch-all exits to
+        it), so a bookmark or a stale window path still lands there. */}
+    <Route path="/settings/returns" element={<Navigate to="/recovered" replace />} />
     <Route path="/settings/staff" element={<ModerationHub />} />
     <Route path="/settings/moderation/queue" element={<RequireCapability capability="reports_review"><ModerationQueue /></RequireCapability>} />
     <Route path="/settings/moderation/appeals" element={<StaffAppeals />} />

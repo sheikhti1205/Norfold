@@ -117,6 +117,7 @@ describe("top cutout ownership", () => {
       'pathname === "/my"',
       'pathname === "/insights"',
       'pathname === "/reactions"',
+      'pathname === "/recovered"',
     ]) {
       expect(shellTsx, route).toContain(route);
     }

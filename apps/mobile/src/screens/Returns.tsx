@@ -10,10 +10,10 @@ import {
 import {
   SettingIconTile,
   SettingsGroup,
-  SettingsPage,
   SettingsRow,
   StatusPill,
 } from "../components/settings";
+import { AppBar } from "../components/AppBar";
 import { announce } from "../components/LiveRegion";
 import { useAuth } from "../auth";
 import { fetchPost } from "../services/posts";
@@ -228,118 +228,128 @@ function ScopedReturns({ userId }: { userId: string }) {
   const listUnavailable = listError !== null || trustUnavailable !== null;
 
   return (
-    <SettingsPage
-      title="Recovered items"
-      backTo="/settings"
-      description="The items that came back, and what happened next."
-    >
-      <SettingsGroup
-        title="Your standing"
-        description="Your standing and reputation are worked out from your activity. They are not a score you can raise directly."
-      >
-        {standingError ? (
-          <>
-            <p role="alert" data-testid="standing-error" className="fb-return-message" data-tone="error">
-              {standingError}
-            </p>
+    // This root is the route's scroll surface (AppBar included), so it is the
+    // cutout edge: the shared route-scroller contract in index.css keeps the
+    // bar below the camera at rest and lets it scroll under once the reader
+    // moves. Recovered is a page beside My reports and Saved now, not a
+    // settings pane; the groups below stay the same list primitives.
+    <div className="h-full overflow-y-auto fb-route-scroller">
+      <AppBar
+        title="Recovered items"
+        subtitle="The items that came back, and what happened next."
+        backTo="/"
+        backLabel="Back to Home"
+        utilities={false}
+      />
+      <div className="space-y-6 px-4 py-5">
+        <SettingsGroup
+          title="Your standing"
+          description="Your standing and reputation are worked out from your activity. They are not a score you can raise directly."
+        >
+          {standingError ? (
+            <>
+              <p role="alert" data-testid="standing-error" className="fb-return-message" data-tone="error">
+                {standingError}
+              </p>
+              <SettingsRow
+                title="Retry standing"
+                description="Ask the server for your standing again."
+                icon={RefreshCw}
+                onClick={() => void loadStanding()}
+              />
+            </>
+          ) : standing ? (
             <SettingsRow
-              title="Retry standing"
-              description="Ask the server for your standing again."
-              icon={RefreshCw}
-              onClick={() => void loadStanding()}
+              title="Standing"
+              description={<span data-testid="returns-standing">{STANDING_SENTENCES[standing]}</span>}
+              icon={ShieldCheck}
+              iconTone={standing === "GOOD" ? "success" : "warning"}
             />
-          </>
-        ) : standing ? (
-          <SettingsRow
-            title="Standing"
-            description={<span data-testid="returns-standing">{STANDING_SENTENCES[standing]}</span>}
-            icon={ShieldCheck}
-            iconTone={standing === "GOOD" ? "success" : "warning"}
-          />
-        ) : (
-          <SettingsRow title="Checking your standing…" icon={ShieldCheck} />
-        )}
+          ) : (
+            <SettingsRow title="Checking your standing…" icon={ShieldCheck} />
+          )}
 
-        {tierError ? (
-          <>
-            <p role="alert" data-testid="reputation-error" className="fb-return-message" data-tone="error">
-              {tierError}
-            </p>
+          {tierError ? (
+            <>
+              <p role="alert" data-testid="reputation-error" className="fb-return-message" data-tone="error">
+                {tierError}
+              </p>
+              <SettingsRow
+                title="Retry reputation"
+                description="Ask the server for your reputation again."
+                icon={RefreshCw}
+                onClick={() => void loadTier()}
+              />
+            </>
+          ) : tier ? (
             <SettingsRow
-              title="Retry reputation"
-              description="Ask the server for your reputation again."
-              icon={RefreshCw}
-              onClick={() => void loadTier()}
+              title="Reputation"
+              description={<span data-testid="returns-tier">{REPUTATION_TIER_SENTENCES[tier]}</span>}
+              icon={Star}
+              iconTone="brand"
             />
-          </>
-        ) : tier ? (
-          <SettingsRow
-            title="Reputation"
-            description={<span data-testid="returns-tier">{REPUTATION_TIER_SENTENCES[tier]}</span>}
-            icon={Star}
-            iconTone="brand"
-          />
-        ) : (
-          <SettingsRow title="Checking your reputation…" icon={Star} />
-        )}
-      </SettingsGroup>
+          ) : (
+            <SettingsRow title="Checking your reputation…" icon={Star} />
+          )}
+        </SettingsGroup>
 
-      <SettingsGroup title="Recovered items">
-        {notice ? (
-          <p role="status" data-testid="returns-notice" className="fb-return-message">
-            {notice}
-          </p>
-        ) : null}
-        {error ? (
-          <p role="alert" data-testid="returns-error" className="fb-return-message" data-tone="error">
-            {error}
-          </p>
-        ) : null}
+        <SettingsGroup title="Recovered items">
+          {notice ? (
+            <p role="status" data-testid="returns-notice" className="fb-return-message">
+              {notice}
+            </p>
+          ) : null}
+          {error ? (
+            <p role="alert" data-testid="returns-error" className="fb-return-message" data-tone="error">
+              {error}
+            </p>
+          ) : null}
 
-        {trustUnavailable ? (
-          <SettingsRow
-            title="Not available yet"
-            description={<span data-testid="returns-unavailable">{trustUnavailable}</span>}
-            icon={CloudOff}
-          />
-        ) : null}
-        {listError ? (
-          <SettingsRow
-            title="Your recovered items couldn't be read"
-            description={<span data-testid="returns-list-error">{listError}</span>}
-            icon={CloudOff}
-          />
-        ) : null}
-        {listUnavailable ? (
-          <SettingsRow
-            title="Retry recovered items"
-            description="Ask the server again."
-            icon={RefreshCw}
-            onClick={() => void load()}
-          />
-        ) : null}
+          {trustUnavailable ? (
+            <SettingsRow
+              title="Not available yet"
+              description={<span data-testid="returns-unavailable">{trustUnavailable}</span>}
+              icon={CloudOff}
+            />
+          ) : null}
+          {listError ? (
+            <SettingsRow
+              title="Your recovered items couldn't be read"
+              description={<span data-testid="returns-list-error">{listError}</span>}
+              icon={CloudOff}
+            />
+          ) : null}
+          {listUnavailable ? (
+            <SettingsRow
+              title="Retry recovered items"
+              description="Ask the server again."
+              icon={RefreshCw}
+              onClick={() => void load()}
+            />
+          ) : null}
 
-        {!listUnavailable && views === null ? (
-          <SettingsRow title="Checking your recovered items…" icon={Archive} />
-        ) : null}
-        {!listUnavailable && views !== null && views.length === 0 ? (
-          <SettingsRow
-            title="Nothing has been recovered yet."
-            description="When an item you reported or helped return is recovered, it appears here."
-            icon={PackageCheck}
-          />
-        ) : null}
+          {!listUnavailable && views === null ? (
+            <SettingsRow title="Checking your recovered items…" icon={Archive} />
+          ) : null}
+          {!listUnavailable && views !== null && views.length === 0 ? (
+            <SettingsRow
+              title="Nothing has been recovered yet."
+              description="When an item you reported or helped return is recovered, it appears here."
+              icon={PackageCheck}
+            />
+          ) : null}
 
-        {views?.map((view) => (
-          <RecoveryEntry
-            key={view.row.returnId}
-            view={view}
-            busy={busy !== null}
-            onRate={(value) => void rate(view, value)}
-          />
-        ))}
-      </SettingsGroup>
-    </SettingsPage>
+          {views?.map((view) => (
+            <RecoveryEntry
+              key={view.row.returnId}
+              view={view}
+              busy={busy !== null}
+              onRate={(value) => void rate(view, value)}
+            />
+          ))}
+        </SettingsGroup>
+      </div>
+    </div>
   );
 }
 

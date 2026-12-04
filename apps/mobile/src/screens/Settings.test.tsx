@@ -253,9 +253,16 @@ describe("Settings home", () => {
     expect(screen.getByRole("link", { name: "Optional AI Chat" }).getAttribute("href")).toBe("/settings/ai");
     expect(screen.getByRole("link", { name: "Notification preferences" }).getAttribute("href")).toBe("/settings/notifications");
   });
-  it("offers recovered items and feedback without needing a staff role", () => {
+
+  it("keeps recovered items out of the Settings list and search now that it is a page", () => {
     renderSettings();
-    expect(screen.getByRole("link", { name: /Recovered items/i }).getAttribute("href")).toBe("/settings/returns");
+    // Recovered is a first-class page beside My reports and Saved, so the
+    // Settings window must not offer a second door to it.
+    expect(screen.queryByRole("link", { name: /Recovered items/i })).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "recovered" } });
+    expect(screen.queryByRole("link", { name: /Recovered items/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /recovered/i })).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "" } });
     expect(screen.getByRole("link", { name: /Send feedback/i }).getAttribute("href")).toBe("/settings/feedback");
   });
 
