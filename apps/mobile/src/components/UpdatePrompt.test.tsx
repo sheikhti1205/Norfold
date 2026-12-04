@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { UpdatePrompt } from "./UpdatePrompt";
 import type { UpdateSnapshot } from "../services/updates/controller";
@@ -8,11 +8,19 @@ import type { AndroidRelease } from "../services/updates/types";
 
 const runtime = vi.hoisted(() => ({
   snapshot: null as UpdateSnapshot | null,
+  native: true,
   dismissUpdate: vi.fn(),
   setUpdateIdle: vi.fn(),
   claimUpdatePrompt: vi.fn(),
   checkForUpdates: vi.fn(),
   refreshInstalledUpdates: vi.fn(),
+}));
+
+vi.mock("@capacitor/core", () => ({
+  Capacitor: {
+    isNativePlatform: () => runtime.native,
+    getPlatform: () => (runtime.native ? "android" : "web"),
+  },
 }));
 
 vi.mock("../services/updates/runtime", () => ({
@@ -67,6 +75,7 @@ function renderPrompt() {
 }
 
 beforeEach(() => {
+  runtime.native = true;
   runtime.claimUpdatePrompt.mockImplementation(() => runtime.snapshot?.pending ?? null);
   runtime.refreshInstalledUpdates.mockImplementation(async () => runtime.snapshot);
   runtime.checkForUpdates.mockImplementation(async () => runtime.snapshot);
@@ -75,6 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   runtime.snapshot = null;
+  runtime.native = true;
   runtime.dismissUpdate.mockReset();
   runtime.setUpdateIdle.mockReset();
   runtime.claimUpdatePrompt.mockReset();
@@ -83,6 +93,24 @@ afterEach(() => {
 });
 
 describe("update prompt", () => {
+  it("never polls or offers an update on the web build", () => {
+    runtime.native = false;
+    runtime.snapshot = snapshot({ pending: release(), popupEnabled: true });
+    renderPrompt();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(/is ready/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "See what's new" })).toBeNull();
+    expect(runtime.refreshInstalledUpdates).not.toHaveBeenCalled();
+    expect(runtime.checkForUpdates).not.toHaveBeenCalled();
+  });
+
+  it("checks once at launch on an Android build", async () => {
+    runtime.snapshot = snapshot();
+    renderPrompt();
+    expect(runtime.refreshInstalledUpdates).toHaveBeenCalled();
+    await waitFor(() => expect(runtime.checkForUpdates).toHaveBeenCalledWith(true));
+  });
+
   it("renders nothing when no prompt is allowed", () => {
     runtime.snapshot = snapshot({ eligible: release() });
     renderPrompt();

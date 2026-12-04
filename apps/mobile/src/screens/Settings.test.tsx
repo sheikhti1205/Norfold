@@ -237,6 +237,13 @@ describe("Settings home", () => {
     expect(screen.getByRole("link", { name: /Updates & version history/ })).toBeTruthy();
   });
 
+  it("describes the updates row as a version history on the web", () => {
+    renderSettings();
+    const row = screen.getByRole("link", { name: /Updates & version history/ });
+    expect(row.textContent).toContain("Version history and what changed in each release.");
+    expect(row.textContent).not.toContain("update notices");
+  });
+
   it("separates optional AI Chat from notification preferences on web", () => {
     renderSettings();
     // On-device tools are Android-only, so the web

@@ -118,13 +118,24 @@ describe("updates screen", () => {
     expect(screen.queryByText("Up to date")).toBeNull();
     expect(screen.getByText("Version unavailable")).toBeTruthy();
   });
-  it("says plainly that a web build has nothing to install", () => {
-    runtime.snapshot = snapshot();
+  it("shows a web build its version history and never checks for an update", () => {
+    runtime.snapshot = snapshot({
+      lastCheck: { attemptedAt: 2_000, status: "ok", checkedAt: 1_000 },
+      history: [release()],
+    });
     renderScreen();
-    expect(screen.getByTestId("updates-installed").textContent).toContain("Web build");
-    expect(screen.getByTestId("updates-installed").textContent).toContain(APP_VERSION);
-    expect(screen.getByText(/Web updates are deployed automatically/)).toBeTruthy();
+    expect(screen.getByTestId("updates-installed").textContent).toBe("This build");
     expect(screen.getByRole("heading", { name: "Updates & version history" })).toBeTruthy();
+    const item = screen.getByTestId("updates-history-item");
+    expect(item.textContent).toContain("0.15.0-beta.1");
+    expect(item.textContent).toContain("Published");
+    expect(item.textContent).toContain("Pin up to three messages");
+    // A deployed build has nothing to check, download or install, and no
+    // toggle for update notices: the page is a history, not a mechanism.
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+    expect(screen.queryByText("Show update notices")).toBeNull();
+    expect(runtime.checkForUpdates).not.toHaveBeenCalled();
+    expect(runtime.refreshInstalledUpdates).not.toHaveBeenCalled();
   });
 
   it("shows the installed build on a device that can prove it", () => {
@@ -155,6 +166,7 @@ describe("updates screen", () => {
   });
 
   it("reports a failed check as a failure, with a retry path", () => {
+    runtime.native = true;
     runtime.snapshot = snapshot({
       lastCheck: { attemptedAt: 5_000, status: "error", code: "offline", checkedAt: 4_000 },
     });
@@ -221,6 +233,7 @@ describe("updates screen", () => {
   });
 
   it("tells the story of the running build instead of a commit subject", () => {
+    runtime.native = true;
     runtime.snapshot = snapshot({
       lastCheck: { attemptedAt: 2_000, status: "ok", checkedAt: 1_000 },
       history: [release()],
@@ -301,6 +314,7 @@ describe("updates screen", () => {
   });
 
   it("keeps notices off by default and only changes on an explicit choice", () => {
+    runtime.native = true;
     runtime.snapshot = snapshot();
     renderScreen();
     const toggle = screen.getByRole("switch", { name: /Show update notices/i });
@@ -309,7 +323,8 @@ describe("updates screen", () => {
     expect(runtime.setUpdatePopupEnabled).toHaveBeenCalledWith(true);
   });
 
-  it("checks on demand", () => {
+  it("checks on demand on an Android build", () => {
+    runtime.native = true;
     runtime.snapshot = snapshot();
     renderScreen();
     fireEvent.click(screen.getByRole("button", { name: "Check now" }));
@@ -318,6 +333,7 @@ describe("updates screen", () => {
 
   describe("explicit check feedback", () => {
     it("forces a real check when the reader presses Check now", () => {
+      runtime.native = true;
       runtime.snapshot = snapshot();
       renderScreen();
       fireEvent.click(screen.getByRole("button", { name: "Check now" }));
@@ -329,6 +345,7 @@ describe("updates screen", () => {
     it("stays visibly checking until the minimum window elapses, even for an instant answer", async () => {
       vi.useFakeTimers();
       try {
+        runtime.native = true;
         runtime.snapshot = snapshot();
         renderScreen();
         fireEvent.click(screen.getByRole("button", { name: "Check now" }));
@@ -355,6 +372,7 @@ describe("updates screen", () => {
     it("keeps the standard icon tile around the rotating glyph while checking", () => {
       vi.useFakeTimers();
       try {
+        runtime.native = true;
         runtime.snapshot = snapshot();
         const { container } = renderScreen();
         fireEvent.click(screen.getByRole("button", { name: "Check now" }));
@@ -378,6 +396,7 @@ describe("updates screen", () => {
     it("says Checked just now after a fresh successful answer", async () => {
       vi.useFakeTimers();
       try {
+        runtime.native = true;
         const now = Date.now();
         const stale = now - 6 * 60 * 60_000;
         runtime.snapshot = snapshot({
@@ -405,6 +424,7 @@ describe("updates screen", () => {
     it("keeps the wall-clock copy when the answer is not recent", async () => {
       vi.useFakeTimers();
       try {
+        runtime.native = true;
         const now = Date.now();
         const old = now - 10 * 60_000;
         runtime.snapshot = snapshot({
@@ -423,6 +443,7 @@ describe("updates screen", () => {
     it("keeps the failure copy when the check errors", async () => {
       vi.useFakeTimers();
       try {
+        runtime.native = true;
         const now = Date.now();
         runtime.snapshot = snapshot({
           lastCheck: { attemptedAt: now, status: "error", code: "offline", checkedAt: now - 1_000 },
@@ -448,6 +469,9 @@ describe("updates screen", () => {
   it("shows an honest empty history instead of a blank gap", () => {
     runtime.snapshot = snapshot();
     renderScreen();
-    expect(screen.getByTestId("updates-history-empty")).toBeTruthy();
+    expect(screen.getByTestId("updates-history-empty").textContent).toBe(
+      "Release notes for earlier versions will appear here.",
+    );
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
   });
 });

@@ -199,9 +199,11 @@ export function Updates() {
   useEffect(() => {
     // Read the installed identity, then one bounded check. Both are cheap and
     // cached; a failure is reported, never hidden. In a Play build the check
-    // itself is a no-op (see checkForUpdates).
+    // itself is a no-op (see checkForUpdates). The web build installs nothing,
+    // so it never checks: this screen is a version history there, not a poll.
+    if (!native) return;
     void refreshInstalledUpdates().then(() => checkForUpdates());
-  }, []);
+  }, [native]);
 
   useEffect(() => {
     mounted.current = true;
@@ -283,8 +285,8 @@ export function Updates() {
   };
 
   // The story leads with what the reader can install. Without an installable
-  // update it describes the build they are running, which is the honest answer
-  // on the web where there is nothing to install.
+  // update it describes the build they are running. Only the Android arm
+  // reaches this, so the featured story is always about an installable build.
   const eligible = snapshot.eligible;
   const featuredVersion = eligible?.versionName ?? APP_VERSION;
   const featuredRelease = eligible
@@ -330,6 +332,79 @@ export function Updates() {
                 void openPlayListing();
               }}
             />
+          </SettingsGroup>
+        </SettingsPage>
+      </div>
+    );
+  }
+
+  // The web build is deployed, not installed: there is no update to check,
+  // offer or install, only the written history of what each release changed.
+  if (!native) {
+    return (
+      <div data-testid="updates-screen">
+        <SettingsPage
+          title="Updates & version history"
+          description="What this build is, and what changed in each published release."
+          backTo="/settings"
+        >
+          <SettingsGroup title="This build">
+            <SettingsRow
+              title={`Norfold ${APP_VERSION}`}
+              description={<span data-testid="updates-installed">This build</span>}
+              icon={Globe}
+            />
+          </SettingsGroup>
+
+          <SettingsGroup
+            title="Version history"
+            description="Every published release, newest first. Open one to read what changed."
+          >
+            {history.length === 0 ? (
+              <SettingsRow
+                title="No release notes yet"
+                description={<span data-testid="updates-history-empty">Release notes for earlier versions will appear here.</span>}
+                icon={CloudOff}
+              />
+            ) : (
+              <ul className="fb-update-history" data-testid="updates-history">
+                {history.map((release) => {
+                  const note = releaseNoteFor(release.versionName);
+                  const features = (snapshot.features ?? [])
+                    .filter((feature) => feature.releaseId === release.id);
+                  return (
+                    <li key={release.id} data-testid="updates-history-item">
+                      <details className="fb-update-version">
+                        <summary>
+                          <span className="fb-update-version-copy">
+                            <span className="fb-update-version-name">{release.versionName}</span>
+                            <span className="fb-update-version-about">
+                              {`Published ${formatTimestamp(release.publishedAt)}`}
+                            </span>
+                          </span>
+                          <ChevronDown size={18} aria-hidden="true" className="fb-update-chevron" />
+                        </summary>
+                        <div className="fb-update-version-body">
+                          {note !== null ? (
+                            <ReleaseNoteBody note={note} context={context} />
+                          ) : (
+                            <p className="fb-update-note">
+                              No written notes for this version in this build.
+                            </p>
+                          )}
+                          {features.length > 0 ? (
+                            <>
+                              <h3 className="fb-update-subheading">Announced features</h3>
+                              <UpdateChanges features={features} context={catalogueContext} />
+                            </>
+                          ) : null}
+                        </div>
+                      </details>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </SettingsGroup>
         </SettingsPage>
       </div>

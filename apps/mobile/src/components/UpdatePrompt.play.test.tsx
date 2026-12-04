@@ -17,6 +17,15 @@ vi.mock("../services/updates/runtime", () => ({
   refreshInstalledUpdates: vi.fn(async () => state.snapshot),
 }));
 
+// A Play build is still an Android build: the platform guard must let it reach
+// the distribution guard that suppresses the prompt.
+vi.mock("@capacitor/core", () => ({
+  Capacitor: {
+    isNativePlatform: () => true,
+    getPlatform: () => "android",
+  },
+}));
+
 vi.mock("../services/updates/distribution", () => ({
   useDistribution: () => ({ distribution: "play", selfUpdateEnabled: false }),
 }));

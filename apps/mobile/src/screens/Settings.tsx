@@ -263,6 +263,14 @@ function SettingsNavigation({ detailSelected }: { detailSelected: boolean }) {
   // for this caller, so no row can advertise a route the catalogue does not
   // know and no catalogue entry can go missing from the screen.
   const rows = settingsDestinations(destinationContext);
+  // The web build has no update mechanism, only a version history. Android
+  // keeps the live check/eligibility wording it has always shown.
+  const updatesSummary = destinationContext.platform === "web"
+    ? "Version history and what changed in each release."
+    : updates.checking ? "Checking for updates…"
+      : updates.lastCheck?.status === "error" ? "Couldn't check. Saved version history is still available."
+        : updates.eligible ? `${updates.eligible.versionName} is available.`
+          : "Version history and update notices.";
   const rowValue = (id: string): string | undefined => {
     switch (id) {
       case "appearance": return appearanceSummary(theme, settings.accent, settings.accentSource);
@@ -284,10 +292,7 @@ function SettingsNavigation({ detailSelected }: { detailSelected: boolean }) {
         key={destination.id}
         title={presentation.title}
         description={destination.id === "updates"
-          ? updates.checking ? "Checking for updates…"
-            : updates.lastCheck?.status === "error" ? "Couldn't check. Saved version history is still available."
-              : updates.eligible ? `${updates.eligible.versionName} is available.`
-                : "Version history and update notices."
+          ? updatesSummary
           : presentation.detail ? destination.summary : undefined}
         icon={presentation.icon}
         iconTone={presentation.iconTone}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { Capacitor } from "@capacitor/core";
 import { AdaptiveTaskSurface } from "./AdaptiveTaskSurface";
 import { Button } from "./Button";
 import { useAppIdle } from "../hooks/appIdle";
@@ -29,13 +30,17 @@ export function UpdatePrompt() {
   const idle = useAppIdle(pathname);
   const navigate = useNavigate();
   const [shown, setShown] = useState<AndroidRelease | null>(null);
+  // Web is deployed, not installed: there is no update to check or offer there.
+  const native = Capacitor.isNativePlatform();
 
   useEffect(() => {
     // Check once when the app launches and propose the
     // build. Force skips the background interval so minutes-old builds appear.
     // A Play build never offers an update: Play installs it (policy 9888379).
+    // A web build has no installer, so it never polls in the first place.
+    if (!native) return;
     void refreshInstalledUpdates().then(() => checkForUpdates(true));
-  }, []);
+  }, [native]);
 
   useEffect(() => { setShown(null); }, [pathname]);
 
@@ -44,11 +49,11 @@ export function UpdatePrompt() {
   }, [idle]);
 
   useEffect(() => {
-    if (!idle || shown !== null) return;
+    if (!native || !idle || shown !== null) return;
     if (snapshot.pending !== null) setShown(claimUpdatePrompt());
-  }, [idle, shown, snapshot.pending]);
+  }, [idle, shown, snapshot.pending, native]);
 
-  if (shown === null || distribution?.distribution === "play") return null;
+  if (shown === null || !native || distribution?.distribution === "play") return null;
 
   const dismiss = () => {
     dismissUpdate(shown.id);
