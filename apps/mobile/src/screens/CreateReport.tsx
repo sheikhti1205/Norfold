@@ -9,9 +9,23 @@ import { measureDescription } from "../services/richText";
 import type { Editor } from "@tiptap/react";
 import type { LocationValue } from "../components/LocationPicker";
 import { announce } from "../components/LiveRegion";
-import { MAX_REPORT_PHOTOS, publishReport, publishReportWithPhotos } from "../services/posts";
+import { MAX_REPORT_PHOTOS, publishReport, publishReportWithAttachments, publishReportWithPhotos } from "../services/posts";
 import { clearDraft, draftGeneration, draftIsMeaningful, loadDraft, saveDraft } from "../services/reportDraft";
-import type { ReportDraft, ReportPhotoRef } from "../services/reportDraft";
+import type { ReportDraft, ReportDocumentRef, ReportPhotoRef } from "../services/reportDraft";
+import {
+  MAX_REPORT_ATTACHMENTS,
+  REPORT_DOCUMENT_MIMES,
+  clearDocumentStore,
+  dropStashedDocument,
+  formatReportDocumentSize,
+  getStashedDocument,
+  persistStashedDocuments,
+  reportDocumentKindLabel,
+  reportDocumentRejection,
+  restoreStashedDocuments,
+  stashDocumentFile,
+  type ReportDocument,
+} from "../services/reportDocuments";
 import { friendlyError } from "../utils/friendlyErrors";
 import { isNativeCameraAvailable, normalizeForUpload, type PickedPhoto } from "../services/photo";
 import { chooseNativeImage, chooseNativeImages, importNativeImageUri, importedImageToFile } from "../services/media/nativeMedia";
@@ -385,6 +399,22 @@ function ReportForm() {
   const [photos, setPhotos] = useState<ReportPhoto[]>(() => initialPhotos(initialDraft));
   const photosRef = useRef(photos);
   const [photoRecoveryReady, setPhotoRecoveryReady] = useState(() => draftPhotoIds(initialDraft).length === 0);
+  /** Ordered PDF/text files. Bytes live in services/reportDocuments. */
+  const [documents, setDocuments] = useState<ReportDocument[]>([]);
+  const documentsRef = useRef<ReportDocument[]>([]);
+  const [documentRecoveryReady, setDocumentRecoveryReady] = useState(
+    () => (initialDraft?.documentRefs?.length ?? 0) === 0,
+  );
+  const [failedDocumentIds, setFailedDocumentIds] = useState<string[]>([]);
+  const [documentErrors, setDocumentErrors] = useState<string[]>([]);
+  const [documentSaveWarning, setDocumentSaveWarning] = useState(false);
+  // The document picker input is mounted only after its control is pressed, so
+  // the photo path keeps its existing always-present input and the document
+  // input costs nothing until it is used. This is a plain WebView file input on
+  // every platform: the Android shell already relies on the same control for
+  // feedback attachments, so report documents are not gated on the native
+  // camera bridge.
+  const [documentInputOpen, setDocumentInputOpen] = useState(false);
   const restorePromiseRef = useRef<Promise<void>>(Promise.resolve());
   const [editorResetKey, setEditorResetKey] = useState(0);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -931,11 +961,47 @@ function ReportForm() {
     }
   }
 
+  async function recoverDocuments(isCancelled: () => boolean): Promise<void> {
+    const generation = renderGeneration;
+    const refs = initialDraft?.documentRefs ?? [];
+    if (refs.length === 0) {
+      setDocumentRecoveryReady(true);
+      return;
+    }
+    setFailedDocumentIds([]);
+    setDocumentSaveWarning(false);
+    const missing = new Set<string>();
+    try {
+      await restoreStashedDocuments(accountId);
+    } catch {
+      // IndexedDB unavailable is not proof the live session lost its Files:
+      // the in-memory store below is still checked before anything is named.
+    }
+    if (isCancelled() || generation !== draftGeneration(accountId)) return;
+    const restored: ReportDocument[] = [];
+    for (const ref of refs) {
+      const document = getStashedDocument(accountId, ref.id);
+      if (document) restored.push(document);
+      else missing.add(ref.id);
+    }
+    documentsRef.current = restored;
+    setDocuments(restored);
+    if (missing.size > 0) {
+      setFailedDocumentIds([...missing]);
+      setDocumentRecoveryReady(false);
+      return;
+    }
+    setDocumentRecoveryReady(true);
+  }
+
   useEffect(() => {
     let cancelled = false;
     // The mount promise is never awaited bare: a rejection must not surface as
-    // an unhandled rejection, and `recoverPhotos` owns the visible outcome.
-    restorePromiseRef.current = recoverPhotos(() => cancelled).catch(() => {});
+    // an unhandled rejection, and the recoverers own the visible outcome.
+    restorePromiseRef.current = (async () => {
+      await recoverPhotos(() => cancelled).catch(() => {});
+      await recoverDocuments(() => cancelled).catch(() => {});
+    })();
     return () => {
       cancelled = true;
     };
@@ -976,6 +1042,16 @@ function ReportForm() {
     return labels.length === 1 ? labels[0]! : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
   }
 
+  /** Names (or "a document") for document refs that could not be recovered. */
+  function failedDocumentLabels(ids: string[]): string {
+    const refs = initialDraft?.documentRefs ?? [];
+    const labels = ids.map((id) => {
+      const name = refs.find((ref) => ref.id === id)?.name?.trim();
+      return name || "a document";
+    });
+    return labels.length === 1 ? labels[0]! : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+  }
+
   // Preserve the draft across in-app navigation (Help and map helper) AND
   // process death: cheap JSON metadata on every form/photo change (per
   // account), photo bytes via the separate photo effect below. Legacy
@@ -1011,11 +1087,19 @@ function ReportForm() {
           format: p.picked?.format ?? null,
           motionPhoto: p.picked?.motionPhoto,
         })) : initialDraft?.photoRefs ?? [],
+        documentRefs: documentRecoveryReady
+          ? documents.map((document): ReportDocumentRef => ({
+              id: document.id,
+              name: document.name,
+              type: document.mime,
+              size: document.size,
+            }))
+          : initialDraft?.documentRefs ?? [],
       },
       accountId,
       renderGeneration,
     );
-  }, [type, title, description, category, eventDate, location, youtubeUrl, savedNote, photos, accountId, renderGeneration, uncertain, photoRecoveryReady]);
+  }, [type, title, description, category, eventDate, location, youtubeUrl, savedNote, photos, documents, accountId, renderGeneration, uncertain, photoRecoveryReady, documentRecoveryReady]);
 
   // Photo bytes follow the photo set only (not every keystroke): the registry
   // mirrors memory authoritatively, so removals are pruned on write.
@@ -1057,6 +1141,44 @@ function ReportForm() {
     );
     return () => { cancelled = true; };
   }, [photos, accountId, photoRecoveryReady, photoSaveRetryKey]);
+
+  // Document bytes follow the document set only. A failed write leaves the
+  // signature unset so the next change retries, and the visible warning says the
+  // snapshot is not durable rather than pretending it is.
+  const persistedDocumentSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!documentRecoveryReady) return;
+    const sig = documents
+      .map((document) => `${document.id}:${document.size}:${document.name}:${document.mime}`)
+      .sort()
+      .join("|");
+    if (persistedDocumentSigRef.current === sig) return;
+    let cancelled = false;
+    void persistStashedDocuments(accountId).then(
+      ({ durable }) => {
+        if (cancelled) return;
+        setDocumentSaveWarning(!durable);
+        if (durable) persistedDocumentSigRef.current = sig;
+      },
+      () => { if (!cancelled) setDocumentSaveWarning(true); },
+    );
+    return () => { cancelled = true; };
+  }, [documents, accountId, documentRecoveryReady]);
+
+  // Document picker: the hidden input exists only while the control is in use.
+  // The focus listener re-arms it if the native picker closed with no change,
+  // and a successful change closes it explicitly.
+  useEffect(() => {
+    if (!documentInputOpen) return;
+    const close = () => setDocumentInputOpen(false);
+    window.addEventListener("focus", close, { once: true });
+    return () => window.removeEventListener("focus", close);
+  }, [documentInputOpen]);
+
+  const attachDocumentInput = useCallback((node: HTMLInputElement | null) => {
+    // Opening in the ref callback keeps the browser's user-gesture context.
+    if (node) node.click();
+  }, []);
 
   function retryPhotoSave(): void {
     // Deliberately NOT clearing the warning here: it clears only after the
@@ -1151,8 +1273,12 @@ function ReportForm() {
       photos.length > 0 ||
       failedPhotoIds.length > 0 ||
       (!photoRecoveryReady && draftPhotoIds(initialDraft).length > 0);
-    return draftIsMeaningful(current) || hasPhotos;
-  }, [type, title, description, category, eventDate, location, youtubeUrl, savedNote, photos, failedPhotoIds, accountId, initialDraft, photoRecoveryReady]);
+    const hasDocuments =
+      documents.length > 0 ||
+      failedDocumentIds.length > 0 ||
+      (!documentRecoveryReady && (initialDraft?.documentRefs?.length ?? 0) > 0);
+    return draftIsMeaningful(current) || hasPhotos || hasDocuments;
+  }, [type, title, description, category, eventDate, location, youtubeUrl, savedNote, photos, documents, failedPhotoIds, failedDocumentIds, accountId, initialDraft, photoRecoveryReady, documentRecoveryReady]);
 
   function clearDraftAndReset() {
     clearDraft(accountId);
@@ -1183,13 +1309,77 @@ function ReportForm() {
     setSavedNote(null);
     setSavedNoteOpen(false);
     clearPhotos();
+    clearDocuments();
     // A failed recovery must never wedge the screen: discarding resolves the
     // recovery gate so a completely new report can be started immediately.
     setFailedPhotoIds([]);
     setPhotoRestoreError(false);
     setPhotoRecoveryReady(true);
+    setDocumentRecoveryReady(true);
     setUncertain(false);
     announce("Report draft discarded.");
+  }
+
+  /** Photo slots left after documents consume shared attachment slots. */
+  function photoSlotLimit(): number {
+    return Math.max(0, Math.min(MAX_REPORT_PHOTOS, MAX_REPORT_ATTACHMENTS - documentsRef.current.length));
+  }
+
+  function attachmentSlotsRemaining(): number {
+    return Math.max(0, MAX_REPORT_ATTACHMENTS - photosRef.current.length - documentsRef.current.length);
+  }
+
+  function onPickDocuments(files: FileList | File[] | null): void {
+    if (!files) return;
+    const errors: string[] = [];
+    const next = [...documentsRef.current];
+    for (const file of Array.from(files)) {
+      if (MAX_REPORT_ATTACHMENTS - photosRef.current.length - next.length <= 0) {
+        errors.push(`${file.name}: reports hold up to ${MAX_REPORT_ATTACHMENTS} attachments.`);
+        continue;
+      }
+      const rejection = reportDocumentRejection(file);
+      if (rejection) {
+        errors.push(`${file.name}: ${rejection}`);
+        continue;
+      }
+      next.push(stashDocumentFile(file, accountId));
+    }
+    documentsRef.current = next;
+    setDocuments(next);
+    setDocumentErrors(errors);
+  }
+
+  function removeDocument(id: string): void {
+    dropStashedDocument(accountId, id);
+    documentsRef.current = documentsRef.current.filter((document) => document.id !== id);
+    setDocuments(documentsRef.current);
+    setFailedDocumentIds((current) => current.filter((failed) => failed !== id));
+    setDocumentErrors([]);
+  }
+
+  function removeUnavailableDocuments(): void {
+    for (const id of failedDocumentIds) dropStashedDocument(accountId, id);
+    documentsRef.current = documentsRef.current.filter((document) => !failedDocumentIds.includes(document.id));
+    setDocuments(documentsRef.current);
+    setFailedDocumentIds([]);
+    setDocumentRecoveryReady(true);
+    announce("Unavailable documents removed. Other attachments kept.");
+  }
+
+  function retryDocumentRecovery(): void {
+    setFailedDocumentIds([]);
+    setDocumentErrors([]);
+    void recoverDocuments(() => false);
+  }
+
+  function clearDocuments(): void {
+    documentsRef.current = [];
+    setDocuments([]);
+    setFailedDocumentIds([]);
+    setDocumentErrors([]);
+    setDocumentSaveWarning(false);
+    clearDocumentStore(accountId);
   }
 
   function acceptPickedPhoto(file: File, photo: PickedPhoto | null, hash?: string): string {
@@ -1235,7 +1425,7 @@ function ReportForm() {
    */
   async function runNativeBatch(picks: NativePick[]): Promise<void> {
     await restorePromiseRef.current;
-    const remaining = MAX_REPORT_PHOTOS - photosRef.current.length;
+    const remaining = photoSlotLimit() - photosRef.current.length;
     if (remaining <= 0) {
       setPhotoLimitNotice(
         `Reports hold up to ${MAX_REPORT_PHOTOS} photos in a fixed order. Remove one first.`,
@@ -1370,7 +1560,7 @@ function ReportForm() {
     // message that only describes the last error.
     const failures: string[] = [];
     for (const file of list) {
-      if (MAX_REPORT_PHOTOS - photosRef.current.length <= 0) {
+      if (photoSlotLimit() - photosRef.current.length <= 0) {
         overflow += 1;
         continue;
       }
@@ -1425,7 +1615,7 @@ function ReportForm() {
   }
 
   async function onAddGallery(): Promise<void> {
-    const remaining = MAX_REPORT_PHOTOS - photosRef.current.length;
+    const remaining = photoSlotLimit() - photosRef.current.length;
     if (remaining <= 0) return;
     if (!isNativeCameraAvailable()) {
       fileInputRef.current?.click();
@@ -1546,7 +1736,7 @@ function ReportForm() {
     // A submit event bubbled from any other control is ignored outright.
     if (e.target !== e.currentTarget) return;
     e.preventDefault();
-    if (submitting.current || uncertain || !photoRecoveryReady) return;
+    if (submitting.current || uncertain || !photoRecoveryReady || !documentRecoveryReady) return;
     // Start a new trace for this publish action
     traceIdRef.current = startActionTrace();
     clearAmbientTrace();
@@ -1631,6 +1821,7 @@ function ReportForm() {
     await pickQueueRef.current.catch(() => {});
     if (!aliveRef.current) return;
     const reportFiles = photosRef.current.map((p) => p.file);
+    const reportDocuments = documentsRef.current.map((document) => document.file);
     // Diag: publish start
     diag("report.publish.start", {
       type,
@@ -1638,6 +1829,7 @@ function ReportForm() {
       photoBytes: reportFiles[0]?.size ?? 0,
       photoMime: reportFiles[0]?.type ?? null,
       photoCount: reportFiles.length,
+      documentCount: reportDocuments.length,
       hasLocation: location.latitude !== null && location.longitude !== null,
       hasYoutube: !!trimmedYoutube,
     }, { traceId: traceIdRef.current ?? undefined });
@@ -1660,29 +1852,36 @@ function ReportForm() {
         youtubeUrl: trimmedYoutube || undefined,
         expectedAccountId: publishAccount ?? undefined,
       };
-      // Multi-photo uploads report "Uploading i/N" with cancel. The cancel
-      // is cooperative: uploadPhotos stages strictly in order and calls
-      // onProgress after each file, so throwing there skips every remaining
-      // file while its own catch removes exactly this attempt's staged
-      // objects — no orphaned uploads, local Files untouched for retry.
-      const uploadController = reportFiles.length > 1 ? new AbortController() : null;
+      // Multi-attachment uploads report "Uploading i/N" with cancel. The cancel
+      // is cooperative: staging runs strictly in order and calls onProgress
+      // after each file, so throwing there skips every remaining file while its
+      // own catch removes exactly this attempt's staged objects — no orphaned
+      // uploads, local Files untouched for retry.
+      const attachmentCount = reportFiles.length + reportDocuments.length;
+      const uploadController = attachmentCount > 1 ? new AbortController() : null;
       uploadAbortRef.current = uploadController;
-      if (uploadController) setUploadProgress({ completed: 0, total: reportFiles.length });
+      if (uploadController) setUploadProgress({ completed: 0, total: attachmentCount });
+      const uploadOptions = {
+        traceId: traceIdRef.current ?? undefined,
+        signal: uploadController?.signal,
+        // The irreversible create must not happen for a form that no longer
+        // exists (left the screen, account replaced).
+        isCurrent: () => aliveRef.current,
+        onProgress: ({ completed, total }: { completed: number; total: number }) => {
+          if (uploadController?.signal.aborted) throw new UploadCancelledError();
+          setUploadProgress({ completed, total });
+        },
+      };
+      // Photo-only keeps the exact previous route (0–1 legacy single, 2–5 the
+      // ordered multi-photo path). A document — alone or beside photos — goes
+      // through the shared five-attachment pipeline.
       const postId =
-        reportFiles.length <= 1
-          ? await publishReport(reportInput, reportFiles[0] ?? null, traceIdRef.current ?? undefined,
-              () => aliveRef.current)
-          : await publishReportWithPhotos(reportInput, reportFiles, {
-              traceId: traceIdRef.current ?? undefined,
-              signal: uploadController?.signal,
-              // The irreversible create must not happen for a form that no
-              // longer exists (left the screen, account replaced).
-              isCurrent: () => aliveRef.current,
-              onProgress: ({ completed, total }) => {
-                if (uploadController?.signal.aborted) throw new UploadCancelledError();
-                setUploadProgress({ completed, total });
-              },
-            });
+        reportDocuments.length > 0
+          ? await publishReportWithAttachments(reportInput, reportFiles, reportDocuments, uploadOptions)
+          : reportFiles.length <= 1
+            ? await publishReport(reportInput, reportFiles[0] ?? null, traceIdRef.current ?? undefined,
+                () => aliveRef.current)
+            : await publishReportWithPhotos(reportInput, reportFiles, uploadOptions);
       // Diag: publish success
       diag("report.publish.success", {
         postId,
@@ -1693,6 +1892,7 @@ function ReportForm() {
       if (!aliveRef.current) return;
       clearDraft(accountId);
       clearPhotos();
+      clearDocuments();
       clearPhotoStore(accountId);
       setType("LOST");
       setTitle("");
@@ -1728,7 +1928,7 @@ function ReportForm() {
           photoCount: reportFiles.length,
         }, { traceId: traceIdRef.current ?? undefined });
         setError(err.message);
-        announce("Upload cancelled. Your photos are kept.");
+        announce("Upload cancelled. Your attachments are kept.");
       } else {
         // Diag: publish error
         diag("report.publish.error", {
@@ -1961,6 +2161,7 @@ function ReportForm() {
             <ReportMediaPicker
               photos={mediaPickerPhotos}
               disabled={busy || uncertain || !photoRecoveryReady}
+              maxPhotos={photoSlotLimit()}
               onAddCamera={onAddCamera}
               onAddGallery={() => void onAddGallery()}
               onRemove={removePhoto}
@@ -2047,6 +2248,111 @@ function ReportForm() {
             <CameraCapture open={cameraOpen} onClose={() => setCameraOpen(false)}
               onCapture={(file) => onPickFiles([file])}
               onChoosePhoto={() => fileInputRef.current?.click()} />
+          </section>
+
+          {/* Documents (optional): bounded PDF / plain text beside the photos. */}
+          <section className="flex flex-col gap-2" aria-labelledby="report-documents-heading">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-baseline gap-2">
+                <h3 id="report-documents-heading" className="text-sm font-medium">Documents</h3>
+                <span className="text-xs text-on-surface-variant">
+                  {documents.length}/{MAX_REPORT_ATTACHMENTS - photos.length}
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="md"
+                disabled={
+                  busy ||
+                  uncertain ||
+                  !photoRecoveryReady ||
+                  !documentRecoveryReady ||
+                  attachmentSlotsRemaining() <= 0
+                }
+                onClick={() => setDocumentInputOpen(true)}
+              >
+                Add PDF or text
+              </Button>
+            </div>
+            <p className="text-xs text-on-surface-variant">
+              PDF or plain text, up to 8 MB each. Photos and documents together: {MAX_REPORT_ATTACHMENTS}.
+            </p>
+            {documentInputOpen && (
+              <input
+                ref={attachDocumentInput}
+                type="file"
+                multiple
+                accept={REPORT_DOCUMENT_MIMES.join(",")}
+                className="sr-only"
+                data-testid="report-document-input"
+                onChange={(e) => {
+                  onPickDocuments(e.target.files);
+                  e.target.value = "";
+                  setDocumentInputOpen(false);
+                }}
+              />
+            )}
+            {failedDocumentIds.length > 0 && (
+              <div className="rounded-m3-sm border border-error px-3 py-2 text-sm text-error" role="alert">
+                <p>
+                  Saved documents could not be recovered ({failedDocumentLabels(failedDocumentIds)}). Nothing
+                  publishes until you re-add or remove them.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="md" onClick={retryDocumentRecovery}>
+                    Retry recovery
+                  </Button>
+                  <Button type="button" variant="text" size="md" onClick={removeUnavailableDocuments}>
+                    Remove unavailable documents
+                  </Button>
+                </div>
+              </div>
+            )}
+            {documents.length > 0 && (
+              <ul className="flex flex-col gap-2" role="list" aria-label="Attached documents">
+                {documents.map((document) => (
+                  <li
+                    key={document.id}
+                    className="flex items-center justify-between gap-3 rounded-m3-sm border border-outline-variant px-3 py-2"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 rounded-full bg-surface-container px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">
+                        {reportDocumentKindLabel(document.mime)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm">{document.name}</p>
+                        <p className="text-xs text-on-surface-variant">{formatReportDocumentSize(document.size)}</p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="text"
+                      size="md"
+                      disabled={busy}
+                      onClick={() => removeDocument(document.id)}
+                    >
+                      Remove
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {documentErrors.length > 0 && (
+              <div className="text-xs text-error" role="alert">
+                <p>Some documents couldn&apos;t be added:</p>
+                <ul className="list-disc pl-5">
+                  {documentErrors.map((message, index) => (
+                    <li key={`${index}-${message}`}>{message}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {documentSaveWarning && documents.length > 0 && (
+              <p className="text-xs text-error" role="alert">
+                Documents could not be saved for draft recovery. They are still here for this session.
+              </p>
+            )}
           </section>
           </>
         }
@@ -2264,7 +2570,7 @@ function ReportForm() {
           </div>
         </div>
       )}
-      <Button type="submit" size="lg" loading={busy} disabled={uncertain || !photoRecoveryReady}>
+      <Button type="submit" size="lg" loading={busy} disabled={uncertain || !photoRecoveryReady || !documentRecoveryReady}>
         Publish {type === "LOST" ? "lost" : "found"} report
       </Button>
       <Button type="button" variant="text" size="md" onClick={discardDraft} disabled={busy || !draftHasContent}>

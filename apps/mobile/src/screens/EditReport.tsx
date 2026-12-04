@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useBlocker, useNavigate, useParams, type BlockerFunction } from "react-router";
-import { RESOLVED_STATUSES, type PostItem } from "@norfold/shared";
+import { RESOLVED_STATUSES, type Attachment, type PostItem } from "@norfold/shared";
 import { useIsPresent } from "framer-motion";
 import { ConfirmDialog } from "../components/AdaptiveTaskSurface";
 import { TaskScreen } from "../components/TaskScreen";
@@ -19,10 +19,18 @@ import {
 } from "../components/ReportEditor";
 import {
   fetchPost,
+  removePostAttachment,
   updatePost,
   type ClearablePostField,
   type UpdatePostInput,
 } from "../services/posts";
+import {
+  formatReportDocumentSize,
+  isReportDocumentAttachment,
+  openReportDocument,
+  reportDocumentKindLabel,
+  reportDocumentUserMessage,
+} from "../services/reportDocuments";
 import { friendlyError } from "../utils/friendlyErrors";
 
 export interface EditReportProps {
@@ -93,6 +101,60 @@ export function buildUpdateInput(
 }
 
 /**
+ * Documents on an existing report, shown read-only with a removal action.
+ *
+ * The update RPC writes metadata only, so documents are not edited here beyond
+ * removal. Removal is the narrow owner-scoped RPC; the stored bytes are queued
+ * for cleanup by the existing attachment-delete trigger.
+ */
+function EditableReportDocuments({
+  documents,
+  disabled,
+  onOpen,
+  onRequestRemove,
+}: {
+  documents: readonly Attachment[];
+  disabled: boolean;
+  onOpen: (document: Attachment) => void;
+  onRequestRemove: (document: Attachment) => void;
+}) {
+  if (documents.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2" aria-labelledby="edit-report-documents-title" data-testid="edit-report-documents">
+      <h2 id="edit-report-documents-title" className="text-sm font-medium text-on-surface-variant">
+        Documents
+      </h2>
+      <ul className="flex flex-col gap-2" role="list" aria-label="Attached documents">
+        {documents.map((document) => (
+          <li
+            key={document.id}
+            className="flex items-center justify-between gap-3 rounded-m3-sm border border-outline-variant px-3 py-2"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="shrink-0 rounded-full bg-surface-container px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">
+                {reportDocumentKindLabel(document.mimeType)}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm">{document.fileName}</p>
+                <p className="text-xs text-on-surface-variant">{formatReportDocumentSize(document.fileSize)}</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button type="button" variant="outline" size="md" disabled={disabled} onClick={() => onOpen(document)}>
+                Open
+              </Button>
+              <Button type="button" variant="text" size="md" disabled={disabled} onClick={() => onRequestRemove(document)}>
+                Remove
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
  * Edit one of the caller's own reports.
  *
  * The screen owns three things and nothing else: the loaded report, the
@@ -139,6 +201,10 @@ function EditReportSession({ id, userId }: { id: string; userId?: string }) {
   const [saveHint, setSaveHint] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [documentBusyId, setDocumentBusyId] = useState<string | null>(null);
+  const [confirmRemoveDocument, setConfirmRemoveDocument] = useState<Attachment | null>(null);
+  const [documentActionError, setDocumentActionError] = useState<string | null>(null);
+  const [documentNotice, setDocumentNotice] = useState<string | null>(null);
 
   // The baseline the editor was hydrated with. It is a SNAPSHOT, so "dirty"
   // compares against what the server had, not against the live values.
@@ -289,6 +355,56 @@ function EditReportSession({ id, userId }: { id: string; userId?: string }) {
     }
   }, [post, values, userId, navigate]);
 
+  const openDocument = useCallback(async (document: Attachment) => {
+    try {
+      await openReportDocument(document);
+    } catch (err) {
+      // The open path throws only our bounded document copy; keep it verbatim.
+      const message = reportDocumentUserMessage(err);
+      if (activeRef.current) {
+        setDocumentActionError(message);
+        announce(message);
+      }
+    }
+  }, []);
+
+  const requestRemoveDocument = useCallback((document: Attachment) => {
+    if (!activeRef.current || saveInFlightRef.current || documentBusyId) return;
+    setDocumentActionError(null);
+    setConfirmRemoveDocument(document);
+  }, [documentBusyId]);
+
+  const removeSelectedDocument = useCallback(async () => {
+    const target = confirmRemoveDocument;
+    if (!target || !post || post.userId !== userId || !activeRef.current || saveInFlightRef.current) {
+      setConfirmRemoveDocument(null);
+      return;
+    }
+    setConfirmRemoveDocument(null);
+    setDocumentBusyId(target.id);
+    setDocumentActionError(null);
+    setDocumentNotice(null);
+    try {
+      await removePostAttachment(post.id, target.id);
+      if (!activeRef.current) return;
+      setPost((current) =>
+        current && current.id === post.id
+          ? { ...current, attachments: current.attachments.filter((item) => item.id !== target.id) }
+          : current,
+      );
+      const message = `${target.fileName || "Document"} removed.`;
+      setDocumentNotice(message);
+      announce(message);
+    } catch (err) {
+      if (!activeRef.current) return;
+      const message = friendlyError(err).message;
+      setDocumentActionError(message);
+      announce(message);
+    } finally {
+      if (activeRef.current) setDocumentBusyId(null);
+    }
+  }, [confirmRemoveDocument, post, userId]);
+
   const leave = useCallback(() => {
     if (dirtyRef.current) {
       setConfirmLeave(true);
@@ -336,6 +452,8 @@ function EditReportSession({ id, userId }: { id: string; userId?: string }) {
 
   const isOwner = userId === post.userId;
   const isResolved = RESOLVED_STATUSES.includes(post.status);
+  const reportDocuments = post.attachments.filter(isReportDocumentAttachment);
+  const documentActionDisabled = saving || documentBusyId !== null;
 
   return (
     // A real screen, not a task dialog: the editor owns the route, so nothing
@@ -389,6 +507,22 @@ function EditReportSession({ id, userId }: { id: string; userId?: string }) {
             disabled={saving}
             publishedLocation={baselineRef.current?.location}
           />
+          {documentNotice && (
+            <p role="status" className="rounded-m3-sm border border-outline-variant px-3 py-2 text-sm">
+              {documentNotice}
+            </p>
+          )}
+          {documentActionError && (
+            <p role="alert" className="rounded-m3-sm border border-error px-3 py-2 text-sm text-error">
+              {documentActionError}
+            </p>
+          )}
+          <EditableReportDocuments
+            documents={reportDocuments}
+            disabled={documentActionDisabled}
+            onOpen={(document) => void openDocument(document)}
+            onRequestRemove={requestRemoveDocument}
+          />
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" size="lg" loading={saving} disabled={!dirty}>
               {dirty ? "Save changes" : "No changes to save"}
@@ -411,6 +545,20 @@ function EditReportSession({ id, userId }: { id: string; userId?: string }) {
       destructive
     >
       <p>{UNSAVED_CHANGES_MESSAGE}</p>
+    </ConfirmDialog>
+    <ConfirmDialog
+      open={confirmRemoveDocument !== null}
+      onClose={() => setConfirmRemoveDocument(null)}
+      onConfirm={() => void removeSelectedDocument()}
+      title="Remove this document?"
+      confirmLabel="Remove document"
+      cancelLabel="Keep document"
+      destructive
+    >
+      <p>
+        {confirmRemoveDocument?.fileName || "This document"} is permanently removed from the report.
+        Photos and the other documents are kept.
+      </p>
     </ConfirmDialog>
     </TaskScreen>
   );

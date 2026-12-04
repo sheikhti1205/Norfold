@@ -26,6 +26,7 @@ const { fetchPostMock, updatePostMock, authState, announceMock } = vi.hoisted(()
 vi.mock("../services/posts", () => ({
   fetchPost: fetchPostMock,
   updatePost: updatePostMock,
+  removePostAttachment: vi.fn(),
 }));
 vi.mock("../auth", () => ({ useAuth: () => authState }));
 vi.mock("../components/LiveRegion", () => ({ announce: announceMock }));

@@ -1,6 +1,7 @@
 import { clearFeedCaches } from "../hooks/feedCache";
 import { clearNearbySession } from "./nearby";
 import { clearPhotoStore } from "./photoStore";
+import { clearDocumentStore } from "./reportDocuments";
 import { resetLocalAiForAccount } from "./ai/applicationAi";
 import { clearDraft } from "./reportDraft";
 import { clearAllConversationDrafts } from "./conversationDrafts";
@@ -26,6 +27,7 @@ export function clearUserScopedLocalState(): void {
   clearDraft();
   clearAllConversationDrafts();
   clearPhotoStore();
+  clearDocumentStore();
   clearFeedCaches();
   clearNearbySession();
   void resetLocalAiForAccount();

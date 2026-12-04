@@ -18,11 +18,13 @@ import { createPost, createPostMulti, type CreatePostInput } from "./postsCreate
 import {
   removeStagedUpload,
   removeStagedUploads,
+  uploadAttachments,
   uploadImage,
   uploadPhotos,
   type UploadProgress,
 } from "./postsUpload";
 import { MAX_REPORT_PHOTOS, PrepareError } from "./media/prepareImages";
+import { MAX_REPORT_ATTACHMENTS } from "./reportDocuments";
 import { displaySizeOrNull } from "./media/displayDimensions";
 import { recordOperation } from "./monitoring/operations";
 import { diag } from "./diag";
@@ -31,7 +33,7 @@ import { PublishOutcomeUncertainError, UploadCancelledError } from "./publishOut
 
 export { createPost, createPostMulti } from "./postsCreate";
 export type { CreatePostInput, CreatePostMultiInput } from "./postsCreate";
-export { removeStagedUpload, removeStagedUploads, uploadImage, uploadPhotos } from "./postsUpload";
+export { removeStagedUpload, removeStagedUploads, uploadDocument, uploadImage, uploadPhotos, uploadAttachments } from "./postsUpload";
 export type { StoredUpload, UploadProgress } from "./postsUpload";
 export { MAX_REPORT_PHOTOS } from "./media/prepareImages";
 export { recordReportView } from "./reportViews";
@@ -898,4 +900,97 @@ export async function publishReportWithPhotos(
     if (!(err instanceof PublishOutcomeUncertainError)) await removeStagedUploads(staged, options.traceId);
     throw err;
   }
+}
+
+/**
+ * Publish a report with ordered attachments: photos first, then documents.
+ *
+ * A photo-only form delegates to the existing multi-photo path, so the old
+ * behaviour and its diagnostics are untouched. A document-only form (or any
+ * form with both kinds) stages through the shared five-attachment budget and
+ * binds every staging id in one `norfold_create_post_client_multi` call. The
+ * RPC consumes the staging rows atomically; on failure exactly this attempt's
+ * objects are removed and the local Files stay for retry.
+ */
+export async function publishReportWithAttachments(
+  input: CreatePostInput,
+  photos: readonly File[],
+  documents: readonly File[],
+  options: PublishPhotosOptions = {},
+): Promise<string> {
+  if (photos.length + documents.length > MAX_REPORT_ATTACHMENTS) {
+    throw new ApiError(`Reports hold up to ${MAX_REPORT_ATTACHMENTS} attachments.`, 400);
+  }
+  if (documents.length === 0) return publishReportWithPhotos(input, photos, options);
+
+  const isCurrent = () => !options.signal?.aborted && (options.isCurrent?.() ?? true);
+  diag("posts.publish.attachments_start", {
+    photoCount: photos.length,
+    documentCount: documents.length,
+  }, { traceId: options.traceId });
+  const staged = await uploadAttachments(photos, documents, {
+    onProgress: options.onProgress,
+    traceId: options.traceId,
+    signal: options.signal,
+  });
+  if (options.signal?.aborted || (options.isCurrent && !options.isCurrent())) {
+    await removeStagedUploads(staged, options.traceId);
+    throw new UploadCancelledError();
+  }
+  try {
+    const postId = await createPostMulti(
+      { ...input, attachmentKeys: staged.map((entry) => entry.id) },
+      options.traceId,
+      isCurrent,
+    );
+    diag("posts.publish.attachments_success", {
+      postId,
+      attachmentCount: staged.length,
+    }, { traceId: options.traceId });
+    return postId;
+  } catch (err) {
+    if (!(err instanceof PublishOutcomeUncertainError)) await removeStagedUploads(staged, options.traceId);
+    throw err;
+  }
+}
+
+/**
+ * Remove one attachment from the caller's own report.
+ *
+ * This is the narrow write path for the editor. The server checks ownership,
+ * deletes exactly that row, and the existing AFTER DELETE trigger queues the
+ * exact storage key for the media-cleanup worker. No public URL or raw storage
+ * permission is involved.
+ */
+export async function removePostAttachment(
+  postId: string,
+  attachmentId: string,
+  traceId?: string,
+): Promise<void> {
+  const start = Date.now();
+  const { error } = await getSupabase().rpc("norfold_remove_post_attachment_client", {
+    p_post_id: postId,
+    p_attachment_id: attachmentId,
+  });
+  if (error) {
+    diag("posts.attachment.remove.error", {
+      rpc: "norfold_remove_post_attachment_client",
+      code: error.code,
+      message: error.message,
+      ms: Date.now() - start,
+    }, { traceId });
+    const status =
+      error.code === "28000" || /^PGRST30[1-3]$/.test(error.code ?? "")
+        ? 401
+        : error.code === "42501"
+          ? 403
+          : error.code === "22023"
+            ? 400
+            : 500;
+    throw new ApiError(error.message, status, error.code);
+  }
+  diag("posts.attachment.remove.success", {
+    attachmentId,
+    ms: Date.now() - start,
+  }, { traceId });
 }

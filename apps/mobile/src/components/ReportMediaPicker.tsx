@@ -24,6 +24,12 @@ export interface ReportMediaPickerProps {
   onPreview: (id: string) => void;
   disabled?: boolean;
   /**
+   * Photo slots available to this composer. Defaults to the report photo cap;
+   * the report form lowers it when documents already occupy shared attachment
+   * slots. Never above MAX_REPORT_PHOTOS.
+   */
+  maxPhotos?: number;
+  /**
    * §8: maximum height for one carousel slide, in px. The report composer sets it
    * while the person is typing the description on a keyboard (photos keep ~40% of
    * what is left above the IME); every other caller, and the closed-keyboard case,
@@ -86,10 +92,12 @@ export function ReportMediaPicker({
   onMakeCover,
   onPreview,
   disabled = false,
+  maxPhotos = MAX_REPORT_PHOTOS,
   photoMaxHeightPx,
 }: ReportMediaPickerProps) {
-  const remaining = useMemo(() => MAX_REPORT_PHOTOS - photos.length, [photos.length]);
-  const atLimit = photos.length >= MAX_REPORT_PHOTOS;
+  const photoLimit = Math.max(0, Math.min(MAX_REPORT_PHOTOS, maxPhotos));
+  const remaining = useMemo(() => Math.max(0, photoLimit - photos.length), [photoLimit, photos.length]);
+  const atLimit = photos.length >= photoLimit;
 
   const handleCameraClick = useCallback(() => {
     if (!disabled && !atLimit) onAddCamera();
@@ -131,7 +139,7 @@ export function ReportMediaPicker({
     <div className="flex flex-col gap-3" data-testid="report-media-picker">
       <header className="flex items-center gap-2">
         <h2 className="text-sm font-medium text-on-surface">Photos</h2>
-        <span className="text-xs text-on-surface-variant">{photos.length}/{MAX_REPORT_PHOTOS}</span>
+        <span className="text-xs text-on-surface-variant">{photos.length}/{photoLimit}</span>
         <div className="ml-auto flex items-center gap-2">
           <motion.button
             type="button"
@@ -167,7 +175,7 @@ export function ReportMediaPicker({
       </header>
 
       {atLimit && (
-        <p className="text-xs text-on-surface-variant">Maximum of {MAX_REPORT_PHOTOS} {CAP_PHOTO} reached</p>
+        <p className="text-xs text-on-surface-variant">Maximum of {photoLimit} {CAP_PHOTO} reached</p>
       )}
 
       {photos.length > 0 ? (
@@ -182,7 +190,7 @@ export function ReportMediaPicker({
         />
       ) : (
         <p className="text-xs text-on-surface-variant">
-          Add up to {MAX_REPORT_PHOTOS} {CAP_PHOTO}. The first photo is the cover.
+          Add up to {photoLimit} {CAP_PHOTO}. The first photo is the cover.
         </p>
       )}
 

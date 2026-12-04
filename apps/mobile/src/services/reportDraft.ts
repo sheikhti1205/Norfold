@@ -18,6 +18,18 @@ export interface ReportPhotoRef {
   motionPhoto?: boolean;
 }
 
+/**
+ * Durable ref for one attached PDF/text file. The bytes live in
+ * services/reportDocuments (per-account IndexedDB); this is only the ordered
+ * descriptor the draft can serialise.
+ */
+export interface ReportDocumentRef {
+  id: string;
+  name?: string;
+  type?: string;
+  size?: number;
+}
+
 /** In-app report draft: survives navigation (Help, map helper, model setup)
  *  AND process death (per-account localStorage layer, see below). */
 export interface ReportDraft {
@@ -44,6 +56,8 @@ export interface ReportDraft {
   photoIds?: string[];
   /** Durable per-photo refs in display order (rehydration + orphan audit). */
   photoRefs?: ReportPhotoRef[];
+  /** Ordered PDF/text refs. Bytes persist separately in reportDocuments. */
+  documentRefs?: ReportDocumentRef[];
 }
 
 const DRAFT_KEY_PREFIX = "norfold:reportDraft:v1:";
@@ -60,6 +74,7 @@ function cloneDraft(d: ReportDraft): ReportDraft {
     location: { ...d.location },
     photoIds: d.photoIds ? [...d.photoIds] : d.photoIds,
     photoRefs: d.photoRefs ? d.photoRefs.map((r) => ({ ...r })) : d.photoRefs,
+    documentRefs: d.documentRefs ? d.documentRefs.map((r) => ({ ...r })) : d.documentRefs,
   };
 }
 
@@ -133,6 +148,18 @@ function readStoredPhotoRef(value: unknown): ReportPhotoRef | null {
   return next;
 }
 
+/** One stored document ref, rebuilt field by field (same trust model). */
+function readStoredDocumentRef(value: unknown): ReportDocumentRef | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const ref = value as Partial<ReportDocumentRef>;
+  if (typeof ref.id !== "string") return null;
+  const next: ReportDocumentRef = { id: ref.id };
+  if (typeof ref.name === "string") next.name = ref.name;
+  if (typeof ref.type === "string") next.type = ref.type;
+  if (typeof ref.size === "number" && Number.isFinite(ref.size)) next.size = ref.size;
+  return next;
+}
+
 /** A coordinate: a finite number, a numeric string, or nothing. */
 function storedCoordinate(value: unknown): number | null {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
@@ -201,6 +228,11 @@ function readStoredDraft(accountId?: string | null): ReportDraft | null {
           ? (parsed.photoRefs
               .map(readStoredPhotoRef)
               .filter((ref): ref is ReportPhotoRef => ref !== null))
+          : undefined,
+        documentRefs: Array.isArray(parsed.documentRefs)
+          ? parsed.documentRefs
+              .map(readStoredDocumentRef)
+              .filter((ref): ref is ReportDocumentRef => ref !== null)
           : undefined,
       };
     } catch {

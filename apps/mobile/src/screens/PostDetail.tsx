@@ -17,6 +17,7 @@ import { EmptyState } from "../components/PostCard";
 import { CommentSkeleton, DetailSkeleton } from "../components/uiPrimitives";
 import { PostIdentityHeader, PostStatusTitle, PostFacts, PostInsightsMetric } from "../components/PostAnatomy";
 import { DetailHeroGallery } from "../components/detail/DetailHeroGallery";
+import { ReportDocumentsSection } from "../components/ReportDocumentsSection";
 import { MediaViewer } from "../components/MediaViewer";
 import { MarkdownView } from "../components/MarkdownView";
 import "../components/expressiveText.css";
@@ -1225,6 +1226,9 @@ export function PostDetail({ contextual = false }: { contextual?: boolean } = {}
           onOpenLightbox={setLightbox}
         />
   ) : null;
+  // Documents render in their own section, never in the hero gallery or the
+  // photo lightbox. The component is null when the report has none.
+  const documentsBlock = <ReportDocumentsSection key={`${post.id}:docs`} attachments={post.attachments} />;
   const metaBlock = <PostFacts post={post} />;
 
   const actionsBlock = <div id="detail-activity" tabIndex={-1} className="scroll-mt-4 border-t border-outline-variant pt-1">
@@ -1541,7 +1545,7 @@ export function PostDetail({ contextual = false }: { contextual?: boolean } = {}
       {contextual ? <ReportViewerLayout
         media={mediaBlock} title={titleBlock} identity={identityBlock} description={descriptionBlock} meta={metaBlock}
         matches={matchesBlock}
-        reportExtra={extraBlock}
+        reportExtra={<>{documentsBlock}{extraBlock}</>}
         feedback={wideViewport || !commentsOpen ? feedbackBlock : null}
         comments={wideViewport ? commentsBlock : null}
         conversation={wideViewport}
@@ -1553,7 +1557,7 @@ export function PostDetail({ contextual = false }: { contextual?: boolean } = {}
         <article className="flex flex-col gap-4 px-4">
           <BlockedByViewerShield rowId={post.id} blocked={post.blockedAuthor} contentClassName="flex flex-col gap-4">
             <section aria-label="Report summary" className="flex flex-col gap-2">{identityBlock}{titleBlock}{descriptionBlock}</section>
-            {mediaBlock}{metaBlock}{actionsBlock}{actionErrorBlock}{extraBlock}{matchesBlock}
+            {mediaBlock}{documentsBlock}{metaBlock}{actionsBlock}{actionErrorBlock}{extraBlock}{matchesBlock}
           </BlockedByViewerShield>
           {commentsBlock}
         </article>

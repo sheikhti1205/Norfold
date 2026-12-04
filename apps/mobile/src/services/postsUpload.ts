@@ -6,6 +6,11 @@ import { MAX_REPORT_PHOTOS, PrepareError } from "./media/prepareImages";
 import { displaySizeOrNull } from "./media/displayDimensions";
 import { throwIfAborted } from "./timeout";
 import { duringAppActivity } from "./appActivity";
+import {
+  MAX_REPORT_ATTACHMENTS,
+  reportDocumentExtension,
+  reportDocumentRejection,
+} from "./reportDocuments";
 
 export interface StoredUpload {
   id: string;
@@ -236,6 +241,155 @@ async function uploadImageWork(file: File, traceId?: string, signal?: AbortSigna
   };
 }
 
+/**
+ * Stage one report document.
+ *
+ * The bytes are never decoded or re-encoded: a PDF and a plain-text file are
+ * attached exactly as selected, after the policy has checked type and size. The
+ * server derives the object key from this upload id and the declared type,
+ * refuses dimensions, and confirms the stored bytes exist before the staging
+ * row becomes publishable.
+ */
+export async function uploadDocument(
+  file: File,
+  traceId?: string,
+  signal?: AbortSignal,
+): Promise<StoredUpload> {
+  return duringAppActivity(() => uploadDocumentWork(file, traceId, signal));
+}
+
+async function uploadDocumentWork(
+  file: File,
+  traceId?: string,
+  signal?: AbortSignal,
+): Promise<StoredUpload> {
+  throwIfAborted(signal);
+  const rejection = reportDocumentRejection(file);
+  if (rejection) throw new ApiError(rejection, 400);
+  const extension = reportDocumentExtension(file.type);
+  if (!extension) throw new ApiError("Choose a PDF or a plain-text file.", 400);
+
+  const start = Date.now();
+  const supabase = getSupabase();
+  const auth = supabase.auth.getUser();
+  const { data: userData, error: userError } = signal ? await raceAbort(auth, signal) : await auth;
+  if (userError || !userData.user) {
+    diag("posts.upload.auth_error", { message: "Not authenticated" }, { traceId });
+    throw new ApiError("Not authenticated", 401);
+  }
+
+  throwIfAborted(signal);
+  const id = crypto.randomUUID();
+  const objectKey = `${userData.user.id}/${id}.${extension}`;
+  const fileName = safeFileName(file.name);
+  const uploadStart = Date.now();
+  const request = supabase.storage
+    .from(REPORT_MEDIA_BUCKET)
+    .upload(objectKey, file, { contentType: file.type, upsert: false });
+  let uploadError: { message: string } | null;
+  try {
+    const settled = signal ? await raceAbort(request, signal) : await request;
+    uploadError = settled.error;
+  } catch (err) {
+    if (signal?.aborted) {
+      void request.then((late) => {
+        if (late.error) return undefined;
+        return supabase.storage.from(REPORT_MEDIA_BUCKET).remove([objectKey]).then(
+          (removed) => {
+            if (removed.error) {
+              diag("posts.upload.abandoned_cleanup_error", {
+                bucket: REPORT_MEDIA_BUCKET,
+                objectKey,
+                message: removed.error.message,
+              }, { traceId });
+            }
+          },
+          (cleanupErr: unknown) => {
+            diag("posts.upload.abandoned_cleanup_error", {
+              bucket: REPORT_MEDIA_BUCKET,
+              objectKey,
+              message: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+            }, { traceId });
+          },
+        );
+      }, () => undefined).catch((cleanupErr: unknown) => {
+        diag("posts.upload.abandoned_cleanup_error", {
+          bucket: REPORT_MEDIA_BUCKET,
+          objectKey,
+          message: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+        }, { traceId });
+      });
+    }
+    throw err;
+  }
+  const uploadMs = Date.now() - uploadStart;
+  if (uploadError) {
+    diag("posts.upload.storage_error", {
+      bucket: REPORT_MEDIA_BUCKET,
+      objectKey,
+      message: uploadError.message,
+      ms: uploadMs,
+    }, { traceId });
+    throw new ApiError(uploadError.message || "Upload failed", 502);
+  }
+
+  const stageStart = Date.now();
+  const { error: stageError } = await supabase.rpc("norfold_stage_upload", {
+    p_id: id,
+    p_object_key: objectKey,
+    p_file_name: fileName,
+    p_mime_type: file.type,
+    p_file_size: file.size,
+    // A document has no pixel size; the server refuses a hint here.
+    p_width: null,
+    p_height: null,
+  });
+  const stageMs = Date.now() - stageStart;
+  if (stageError) {
+    diag("posts.upload.stage_error", {
+      rpc: "norfold_stage_upload",
+      message: stageError.message,
+      ms: stageMs,
+    }, { traceId });
+    const { error: rollbackError } = await supabase.storage.from(REPORT_MEDIA_BUCKET).remove([objectKey]);
+    if (rollbackError) {
+      diag("posts.upload.rollback_error", {
+        bucket: REPORT_MEDIA_BUCKET,
+        objectKey,
+        message: rollbackError.message,
+      }, { traceId });
+      throw new ApiError(
+        `Could not stage the upload and could not remove the uploaded object (${rollbackError.message}). ` +
+          "It may need manual cleanup.",
+        500,
+      );
+    }
+    throw new ApiError(stageError.message || "Could not stage the upload", 500);
+  }
+
+  diag("posts.upload.success", {
+    id,
+    objectKey,
+    bytes: file.size,
+    mimeType: file.type,
+    document: true,
+    uploadMs,
+    stageMs,
+    totalMs: Date.now() - start,
+  }, { traceId });
+
+  return {
+    id,
+    fileName,
+    mimeType: file.type,
+    fileSize: file.size,
+    fileUrl: objectKey,
+    objectKey,
+    width: 0,
+    height: 0,
+  };
+}
+
 export async function removeStagedUpload(stored: StoredUpload, traceId?: string): Promise<void> {
   const supabase = getSupabase();
   // Discard first: the RPC deletes the staging row and enqueues the exact object
@@ -352,6 +506,47 @@ export async function uploadPhotos(
       const stored = await uploadImage(file, options.traceId, options.signal);
       staged.push(stored);
       options.onProgress?.({ completed: staged.length, total: files.length });
+    }
+    return staged;
+  } catch (err) {
+    await removeStagedUploads(staged, options.traceId);
+    throw err;
+  }
+}
+
+/**
+ * Stage 0–5 ordered attachments: photos first, then documents.
+ *
+ * Both kinds share the server's five-attachment report cap, so a mixed publish
+ * can never be accepted by the composer and rejected by the RPC. Photos keep
+ * their existing validation, order and cover semantics; documents are staged
+ * after them, which keeps the cover on the first photo and leaves the document
+ * section's own order stable. On any failure exactly this attempt's objects are
+ * removed and the local Files stay for retry.
+ */
+export async function uploadAttachments(
+  photos: readonly File[],
+  documents: readonly File[],
+  options: UploadPhotosOptions = {},
+): Promise<StoredUpload[]> {
+  const total = photos.length + documents.length;
+  if (total > MAX_REPORT_ATTACHMENTS) {
+    throw new ApiError(`Reports hold up to ${MAX_REPORT_ATTACHMENTS} attachments in a fixed order.`, 400);
+  }
+  const staged: StoredUpload[] = [];
+  try {
+    const stagedPhotos = await uploadPhotos(photos, {
+      traceId: options.traceId,
+      signal: options.signal,
+      onProgress: ({ completed }) => options.onProgress?.({ completed, total }),
+    });
+    staged.push(...stagedPhotos);
+    let completed = stagedPhotos.length;
+    for (const document of documents) {
+      throwIfAborted(options.signal);
+      staged.push(await uploadDocument(document, options.traceId, options.signal));
+      completed += 1;
+      options.onProgress?.({ completed, total });
     }
     return staged;
   } catch (err) {
