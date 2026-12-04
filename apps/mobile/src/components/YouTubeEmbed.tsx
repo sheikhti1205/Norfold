@@ -173,8 +173,8 @@ function InlinePlayer({ videoId, autoplay = false }: { videoId: string; autoplay
 }
 
 /**
- * The compact chat card fills the message media width the bubble gives it and
- * plays inline in a frame that follows the poster which actually painted: a
+ * The compact chat card is exactly as wide as the frame it draws and plays
+ * inline in a frame that follows the poster which actually painted: a
  * vertical Short (`oardefault` as a real 540x960 bitmap, 9:16) is capped by
  * height, a horizontal video keeps 16:9. The poster carries the provider title
  * (two lines) and the source word over one bottom scrim; a fine pointer reveals
@@ -412,7 +412,7 @@ export function YouTubeEmbed({ url, compact = false }: { url: string; compact?: 
 
   if (compact) {
     return (
-      <div className="fb-yt-preview" data-testid="youtube-card">
+      <div className="fb-yt-preview" data-frame={tall ? "9:16" : "16:9"} data-testid="youtube-card">
         <div
           className="fb-yt-media fb-media-shape"
           data-frame={tall ? "9:16" : "16:9"}

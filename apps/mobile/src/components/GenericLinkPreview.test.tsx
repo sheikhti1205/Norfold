@@ -135,8 +135,13 @@ describe("GenericLinkPreview", () => {
     expect(image?.getAttribute("width")).not.toBe("64");
     expect(container.querySelector(".fb-linkp-chip")).toBeNull();
     expect(container.querySelector(".fb-linkp-article")).toBeTruthy();
-    // An image-bearing article opts into the wide-bubble media-left layout.
-    expect(container.querySelector(".fb-linkp-media-card")).toBeTruthy();
+    // An image-bearing article opts into the media card, and its measured ratio
+    // supplies that card's width.
+    const card = container.querySelector<HTMLElement>(".fb-linkp-media-card");
+    expect(card).toBeTruthy();
+    expect(card?.classList.contains("fb-linkp-ratio")).toBe(true);
+    expect(Number(card?.style.getPropertyValue("--fb-linkp-ratio")))
+      .toBeCloseTo(1024 / 576, 5);
     expect(container.querySelector("a")?.getAttribute("aria-busy")).toBe("false");
     expect(container.querySelectorAll("a")).toHaveLength(1);
   });

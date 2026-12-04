@@ -197,14 +197,17 @@
    prose: it earns the lane's width the same way a voice row earns the width
    its transport needs. A text bubble keeps the 70% measure above; only the
    row holding such a card is released. */
-.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview) { max-width:100%; width:100%; }
-/* An inline-size query container reports no intrinsic inline width, and a
-   poster-backed embed only reports the picture it happens to carry; either way
-   a `max-content` bubble stops short of the lane. Give the lane a definite
-   width from the outside, down the levels between the row and the card, rather
-   than asking their max-content, which circles back to the card's own size. */
-.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview) > .fb-chat-row-surface > .fb-chat-message-surface { width:100%; }
-.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview) .fb-chat-message { width:100%; }
+.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview) { max-width:100%; }
+/* The card states its own width from the height cap, so the bubble hugs it and
+   no empty column is reserved beside a narrow tall picture. */
+.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card.fb-linkp-ratio, .fb-yt-preview[data-frame]) { width:auto; }
+/* A card that cannot state a width — a native player, or an image with no
+   measured ratio — reads the lane instead. Such a card reports no intrinsic
+   inline size, so the width must be definite at each level between the row and
+   the card. */
+.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card:not(.fb-linkp-ratio), .fb-linkp-media-native) { width:100%; }
+.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card:not(.fb-linkp-ratio), .fb-linkp-media-native) > .fb-chat-row-surface > .fb-chat-message-surface { width:100%; }
+.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card:not(.fb-linkp-ratio), .fb-linkp-media-native) .fb-chat-message { width:100%; }
 /* The message menu control lives in the bubble's own top-inline-end corner.
    Its button is a transparent 48px square, the project's house minimum for a
    press target, anchored flush inside the bubble so the whole target sits

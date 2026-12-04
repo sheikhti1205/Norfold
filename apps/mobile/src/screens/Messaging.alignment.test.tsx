@@ -100,28 +100,29 @@ describe("chat transcript own and received gutters", () => {
 
   it("keeps the cap on the row and the bubble content-sized", () => {
     expect(chatCss).toContain(".fb-chat-line > .fb-chat-line-row { max-width:70%; }");
-    // A media card is the one non-voice exception: the card takes the lane,
-    // while prose keeps exactly the 70% measure. Both rules must coexist.
+    // A media card is the one non-voice exception: the row is released to the
+    // lane, while prose keeps exactly the 70% measure. Both rules must coexist.
     const mediaRowSelector = ".fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview)";
-    expect({
-      text: declarations(bodies(".fb-chat-line > .fb-chat-line-row").join("\n")).get("max-width"),
-      media: declarations(ruleBody(mediaRowSelector)).get("max-width"),
-    }).toEqual({ text: ["70%"], media: ["100%"] });
-    // The card is an inline-size container (or a poster-sized embed), so its own
-    // intrinsic width cannot be the lane's. The lane must therefore be definite
-    // at each level above it: the row, the surface and the bubble all read 100%
-    // of the box they are given.
-    expect({
-      rowCap: declarations(ruleBody(mediaRowSelector)).get("max-width"),
-      rowWidth: declarations(ruleBody(mediaRowSelector)).get("width"),
-      surfaceWidth: declarations(ruleBody(
-        `${mediaRowSelector} > .fb-chat-row-surface > .fb-chat-message-surface`)).get("width"),
-      bubbleWidth: declarations(ruleBody(`${mediaRowSelector} .fb-chat-message`)).get("width"),
-    }).toEqual({ rowCap: ["100%"], rowWidth: ["100%"], surfaceWidth: ["100%"], bubbleWidth: ["100%"] });
-    // A link-only YouTube message is the same media row: one selector list
-    // names both roots, so the card never falls back to a duplicate rule.
-    expect(chatCss).toContain(
-      ".fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview) { max-width:100%; width:100%; }");
+    expect(declarations(bodies(".fb-chat-line > .fb-chat-line-row").join("\n")).get("max-width"))
+      .toEqual(["70%"]);
+    const mediaRow = declarations(ruleBody(mediaRowSelector));
+    expect(mediaRow.get("max-width")).toEqual(["100%"]);
+    // The cap release is not a stretch: the row still packs its content.
+    expect(mediaRow.has("width")).toBe(false);
+    // A card that states its own width (a measured picture, or a framed poster)
+    // hugs its bubble: the row keeps width auto.
+    const ratioRowSelector = ".fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card.fb-linkp-ratio, .fb-yt-preview[data-frame])";
+    expect(declarations(ruleBody(ratioRowSelector)).get("width")).toEqual(["auto"]);
+    // A card that cannot state a width — a native player, or an image with no
+    // measured ratio — reads the lane instead, so the width is definite at each
+    // level between the row and the card.
+    const fallbackRowSelector = ".fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card:not(.fb-linkp-ratio), .fb-linkp-media-native)";
+    expect(declarations(ruleBody(fallbackRowSelector)).get("width")).toEqual(["100%"]);
+    expect(declarations(ruleBody(
+      `${fallbackRowSelector} > .fb-chat-row-surface > .fb-chat-message-surface`)).get("width"))
+      .toEqual(["100%"]);
+    expect(declarations(ruleBody(`${fallbackRowSelector} .fb-chat-message`)).get("width"))
+      .toEqual(["100%"]);
     const surface = bodies(".fb-chat-message-surface").join("\n");
     expect(surface).toContain("width:max-content;");
     expect(surface).toContain("max-width:min(100%, 34rem);");

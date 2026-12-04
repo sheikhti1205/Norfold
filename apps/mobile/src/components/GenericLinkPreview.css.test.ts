@@ -6,9 +6,9 @@ import { describe, expect, it } from "vitest";
  * Static geometry for the shared-link card. These are CSS-declaration
  * assertions, so they live in a node-environment file; the jsdom suite covers
  * the DOM shape. They pin the card model: true source aspect ratio,
- * the full bubble width, the 62dvh / 48dvh scaling cap and the wide-bubble
- * media-left column — and the absence of the retired 64px thumb, 120px cap,
- * 235px island and 2:3 crop.
+ * the full bubble width, the 62dvh / 48dvh scaling cap and the card width that
+ * follows the picture it draws — and the absence of the retired 64px thumb,
+ * 120px cap, 235px island and 2:3 crop.
  */
 type CssRule = { selectors: string[]; body: string };
 
@@ -99,12 +99,15 @@ describe("GenericLinkPreview geometry", () => {
     expect(desktop).toContain("max-height: 48dvh");
   });
 
-  it("moves media left and copy right in a wide bubble", () => {
-    const wide = atRuleBody("@container (min-width: 420px)");
-    expect(wide).toContain("grid-template-columns: minmax(0, 40%) minmax(0, 1fr)");
-    expect(wide).toContain("grid-column: 1");
-    expect(wide).toContain("grid-column: 2");
-    expect(bodies(".fb-linkp-media-card")).toContain("container-type: inline-size");
+  it("makes the card exactly as wide as the picture it draws", () => {
+    // No query container: the copy sits under the picture, never beside it.
+    expect(withoutComments).not.toContain("@container");
+    expect(bodies(".fb-linkp-media-card")).not.toContain("container-type");
+    const ratio = bodies(".fb-linkp-media-card.fb-linkp-ratio");
+    expect(ratio).toContain("width: calc(62dvh * var(--fb-linkp-ratio))");
+    expect(ratio).toContain("max-width: 100%");
+    expect(atRuleBody("@media (min-width: 840px)"))
+      .toContain("width: calc(48dvh * var(--fb-linkp-ratio))");
   });
 
   it("caps a profile or invite cover at 260px", () => {

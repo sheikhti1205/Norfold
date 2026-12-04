@@ -3,17 +3,17 @@
    shadow. Six rules drive every declaration here:
      1. media keeps its source aspect ratio and is never cropped: no
         `object-fit: cover`, no forced 16:9 frame, no 2:3 tile;
-     2. the card takes the width the bubble gives it — there is no 64px thumb,
-        no 120px height cap and no 235px island. A text-only card may hug;
+     2. no ladder sizes the card: there is no 64px thumb, no 120px height cap
+        and no 235px island. A text-only card may hug its own content;
      3. identity is always present: a site icon or a neutral host letter tile,
         the site name and the domain;
      4. a payload is a card. The bare chip is only the pre-fetch state and an
         empty lookup becomes the honest `Preview unavailable` card;
      5. tall media is capped by scaling, not cropping: `max-height: 62dvh`
-        (`48dvh` from 840px), `width: auto; height: auto`, centred. In a bubble
-        at least 420px wide the media moves to a 38–40% left column and the copy
-        sits beside it, so an image spends horizontal space instead of
-        shrinking;
+        (`48dvh` from 840px), `width: auto; height: auto`, centred. The card is
+        exactly as wide as the picture it draws — the source ratio times that
+        same height cap — and the copy sits under it, so an image never leaves
+        an empty column beside a narrow tall picture;
      6. text never outranks the content: title 2 lines, description 2 lines on
         social and 3 on articles, one type step below the message body.
    The anchor is the whole content and always navigates to the normalized
@@ -37,8 +37,7 @@
   width: max-content;
 }
 
-/* One column, never a wrapping row: media above copy, or media beside it under
-   the container query below. */
+/* One column, never a wrapping row: media above the copy. */
 .fb-linkp-link {
   display: flex;
   flex-direction: column;
@@ -347,43 +346,19 @@
   max-height: 260px;
 }
 
-/* Rule 2: an image card uses the full measured column and is the query
-   container for the wide-bubble switch below. `container-type: inline-size`
-   reports a zero intrinsic inline size, and the chat bubble is a max-content
-   surface, so a bubble holding only this card could collapse around its
-   receipt row; the `:has` floor under this rule restores the measured width for
-   exactly that one case. */
+/* Rule 5: a picture card is exactly as wide as the picture it draws. The
+   source ratio (`--fb-linkp-ratio`, width / height) times the same height cap
+   the picture obeys gives the card width, so the bubble never reserves an
+   empty column beside a capped tall picture and the copy sits under it. A
+   picture with no measured ratio keeps the full column and fills it. */
 .fb-linkp-media-card {
-  container-type: inline-size;
+  width: 100%;
   min-width: 0;
 }
 
-/* A link-only bubble has no prose to widen it and the contained card reports no
-   intrinsic width, so give that one case a definite, small-viewport-safe floor.
-   This mirrors the receipt-row rule the bubble already uses for a lone chip. */
-.fb-chat-message:not(:has(> .fb-chat-message-text)) .fb-linkp-media-card {
-  min-width: min(17rem, 100vw - 3rem);
-}
-
-/* Rule 5, wide bubble: the media spends width instead of shrinking. */
-@container (min-width: 420px) {
-  .fb-linkp-media-card .fb-linkp-link {
-    display: grid;
-    grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
-    align-items: start;
-    column-gap: .75rem;
-  }
-
-  .fb-linkp-media-card .fb-linkp-media {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .fb-linkp-media-card .fb-linkp-body {
-    grid-column: 2;
-    grid-row: 1;
-    padding-top: 0;
-  }
+.fb-linkp-media-card.fb-linkp-ratio {
+  width: calc(62dvh * var(--fb-linkp-ratio));
+  max-width: 100%;
 }
 
 /* Rule 5, desktop: the same true-ratio cap, lower so a tall post leaves the
@@ -391,6 +366,10 @@
 @media (min-width: 840px) {
   .fb-linkp-thumb {
     max-height: 48dvh;
+  }
+
+  .fb-linkp-media-card.fb-linkp-ratio {
+    width: calc(48dvh * var(--fb-linkp-ratio));
   }
 }
 

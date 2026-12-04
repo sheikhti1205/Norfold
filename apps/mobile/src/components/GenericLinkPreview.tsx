@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   fetchLinkPreview,
   isAllowedPreviewIcon,
@@ -16,8 +16,8 @@ import "./GenericLinkPreview.css";
  *
  *   1. media keeps its source aspect ratio and is never cropped (no
  *      `object-fit: cover`, no forced 16:9 frame, no 2:3 tile);
- *   2. the card takes all the width the bubble gives it — there is no 64px
- *      thumb, no 120px height cap and no 235px island;
+ *   2. no ladder sizes the card — there is no 64px thumb, no 120px height cap
+ *      and no 235px island. A text-only card may hug its own content;
  *   3. every card carries identity: the site icon or a neutral host letter
  *      tile, the site name and the domain — never a fabricated brand mark;
  *   4. a payload is shown as a card; the bare `Open link · host` chip is only
@@ -25,8 +25,8 @@ import "./GenericLinkPreview.css";
  *      compact honest card (`Preview unavailable`, host, `Open link`);
  *   5. tall media is capped by scaling: `max-height: 62dvh` (48dvh above
  *      840px), width and height auto, centred — never letterboxed, never
- *      cropped; in a wide bubble the media moves to a 38–40% left column with
- *      the copy beside it;
+ *      cropped. A picture card is exactly as wide as the picture it draws
+ *      (source ratio times that height cap) and the copy sits under it;
  *   6. text never outranks the content: the title is at most two lines, the
  *      description two (social) or three (article), one type step below the
  *      message body.
@@ -502,6 +502,11 @@ export function GenericLinkPreview({ href }: { href: string }) {
   const aspectStyle = preview?.imageWidth && preview?.imageHeight
     ? { aspectRatio: `${preview.imageWidth} / ${preview.imageHeight}` }
     : undefined;
+  // The card width follows this same measured ratio, so a capped tall picture
+  // carries its own width instead of reserving an empty column beside it.
+  const sourceRatio = preview?.imageWidth && preview?.imageHeight
+    ? preview.imageWidth / preview.imageHeight
+    : 0;
 
   const sourceUrl = (() => {
     try {
@@ -681,11 +686,12 @@ export function GenericLinkPreview({ href }: { href: string }) {
 
   const cardClasses = ["fb-linkp", `fb-linkp-${variant}`];
   if (!hasMedia || variant === "file") cardClasses.push("fb-linkp-hug");
-  // Only a poster/image card gets the wide-bubble side-by-side layout; a native
-  // player keeps the whole width, and a profile/invite cover keeps its own 260px
-  // square cap instead of widening into a row.
+  // Only a poster/image card sizes itself from its picture; a native player
+  // keeps the whole width, and a profile/invite cover keeps its own 260px square
+  // cap. A measured ratio is what supplies the card width.
   if (imageSrc && !showVideo && !showAudio && variant !== "profile") {
     cardClasses.push("fb-linkp-media-card");
+    if (sourceRatio > 0) cardClasses.push("fb-linkp-ratio");
   }
 
   const body = file ? (
@@ -758,7 +764,12 @@ export function GenericLinkPreview({ href }: { href: string }) {
   }
 
   return (
-    <div className={cardClasses.join(" ")}>
+    <div
+      className={cardClasses.join(" ")}
+      style={cardClasses.includes("fb-linkp-ratio")
+        ? ({ "--fb-linkp-ratio": sourceRatio } as CSSProperties)
+        : undefined}
+    >
       <a
         ref={anchorRef}
         className="fb-linkp-link"

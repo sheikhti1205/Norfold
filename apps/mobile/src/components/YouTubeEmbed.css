@@ -1,19 +1,31 @@
-/* R19-4 compact chat card: one video inside the bubble. The card takes the
-   message media width the parent hands it and never caps or floors it. The
-   frame follows the intrinsic ratio of the poster that actually painted:
-   `oardefault` is a 540x960 portrait crop for a Short (9:16) and a 120x90
-   placeholder for a horizontal video, so a non-portrait `oar` steps on to
+/* R19-4 compact chat card: one video inside the bubble. The card is exactly as
+   wide as the frame it draws — the same height cap times the frame ratio — so a
+   portrait Short never sits in a wide empty bubble. The frame follows the
+   intrinsic ratio of the poster that actually painted: `oardefault` is a
+   540x960 portrait crop for a Short (9:16) and a 120x90 placeholder for a
+   horizontal video, so a non-portrait `oar` steps on to
    `maxresdefault`/`hqdefault` and the frame stays 16:9. A tall frame is capped
-   by shrinking its width, never by cropping the picture. */
+   by scaling its width, never by cropping the picture. */
 .fb-yt-preview {
   display: block;
   width: 100%;
   max-width: 100%;
 }
 
-/* The bubble owns the width. The frame states the default 16:9 ratio; the probe
-   result switches it to 9:16 through `data-frame`, and no fixed pixel size is
-   declared here. */
+/* A poster-backed card is exactly as wide as the frame it draws: the same
+   height cap times the frame ratio. A text-only blocked card has no frame and
+   keeps the width the bubble hands it. */
+.fb-yt-preview[data-frame] {
+  width: calc(62dvh * 16 / 9);
+}
+
+.fb-yt-preview[data-frame="9:16"] {
+  width: calc(62dvh * 9 / 16);
+}
+
+/* The preview states the width; the frame fills it. The frame states the
+   default 16:9 ratio, and the probe result switches it to 9:16 through
+   `data-frame`. No fixed pixel size is declared here. */
 .fb-yt-media {
   position: relative;
   width: 100%;
@@ -24,12 +36,10 @@
   background: var(--fb-surface-container);
 }
 
-/* A vertical Short is framed 9:16 from the `oar` poster. The height cap scales
-   the whole frame: the width shrinks with the ratio (about 304x540 at 320 wide)
-   so the picture is never squeezed into a 16:9 centre stripe. */
+/* A vertical Short is framed 9:16 from the `oar` poster and fills the width its
+   preview states, so the picture is never squeezed into a 16:9 centre stripe. */
 .fb-yt-media[data-frame="9:16"] {
-  width: min(100%, calc(62dvh * 9 / 16));
-  margin-inline: auto;
+  width: 100%;
   aspect-ratio: 9 / 16;
 }
 
@@ -40,16 +50,20 @@
     max-height: 48dvh;
   }
 
-  /* The 9:16 rule sets an explicit width, so a height cap alone would break the
-     ratio. Recompute the width from the lower cap. */
-  .fb-yt-media[data-frame="9:16"] {
-    width: min(100%, calc(48dvh * 9 / 16));
+  /* The preview width is recomputed from the lower cap; the frame still only
+     fills it. */
+  .fb-yt-preview[data-frame] {
+    width: calc(48dvh * 16 / 9);
+  }
+
+  .fb-yt-preview[data-frame="9:16"] {
+    width: calc(48dvh * 9 / 16);
   }
 }
 
-/* The poster stays in flow so its intrinsic width keeps sizing the
-   `max-content` chat bubble; `width/height:100%` then fills the ratio frame and
-   `object-fit: contain` scales the picture inside it, never cropping. */
+/* The poster stays in flow inside the frame the preview sizes; its own
+   `width`/`height` fill that frame and `object-fit: contain` scales the picture
+   inside it, never cropping. */
 .fb-yt-thumb {
   display: block;
   width: 100%;
@@ -57,14 +71,6 @@
   background: #000;
   object-fit: contain;
   object-position: center;
-}
-
-/* When every probe stage fails there is no in-flow poster, and the
-   `max-content` chat bubble would size the frame to a sliver. Keep a usable
-   intrinsic floor for that state only; it is clamped by the container and is
-   never a cap on the loaded card. */
-.fb-yt-media:not(:has(> .fb-yt-thumb)) {
-  min-width: min(100%, 12rem);
 }
 
 /* The poster is the play control and covers the whole frame, so the phone tap

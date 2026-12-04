@@ -83,8 +83,9 @@ describe("YouTubeEmbed compact press targets", () => {
     expect(bodies(".fb-yt-media")).toContain("aspect-ratio: 16 / 9;");
     const tall = bodies('.fb-yt-media[data-frame="9:16"]');
     expect(tall).toContain("aspect-ratio: 9 / 16;");
-    expect(tall).toContain("width: min(100%, calc(62dvh * 9 / 16));");
-    expect(tall).toContain("margin-inline: auto;");
+    // The preview, not the media box, states the card width.
+    expect(bodies('.fb-yt-preview[data-frame="9:16"]')).toContain("width: calc(62dvh * 9 / 16);");
+    expect(bodies(".fb-yt-preview[data-frame]")).toContain("width: calc(62dvh * 16 / 9);");
   });
 
   it("caps tall media by scaling and never crops the poster", () => {
@@ -105,16 +106,16 @@ describe("YouTubeEmbed compact press targets", () => {
       expect(body).not.toMatch(/(?:^|[;\s])max-width\s*:\s*-?[\d.]+px/);
       expect(body).not.toMatch(/(?:^|[;\s])min-width\s*:\s*-?[\d.]+px/);
     }
-    // The preview itself no longer carries a floor or a cap: the bubble owns
-    // the width. Only the no-poster empty state keeps a clamped floor.
+    // The preview states its own width from the frame ratio, so no floor or
+    // fixed pixel cap is needed anywhere on the card.
     expect(bodies(".fb-yt-preview")).not.toContain("min-inline-size");
   });
 
-  it("keeps a usable frame when every poster stage fails", () => {
-    // No in-flow poster means the `max-content` bubble has nothing to size the
-    // frame; the empty state keeps a floor, clamped by the container.
-    expect(bodies(".fb-yt-media:not(:has(> .fb-yt-thumb))"))
-      .toContain("min-width: min(100%, 12rem);");
+  it("keeps the frame when every poster stage fails", () => {
+    // The preview states the width, so a failed poster no longer needs a floor:
+    // the frame keeps reading its own box.
+    expect(bodies(".fb-yt-media")).toContain("width: 100%;");
+    expect(previewCss).not.toContain(":not(:has(> .fb-yt-thumb))");
   });
 
   it("reserves metadata space without clipping a long title", () => {
