@@ -4,11 +4,10 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PublicUser } from "@norfold/shared";
 
-const { mockSetUser, mockUpdateProfile, mockReadProviders, mockTelegram } = vi.hoisted(() => ({
+const { mockSetUser, mockUpdateProfile, mockReadProviders } = vi.hoisted(() => ({
   mockSetUser: vi.fn(),
   mockUpdateProfile: vi.fn(),
   mockReadProviders: vi.fn(),
-  mockTelegram: vi.fn(),
 }));
 
 const { mockUser } = vi.hoisted(() => ({
@@ -21,14 +20,19 @@ vi.mock("../auth", () => ({
   useAuth: () => ({ user: mockUser.value, setUser: mockSetUser }),
 }));
 vi.mock("../services/accountProviders", () => ({ readLinkedProviders: mockReadProviders }));
-vi.mock("../services/telegram", () => ({ getTelegramAccount: mockTelegram }));
 vi.mock("../services/profile", () => ({ updateMyProfile: mockUpdateProfile }));
 vi.mock("./AccountSettings", () => ({
-  AccountSecuritySections: () => <section id="profile-telegram-settings" tabIndex={-1} aria-label="Sign-in controls">Password sign-in</section>,
-  MobileNumberRow: ({ onManage }: { onManage: () => void }) => (
-    <button onClick={onManage} className="fb-settings-row fb-profile-account-row">
-      <span className="fb-settings-row-title">Mobile number</span>
-    </button>
+  AccountSecuritySections: () => <section data-testid="account-security" aria-label="Account security">Log out and delete account</section>,
+  SignInPasswordRow: () => (
+    <div className="fb-settings-row" data-testid="sign-in-password">
+      <span className="fb-settings-row-title">Sign-in password</span>
+    </div>
+  ),
+  PhoneNumberRow: () => (
+    <div className="fb-settings-row" data-testid="phone-number">
+      <span className="fb-settings-row-title">Phone number</span>
+      <span className="fb-settings-row-description">Verify through Telegram.</span>
+    </div>
   ),
 }));
 
@@ -69,7 +73,6 @@ beforeEach(() => {
   ]);
   mockUser.value = { ...baseUser };
   mockReadProviders.mockResolvedValue(new Set(["email"]));
-  mockTelegram.mockResolvedValue({ linked: false, phone: null, username: null });
   mockUpdateProfile.mockResolvedValue({ ...baseUser, displayName: "New Name" });
 });
 
@@ -84,7 +87,7 @@ function renderProfile() {
 }
 
 describe("Profile landing", () => {
-  it("renders the identity hero with the large avatar, editable name, copyable handle and verification chips", () => {
+  it("renders the identity hero with the large avatar, editable name and copyable handle", () => {
     renderProfile();
     expect(screen.getByRole("heading", { level: 1, name: "Profile" })).toBeTruthy();
     expect(screen.getByText("Tester Name")).toBeTruthy();
@@ -95,8 +98,10 @@ describe("Profile landing", () => {
     expect(screen.getByRole("link", { name: "Change profile photo" }).getAttribute("href")).toBe(
       "/profile/edit",
     );
-    expect(screen.getByText("Email verified")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Verify mobile" })).toBeTruthy();
+    // Verification is one row in Sign-in & verification, never a hero chip.
+    expect(screen.getByTestId("phone-number")).toBeTruthy();
+    expect(screen.queryByText("Email verified")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Verify mobile" })).toBeNull();
   });
 
   it("edits the name in place and keeps the other identity fields intact", async () => {
@@ -138,48 +143,35 @@ describe("Profile landing", () => {
   it("shows Google as linked only when the session says it is", async () => {
     mockReadProviders.mockResolvedValue(new Set(["email", "google"]));
     renderProfile();
-    const region = await screen.findByRole("region", { name: "Connected accounts" });
+    const region = await screen.findByRole("region", { name: "Sign-in & verification" });
     expect(await within(region).findByText("Connected")).toBeTruthy();
     expect(within(region).queryByText("Not linked")).toBeNull();
   });
 
   it("does not claim Google is linked on an email-only account", async () => {
     renderProfile();
-    const region = await screen.findByRole("region", { name: "Connected accounts" });
+    const region = await screen.findByRole("region", { name: "Sign-in & verification" });
     expect(await within(region).findByText("Not linked")).toBeTruthy();
     expect(within(region).queryByText("Connected")).toBeNull();
   });
 
-  it("keeps Telegram as one entry, not a second row in connected accounts", async () => {
-    mockTelegram.mockResolvedValue({ linked: true, phone: null, username: "tester_tg" });
+  it("keeps one Phone number row in Sign-in & verification, not the hero", async () => {
     renderProfile();
-    const region = await screen.findByRole("region", { name: "Connected accounts" });
-    // Telegram's state and connect action live in the one account section below;
-    // the duplicate summary row here is gone.
-    expect(within(region).queryByText("Telegram")).toBeNull();
-    expect(screen.queryAllByRole("button", { name: "Telegram" })).toHaveLength(0);
-    const target = screen.getByRole("region", { name: "Sign-in controls" });
-    target.scrollIntoView = vi.fn();
-    fireEvent.click(within(region).getByRole("button", { name: "Mobile number" }));
-    expect(document.activeElement).toBe(target);
+    const group = await screen.findByRole("region", { name: "Sign-in & verification" });
+    expect(within(group).getByTestId("phone-number")).toBeTruthy();
+    expect(screen.getAllByText("Phone number")).toHaveLength(1);
+    // The old hero chip, duplicate status row and separate Telegram block are gone.
+    const hero = screen.getByRole("region", { name: "Your identity" });
+    expect(within(hero).queryByText(/phone|mobile/i)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Telegram" })).toBeNull();
+    expect(screen.queryByText("Mobile number")).toBeNull();
   });
 
-  it("marks the mobile chip verified only from the Telegram account state", async () => {
-    mockTelegram.mockResolvedValue({ linked: true, phone: "+8801912345678", username: "tester_tg" });
+  it("keeps verification out of the identity hero", () => {
     renderProfile();
-    expect(await screen.findByText("Mobile verified")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Verify mobile" })).toBeNull();
-  });
-
-  it("keeps the action label Verify mobile when Telegram has no number", async () => {
-    mockTelegram.mockResolvedValue({ linked: true, phone: null, username: "tester_tg" });
-    renderProfile();
-    const action = await screen.findByRole("button", { name: "Verify mobile" });
-    const target = screen.getByRole("region", { name: "Sign-in controls" });
-    target.scrollIntoView = vi.fn();
-    fireEvent.click(action);
-    expect(document.activeElement).toBe(target);
-    expect(screen.queryByText("Add mobile")).toBeNull();
+    const hero = screen.getByRole("region", { name: "Your identity" });
+    expect(within(hero).queryByText(/verified/i)).toBeNull();
+    expect(within(hero).queryByRole("button", { name: /verify/i })).toBeNull();
   });
 
   it("keeps chat-owned controls out of Profile", () => {
@@ -194,26 +186,29 @@ describe("Profile landing", () => {
 
   it("keeps the email address on one line", () => {
     renderProfile();
-    const region = screen.getByRole("region", { name: "Connected accounts" });
+    const region = screen.getByRole("region", { name: "Sign-in & verification" });
     const label = within(region).getByText("Email");
     const row = label.closest(".fb-settings-row");
     expect(row).toBeTruthy();
     // One-line rows replaced the old wrapped address block.
     expect(row!.classList.contains("fb-profile-email-row")).toBe(false);
     expect(within(region).getByText("tester@example.com").getAttribute("title")).toBe("tester@example.com");
-    // Every connected row carries the hook the phone-width one-line override
+    // Every one-line connected row carries the hook the phone-width override
     // targets, so a future row cannot silently fall back to the wrapped layout.
-    for (const title of ["Google", "Email", "Mobile number"]) {
+    // The Phone number row is multi-line (status, steps, actions), so it keeps
+    // the standard shrinkable settings-row copy instead.
+    for (const title of ["Google", "Email"]) {
       const accountRow = within(region).getByText(title).closest(".fb-settings-row");
       expect(accountRow?.classList.contains("fb-profile-account-row"), title).toBe(true);
     }
-    // Telegram is a section of its own below, never a second row here.
+    // Telegram is not a second row here.
     expect(within(region).queryByText("Telegram")).toBeNull();
   });
 
   it("shows security controls without redundant account and device links", () => {
     renderProfile();
-    expect(screen.getByRole("region", { name: "Sign-in controls" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Sign-in & verification" })).toBeTruthy();
+    expect(screen.getByTestId("account-security")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Sign-in & security" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Devices" })).toBeNull();
   });
@@ -227,10 +222,10 @@ describe("Profile landing", () => {
   it("offers a real Verify action when the email is unverified", () => {
     mockUser.value = { ...baseUser, emailVerified: false };
     renderProfile();
-    expect(screen.queryByText("Email verified")).toBeNull();
-    const links = screen.getAllByRole("link", { name: "Verify email" });
-    expect(links.length).toBeGreaterThan(0);
-    for (const link of links) expect(link.getAttribute("href")).toBe("/verify");
+    const row = screen.getByText("Email").closest(".fb-settings-row")!;
+    expect(row.textContent).toContain("Not verified");
+    const link = screen.getByRole("link", { name: "Email" });
+    expect(link.getAttribute("href")).toBe("/verify");
   });
 
   it("keeps the public profile action without repeating primary navigation", () => {
@@ -275,8 +270,9 @@ describe("Profile landing", () => {
     const panes = document.querySelectorAll(".fb-profile-wide-pane");
     expect(panes).toHaveLength(2);
     expect(panes[0]!.contains(await screen.findByRole("region", { name: "Your identity" }))).toBe(true);
-    expect(panes[0]!.contains(screen.getByRole("region", { name: "Connected accounts" }))).toBe(true);
-    expect(panes[1]!.contains(screen.getByRole("region", { name: "Sign-in controls" }))).toBe(true);
+    expect(panes[0]!.contains(screen.getByRole("region", { name: "Reputation" }))).toBe(true);
+    expect(panes[1]!.contains(screen.getByRole("region", { name: "Sign-in & verification" }))).toBe(true);
+    expect(panes[1]!.contains(screen.getByTestId("account-security"))).toBe(true);
     expect(panes[1]!.contains(screen.getByRole("navigation", { name: "Profile actions" }))).toBe(true);
   });
 });

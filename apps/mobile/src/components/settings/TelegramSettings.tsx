@@ -1,125 +1,359 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Browser } from "@capacitor/browser";
+import { Check, Smartphone } from "lucide-react";
+import type { PublicUser } from "@norfold/shared";
+import { useAuth } from "../../auth";
 import { Button } from "../Button";
-import { SettingsGroup } from "./SettingsPrimitives";
-import { createTelegramLink, getTelegramAccount, getTelegramLinkState, TELEGRAM_BOT_URL, unlinkTelegram, type TelegramAccount } from "../../services/telegram";
+import { SettingsRow, StatusPill } from "./SettingsPrimitives";
+import {
+  createTelegramLink,
+  getTelegramLinkState,
+  TELEGRAM_BOT_URL,
+  unlinkTelegram,
+} from "../../services/telegram";
+import { useTelegramAccount } from "../../hooks/useTelegramAccount";
 
-type View = { kind: "loading" | "error" | "unlinked" } | { kind: "linked"; account: TelegramAccount } | { kind: "waiting"; token: string; deadline: number };
+/**
+ * Telegram is the only phone-verification lane. This one row owns the whole
+ * state: an unlinked account, a linked account whose number is not shared yet,
+ * the waiting window after the bot link was opened, and a verified number with
+ * masked display and management behind it. The Profile page renders it once, so
+ * the hero chip / status row / connect block no longer compete for the same job.
+ *
+ * The file keeps its legacy name to keep this change to behaviour rather than a
+ * rename; the exported surface is the row.
+ */
 
-export function TelegramSettings() {
-  const [view, setView] = useState<View>({ kind: "loading" });
+type Waiting = { token: string; deadline: number };
+
+/** Account reads after the token completes before offering a manual retry. */
+const LINK_CHECK_ATTEMPTS = 6;
+
+/**
+ * Keep the country prefix and the last four digits; never echo a short value
+ * in full. Three leading digits plus four trailing digits need at least one
+ * hidden digit between them, so anything under eight digits shows the masked
+ * tail only instead of overlapping groups that would reveal every digit.
+ */
+export function maskPhone(phone: string): string {
+  const trimmed = phone.trim();
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length === 0) return "••••";
+  if (digits.length <= 4) return "••••";
+  const tail = `•••• ${digits.slice(-4)}`;
+  if (digits.length < 8) return tail;
+  return `${trimmed.startsWith("+") ? "+" : ""}${digits.slice(0, 3)} ${tail}`;
+}
+
+function formatDuration(totalSeconds: number): string {
+  const safe = Math.max(0, totalSeconds);
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
+}
+
+export function PhoneNumberRow() {
+  const { user, authSessionId } = useAuth();
+  if (!user) return null;
+  // Remount on account OR auth-session replacement so a waiting token, a
+  // confirmation, a message or a busy flag can never cross identities. The keyed
+  // child also owns every timer and listener it started, so the old lifetime is
+  // cleaned up; a same-account sign-in on a new session is a new lifetime.
+  return <PhoneNumberRowInner key={`${user.id}:${authSessionId ?? ""}`} user={user} />;
+}
+
+function PhoneNumberRowInner({ user }: { user: PublicUser }) {
+  const { state, refresh } = useTelegramAccount(user.id);
+  const [waiting, setWaiting] = useState<Waiting | null>(null);
+  const [linkCompleted, setLinkCompleted] = useState(false);
+  const [linkChecks, setLinkChecks] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
+  const [confirmUnlink, setConfirmUnlink] = useState(false);
   const [message, setMessage] = useState("");
   const [now, setNow] = useState(Date.now());
-  const [attempt, setAttempt] = useState(0);
+  // Layout cleanup runs synchronously in the commit that removes this instance,
+  // unlike a passive cleanup that can be deferred past an in-flight microtask.
+  // An old account/session therefore cannot open a deep link or publish state
+  // after the replacement commit.
   const mounted = useRef(false);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const reload = useCallback(() => { setView({ kind: "loading" }); setAttempt(value => value + 1); }, []);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
-  useEffect(() => {
-    let alive = true;
-    void getTelegramAccount().then(account => {
-      if (alive) setView(account.linked ? { kind: "linked", account } : { kind: "unlinked" });
-    }, () => { if (alive) setView({ kind: "error" }); });
-    return () => { alive = false; };
-  }, [attempt]);
+  const cancelWaiting = useCallback(() => {
+    setMessage("");
+    setWaiting(null);
+  }, []);
 
+  // Poll the link token while the reader is in Telegram. Expiry, a successful
+  // link and transient check failures all settle back into this one row.
   useEffect(() => {
-    if (view.kind !== "waiting") return;
-    const { token, deadline } = view;
+    if (!waiting) return;
     let alive = true;
+    // A completed token is terminal for this effect. Without this latch the
+    // countdown tick could still fire "expired" between the link response and
+    // the cleanup that unmounts the wait.
+    let settled = false;
     let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const expire = () => {
-      if (!alive) return;
+      if (!alive || !mounted.current || settled) return;
+      settled = true;
+      setWaiting(null);
       setMessage("This connection expired. Please try again.");
-      setView({ kind: "unlinked" });
     };
-    const tick = setInterval(() => { setNow(Date.now()); if (Date.now() >= deadline) expire(); }, 1000);
+    const tick = setInterval(() => {
+      // A timer that outlives the commit that removed this instance must not
+      // publish anything; layout cleanup has already flipped this flag.
+      if (!mounted.current) return;
+      if (Date.now() >= waiting.deadline) expire();
+      else setNow(Date.now());
+    }, 1000);
     const schedule = (delay: number) => {
-      if (alive && Date.now() + delay < deadline) timer = setTimeout(() => { void check(); }, delay);
+      if (mounted.current && !settled && alive && Date.now() + delay < waiting.deadline) {
+        timer = setTimeout(() => {
+          void check();
+        }, delay);
+      }
     };
     async function check() {
-      if (!alive || Date.now() >= deadline) return;
+      if (!mounted.current || !alive || settled || !waiting || Date.now() >= waiting.deadline) return;
       try {
-        const result = await getTelegramLinkState(token);
-        if (!alive || Date.now() >= deadline) return;
-        if (result.state === "expired") { expire(); return; }
-        if (result.state === "linked") {
-          setMessage("");
-          setView({ kind: "linked", account: { linked: true, phone: result.phone, username: null } });
+        const result = await getTelegramLinkState(waiting.token);
+        if (!mounted.current || !alive || settled || Date.now() >= waiting.deadline) return;
+        if (result.state === "expired") {
+          expire();
           return;
         }
-        failures = 0; setMessage(""); schedule(3000);
+        if (result.state === "linked") {
+          // Stop the countdown before the account read: a slow or failed read
+          // must never turn a completed token into "expired".
+          settled = true;
+          setWaiting(null);
+          setMessage("");
+          setLinkChecks(0);
+          setLinkCompleted(true);
+          refresh();
+          return;
+        }
+        failures = 0;
+        setMessage("");
+        schedule(3000);
       } catch {
-        if (!alive || Date.now() >= deadline) return;
-        failures += 1; setMessage("Could not check the connection. Trying again.");
+        if (!mounted.current || !alive || settled || !waiting || Date.now() >= waiting.deadline) return;
+        failures += 1;
+        setMessage("Could not check the connection. Trying again.");
         schedule(Math.min(3000 * 2 ** Math.min(failures, 4), 48000));
       }
     }
     schedule(3000);
-    return () => { alive = false; clearInterval(tick); if (timer) clearTimeout(timer); };
-  }, [view]);
+    return () => {
+      alive = false;
+      clearInterval(tick);
+      if (timer) clearTimeout(timer);
+    };
+  }, [waiting, refresh]);
 
-  const linkedWithoutUsername = view.kind === "linked" && view.account.username === null;
+  // A focus refresh can confirm the account before the token poll does. That is
+  // a completion, not an expiry, so end the wait instead of letting the
+  // countdown report "expired" over a linked account.
   useEffect(() => {
-    if (!linkedWithoutUsername) return;
-    let alive = true;
-    void getTelegramAccount().then(account => {
-      if (alive && account.linked && account.username) setView({ kind: "linked", account });
-    }).catch(() => {});
-    return () => { alive = false; };
-  }, [linkedWithoutUsername]);
+    if (!waiting) return;
+    if (state.status !== "ready" || !state.account.linked) return;
+    setWaiting(null);
+    setMessage("");
+    setLinkCompleted(false);
+  }, [state, waiting]);
 
-  async function connect() {
-    if (busy) return;
-    setBusy(true); setMessage("");
-    try {
-      const link = await createTelegramLink();
-      if (!mounted.current) return;
-      if (Date.parse(link.expiresAt) <= Date.now()) { setMessage("This connection expired. Please try again."); return; }
-      await Browser.open({ url: link.deepLink });
-      if (mounted.current) { setNow(Date.now()); setView({ kind: "waiting", token: link.token, deadline: Date.parse(link.expiresAt) }); }
-    } catch (error) {
-      if (mounted.current) setMessage(error instanceof Error && error.message === "verify your email first"
-        ? "Verify your email address in account settings, then try connecting Telegram again."
-        : "Could not open Telegram. Please try again.");
+  // The token is done; the account read is the proof. If it is slow, fails or
+  // still returns the pre-link snapshot, retry it instead of leaving the row
+  // stuck in the wait or claiming the link expired.
+  useEffect(() => {
+    if (!linkCompleted) return;
+    if (state.status === "ready" && state.account.linked) {
+      setLinkCompleted(false);
+      setLinkChecks(0);
+      return;
     }
-    finally { if (mounted.current) setBusy(false); }
+    if (linkChecks >= LINK_CHECK_ATTEMPTS) return;
+    const timer = setTimeout(() => {
+      if (!mounted.current) return;
+      setLinkChecks((value) => value + 1);
+      refresh();
+    }, Math.min(3000 * 2 ** linkChecks, 12000));
+    return () => clearTimeout(timer);
+  }, [linkCompleted, state, linkChecks, refresh]);
+
+  const account = state.status === "ready" ? state.account : null;
+  const linked = account?.linked ?? false;
+  // Only a linked account can prove a number: a stray phone field on an
+  // unlinked snapshot is not verification.
+  const phone = linked ? account?.phone ?? null : null;
+  const emailBlocked = !linkCompleted && state.status === "ready" && !linked && !user.emailVerified;
+  const seconds = waiting ? Math.max(0, Math.ceil((waiting.deadline - now) / 1000)) : 0;
+  const linkExhausted = linkCompleted && linkChecks >= LINK_CHECK_ATTEMPTS
+    && !(state.status === "ready" && state.account.linked);
+
+  const badge = linkCompleted
+    ? <StatusPill tone="neutral">Finishing…</StatusPill>
+    : waiting
+      ? <StatusPill tone="neutral">Waiting</StatusPill>
+      : state.status === "loading"
+        ? <StatusPill tone="neutral">Checking…</StatusPill>
+        : state.status === "unavailable"
+          ? <StatusPill tone="neutral">Could not check</StatusPill>
+          : phone
+            ? <StatusPill tone="success"><Check size={12} aria-hidden="true" /> Verified</StatusPill>
+            : linked
+              ? <StatusPill tone="neutral">Number not shared</StatusPill>
+              : <StatusPill tone="neutral">Not verified</StatusPill>;
+
+  const description = linkCompleted
+    ? linkExhausted
+      ? "Telegram is linked, but we couldn't confirm it yet. Check again."
+      : "Telegram is linked. Finishing verification…"
+    : waiting
+      ? `In Telegram, press Start, then tap Share my number. Expires in ${formatDuration(seconds)}.`
+      : state.status === "loading"
+        ? "Checking your Telegram connection."
+        : state.status === "unavailable"
+          ? "Could not check your Telegram connection."
+          : phone
+            ? maskPhone(phone)
+            : linked
+              ? "In the bot chat, tap Share my number to verify it."
+              : user.emailVerified
+                ? "Verify through Telegram. Norfold does not send an SMS code."
+                : "Verify your email first, then connect Telegram.";
+
+  function retryLinkCheck() {
+    setMessage("");
+    setLinkChecks(0);
+    refresh();
   }
 
-  async function unlink() {
-    if (busy) return;
-    setBusy(true); setMessage("");
-    try { await unlinkTelegram(); if (mounted.current) { setConfirm(false); setView({ kind: "unlinked" }); } }
-    catch { if (mounted.current) setMessage("Could not unlink Telegram. Please try again."); }
-    finally { if (mounted.current) setBusy(false); }
+  async function connect() {
+    if (busy || linkCompleted) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const link = await createTelegramLink();
+      // The keyed child unmounts on an account change; this also fences the one
+      // paint between the change and that unmount.
+      if (!mounted.current) return;
+      if (Date.parse(link.expiresAt) <= Date.now()) {
+        setMessage("This connection expired. Please try again.");
+        return;
+      }
+      await Browser.open({ url: link.deepLink });
+      // Only the account that opened this link may enter the waiting state.
+      if (!mounted.current) return;
+      setNow(Date.now());
+      setLinkCompleted(false);
+      setWaiting({ token: link.token, deadline: Date.parse(link.expiresAt) });
+    } catch (error) {
+      if (mounted.current) {
+        setMessage(error instanceof Error && error.message === "verify your email first"
+          ? "Verify your email address in account settings, then try connecting Telegram again."
+          : "Could not open Telegram. Please try again.");
+      }
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
   }
 
   async function openBot() {
     setMessage("");
-    try { await Browser.open({ url: TELEGRAM_BOT_URL }); }
-    catch { if (mounted.current) setMessage("Could not open Telegram. Open @Norfold_auth_bot yourself."); }
+    try {
+      await Browser.open({ url: TELEGRAM_BOT_URL });
+    } catch {
+      if (mounted.current) setMessage("Could not open Telegram. Open @Norfold_auth_bot yourself.");
+    }
   }
 
-  const seconds = view.kind === "waiting" ? Math.max(0, Math.ceil((view.deadline - now) / 1000)) : 0;
-  return <SettingsGroup title="Telegram">
-    <div className="fb-account-password">
-      {view.kind === "loading" && <span aria-hidden="true">…</span>}
-      {view.kind === "error" && <><p>Could not check your Telegram connection.</p><Button onClick={reload}>Retry Telegram</Button></>}
-      {view.kind === "unlinked" && <><p>Not connected. Connect Telegram to link your account, verify your phone number, and unlink through the bot.</p><Button loading={busy} onClick={() => { void connect(); }}>Connect Telegram</Button></>}
-      {view.kind === "waiting" && <><p>Open Telegram and press Start.</p><p>Then tap Share my number.</p><p>Expires in {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</p><Button variant="text" onClick={() => { setMessage(""); setView({ kind: "unlinked" }); }}>Cancel</Button></>}
-      {view.kind === "linked" && <>
-        {view.account.username && <p>Connected as @{view.account.username}</p>}
-        <p>{view.account.phone || "No number is shared yet."}</p>
-        {!view.account.phone && <>
-          <p>In the bot chat, tap Share my number. If the button is missing, send /start.</p>
-          <Button variant="outline" onClick={() => { void openBot(); }}>Open Telegram</Button>
-        </>}
-        {!confirm ? <Button variant="outline" onClick={() => setConfirm(true)}>Unlink</Button> : <><p>Unlinking does not sign you out of the app.</p><div className="fb-account-confirm-row"><Button variant="outline" loading={busy} onClick={() => { void unlink(); }}>Confirm unlink</Button><Button variant="text" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button></div></>}
-      </>}
-      {message && <p role="status">{message}</p>}
+  async function unlink() {
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await unlinkTelegram();
+      if (mounted.current) {
+        setConfirmUnlink(false);
+        setWaiting(null);
+        refresh();
+      }
+    } catch {
+      if (mounted.current) setMessage("Could not unlink Telegram. Please try again.");
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  const showActions = linkCompleted
+    || waiting != null
+    || state.status === "unavailable"
+    || (state.status === "ready" && !linked && user.emailVerified)
+    || linked;
+
+  const rowProps = {
+    title: "Phone number",
+    icon: Smartphone,
+    description,
+    badge,
+  };
+
+  return (
+    <div className="fb-phone">
+      {emailBlocked
+        ? <SettingsRow {...rowProps} route="/verify" />
+        : <SettingsRow {...rowProps} />}
+      {(showActions || message) && (
+        <div className="fb-phone-actions">
+          {linkCompleted ? (
+            // Never disable this while a read is in flight: a hung request
+            // would otherwise strand the row with no way to retry.
+            <Button variant="outline" onClick={retryLinkCheck}>Check again</Button>
+          ) : waiting ? (
+            <Button variant="text" onClick={cancelWaiting}>Cancel</Button>
+          ) : state.status === "unavailable" ? (
+            <Button variant="outline" onClick={refresh}>Retry</Button>
+          ) : state.status === "ready" && !linked && user.emailVerified ? (
+            <Button variant="outline" loading={busy} onClick={() => { void connect(); }}>
+              Verify via Telegram
+            </Button>
+          ) : null}
+          {!linkCompleted && !waiting && linked && !confirmUnlink && (
+            <>
+              {!phone && (
+                <Button variant="outline" onClick={() => { void openBot(); }}>
+                  Open Telegram
+                </Button>
+              )}
+              <Button variant="text" onClick={() => setConfirmUnlink(true)}>Manage</Button>
+            </>
+          )}
+          {!linkCompleted && !waiting && linked && confirmUnlink && (
+            <div className="fb-phone-unlink">
+              <p className="fb-account-notice">
+                Unlinking Telegram does not sign you out of the app.
+                {phone
+                  ? " Your phone number will no longer be marked verified."
+                  : " You can connect it again later."}
+              </p>
+              <div className="fb-account-confirm-row">
+                <Button variant="outline" loading={busy} onClick={() => { void unlink(); }}>
+                  Confirm unlink
+                </Button>
+                <Button variant="text" disabled={busy} onClick={() => setConfirmUnlink(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
+          {message && <p role="status" className="fb-phone-message">{message}</p>}
+        </div>
+      )}
     </div>
-  </SettingsGroup>;
+  );
 }

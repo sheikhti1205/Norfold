@@ -1,20 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { LogOut, Smartphone } from "lucide-react";
+import { Lock, LogOut, Trash2 } from "lucide-react";
 import { useAuth } from "../auth";
 import { requestAccountDeletion, setAccountPassword } from "../services/auth";
 import { ApiError } from "../services/session";
-import type { TelegramAccountState } from "../hooks/useTelegramAccount";
 import { Button } from "../components/Button";
-import { TelegramSettings } from "../components/settings/TelegramSettings";
+import { SettingsGroup, SettingsRow } from "../components/settings";
 import { Profile } from "./Profile";
-import {
-  SettingsGroup,
-  SettingsRow,
-  StatusPill,
-} from "../components/settings";
 import { describeCloudConnections } from "../services/aiCredentials";
 import { friendlyError } from "../utils/friendlyErrors";
 import "./AccountSettings.css";
+
+export { PhoneNumberRow } from "../components/settings/TelegramSettings";
 
 /**
  * Password-flow copy: the auth service's ApiError messages are already
@@ -31,42 +27,133 @@ export function AccountSettings() {
 }
 
 /**
- * One compact line for the phone lane. The number and its badge come from the
- * same Telegram read the Profile chip uses, never from the retired typed
- * `users.phone` field: a typed number was never proof of ownership, so showing
- * it here would advertise a verification the account does not have.
+ * The sign-in password is one row of the shared "Sign-in & verification" group.
+ * The form opens under the row, in the same card, so Profile keeps one place
+ * for sign-in facts instead of a second security card.
  */
-export function MobileNumberRow({ account, onManage }: { account: TelegramAccountState; onManage: () => void }) {
-  const { user } = useAuth();
+export function SignInPasswordRow() {
+  const { user, hasPassword: passwordPresence, refreshPasswordPresence } = useAuth();
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [passwordConfirm, setPasswordConfirm] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordSaved, setPasswordSaved] = useState(false);
+  const [passwordConfirmationPending, setPasswordConfirmationPending] = useState(false);
+
   if (!user) return null;
-  const verifiedPhone = account.status === "ready" && account.account.linked
-    ? account.account.phone
-    : null;
-  // A verified number is proof enough on its own: the identity hero already
-  // carries the "Mobile verified" chip, so a second badge only squeezed the
-  // row title into two lines at 320dp. The badge survives for the states that
-  // have no number to show.
-  const badge = verifiedPhone
-    ? undefined
-    : account.status === "loading"
-      ? <StatusPill tone="neutral">Checking…</StatusPill>
-      : account.status === "unavailable"
-        ? <StatusPill tone="neutral">Could not check</StatusPill>
-        : <StatusPill tone="neutral">Not verified</StatusPill>;
+  // The account's own record is the only honest source for "a password exists":
+  // the server's encrypted_password check, never an identity or a metadata
+  // marker. `passwordSaved` covers the seconds before the shared authority
+  // refreshes after a save on this screen.
+  const hasPassword = passwordSaved || passwordPresence === true;
+  const passwordDescription = hasPassword
+    ? "You can sign in with your email and this password."
+    : passwordPresence === false
+      ? "Add a password so you can also sign in without Google."
+      : "Checking your sign-in methods…";
+
+  async function savePassword(event: FormEvent) {
+    event.preventDefault();
+    setPasswordError(null);
+    if (passwordConfirmationPending) {
+      setPasswordBusy(true);
+      try {
+        if (await refreshPasswordPresence()) {
+          setPasswordSaved(true);
+          setPasswordConfirmationPending(false);
+          setPasswordOpen(false);
+        } else {
+          setPasswordError("Your password was saved, but we couldn't verify it. Try again.");
+        }
+      } catch {
+        setPasswordError("Your password was saved, but we couldn't verify it. Try again.");
+      } finally {
+        setPasswordBusy(false);
+      }
+      return;
+    }
+    if (password.length < 8) { setPasswordError("Use at least 8 characters."); return; }
+    if (password !== passwordConfirm) { setPasswordError("The two passwords do not match."); return; }
+    setPasswordBusy(true);
+    try {
+      // Signed-in write on the app's own session. No emailed code and no
+      // screen-owned recovery client, which would revoke this session.
+      await setAccountPassword(password);
+      const confirmed = await refreshPasswordPresence().catch(() => false);
+      if (!confirmed) {
+        setPasswordConfirmationPending(true);
+        setPasswordError("Your password was saved, but we couldn't verify it. Try again.");
+        setPassword("");
+        setPasswordConfirm("");
+        return;
+      }
+      setPasswordSaved(true);
+      setPasswordOpen(false);
+      setPassword("");
+      setPasswordConfirm("");
+    } catch (error) {
+      setPasswordError(passwordErrorCopy(error) || "Couldn’t set a password. Try again.");
+    } finally {
+      setPasswordBusy(false);
+    }
+  }
+
   return (
-    <SettingsRow
-      title="Mobile number"
-      className="fb-profile-account-row"
-      iconNode={<Smartphone size={16} aria-hidden="true" />}
-      value={verifiedPhone ?? undefined}
-      badge={badge}
-      onClick={onManage}
-    />
+    <>
+      <SettingsRow
+        title="Sign-in password"
+        icon={Lock}
+        description={passwordDescription}
+        value={passwordOpen ? "Close" : hasPassword ? "Change" : passwordPresence === false ? "Add" : "Manage"}
+        onClick={() => {
+          setPasswordOpen(open => !open);
+          setPasswordError(null);
+        }}
+      />
+      {passwordOpen && (
+        <form className="fb-account-password" onSubmit={savePassword} noValidate>
+          <label htmlFor="fb-account-password">
+            New password
+            <input
+              id="fb-account-password"
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              required
+              value={password}
+              onChange={event => setPassword(event.target.value)}
+            />
+          </label>
+          <label htmlFor="fb-account-password-confirm">
+            Confirm password
+            <input
+              id="fb-account-password-confirm"
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              required
+              value={passwordConfirm}
+              onChange={event => setPasswordConfirm(event.target.value)}
+            />
+          </label>
+          <p className="fb-account-hint">At least 8 characters.</p>
+          {passwordError && <p className="fb-account-error" role="alert">{passwordError}</p>}
+          <Button type="submit" loading={passwordBusy}>{passwordConfirmationPending ? "Try again" : hasPassword ? "Change password" : "Add password"}</Button>
+        </form>
+      )}
+    </>
   );
 }
 
+/**
+ * Log out and account deletion. Both are single settings rows with their
+ * confirmations expanding underneath, so Profile keeps the shared row
+ * vocabulary instead of two more full-width buttons. The confirmations and the
+ * deletion information are unchanged.
+ */
 export function AccountSecuritySections() {
-  const { user, logout, finishAccountDeletion, retryDeletionCleanup, hasPassword: passwordPresence, refreshPasswordPresence } = useAuth();
+  const { user, logout, finishAccountDeletion, retryDeletionCleanup } = useAuth();
   const [loggingOut, setLoggingOut] = useState(false);
   const [checkingKeys, setCheckingKeys] = useState(false);
   const [confirmKeyRemoval, setConfirmKeyRemoval] = useState(false);
@@ -76,13 +163,6 @@ export function AccountSecuritySections() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
-  const [passwordOpen, setPasswordOpen] = useState(false);
-  const [password, setPassword] = useState("");
-  const [passwordConfirm, setPasswordConfirm] = useState("");
-  const [passwordBusy, setPasswordBusy] = useState(false);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [passwordSaved, setPasswordSaved] = useState(false);
-  const [passwordConfirmationPending, setPasswordConfirmationPending] = useState(false);
   const [localCleanupDone, setLocalCleanupDone] = useState(false);
   const currentAccount = useRef(user?.id ?? null);
   currentAccount.current = user?.id ?? null;
@@ -113,16 +193,6 @@ export function AccountSecuritySections() {
 
   if (!user) return null;
   const userId = user.id;
-  // The account's own record is the only honest source for "a password exists":
-  // the server's encrypted_password check, never an identity or a metadata
-  // marker. `passwordSaved` covers the seconds before the shared authority
-  // refreshes after a save on this screen.
-  const hasPassword = passwordSaved || passwordPresence === true;
-  const passwordDescription = hasPassword
-    ? "You can sign in with your email and this password."
-    : passwordPresence === false
-      ? "Add a password so you can also sign in without Google."
-      : "Checking your sign-in methods…";
 
   function runLogout() {
     if (loggingOut) return;
@@ -189,7 +259,7 @@ export function AccountSecuritySections() {
         if (currentAccount.current !== deletingAccount && currentAccount.current !== null) return;
         setDeleteError(friendlyError(err).message);
       })
-       .finally(() => { if (currentAccount.current === deletingAccount) setDeleting(false); });
+      .finally(() => { if (currentAccount.current === deletingAccount) setDeleting(false); });
   }
 
   function cancelDeleteAccount() {
@@ -198,151 +268,67 @@ export function AccountSecuritySections() {
     setDeleteError(null);
   }
 
-  async function savePassword(event: FormEvent) {
-    event.preventDefault();
-    setPasswordError(null);
-    if (passwordConfirmationPending) {
-      setPasswordBusy(true);
-      try {
-        if (await refreshPasswordPresence()) {
-          setPasswordSaved(true);
-          setPasswordConfirmationPending(false);
-          setPasswordOpen(false);
-        } else {
-          setPasswordError("Your password was saved, but we couldn't verify it. Try again.");
-        }
-      } catch {
-        setPasswordError("Your password was saved, but we couldn't verify it. Try again.");
-      } finally {
-        setPasswordBusy(false);
-      }
-      return;
-    }
-    if (password.length < 8) { setPasswordError("Use at least 8 characters."); return; }
-    if (password !== passwordConfirm) { setPasswordError("The two passwords do not match."); return; }
-    setPasswordBusy(true);
-    try {
-      // Signed-in write on the app's own session. No emailed code and no
-      // screen-owned recovery client, which would revoke this session.
-      await setAccountPassword(password);
-      const confirmed = await refreshPasswordPresence().catch(() => false);
-      if (!confirmed) {
-        setPasswordConfirmationPending(true);
-        setPasswordError("Your password was saved, but we couldn't verify it. Try again.");
-        setPassword("");
-        setPasswordConfirm("");
-        return;
-      }
-      setPasswordSaved(true);
-      setPasswordOpen(false);
-      setPassword("");
-      setPasswordConfirm("");
-    } catch (error) {
-      setPasswordError(passwordErrorCopy(error) || "Couldn’t set a password. Try again.");
-    } finally {
-      setPasswordBusy(false);
-    }
-  }
-
   return (
     <div className="fb-profile-security" data-testid="account-security">
-      <SettingsGroup title="Sign-in">
+      <SettingsGroup>
         <SettingsRow
-          title="Sign-in password"
-          description={passwordDescription}
-          value={passwordOpen ? "Close" : hasPassword ? "Change" : passwordPresence === false ? "Add" : "Manage"}
-          onClick={() => {
-            setPasswordOpen(open => !open);
-            setPasswordError(null);
-          }}
+          title="Log out"
+          icon={LogOut}
+          description="Sign out of Norfold on this device."
+          onClick={handleSignOut}
+          disabled={loggingOut || checkingKeys}
+          busy={loggingOut || checkingKeys}
         />
-        {passwordOpen && (
-          <form className="fb-account-password" onSubmit={savePassword} noValidate>
-            <label htmlFor="fb-account-password">
-              New password
-              <input
-                id="fb-account-password"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                required
-                value={password}
-                onChange={event => setPassword(event.target.value)}
-              />
-            </label>
-            <label htmlFor="fb-account-password-confirm">
-              Confirm password
-              <input
-                id="fb-account-password-confirm"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                required
-                value={passwordConfirm}
-                onChange={event => setPasswordConfirm(event.target.value)}
-              />
-            </label>
-            <p className="fb-account-hint">At least 8 characters.</p>
-            {passwordError && <p className="fb-account-error" role="alert">{passwordError}</p>}
-            <Button type="submit" loading={passwordBusy}>{passwordConfirmationPending ? "Try again" : hasPassword ? "Change password" : "Add password"}</Button>
-          </form>
+        {(confirmKeyRemoval || signOutError) && (
+          <div className="fb-account-signout">
+            {confirmKeyRemoval ? (
+              <div>
+                <p role="status" className="fb-account-notice">
+                  Signing out will remove your stored AI provider keys from this
+                  device. You will need to enter them again after signing back in.
+                </p>
+                <div className="fb-account-confirm-row">
+                  <Button
+                    variant="outline"
+                    loading={loggingOut}
+                    onClick={runLogout}
+                  >
+                    Remove keys and log out
+                  </Button>
+                  <Button variant="text" disabled={loggingOut} onClick={cancelSignOut}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            {signOutError ? (
+              <p role="alert" className="fb-account-error">
+                {signOutError}
+              </p>
+            ) : null}
+          </div>
         )}
       </SettingsGroup>
 
-      <div id="profile-telegram-settings" tabIndex={-1}><TelegramSettings key={userId} /></div>
-
-      {/* Sign-out is its own labelled section: inside the Telegram block it
-          read as one more Telegram control (QA 2026-12-03). */}
-      <SettingsGroup title="Log out">
-        <div className="fb-account-signout">
-          <Button
-            variant="outline"
-            loading={loggingOut || checkingKeys}
-            onClick={handleSignOut}
-          >
-            <LogOut size={16} aria-hidden />
-            Log out
-          </Button>
-          {confirmKeyRemoval ? (
-            <div>
-              <p role="status" className="fb-account-notice">
-                Signing out will remove your stored AI provider keys from this
-                device. You will need to enter them again after signing back in.
-              </p>
-              <div className="fb-account-confirm-row">
-                <Button
-                  variant="outline"
-                  loading={loggingOut}
-                  onClick={runLogout}
-                >
-                  Remove keys and log out
-                </Button>
-                <Button variant="text" disabled={loggingOut} onClick={cancelSignOut}>
-                  Cancel
-                </Button>
-              </div>
-            </div>
-          ) : null}
-          {signOutError ? (
-            <p role="alert" className="fb-account-error">
-              {signOutError}
+      <SettingsGroup>
+        <SettingsRow
+          title="Delete account"
+          icon={Trash2}
+          destructive
+          description="Permanently delete your account, reports and photos."
+          onClick={() => {
+            setDeleteArmed(armed => !armed);
+            setDeleteError(null);
+          }}
+          disabled={deleting}
+        />
+        {deleteArmed && (
+          <div className="fb-account-delete">
+            <p className="fb-account-notice">
+              Deletes your account, reports and photos. Limited safety records remain
+              as described in Privacy. Other people's existing copies cannot be
+              erased.
             </p>
-          ) : null}
-        </div>
-      </SettingsGroup>
-
-      <SettingsGroup title="Delete account">
-        <p className="fb-account-notice">
-          Deletes your account, reports and photos. Limited safety records remain
-          as described in Privacy. Other people's existing copies cannot be
-          erased.
-        </p>
-        {!deleteArmed ? (
-          <Button variant="error" onClick={() => { setDeleteArmed(true); setDeleteError(null); }}>
-            Delete account…
-          </Button>
-        ) : (
-          <div>
             <label htmlFor="fb-delete-confirm-email">
               Type your email address ({user.email}) to confirm deletion.
             </label>
@@ -378,4 +364,3 @@ export function AccountSecuritySections() {
     </div>
   );
 }
-

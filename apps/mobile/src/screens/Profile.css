@@ -22,14 +22,6 @@
   min-width: 0;
 }
 
-@media (min-width: 600px) {
-  .fb-profile-overview {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-    gap: 1.25rem;
-  }
-}
-
 /* ── Identity hero ─────────────────────────────────────────────────────── */
 /* The 20px gap (plus the portrait's 2.4px bottom margin) puts the name row at
    portrait bottom + 22.4, so its edit target starts at +14.4 and the
@@ -262,57 +254,6 @@
   opacity: 1;
 }
 
-.fb-profile-chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.35rem;
-  /* Wrapped chips keep their expanded hit areas apart (see the action chip). */
-  row-gap: 1.25rem;
-  margin-top: 0.2rem;
-}
-
-.fb-profile-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  min-height: 28px;
-  padding: 0 0.6rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 550;
-  text-decoration: none;
-}
-
-.fb-profile-chip--ok {
-  background: color-mix(in srgb, var(--fb-found-ink) 12%, var(--fb-surface));
-  color: var(--fb-found-ink);
-}
-
-.fb-profile-chip--action {
-  position: relative;
-  border: 1px solid var(--fb-outline-variant);
-  color: var(--fb-link);
-  font-weight: 600;
-}
-
-/* The 28px chip keeps its visual size; the hit area is 48px tall. */
-.fb-profile-chip--action::after {
-  content: "";
-  position: absolute;
-  inset: -10px 0;
-  border-radius: inherit;
-}
-
-.fb-profile-chip--action:hover {
-  background: var(--fb-surface-container);
-}
-
-.fb-profile-chip--action:focus-visible {
-  outline: 2px solid var(--fb-focus);
-  outline-offset: 2px;
-}
-
 /* ── Trust strip ───────────────────────────────────────────────────────── */
 .fb-profile-reputation {
   display: flex;
@@ -378,18 +319,17 @@
 }
 
 /* The row title is the label, so it keeps its intrinsic width; the value is
-   data and gives way first. Scoped to the connected rows: a settings row with
-   a paragraph still needs its copy to shrink and wrap. Without this the
-   flexible copy absorbed the whole squeeze and "Mobile number" wrapped to
-   three lines on desktop. */
+   data and gives way first. Scoped to the one-line connected rows (Google and
+   Email): a settings row with a paragraph still needs its copy to shrink and
+   wrap, so the priority is never granted to the whole Profile. */
 .fb-profile .fb-settings-row.fb-profile-account-row .fb-settings-row-copy {
   flex: 1 0 auto;
 }
 
 /* The settings list gives a text value its own full-width line below 480px.
-   That is right for a settings page and wrong here: these four rows are the
-   connected accounts, and each is one line on a phone. The
-   selector deliberately outranks the shared `:has()` rule. */
+   That is right for a settings page and wrong here: these two rows are the
+   connected accounts, and each is one line on a phone. The selector
+   deliberately outranks the shared `:has()` rule. */
 @media (max-width: 480px) {
   .fb-profile .fb-settings-row.fb-profile-account-row:has(.fb-settings-row-value) {
     flex-wrap: nowrap;
@@ -431,10 +371,9 @@
   }
 }
 
-/* At 320dp the 18px chevron is the last thing keeping the full phone number
-   off the row. It is an affordance, not information: the row is already a
-   link, and the Google and Email rows have no chevron at all. Hiding it here
-   makes all four connected rows consistent and leaves the number intact. */
+/* At 320dp the 18px chevron on the unverified email row is the last thing
+   squeezing the address. It is an affordance, not information: the row is
+   already a link. Hiding it here leaves the address intact. */
 @media (max-width: 340px) {
   .fb-profile .fb-settings-row.fb-profile-account-row .fb-settings-chevron {
     display: none;

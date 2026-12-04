@@ -111,6 +111,8 @@ export interface SettingsRowContentProps {
   badge?: ReactNode;
   destructive?: boolean;
   disabled?: boolean;
+  /** Marks an action row busy for assistive tech while its work runs. */
+  busy?: boolean;
   className?: string;
 }
 export type SettingsRowProps = SettingsRowContentProps & (
@@ -118,7 +120,7 @@ export type SettingsRowProps = SettingsRowContentProps & (
   | { route?: never; onClick?: () => void }
 );
 
-export function SettingsRow({ title, description, icon, iconNode, iconTone, value, badge, route, onClick, destructive = false, disabled = false, className = "" }: SettingsRowProps) {
+export function SettingsRow({ title, description, icon, iconNode, iconTone, value, badge, route, onClick, destructive = false, disabled = false, busy = false, className = "" }: SettingsRowProps) {
   const id = useId();
   const describedBy = [description && `${id}-description`, value != null && `${id}-value`, badge != null && `${id}-badge`].filter(Boolean).join(" ") || undefined;
   const content = <>
@@ -138,6 +140,7 @@ export function SettingsRow({ title, description, icon, iconNode, iconTone, valu
     "data-destructive": destructive || undefined,
     "aria-labelledby": `${id}-title`,
     "aria-describedby": describedBy,
+    "aria-busy": busy || undefined,
   };
   if (route && !disabled) return <NavLink {...common} to={route}>{content}</NavLink>;
   if (onClick) return <button {...common} type="button" onClick={onClick} disabled={disabled}>{content}</button>;

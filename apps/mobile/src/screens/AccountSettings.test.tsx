@@ -212,16 +212,19 @@ describe("AccountSettings", () => {
 
   it("shows a verified status for a verified email and no verify action", () => {
     renderAccount();
-    expect(screen.getByText("Email verified")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /verify email/i })).toBeNull();
+    const row = screen.getByText("Email").closest(".fb-settings-row")!;
+    expect(row.textContent).toContain("Verified");
+    expect(row.querySelector("a")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Email" })).toBeNull();
   });
 
   it("offers the real verify-email action only while the email is unverified", () => {
     mockUser.value = { ...verifiedUser, emailVerified: false };
     renderAccount();
-    expect(screen.queryByText("Email verified")).toBeNull();
-    const action = screen.getByRole("link", { name: /verify email/i });
-    expect(action.getAttribute("href")).toBe("/verify");
+    const row = screen.getByText("Email").closest(".fb-settings-row")!;
+    expect(row.textContent).toContain("Not verified");
+    const link = screen.getByRole("link", { name: "Email" });
+    expect(link.getAttribute("href")).toBe("/verify");
   });
 
   it("never shows phone verification or unavailable-in-this-build copy", () => {
@@ -232,28 +235,25 @@ describe("AccountSettings", () => {
     expect(screen.queryByText(/isn't available/i)).toBeNull();
   });
 
-  it("points the mobile row at the Telegram connection section without inventing a number", async () => {
+  it("keeps one Phone number row and never shows the retired typed number", async () => {
     renderAccount();
-    const row = await screen.findByRole("button", { name: "Mobile number" });
-    const telegram = document.getElementById("profile-telegram-settings")!;
-    telegram.scrollIntoView = vi.fn();
-    fireEvent.click(row);
-    expect(telegram.scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "auto" });
-    expect(document.activeElement).toBe(telegram);
-    // The typed signup number is retired: only Telegram can prove a number.
+    const row = (await screen.findByText("Phone number")).closest(".fb-settings-row")!;
     await waitFor(() => expect(row.textContent).toContain("Not verified"));
+    // The typed signup number is retired: only Telegram can prove a number.
     expect(row.textContent).not.toContain("+8801812345678");
+    expect(screen.getAllByText("Phone number")).toHaveLength(1);
+    expect(screen.queryByText("Mobile number")).toBeNull();
   });
 
-  it("offers Telegram once, with the state and the connect action together", async () => {
+  it("offers the Phone number row once, with its status and action together", async () => {
     renderAccount();
-    const telegram = await screen.findByRole("region", { name: "Telegram" });
-    expect(await within(telegram).findByText(/^Not connected\./)).toBeTruthy();
-    expect(within(telegram).getByRole("button", { name: "Connect Telegram" })).toBeTruthy();
-    // The duplicate summary row that used to sit in Connected accounts is gone.
-    const accounts = screen.getByRole("region", { name: "Connected accounts" });
-    expect(within(accounts).queryByText("Telegram")).toBeNull();
-    expect(screen.getAllByRole("button", { name: /telegram/i })).toHaveLength(1);
+    const group = await screen.findByRole("region", { name: "Sign-in & verification" });
+    const row = within(group).getByText("Phone number").closest(".fb-settings-row")!;
+    await waitFor(() => expect(row.textContent).toContain("Not verified"));
+    expect(within(group).getByRole("button", { name: "Verify via Telegram" })).toBeTruthy();
+    // No separate Telegram block or duplicate summary row competes with it.
+    expect(screen.queryByRole("region", { name: "Telegram" })).toBeNull();
+    expect(screen.getAllByText("Phone number")).toHaveLength(1);
   });
 
   it("falls back to canonical initials when there is no profile photo", () => {
@@ -277,13 +277,12 @@ describe("AccountSettings", () => {
     await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
   });
 
-  it("keeps Log out in its own labelled section, apart from Telegram", async () => {
+  it("keeps Log out apart from the sign-in and verification group", async () => {
     renderAccount();
-    const signOut = await screen.findByRole("region", { name: "Log out" });
-    const button = within(signOut).getByRole("button", { name: "Log out" });
-    const telegram = screen.getByRole("region", { name: "Telegram" });
-    expect(telegram.contains(button)).toBe(false);
-    expect(within(signOut).queryByText(/telegram/i)).toBeNull();
+    const button = await screen.findByRole("button", { name: "Log out" });
+    const group = screen.getByRole("region", { name: "Sign-in & verification" });
+    expect(group.contains(button)).toBe(false);
+    expect(within(group).queryByText(/log out/i)).toBeNull();
   });
 
   it("logs out immediately with no removal notice when no credentials are stored", async () => {
@@ -429,41 +428,39 @@ describe("AccountSettings", () => {
   });
 
   // Telegram owns phone verification; the old SMS replacement gate is gone.
-  it("points the mobile row at Telegram without promising text messages", async () => {
+  it("offers Telegram as the only verification lane, without SMS copy", async () => {
     renderAccount();
-    const row = await screen.findByRole("button", { name: "Mobile number" });
+    const row = (await screen.findByText("Phone number")).closest(".fb-settings-row")!;
     await waitFor(() => expect(row.textContent).toContain("Not verified"));
     expect(row.textContent).not.toMatch(/text messages/i);
-    const telegram = document.getElementById("profile-telegram-settings")!;
-    telegram.scrollIntoView = vi.fn();
-    fireEvent.click(row);
-    expect(telegram.scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "auto" });
-    expect(document.activeElement).toBe(telegram);
+    expect(screen.getByRole("button", { name: "Verify via Telegram" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /text message/i })).toBeNull();
   });
 
-  it("shows the server-verified Telegram number on the mobile row, verified once", async () => {
+  it("shows the server-verified Telegram number masked, marked verified once", async () => {
     mockTelegramAccount.mockResolvedValue({ linked: true, phone: "+8801912345678", username: "reader" });
     renderAccount();
-    const row = await screen.findByRole("button", { name: "Mobile number" });
-    await waitFor(() => expect(row.textContent).toContain("+8801912345678"));
-    // The identity chip says "Mobile verified"; a second badge in the row
-    // squeezed the title onto three lines at 320dp, so it is not repeated.
-    expect(row.textContent).not.toContain("Verified");
-    expect(screen.getByText("Mobile verified")).toBeTruthy();
+    const row = (await screen.findByText("Phone number")).closest(".fb-settings-row")!;
+    await waitFor(() => expect(row.textContent).toContain("+880 •••• 5678"));
+    expect(row.textContent).toContain("Verified");
+    // The full number never renders on the account surface.
+    expect(screen.queryByText("+8801912345678")).toBeNull();
+    expect(screen.queryByText("Mobile verified")).toBeNull();
   });
 
-  it("keeps the number unverified while Telegram waits for a contact", async () => {
+  it("distinguishes a linked account from a verified number", async () => {
     mockTelegramAccount.mockResolvedValue({ linked: true, phone: null, username: "reader" });
     renderAccount();
-    const row = await screen.findByRole("button", { name: "Mobile number" });
-    await waitFor(() => expect(row.textContent).toContain("Not verified"));
+    const row = (await screen.findByText("Phone number")).closest(".fb-settings-row")!;
+    await waitFor(() => expect(row.textContent).toContain("Number not shared"));
+    expect(row.textContent).not.toContain("Verified");
     expect(row.textContent).not.toContain("+8801912345678");
   });
 
   it("stays honest when the Telegram state cannot be checked", async () => {
     mockTelegramAccount.mockRejectedValue(new Error("offline"));
     renderAccount();
-    const row = await screen.findByRole("button", { name: "Mobile number" });
+    const row = (await screen.findByText("Phone number")).closest(".fb-settings-row")!;
     await waitFor(() => expect(row.textContent).toContain("Could not check"));
     expect(row.textContent).not.toContain("Verified");
   });

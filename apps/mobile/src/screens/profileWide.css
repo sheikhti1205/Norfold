@@ -61,11 +61,4 @@ main.fb-route-scroller .fb-profile-wide-pane {
   main.fb-route-scroller .fb-profile-wide .fb-profile-wide-pane > .fb-profile-groups:first-child {
     margin-top: 0;
   }
-
-  /* The identity column is a column: the own profile's overview puts the hero
-     and the connected accounts two-up from 600px, which cannot fit a 22rem
-     pane. */
-  main.fb-route-scroller .fb-profile-wide .fb-profile-overview {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }

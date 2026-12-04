@@ -220,8 +220,4 @@ describe("profile expanders still supply the 48px hit area", () => {
     expect(bodyOf(profileRules, ".fb-profile-portrait-edit::after")).toMatch(/inset:\s*-8px/);
     expect(bodyOf(profileRules, ".fb-profile-name-edit::after")).toMatch(/inset:\s*-8px/);
   });
-
-  it("keeps the 28px action chip expanded to 48px tall", () => {
-    expect(bodyOf(profileRules, ".fb-profile-chip--action::after")).toMatch(/inset:\s*-10px 0/);
-  });
 });
