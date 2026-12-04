@@ -1630,6 +1630,9 @@ describe("app-wide search", () => {
       ...report,
       id: "recovered-scarf",
       title: "Recovered red scarf",
+      // `report` carries the wallet category, which is a matched field; the
+      // scarf must not match "wallet" through an inherited category.
+      category: "SCARVES",
       eventDate: "2026-01-03",
       createdAt: "2026-01-03T00:00:00.000Z",
     } as unknown as PostItem;

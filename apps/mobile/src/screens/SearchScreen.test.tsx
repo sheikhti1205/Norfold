@@ -131,6 +131,7 @@ describe("SearchScreen URL filters", () => {
     expect(screen.getByRole("heading", { name: "Search my reports" })).toBeTruthy();
     await waitFor(() => expect(fetchFeedMock).toHaveBeenCalledWith(
       expect.objectContaining({ q: "wallet", userId: "u1" }),
+      undefined,
     ));
     // A fixed scope never grows a People option.
     expect(screen.queryByRole("button", { name: "People" })).toBeNull();

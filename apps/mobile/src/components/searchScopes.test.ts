@@ -174,7 +174,13 @@ describe("recovered collection search", () => {
     ]);
     io.fetchPost.mockImplementation(async (id: string) => {
       if (id === "c") throw new ApiError("Post not found", 404);
-      return post({ id, title: id === "a" ? "Blue wallet" : "Red phone" });
+      // The category is matched too, so the non-match must not inherit the
+      // fixture's wallet category and match on that alone.
+      return post({
+        id,
+        title: id === "a" ? "Blue wallet" : "Red phone",
+        ...(id === "a" ? {} : { category: "Phones & Tablets" }),
+      });
     });
 
     const matches = await searchRecoveredReports("wallet");
@@ -233,7 +239,9 @@ describe("recovered collection search", () => {
   it("narrows a collection already in memory without another read", () => {
     const loaded = [
       post({ id: "a", title: "Blue wallet" }),
-      post({ id: "b", title: "Red phone" }),
+      // Category is one of the matched fields; a phone in the wallet category
+      // would legitimately match "wallet", so keep the fixture unambiguous.
+      post({ id: "b", title: "Red phone", category: "Phones & Tablets" }),
     ];
     expect(searchRecoveredPosts(loaded, "wallet").map((row) => row.id)).toEqual(["a"]);
     expect(searchRecoveredPosts(loaded, "   ").map((row) => row.id)).toEqual(["a", "b"]);

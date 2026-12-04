@@ -126,8 +126,13 @@ describe("top cutout ownership", () => {
   it("gives each route-owned scroller exactly one inset", () => {
     expect(homeTsx.match(/fb-route-scroller/g)).toHaveLength(1);
     expect(homeTsx).toContain('className="fb-home-feed flex-1 fb-route-scroller"');
-    expect(reactionsTsx.match(/fb-route-scroller/g)).toHaveLength(1);
+    expect(reactionsTsx.match(/fb-route-scroller/g)).toHaveLength(2);
     expect(reactionsTsx).toContain('className="h-full overflow-y-auto fb-route-scroller"');
+    // Signed-out and signed-in are alternative branches, so the route renders
+    // one scroller at a time; each branch must carry it exactly once.
+    const [signedOutBranch, scopedBranch] = reactionsTsx.split("function ScopedReactions()");
+    expect(signedOutBranch?.match(/fb-route-scroller/g)).toHaveLength(1);
+    expect(scopedBranch?.match(/fb-route-scroller/g)).toHaveLength(1);
     expect(insightsTsx.match(/fb-route-scroller/g)).toHaveLength(1);
     expect(insightsTsx).toContain('className="fb-insights fb-route-scroller"');
   });

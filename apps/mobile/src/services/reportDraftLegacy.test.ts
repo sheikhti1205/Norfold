@@ -123,6 +123,7 @@ describe("restoring a draft written by an older build (§20)", () => {
       [
         "category",
         "description",
+        "documentRefs",
         "eventDate",
         "location",
         "photoFormat",
