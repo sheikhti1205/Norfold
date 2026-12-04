@@ -26,17 +26,10 @@ main.fb-route-scroller:has(.fb-notification-header) {
 /* At a large text scale the title is the only flexible item on the row: it
    ellipsises instead of pushing the 48px controls into a second line. */
 .fb-notifications--full .fb-notification-title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.fb-notification-filters { display:flex; gap:.4rem; flex:none; padding:0 .75rem .55rem; }
-.fb-notification-filters button {
-  display:inline-flex; align-items:center; gap:.35rem;
-  min-height:48px; padding:.3rem .7rem; font-size:.875rem; font-weight:550;
-  color:var(--fb-on-surface-variant); border:1px solid transparent; border-radius:999px;
-}
-.fb-notification-filters button:hover { background:var(--fb-surface-container); }
-.fb-notification-filters button[aria-pressed="true"] {
-  color:var(--fb-on-primary-container); background:var(--fb-primary-container);
-  border-color:color-mix(in srgb, var(--fb-primary) 22%, transparent); font-weight:650;
-}
+/* The filter pair is the shared segmented control (`SegmentedControl.css`);
+   this row only lays it out. The old filled pills and their bordered active
+   state are gone, so the track and thumb own both colours. */
+.fb-notification-filters { display:flex; align-items:center; gap:.4rem; flex:none; padding:0 .75rem .55rem; }
 .fb-notification-filter-count {
   display:inline-flex; align-items:center; justify-content:center;
   min-width:18px; height:18px; padding-inline:5px; border-radius:999px;

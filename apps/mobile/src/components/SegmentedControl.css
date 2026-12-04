@@ -1,0 +1,51 @@
+/* The one segmented control: a light track with a white pill that slides
+   between the options (the reference: "snaps into place", "stretches as it
+   moves"). The pill is a shared-layout `motion.span` rendered inside the
+   selected item, so Framer Motion animates its width and position together
+   (`motionSprings.snappy`, already named for "segmented control").
+
+   Every surface that uses it is exactly 48px tall with no padding: the item is
+   the press target, the thumb is inset 4px on all sides (a 40px pill), and the
+   label sits above the thumb. Colours are tokens only, so light, dark and
+   AMOLED themes all keep their own contrast. */
+
+.fb-seg {
+  display: inline-flex;
+  align-items: stretch;
+  height: 48px;
+  max-width: 100%;
+  border-radius: 999px;
+  background: var(--fb-surface-container-high);
+  isolation: isolate;
+}
+.fb-seg-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 0.95rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--fb-on-surface-variant);
+  white-space: nowrap;
+}
+.fb-seg-item[aria-pressed="true"], .fb-seg-item[aria-selected="true"] {
+  color: var(--fb-on-surface);
+  font-weight: 650;
+}
+.fb-seg-thumb {
+  position: absolute;
+  inset: 4px;
+  border-radius: 999px;
+  background: var(--fb-surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.16), 0 2px 8px rgb(0 0 0 / 0.08);
+}
+/* Text and icons paint above the thumb; nothing else in the item is raised. */
+.fb-seg-label, .fb-seg-item > svg {
+  position: relative;
+  z-index: 1;
+}

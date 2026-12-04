@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type AriaAttributes } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type AriaAttributes } from "react";
 import { Link } from "react-router";
 import { createPortal } from "react-dom";
 import { motion, type PanInfo } from "framer-motion";
@@ -31,9 +31,11 @@ import { friendlyError } from "../utils/friendlyErrors";
 import { formatTimestamp, timeAgo } from "../utils/dates";
 import { useFinePointer } from "../components/inputCapabilities";
 import { haptic } from "../utils/haptics";
+import { motionSprings } from "../components/uiMotion";
 import { ReportSheet } from "../components/ReportSheet";
 import "./Notifications.css";
 import "../components/NotificationInteractions.css";
+import "../components/SegmentedControl.css";
 
 /** How long the undo affordance stays available after a delete. */
 export const UNDO_WINDOW_MS = 6000;
@@ -336,6 +338,8 @@ function AccountNotifications({ preview, onNavigate, onReport }: NotificationsPr
   }, [closeRail]);
   const [view, setView] = useState<InboxView>("inbox");
   const [filter, setFilter] = useState<"all" | "unread">("all");
+  // The filter row's pill: one shared-layout id per mounted inbox.
+  const thumbId = `fb-seg-${useId()}`;
   const [items, setItems] = useState<NotificationItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -685,15 +689,20 @@ function AccountNotifications({ preview, onNavigate, onReport }: NotificationsPr
       </header>
 
       {view === "inbox" && <div className="fb-notification-filters" role="group" aria-label="Filter notifications">
-        <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
-          <Inbox size={15} aria-hidden />
-          <span>All</span>
-        </button>
-        <button type="button" aria-pressed={filter === "unread"} onClick={() => setFilter("unread")}>
-          <Mail size={15} aria-hidden />
-          <span>Unread</span>
-          {unreadCount > 0 && <span className="fb-notification-filter-count" aria-hidden="true">{unreadCount}</span>}
-        </button>
+        <div className="fb-seg">
+          <button type="button" className="fb-seg-item" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
+            {filter === "all" && <motion.span layoutId={thumbId} className="fb-seg-thumb" transition={motionSprings.snappy} aria-hidden="true" />}
+            <Inbox size={15} aria-hidden />
+            <span className="fb-seg-label">All</span>
+          </button>
+          <button type="button" className="fb-seg-item" aria-pressed={filter === "unread"} onClick={() => setFilter("unread")}>
+            {filter === "unread" && <motion.span layoutId={thumbId} className="fb-seg-thumb" transition={motionSprings.snappy} aria-hidden="true" />}
+            <Mail size={15} aria-hidden />
+            <span className="fb-seg-label">Unread{unreadCount > 0 && (
+              <>{" "}<span className="fb-notification-filter-count" aria-hidden="true">{unreadCount}</span></>
+            )}</span>
+          </button>
+        </div>
       </div>}
 
       {actionError && <p role="alert" className="py-2 text-sm text-error [overflow-wrap:anywhere]">{actionError}</p>}

@@ -43,7 +43,16 @@ it("uses canonical thread links and retains the actual list/search owner across 
 });
 it("counts visible incoming requests and separates archived/unread filters", async () => {
   render(app());await screen.findByRole("link",{name:"Open conversation with River Jones"});
-  fireEvent.click(screen.getByRole("button",{name:"Requests, 1"}));
+  // The two filters are one segmented bar; the thumb lives inside whichever
+  // option is pressed and only moves when that changes.
+  expect(document.querySelector(".fb-chat-filters .fb-seg")).not.toBeNull();
+  const all=screen.getByRole("button",{name:"All"});
+  const requestsTab=screen.getByRole("button",{name:"Requests, 1"});
+  expect(all.querySelector(".fb-seg-thumb")).not.toBeNull();
+  expect(requestsTab.querySelector(".fb-seg-thumb")).toBeNull();
+  fireEvent.click(requestsTab);
+  expect(requestsTab.querySelector(".fb-seg-thumb")).not.toBeNull();
+  expect(all.querySelector(".fb-seg-thumb")).toBeNull();
   expect(screen.getByRole("link",{name:"Open conversation with Robin Lane"})).toBeTruthy();expect(screen.queryByRole("link",{name:"Open conversation with River Jones"})).toBeNull();
   fireEvent.click(screen.getByRole("button",{name:"Filter chats"}));fireEvent.click(await screen.findByRole("menuitem",{name:"Archived"}));
   expect(screen.getByRole("link",{name:"Open conversation with Rowan Lee"})).toBeTruthy();expect(screen.queryByRole("link",{name:"Open conversation with Robin Lane"})).toBeNull();

@@ -1,7 +1,9 @@
 import { useId, useState } from "react";
+import { motion } from "framer-motion";
 import { Film, Search, Smile, Sticker, X } from "lucide-react";
 import { EmojiPicker } from "./EmojiPicker";
 import { KlipyPicker } from "./KlipyPicker";
+import { motionSprings } from "./uiMotion";
 import { COMPACT_MAX_PX, useViewportWidth } from "./responsive";
 import {
   readExpressionRecents,
@@ -12,6 +14,7 @@ import {
 } from "../services/expressionRecents";
 import type { KlipyItem, KlipyKind } from "../services/klipy";
 import "./EmojiPicker.css";
+import "./SegmentedControl.css";
 
 export type ExpressionTab = "emoji" | KlipyKind;
 
@@ -82,6 +85,8 @@ export function ExpressionPicker({
   const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const panelId = `${baseId}-panel`;
   const tabId = (value: ExpressionTab) => `${baseId}-tab-${value}`;
+  // The desktop row's pill: one shared-layout id per picker instance.
+  const thumbId = `fb-seg-${baseId}`;
 
   function pickEmoji(glyph: string) {
     setRecents(rememberExpression(rememberedEmoji(glyph)));
@@ -160,13 +165,13 @@ export function ExpressionPicker({
 
   // The whole chrome budget: one 48px row with no second row anywhere. On a
   // phone it is the bottom rail (pills); on a wide popover it moves to the top
-  // and becomes underlined text labels.
+  // and becomes the one segmented track.
   const chrome = (
     <div className={desktop ? "fb-expression-head fb-expression-head-top" : "fb-expression-head"}>
       <div
         role="tablist"
         aria-label="Emoji, GIFs and stickers"
-        className={desktop ? "fb-expression-tabs fb-expression-tabs-top" : "fb-expression-tabs"}
+        className={desktop ? "fb-expression-tabs fb-expression-tabs-top fb-seg" : "fb-expression-tabs"}
       >
         {tabs.map(({ id, label, icon: Icon }) => (
           <button
@@ -178,11 +183,19 @@ export function ExpressionPicker({
             aria-selected={tab === id}
             data-testid={testId(`tab-${id}`)}
             onClick={() => chooseTab(id)}
-            className="fb-expression-tab min-h-[48px]"
+            className={desktop ? "fb-expression-tab fb-seg-item min-h-[48px]" : "fb-expression-tab min-h-[48px]"}
             style={{ minHeight: 48 }}
           >
+            {desktop && tab === id && (
+              <motion.span
+                layoutId={thumbId}
+                className="fb-seg-thumb"
+                transition={motionSprings.snappy}
+                aria-hidden="true"
+              />
+            )}
             <Icon size={15} aria-hidden="true" />
-            {label}
+            <span className="fb-seg-label">{label}</span>
           </button>
         ))}
       </div>

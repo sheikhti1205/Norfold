@@ -11,10 +11,19 @@ describe("MarkdownComposer motion (Wave E)", () => {
     render(<MarkdownComposer label="Description" value="hello" onChange={onChange} />);
     expect(screen.getByLabelText("Description")).toBeTruthy();
 
+    // One segmented track: the pill sits in the selected tab and moves with it.
+    const writeTab = screen.getByRole("tab", { name: "Write" });
+    const previewTab = screen.getByRole("tab", { name: "Preview" });
+    expect(writeTab.closest(".fb-seg")).not.toBeNull();
+    expect(writeTab.querySelector(".fb-seg-thumb")).not.toBeNull();
+    expect(previewTab.querySelector(".fb-seg-thumb")).toBeNull();
+
     fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
     // `mode="wait"`: the write panel leaves before the preview arrives, so the
     // two panels are never live at the same time.
     await waitFor(() => expect(screen.queryByLabelText("Description")).toBeNull());
+    expect(previewTab.querySelector(".fb-seg-thumb")).not.toBeNull();
+    expect(writeTab.querySelector(".fb-seg-thumb")).toBeNull();
     // The draft renders as a preview paragraph (the textarea's value text must
     // not be mistaken for it).
     expect(screen.getByText("hello", { selector: "p" })).toBeTruthy();
@@ -23,6 +32,8 @@ describe("MarkdownComposer motion (Wave E)", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Write" }));
     await waitFor(() => expect(screen.getByLabelText("Description")).toBeTruthy());
+    expect(writeTab.querySelector(".fb-seg-thumb")).not.toBeNull();
+    expect(previewTab.querySelector(".fb-seg-thumb")).toBeNull();
     expect(screen.queryByText("hello", { selector: "p" })).toBeNull();
     expect(screen.getByRole("tab", { name: "Write" }).getAttribute("aria-selected")).toBe("true");
   });

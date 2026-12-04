@@ -220,6 +220,10 @@ describe("KlipyPicker platform split", () => {
     const body = panel.querySelector(".fb-klipy-body");
     expect(tabs?.classList.contains("fb-klipy-tabs-bottom")).toBe(true);
     expect(tabs?.classList.contains("fb-klipy-tabs-top")).toBe(false);
+    // The phone rail stays pills: no segmented track and no travelling thumb.
+    expect(tabs?.classList.contains("fb-seg")).toBe(false);
+    expect(tabs?.querySelector(".fb-seg-thumb")).toBeNull();
+    expect(screen.getByTestId("klipy-tab-gifs").classList.contains("fb-seg-item")).toBe(false);
     expect(body && tabs && (body.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
   });
 
@@ -237,6 +241,14 @@ describe("KlipyPicker platform split", () => {
     const body = panel.querySelector(".fb-klipy-body");
     expect(tabs?.classList.contains("fb-klipy-tabs-top")).toBe(true);
     expect(tabs?.classList.contains("fb-klipy-tabs-bottom")).toBe(false);
+    // The desktop row is the one segmented track; the thumb follows the tab.
+    expect(tabs?.classList.contains("fb-seg")).toBe(true);
+    const gifsTab = screen.getByTestId("klipy-tab-gifs");
+    expect(gifsTab.classList.contains("fb-seg-item")).toBe(true);
+    expect(gifsTab.querySelector(".fb-seg-thumb")).not.toBeNull();
+    fireEvent.click(screen.getByTestId("klipy-tab-stickers"));
+    expect(screen.getByTestId("klipy-tab-stickers").querySelector(".fb-seg-thumb")).not.toBeNull();
+    expect(gifsTab.querySelector(".fb-seg-thumb")).toBeNull();
     expect(tabs && body && (tabs.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
   });
 

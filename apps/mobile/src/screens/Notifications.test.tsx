@@ -209,11 +209,22 @@ describe("Notifications inbox", () => {
     fetchMock.mockResolvedValue([item(), item({ id: "n2", read: true, actorUsername: "cara" })]);
     renderNotifications();
     await screen.findByText("cara");
-    fireEvent.click(screen.getByRole("button", { name: "Unread" }));
-    expect(screen.getByRole("button", { name: "Unread" }).getAttribute("aria-pressed")).toBe("true");
+    // The two filters are one segmented bar; the thumb lives inside whichever
+    // option is pressed and only moves when that changes.
+    expect(document.querySelector(".fb-notification-filters .fb-seg")).not.toBeNull();
+    const allTab = screen.getByRole("button", { name: "All" });
+    const unreadTab = screen.getByRole("button", { name: "Unread" });
+    expect(allTab.querySelector(".fb-seg-thumb")).not.toBeNull();
+    expect(unreadTab.querySelector(".fb-seg-thumb")).toBeNull();
+    fireEvent.click(unreadTab);
+    expect(unreadTab.querySelector(".fb-seg-thumb")).not.toBeNull();
+    expect(allTab.querySelector(".fb-seg-thumb")).toBeNull();
+    expect(unreadTab.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("bob")).toBeTruthy();
     expect(screen.queryByText("cara")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    fireEvent.click(allTab);
+    expect(allTab.querySelector(".fb-seg-thumb")).not.toBeNull();
+    expect(unreadTab.querySelector(".fb-seg-thumb")).toBeNull();
     expect(screen.getByText("cara")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Deleted" })).toBeTruthy();

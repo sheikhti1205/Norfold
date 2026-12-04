@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { motion } from "framer-motion";
 import { Film, ImageOff, Search, Sticker, X } from "lucide-react";
 import { PickerPreview, useExpressionPreview } from "./PickerPreview";
+import { motionSprings } from "./uiMotion";
 import { COMPACT_MAX_PX, useViewportWidth } from "./responsive";
 import {
   KLIPY_ATTRIBUTION,
@@ -17,6 +19,7 @@ import {
   type KlipySearchState,
 } from "../services/klipy";
 import "./EmojiPicker.css";
+import "./SegmentedControl.css";
 
 export interface KlipyPickerProps {
   /** Signed-in reader, hashed into the stable provider customer id. */
@@ -138,6 +141,8 @@ export function KlipyPicker({
     : presentation;
   const phone = layout === "phone";
   const testId = (suffix: string) => `${testIdPrefix}-${suffix}`;
+  // The desktop tab row's pill: one shared-layout id per picker instance.
+  const thumbId = `fb-seg-${useId()}`;
 
   function current(): KlipySearchController {
     if (!controller.current) {
@@ -262,12 +267,12 @@ export function KlipyPicker({
   const gridClass = phone ? "fb-klipy-masonry" : "fb-klipy-grid";
 
   // Tabs are a separate decision per platform: pinned pills at the bottom of a
-  // phone panel, text labels with an underline at the top of a wide popover.
+  // phone panel, the one segmented track at the top of a wide popover.
   const tabs = showTabs && (
     <div
       role="tablist"
       aria-label="GIF or stickers"
-      className={phone ? "fb-klipy-tabs fb-klipy-tabs-bottom" : "fb-klipy-tabs fb-klipy-tabs-top"}
+      className={phone ? "fb-klipy-tabs fb-klipy-tabs-bottom" : "fb-klipy-tabs fb-klipy-tabs-top fb-seg"}
     >
       {(["gifs", "stickers"] as const).map((value) => (
         <button
@@ -277,10 +282,18 @@ export function KlipyPicker({
           aria-selected={tab === value}
           data-testid={testId(`tab-${value}`)}
           onClick={() => setTab(value)}
-          className="fb-klipy-tab min-h-[48px]"
+          className={phone ? "fb-klipy-tab min-h-[48px]" : "fb-klipy-tab fb-seg-item min-h-[48px]"}
         >
+          {!phone && tab === value && (
+            <motion.span
+              layoutId={thumbId}
+              className="fb-seg-thumb"
+              transition={motionSprings.snappy}
+              aria-hidden="true"
+            />
+          )}
           {value === "gifs" ? <Film size={14} aria-hidden="true" /> : <Sticker size={14} aria-hidden="true" />}
-          {value === "gifs" ? "GIFs" : "Stickers"}
+          <span className="fb-seg-label">{value === "gifs" ? "GIFs" : "Stickers"}</span>
         </button>
       ))}
     </div>

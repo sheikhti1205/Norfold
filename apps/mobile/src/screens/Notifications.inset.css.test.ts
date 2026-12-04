@@ -17,6 +17,8 @@ import { describe, expect, it } from "vitest";
 type CssRule = { selectors: string[]; body: string };
 
 const css = readFileSync(new URL("./Notifications.css", import.meta.url), "utf8");
+// The filter controls' 48px target comes from the shared segmented control.
+const sharedCss = readFileSync(new URL("../components/SegmentedControl.css", import.meta.url), "utf8");
 
 function cssRules(text: string): CssRule[] {
   const clean = text.replace(/\/\*[\s\S]*?\*\//g, " ");
@@ -31,8 +33,12 @@ function cssRules(text: string): CssRule[] {
   return rules;
 }
 
+function bodiesIn(source: string, selector: string): string {
+  return cssRules(source).filter((rule) => rule.selectors.includes(selector)).map((rule) => rule.body).join("\n");
+}
+
 function bodies(selector: string): string {
-  return cssRules(css).filter((rule) => rule.selectors.includes(selector)).map((rule) => rule.body).join("\n");
+  return bodiesIn(css, selector);
 }
 
 describe("Notifications route spends the Shell safe area once", () => {
@@ -72,7 +78,12 @@ describe("Notifications route spends the Shell safe area once", () => {
   });
 
   it("keeps the 48px controls and the popover surface", () => {
-    expect(bodies(".fb-notification-filters button")).toMatch(/min-height\s*:\s*48px/);
+    // The filter pair is the shared segmented control now: its 48px press
+    // target lives in SegmentedControl.css, while this sheet owns only the row
+    // that lays the track out.
+    expect(bodies(".fb-notification-filters")).toMatch(/display\s*:\s*flex/);
+    expect(bodiesIn(sharedCss, ".fb-seg-item")).toMatch(/min-height\s*:\s*48px/);
+    expect(bodiesIn(sharedCss, ".fb-seg")).toMatch(/height\s*:\s*48px/);
     expect(bodies(".fb-notification-mark-all")).toMatch(/min-height\s*:\s*48px/);
     expect(bodies(".fb-notification-overflow")).toMatch(/width\s*:\s*48px/);
     expect(bodies(".fb-notification-overflow")).toMatch(/height\s*:\s*48px/);

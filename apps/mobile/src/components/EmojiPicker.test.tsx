@@ -77,6 +77,32 @@ describe("picker presentation", () => {
     expect(screen.queryByRole("tabpanel")).toBeNull();
   });
 
+  it("makes the wide tab row the one segmented track and leaves the phone rail alone", () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1200 });
+
+    const wide = render(<ExpressionPicker {...pickerProps()} />);
+    const wideTabs = screen.getByRole("tablist", { name: "Emoji, GIFs and stickers" });
+    expect(wideTabs.classList.contains("fb-seg")).toBe(true);
+    expect(wideTabs.classList.contains("fb-expression-tabs-top")).toBe(true);
+    const emojiTab = screen.getByRole("tab", { name: "Emoji" });
+    expect(emojiTab.classList.contains("fb-seg-item")).toBe(true);
+    expect(emojiTab.querySelector(".fb-seg-thumb")).not.toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "GIFs" }));
+    expect(screen.getByRole("tab", { name: "GIFs" }).querySelector(".fb-seg-thumb")).not.toBeNull();
+    expect(emojiTab.querySelector(".fb-seg-thumb")).toBeNull();
+    wide.unmount();
+
+    // The docked pane is the phone surface at every width: bottom rail, pills,
+    // no track and no thumb.
+    render(<ExpressionPicker {...pickerProps()} dock="ime" />);
+    const rail = screen.getByRole("tablist", { name: "Emoji, GIFs and stickers" });
+    expect(rail.classList.contains("fb-seg")).toBe(false);
+    expect(rail.querySelector(".fb-seg-thumb")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Emoji" }).classList.contains("fb-seg-item")).toBe(false);
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+  });
+
   it("renders the docked pane inline, not as an overlay", () => {
     const { container } = render(<ExpressionPicker {...pickerProps()} dock="ime" />);
     const picker = screen.getByTestId("expression-picker");

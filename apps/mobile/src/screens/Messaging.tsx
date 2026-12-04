@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { motion, type PanInfo } from "framer-motion";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
@@ -61,7 +61,7 @@ import { VOICE_WAVEFORM_BARS, VoiceMessagePlayer, VoiceRecordingPanel } from "..
 import { useMediaUrl } from "../services/media/privateMedia";
 import { announce, announceQuietly } from "../components/LiveRegion";
 import { SAVE_FAILED_MESSAGE } from "../services/exportCopy";
-import { shouldReduceMotion } from "../components/uiMotion";
+import { shouldReduceMotion, motionSprings } from "../components/uiMotion";
 import { fetchAccountIdentities, readCachedAccountIdentities } from "../services/accountLabels";
 import {
   concealReportPreview, ensureReportPreview, readReportPreview, subscribeReportPreview,
@@ -103,6 +103,7 @@ import { captureChatWakeFloorsOnResume, reportConversationRead } from "../servic
 import { unreadAfterRead } from "../services/chatNotifications";
 import { FOLLOW_PX, JUMP_PX, useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import "./Messaging.css";
+import "../components/SegmentedControl.css";
 
 /**
  * The one failure sentence for a delete-for-me the runtime refused. A single
@@ -1249,6 +1250,8 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
   const identities = useLabels(accountId, chat.conversations.map((row) => row.peerId));
   const labels = new Map([...identities].map(([id, person]) => [id, person.displayName || person.username]));
   const { hoverLabel } = useHoverLabel();
+  // The filter bar's pill: one shared-layout id per mounted chat list.
+  const filterThumbId = `fb-seg-${useId()}`;
   // One backup ticker per open Chat surface; it stops when the last one closes.
   // The badge is presentation: a routine refresh revokes authority for one pass,
   // and a request count must not flicker. Nothing here grants an action.
@@ -1309,8 +1312,15 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
       placeholder="Search people or chats" onClear={() => setQuery("")} />
     <BackupPrompt sequences={chat.conversations.reduce((total, row) => total + row.lastSequence, 0)} />
     <div className="fb-chat-filters" role="group" aria-label="Show conversations">
-      {["All", "Requests"].map((value) => <button key={value} type="button" aria-label={value === "Requests" ? `Requests, ${requests}` : "All"}
-        aria-pressed={filter === value} onClick={() => setFilter(value)}>{value}{value === "Requests" && requests > 0 && <span className="fb-chat-count" aria-hidden="true">{requests}</span>}</button>)}
+      <div className="fb-seg">
+        {["All", "Requests"].map((value) => <button key={value} type="button" className="fb-seg-item"
+          aria-label={value === "Requests" ? `Requests, ${requests}` : "All"}
+          aria-pressed={filter === value} onClick={() => setFilter(value)}>
+          {filter === value && <motion.span layoutId={filterThumbId} className="fb-seg-thumb"
+            transition={motionSprings.snappy} aria-hidden="true" />}
+          <span className="fb-seg-label">{value}{value === "Requests" && requests > 0 && <span className="fb-chat-count" aria-hidden="true">{requests}</span>}</span>
+        </button>)}
+      </div>
       {["Unread", "Archived"].includes(filter) && <span className="fb-chat-active-filter">{filter}</span>}
     </div>
     <div className="fb-chat-list">

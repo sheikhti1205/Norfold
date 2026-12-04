@@ -112,37 +112,33 @@
 }
 .fb-expression-tabs::-webkit-scrollbar { display: none; }
 .fb-expression-tab {
+  min-height: 48px;
+}
+/* The phone rail keeps its pills. The desktop row is the shared segmented
+   track instead, so these pill rules are scoped to the bottom variant and can
+   never fight `.fb-seg-item`. */
+.fb-expression-tabs:not(.fb-expression-tabs-top) .fb-expression-tab {
   display: inline-flex; align-items: center; gap: 5px; flex: none;
-  min-height: 48px; padding: 0 10px; border-radius: 999px;
+  padding: 0 10px; border-radius: 999px;
   font-size: 0.75rem; font-weight: 600; color: var(--fb-on-surface-variant);
 }
 .fb-expression-tab[aria-selected="true"] {
   background: var(--fb-primary-container); color: var(--fb-on-primary-container);
 }
 .fb-expression-tab:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 1px; }
-/* Desktop popover: the same row moves to the top and its tabs stop being
-   pills. Text labels with a 6px active underline, matching the wide layout. */
+/* Desktop popover: the same row moves to the top and its tabs become the one
+   segmented track. The track hugs its options; the auto trailing margin keeps
+   the search and close controls on the trailing edge. */
 .fb-expression-head-top {
   box-shadow: inset 0 -1px 0 var(--fb-outline-variant);
 }
-.fb-expression-tabs-top { gap: 18px; padding-inline: 4px; }
-.fb-expression-tabs-top .fb-expression-tab {
-  position: relative;
-  min-height: 48px; padding: 0; border-radius: 0;
-  font-size: 0.8125rem; font-weight: 600;
+.fb-expression-tabs-top {
+  display: inline-flex; flex: 0 1 auto; margin-inline-end: auto; gap: 0;
 }
+.fb-expression-tabs-top .fb-expression-tab { min-height: 48px; }
 .fb-expression-tabs-top .fb-expression-tab svg { display: none; }
 .fb-expression-tabs-top .fb-expression-tab[aria-selected="true"] {
   background: none; color: var(--fb-on-surface);
-}
-.fb-expression-tabs-top .fb-expression-tab[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: 6px;
-  border-radius: 3px 3px 0 0;
-  background: var(--fb-primary);
 }
 /* The magnifier: it opens the emoji grid's field, which then sits in its own
    row above the grid; the GIF and sticker field lives in its own panel and is
@@ -345,8 +341,13 @@
 .fb-klipy-clear:hover { background: var(--fb-surface-container-high); }
 .fb-klipy-tabs { display: flex; gap: 6px; padding: 8px 8px 0; }
 .fb-klipy-tab {
+  min-height: 48px;
+}
+/* The phone rail keeps its pills; the desktop row below is the shared
+   segmented track, so the pill geometry is scoped to the bottom variant. */
+.fb-klipy-tabs:not(.fb-klipy-tabs-top) .fb-klipy-tab {
   display: inline-flex; align-items: center; gap: 6px;
-  min-height: 48px; padding: 0 12px; border-radius: 999px;
+  padding: 0 12px; border-radius: 999px;
   font-size: 0.75rem; font-weight: 600; color: var(--fb-on-surface-variant);
 }
 .fb-klipy-tab[aria-selected="true"] {
@@ -358,30 +359,22 @@
   padding: 6px 8px 8px;
   box-shadow: inset 0 1px 0 var(--fb-outline-variant);
 }
-/* Desktop: text labels at the top with a 6px underline on the active tab. */
+/* Desktop: the one segmented track above the grid. It owns the row's padding
+   and gap, so its 48px height fits without growing the panel. */
 .fb-klipy-tabs-top {
+  display: inline-flex;
   flex: none;
-  gap: 18px;
-  padding: 0 12px;
-  box-shadow: inset 0 -1px 0 var(--fb-outline-variant);
+  align-self: flex-start;
+  /* Horizontal inset only: the panel's other rows are inset 8px, and the
+     track keeps its full 48px height with no vertical margin or padding. */
+  margin-inline: 8px;
+  gap: 0;
+  padding: 0;
 }
-.fb-klipy-tabs-top .fb-klipy-tab {
-  position: relative;
-  min-height: 48px; padding: 0; border-radius: 0;
-  font-size: 0.8125rem; font-weight: 600;
-}
+.fb-klipy-tabs-top .fb-klipy-tab { min-height: 48px; }
 .fb-klipy-tabs-top .fb-klipy-tab svg { display: none; }
 .fb-klipy-tabs-top .fb-klipy-tab[aria-selected="true"] {
   background: none; color: var(--fb-on-surface);
-}
-.fb-klipy-tabs-top .fb-klipy-tab[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: 6px;
-  border-radius: 3px 3px 0 0;
-  background: var(--fb-primary);
 }
 .fb-klipy-body { flex: 1 1 auto; min-height: 0; margin-top: 8px; padding: 0 8px 8px; overflow-y: auto; overscroll-behavior: contain; }
 /* Phone masonry. CSS multi-column is the waterfall: each tile is packed under

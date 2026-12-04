@@ -2,7 +2,8 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Bold, Code, Italic, Link2, List, ListOrdered, Quote } from "lucide-react";
 import { MarkdownView } from "./MarkdownView";
-import { fadeVariants, motionDurations, motionEasings, pressFeedback } from "./uiMotion";
+import { fadeVariants, motionDurations, motionEasings, motionSprings, pressFeedback } from "./uiMotion";
+import "./SegmentedControl.css";
 
 interface MarkdownComposerProps {
   label: string;
@@ -67,6 +68,9 @@ export function MarkdownComposer({
   const [tab, setTab] = useState<"write" | "preview">("write");
   const [area, setArea] = useState<HTMLTextAreaElement | null>(null);
   const baseId = useId();
+  // One shared-layout id per composer, so the pill travels between these two
+  // tabs and nowhere else.
+  const thumbId = `fb-seg-${baseId}`;
   const writeTabId = `${baseId}-write-tab`;
   const previewTabId = `${baseId}-preview-tab`;
   const writePanelId = `${baseId}-write-panel`;
@@ -110,7 +114,7 @@ export function MarkdownComposer({
         <div
           role="tablist"
           aria-label={`${label} editing mode`}
-          className="flex rounded-full border border-outline-variant p-0.5"
+          className="fb-seg"
           onKeyDown={(e) => {
             if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
               e.preventDefault();
@@ -126,11 +130,17 @@ export function MarkdownComposer({
             aria-controls={writePanelId}
             tabIndex={tab === "write" ? 0 : -1}
             onClick={() => setTab("write")}
-            className={`min-h-[48px] rounded-full px-4 text-xs font-medium ${
-              tab === "write" ? "bg-primary-container text-on-primary-container" : "text-on-surface-variant"
-            }`}
+            className="fb-seg-item"
           >
-            Write
+            {tab === "write" && (
+              <motion.span
+                layoutId={thumbId}
+                className="fb-seg-thumb"
+                transition={motionSprings.snappy}
+                aria-hidden="true"
+              />
+            )}
+            <span className="fb-seg-label">Write</span>
           </button>
           <button
             type="button"
@@ -140,11 +150,17 @@ export function MarkdownComposer({
             aria-controls={previewPanelId}
             tabIndex={tab === "preview" ? 0 : -1}
             onClick={() => setTab("preview")}
-            className={`min-h-[48px] rounded-full px-4 text-xs font-medium ${
-              tab === "preview" ? "bg-primary-container text-on-primary-container" : "text-on-surface-variant"
-            }`}
+            className="fb-seg-item"
           >
-            Preview
+            {tab === "preview" && (
+              <motion.span
+                layoutId={thumbId}
+                className="fb-seg-thumb"
+                transition={motionSprings.snappy}
+                aria-hidden="true"
+              />
+            )}
+            <span className="fb-seg-label">Preview</span>
           </button>
         </div>
       </div>
