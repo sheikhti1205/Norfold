@@ -69,7 +69,7 @@ export function computeBottomNavLayout(input: BottomNavLayoutInput): BottomNavLa
   const free = Math.max(0, input.container - total);
   const space = count > 1 ? free / (count - 1) : 0;
   let before = 0;
-  for (let index = 0; index < activeIndex; index += 1) before += widths[index] + space;
+  for (let index = 0; index < activeIndex; index += 1) before += (widths[index] ?? BOTTOM_NAV_TARGET) + space;
   return {
     activeWidth,
     widths,

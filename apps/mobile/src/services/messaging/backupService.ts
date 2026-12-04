@@ -239,6 +239,15 @@ type Operation = {
   /** Last byte count already painted, so a large attachment is not a paint storm. */
   publishedBytes?: number;
 };
+
+/**
+ * A transient fence that never becomes the admitted pass.
+ *
+ * The inventory read uses the same current-context checks as an operation, but
+ * it is not admitted, published, or addressable through `admission()`, so it
+ * carries no admission id.
+ */
+type OperationFence = Omit<Operation, "id">;
 class SupersededBackup extends Error {}
 class BackupPolicyUnavailable extends Error {}
 
@@ -292,14 +301,14 @@ export class DriveBackup {
       ? Object.freeze({ ...lease, operationGeneration: this.operationGeneration }) : null;
   }
 
-  private current(op: Operation): boolean {
+  private current(op: OperationFence): boolean {
     return !this.disposed && !op.controller.signal.aborted
       && op.lease.operationGeneration === this.operationGeneration
       && op.lease.driveGeneration === this.deps.auth.generation()
       && this.deps.isCurrent(op.lease);
   }
 
-  private assertCurrent(op: Operation): void {
+  private assertCurrent(op: OperationFence): void {
     if (!this.current(op)) {
       op.controller.abort();
       throw new SupersededBackup();
@@ -310,7 +319,7 @@ export class DriveBackup {
    * Advance a live operation's fixed step. Repaint only on a real change so a
    * long upload does not re-render the surface once per chunk.
    */
-  private advanceStage(op: Operation, stage: BackupDiagnostic["stage"]): void {
+  private advanceStage(op: OperationFence, stage: BackupDiagnostic["stage"]): void {
     if (op.stage === stage) return;
     op.stage = stage;
     if (this.operation === op) this.publish();
@@ -525,7 +534,7 @@ export class DriveBackup {
     const lease = this.capture();
     if (!lease) return { kind: "unavailable" };
     if (!this.deps.auth.available()) return { kind: "unavailable" };
-    const op: Operation = {
+    const op: OperationFence = {
       kind: "restore", stage: "authorization", lease,
       controller: new AbortController(), promise: Promise.resolve({ kind: "skipped", reason: "not-ready" }),
     };
@@ -685,7 +694,7 @@ export class DriveBackup {
     }
   }
 
-  private fencedStore(op: Operation): BackupDriveStore {
+  private fencedStore(op: OperationFence): BackupDriveStore {
     const auth: BackupAuthPort = { ...this.deps.auth,
       current: () => { this.assertCurrent(op); return this.deps.auth.current(); },
       renew: async () => {
