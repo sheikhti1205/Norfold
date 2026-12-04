@@ -30,7 +30,7 @@ import { readBuildInfo } from "../services/buildInfo";
 import { useAuth } from "../auth";
 import { fetchMyRole } from "../services/roles";
 import { destinationFor, resolveDestination, type DestinationContext } from "../services/destinations";
-import { releaseNoteFor, type ReleaseNote } from "../services/updates/releaseNotes";
+import { RELEASE_NOTES, releaseNoteFor, type ReleaseNote } from "../services/updates/releaseNotes";
 import "./Updates.css";
 
 /**
@@ -340,7 +340,12 @@ export function Updates() {
 
   // The web build is deployed, not installed: there is no update to check,
   // offer or install, only the written history of what each release changed.
+  // That history is bundled with the build; the remote catalogue is never
+  // loaded here, so `snapshot.history` is always empty on web.
   if (!native) {
+    // RELEASE_NOTES is written newest-first. File order is display order and
+    // must not be re-sorted.
+    const writtenHistory = RELEASE_NOTES;
     return (
       <div data-testid="updates-screen">
         <SettingsPage
@@ -358,51 +363,32 @@ export function Updates() {
 
           <SettingsGroup
             title="Version history"
-            description="Every published release, newest first. Open one to read what changed."
+            description="Every release written into this build, newest first. Open one to read what changed."
           >
-            {history.length === 0 ? (
+            {writtenHistory.length === 0 ? (
               <SettingsRow
                 title="No release notes yet"
-                description={<span data-testid="updates-history-empty">Release notes for earlier versions will appear here.</span>}
+                description={<span data-testid="updates-history-empty">No written release notes are bundled with this build.</span>}
                 icon={CloudOff}
               />
             ) : (
               <ul className="fb-update-history" data-testid="updates-history">
-                {history.map((release) => {
-                  const note = releaseNoteFor(release.versionName);
-                  const features = (snapshot.features ?? [])
-                    .filter((feature) => feature.releaseId === release.id);
-                  return (
-                    <li key={release.id} data-testid="updates-history-item">
-                      <details className="fb-update-version">
-                        <summary>
-                          <span className="fb-update-version-copy">
-                            <span className="fb-update-version-name">{release.versionName}</span>
-                            <span className="fb-update-version-about">
-                              {`Published ${formatTimestamp(release.publishedAt)}`}
-                            </span>
-                          </span>
-                          <ChevronDown size={18} aria-hidden="true" className="fb-update-chevron" />
-                        </summary>
-                        <div className="fb-update-version-body">
-                          {note !== null ? (
-                            <ReleaseNoteBody note={note} context={context} />
-                          ) : (
-                            <p className="fb-update-note">
-                              No written notes for this version in this build.
-                            </p>
-                          )}
-                          {features.length > 0 ? (
-                            <>
-                              <h3 className="fb-update-subheading">Announced features</h3>
-                              <UpdateChanges features={features} context={catalogueContext} />
-                            </>
-                          ) : null}
-                        </div>
-                      </details>
-                    </li>
-                  );
-                })}
+                {writtenHistory.map((note) => (
+                  <li key={note.versionName} data-testid="updates-history-item">
+                    <details className="fb-update-version">
+                      <summary>
+                        <span className="fb-update-version-copy">
+                          <span className="fb-update-version-name">{note.versionName}</span>
+                          <span className="fb-update-version-about">{note.about}</span>
+                        </span>
+                        <ChevronDown size={18} aria-hidden="true" className="fb-update-chevron" />
+                      </summary>
+                      <div className="fb-update-version-body">
+                        <ReleaseNoteBody note={note} context={context} />
+                      </div>
+                    </details>
+                  </li>
+                ))}
               </ul>
             )}
           </SettingsGroup>

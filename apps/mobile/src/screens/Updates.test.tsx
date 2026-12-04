@@ -118,7 +118,9 @@ describe("updates screen", () => {
     expect(screen.queryByText("Up to date")).toBeNull();
     expect(screen.getByText("Version unavailable")).toBeTruthy();
   });
-  it("shows a web build its version history and never checks for an update", () => {
+  it("shows a web build its bundled history and never checks for an update", () => {
+    // Web has no installable update and never loads the remote catalogue, so
+    // the history is the notes bundled with the build, not `snapshot.history`.
     runtime.snapshot = snapshot({
       lastCheck: { attemptedAt: 2_000, status: "ok", checkedAt: 1_000 },
       history: [release()],
@@ -126,10 +128,9 @@ describe("updates screen", () => {
     renderScreen();
     expect(screen.getByTestId("updates-installed").textContent).toBe("This build");
     expect(screen.getByRole("heading", { name: "Updates & version history" })).toBeTruthy();
-    const item = screen.getByTestId("updates-history-item");
-    expect(item.textContent).toContain("0.15.0-beta.1");
-    expect(item.textContent).toContain("Published");
-    expect(item.textContent).toContain("Pin up to three messages");
+    const items = screen.getAllByTestId("updates-history-item");
+    expect(items).toHaveLength(RELEASE_NOTES.length);
+    expect(items[0]!.textContent).toContain(RELEASE_NOTES[0]!.versionName);
     // A deployed build has nothing to check, download or install, and no
     // toggle for update notices: the page is a history, not a mechanism.
     expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
@@ -270,11 +271,12 @@ describe("updates screen", () => {
     const note = RELEASE_NOTES.find(
       (entry) => entry.versionName !== APP_VERSION && entry.features.some((feature) => feature.destinationId),
     )!;
-    runtime.snapshot = snapshot({
-      history: [release({ id: `v${note.versionName}`, versionName: note.versionName, tag: `v${note.versionName}` })],
-    });
+    runtime.snapshot = snapshot();
     renderScreen();
-    const historyItem = screen.getByTestId("updates-history-item");
+    const historyItem = screen.getAllByTestId("updates-history-item").find(
+      (item) => item.querySelector(".fb-update-version-name")?.textContent === note.versionName,
+    )!;
+    expect(historyItem).toBeTruthy();
     fireEvent.click(historyItem.querySelector("summary")!);
     const feature = note.features.find((entry) => entry.destinationId)!;
     const destination = destinationFor(feature.destinationId!)!;
@@ -288,9 +290,12 @@ describe("updates screen", () => {
   });
 
   it("opens an earlier version to its written notes", () => {
-    runtime.snapshot = snapshot({ history: [release()] });
+    runtime.snapshot = snapshot();
     renderScreen();
-    const item = screen.getByTestId("updates-history-item");
+    const item = screen.getAllByTestId("updates-history-item").find(
+      (row) => row.querySelector(".fb-update-version-name")?.textContent === "0.15.0-beta.1",
+    )!;
+    expect(item).toBeTruthy();
     const details = item.querySelector("details")!;
     expect(details.open).toBe(false);
     fireEvent.click(item.querySelector("summary")!);
@@ -299,6 +304,7 @@ describe("updates screen", () => {
   });
 
   it("says when a version has no written notes instead of showing its commit subject", () => {
+    runtime.native = true;
     runtime.snapshot = snapshot({
       history: [release({
         id: "v0.99.0-beta.1",
@@ -466,12 +472,40 @@ describe("updates screen", () => {
     expect(runtime.dismissUpdate).not.toHaveBeenCalled();
   });
 
-  it("shows an honest empty history instead of a blank gap", () => {
+  it("renders one web history row per bundled release note, newest first", () => {
     runtime.snapshot = snapshot();
     renderScreen();
-    expect(screen.getByTestId("updates-history-empty").textContent).toBe(
-      "Release notes for earlier versions will appear here.",
+    const items = screen.getAllByTestId("updates-history-item");
+    expect(items).toHaveLength(RELEASE_NOTES.length);
+    expect(items[0]!.querySelector(".fb-update-version-name")!.textContent).toBe(
+      RELEASE_NOTES[0]!.versionName,
     );
+  });
+
+  it("shows each written note's own about sentence on its row", () => {
+    runtime.snapshot = snapshot();
+    renderScreen();
+    const first = screen.getAllByTestId("updates-history-item")[0]!;
+    expect(first.querySelector(".fb-update-version-about")!.textContent).toBe(
+      RELEASE_NOTES[0]!.about,
+    );
+  });
+
+  it("opens the newest written note to its changes", () => {
+    runtime.snapshot = snapshot();
+    renderScreen();
+    const first = screen.getAllByTestId("updates-history-item")[0]!;
+    const details = first.querySelector("details")!;
+    expect(details.open).toBe(false);
+    fireEvent.click(first.querySelector("summary")!);
+    expect(details.open).toBe(true);
+    expect(first.textContent).toContain(RELEASE_NOTES[0]!.changes[0]!);
+  });
+
+  it("offers no update check on the web build", () => {
+    runtime.snapshot = snapshot();
+    renderScreen();
     expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+    expect(runtime.checkForUpdates).not.toHaveBeenCalled();
   });
 });

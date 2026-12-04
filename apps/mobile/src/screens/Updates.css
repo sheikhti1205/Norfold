@@ -137,10 +137,13 @@
   font-variant-numeric: tabular-nums;
 }
 .fb-update-version-about {
+  display: block;
   font-size: 0.8125rem;
   line-height: 1.45;
   color: var(--fb-on-surface-variant);
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fb-update-version > summary .fb-status-pill { flex: none; }
