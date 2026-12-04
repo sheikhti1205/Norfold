@@ -495,6 +495,118 @@
 .fb-search-reset:hover { background: var(--fb-surface-container); }
 .fb-search-reset:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
 
+/* The two-mode selector: one row, one sliding pill. It follows the chat list's
+   All / Unread / Archived / Requests control in density, selected treatment and
+   movement, but it owns its class names: Messaging.css is lazy-loaded with the
+   Chats route and must not be the thing that styles the shared overlay. */
+.fb-search-modes {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  height: 48px;
+  margin: 2px 10px 6px;
+  border-radius: 999px;
+  background: var(--fb-surface-container-high);
+  isolation: isolate;
+}
+.fb-search-mode-pill {
+  position: absolute;
+  z-index: 0;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 8px);
+  border-radius: 999px;
+  background: var(--fb-surface);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+  transition: left 260ms cubic-bezier(.2, .9, .25, 1.05);
+}
+/* Dark and AMOLED: `--fb-surface` sits behind the raised track there, so a
+   surface pill would read as a hole. Lift it by the foreground tone with the
+   same mix the chat filter and segmented control use. */
+:root.dark .fb-search-mode-pill {
+  background: color-mix(in srgb, var(--fb-on-surface) 12%, var(--fb-surface-container-high));
+  box-shadow: 0 1px 2px rgb(0 0 0 / .45), 0 2px 10px rgb(0 0 0 / .3);
+}
+.fb-search-mode {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--fb-on-surface-variant);
+  font: inherit;
+  font-size: .84375rem;
+  font-weight: 650;
+  letter-spacing: -.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color 160ms;
+}
+.fb-search-mode:hover { color: var(--fb-on-surface); }
+.fb-search-mode[aria-pressed="true"] { color: var(--fb-on-surface); }
+.fb-search-mode:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
+/* Reduced motion is the *effective* preference, not the raw OS one: an explicit
+   "full motion" choice in appearance must still animate. `fb-search-modes-instant`
+   is set from the hook and `fb-reduce-motion` is the root class the appearance
+   layer toggles, so both override paths are honoured and no unconditional
+   `prefers-reduced-motion` rule bypasses the stored choice. */
+.fb-search-modes-instant .fb-search-mode-pill { transition: none; }
+html.fb-reduce-motion .fb-search-mode-pill { transition: none; }
+
+/* Chat messages are grouped per peer, each group a card of its own. The peer
+   key is the stable id, so identical display names never share a card. */
+.fb-search-peer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fb-search-peer-card {
+  border: 1px solid var(--fb-outline-variant);
+  border-radius: 14px;
+  background: var(--fb-surface-container-low);
+  overflow: hidden;
+}
+.fb-search-peer-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px 6px;
+}
+.fb-search-peer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .9375rem;
+  font-weight: 600;
+  color: var(--fb-on-surface);
+}
+.fb-search-peer-count {
+  flex: none;
+  font-size: .6875rem;
+  font-weight: 600;
+  color: var(--fb-on-surface-variant);
+}
+.fb-search-peer-messages {
+  margin: 0;
+  padding: 0 4px 4px;
+  list-style: none;
+}
+.fb-gsearch-row-message { padding-block: 6px; }
+
 /* Phone: anchored below the app bar, 8px margin either side, and the height
    runs to 12px above the bottom edge. The inline `top` is measured from the
    real bar, so a taller bar at 200% text never hides the field. */
@@ -511,4 +623,8 @@
   /* Search-surface controls keep the 48px tap target at phone width. */
   .fb-search-pill { min-height: 48px; font-size: 0.8125rem; }
   .fb-search-menu-option { min-height: 48px; }
+  .fb-search-modes { margin-inline: 4px; }
+  /* Two labels share the narrow track; trimming the side padding keeps
+     "Messages" readable at 320px and larger text before any ellipsis. */
+  .fb-search-mode { min-height: 48px; padding: 0 8px; }
 }

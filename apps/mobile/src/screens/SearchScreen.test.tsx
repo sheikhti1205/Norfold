@@ -4,10 +4,13 @@ import { MemoryRouter, useLocation } from "react-router";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { fetchFeedMock, tabTapState, nlExtractLiveMock } = vi.hoisted(() => ({
+const { fetchFeedMock, tabTapState, nlExtractLiveMock, peopleSearchMock } = vi.hoisted(() => ({
   fetchFeedMock: vi.fn(),
   tabTapState: { tapCount: 0 },
   nlExtractLiveMock: vi.fn(),
+  // Previously this seam always answered "no people"; keep that default so a
+  // test that only asserts reachability still gets a well-formed page.
+  peopleSearchMock: vi.fn(async () => ({ items: [], nextCursor: null })),
 }));
 const locationFixMock = vi.hoisted(() => vi.fn());
 vi.mock("../services/locationAdapter", () => ({
@@ -36,7 +39,9 @@ vi.mock("../services/liveNarrowTasks", async () => {
 import { SearchScreen } from "./SearchScreen";
 vi.mock("../services/people", async original => ({
   ...await original<typeof import("../services/people")>(),
-  searchPeople: async () => ({ items: [], nextCursor: null }),
+  // The People directory is the one caller here; keep the contract's normaliser
+  // and cursor types real while the request itself is controllable.
+  searchPeople: (...args: unknown[]) => peopleSearchMock(...args),
 }));
 import { clearFeedCaches } from "../hooks/feedCache";
 import * as feedHook from "../hooks/useFeed";
@@ -109,6 +114,20 @@ describe("SearchScreen URL filters", () => {
     renderSearch("/search");
     expect(screen.getByRole("searchbox", { name: "Search posts" })).toBeTruthy();
     expect(screen.queryByRole("searchbox", { name: "Search people" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "People" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reports" })).toBeNull();
+  });
+
+  it("scopes the full results page to the reader's own reports with scope=mine", async () => {
+    renderSearch("/search?scope=mine&q=wallet");
+
+    // The page says whose reports these are, and the ownership restriction is
+    // in the feed request itself, not a client filter over public results.
+    expect(screen.getByRole("heading", { name: "Search my reports" })).toBeTruthy();
+    await waitFor(() => expect(fetchFeedMock).toHaveBeenCalledWith(
+      expect.objectContaining({ q: "wallet", userId: "u1" }),
+    ));
+    // A fixed scope never grows a People option.
     expect(screen.queryByRole("button", { name: "People" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reports" })).toBeNull();
   });
@@ -1060,5 +1079,88 @@ describe("SearchScreen URL filters", () => {
       expect(screen.queryByText(/load more reports/i)).toBeNull();
       expect(screen.queryByRole("button", { name: "Show more reports" })).toBeNull();
     });
+  });
+});
+
+describe("People directory route", () => {
+  beforeEach(() => {
+    peopleSearchMock.mockReset();
+    peopleSearchMock.mockResolvedValue({ items: [], nextCursor: null });
+    fetchFeedMock.mockReset();
+    fetchFeedMock.mockResolvedValue({ items: [], nextCursor: null, total: 0 });
+    clearFeedCaches();
+  });
+
+  afterEach(() => {
+    cleanup();
+    clearFeedCaches();
+  });
+
+  it("opens from a deep link and renders the same people row as the overlay's People mode", async () => {
+    peopleSearchMock.mockResolvedValue({
+      items: [{ id: "p1", username: "amira", displayName: "Amira Haddad", avatarUrl: null }],
+      nextCursor: null,
+    });
+    renderSearch("/search?scope=people&people=amira");
+
+    // The deep link seeds the one shared people field.
+    expect((screen.getByRole("searchbox", { name: "Search people" }) as HTMLInputElement).value)
+      .toBe("amira");
+    expect(await screen.findByText("Amira Haddad")).toBeTruthy();
+    await waitFor(() =>
+      expect(peopleSearchMock).toHaveBeenCalledWith("amira", expect.objectContaining({ cursor: null })),
+    );
+    // The row is the shared people row (56px, avatar, @username, profile link),
+    // not a report row or the retired Connect list.
+    const link = screen.getByRole("link", { name: /Amira Haddad/ });
+    expect(link.getAttribute("href")).toBe("/u/amira");
+    expect(link.className).toContain("min-h-[56px]");
+    expect(screen.getByText("@amira")).toBeTruthy();
+    // The directory never becomes a report search and offers no mode switch.
+    expect(screen.queryByRole("searchbox", { name: "Search posts" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reports" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "People" })).toBeNull();
+  });
+
+  it("keeps the suggested people state for an empty directory query", async () => {
+    renderSearch("/search?scope=people");
+
+    expect(screen.getByRole("heading", { name: "People" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Suggested people" })).toBeTruthy();
+    // An empty field asks no one: suggestions are the page's default state.
+    expect(peopleSearchMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("searchbox", { name: "Search posts" })).toBeNull();
+  });
+
+  it("says no people were found without falling back to reports", async () => {
+    renderSearch("/search?scope=people&people=nobody");
+
+    expect(await screen.findByText("No people found.")).toBeTruthy();
+    expect(screen.queryByRole("searchbox", { name: "Search posts" })).toBeNull();
+    expect(fetchFeedMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps cursor pagination inside the directory", async () => {
+    peopleSearchMock
+      .mockResolvedValueOnce({
+        items: [{ id: "p1", username: "amira", displayName: "Amira Haddad", avatarUrl: null }],
+        nextCursor: { query: "a", rank: 0, username: "amira", id: "p1" },
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: "p2", username: "amir", displayName: "Amir Khan", avatarUrl: null }],
+        nextCursor: null,
+      });
+    renderSearch("/search?scope=people&people=a");
+
+    expect(await screen.findByText("Amira Haddad")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Load more people" }));
+
+    expect(await screen.findByText("Amir Khan")).toBeTruthy();
+    // The first row is still there: the page appends, it does not replace.
+    expect(screen.getByText("Amira Haddad")).toBeTruthy();
+    expect(peopleSearchMock).toHaveBeenLastCalledWith(
+      "a",
+      expect.objectContaining({ cursor: expect.objectContaining({ id: "p1" }) }),
+    );
   });
 });

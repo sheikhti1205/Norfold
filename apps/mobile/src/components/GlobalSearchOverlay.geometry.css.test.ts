@@ -87,3 +87,25 @@ describe("global search overlay touch targets", () => {
     expect(flat).not.toMatch(/(?:^|[^-\w])(?:min-)?height:\s*(?:40|44)px/);
   });
 });
+
+describe("page-specific search mode selector", () => {
+  it("moves one pill with the chat filter's 260ms timing", () => {
+    expect(flat).toMatch(/\.fb-search-mode-pill \{[^}]*transition:\s*left 260ms cubic-bezier\(\.2, \.9, \.25, 1\.05\)/);
+  });
+
+  it("commits the selection instantly through the effective motion flag only", () => {
+    // Reduced motion is decided by the effective preference (system -> OS,
+    // reduce -> true, full -> false). The hook drives `fb-search-modes-instant`
+    // and the appearance layer toggles `html.fb-reduce-motion`; either is enough.
+    expect(flat).toMatch(/\.fb-search-modes-instant \.fb-search-mode-pill \{ transition:\s*none; \}/);
+    expect(flat).toMatch(/html\.fb-reduce-motion \.fb-search-mode-pill \{ transition:\s*none; \}/);
+    // An unconditional OS query would ignore an explicit "full motion" choice.
+    expect(flat).not.toMatch(/@media \(prefers-reduced-motion:\s*reduce\)/);
+  });
+
+  it("keeps both mode buttons at the 48px touch floor", () => {
+    const rules = declarationsFor("fb-search-mode");
+    expect(rules.length).toBeGreaterThan(0);
+    for (const rule of rules) expect(rule).toMatch(/min-height:\s*48px/);
+  });
+});

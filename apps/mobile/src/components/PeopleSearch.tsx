@@ -6,7 +6,7 @@ import { useAuth } from "../auth";
 import { fetchAccountIdentities } from "../services/accountLabels";
 import { useMessaging } from "../services/messaging/useMessaging";
 import type { ConversationProjection } from "../services/messaging/conversationIndex";
-import { normalizePeopleQuery, searchPeople, type PeopleSearchCursor, type PeopleSearchPage } from "../services/people";
+import { normalizePeopleQuery, searchPeople, type PeopleSearchCursor } from "../services/people";
 import { fetchFeed } from "../services/posts";
 import { EmptyState } from "./PostCard";
 import { UserAvatar } from "./UserAvatar";
@@ -15,14 +15,132 @@ import { ProfilePreview } from "./ProfilePreview";
 /** Enough to prove the place is populated without becoming a directory dump. */
 const SUGGESTION_LIMIT = 12;
 
+/** The one people-discovery request policy, shared by the directory and search. */
+export interface PeopleSearchState {
+  items: SearchedProfile[];
+  nextCursor: PeopleSearchCursor | null;
+  busy: boolean;
+  loaded: boolean;
+  failed: boolean;
+  /** Append the next cursor page. */
+  loadMore: () => void;
+  /** Retry the page that failed (or the first page). */
+  retry: () => void;
+}
+
+interface PeoplePageState {
+  /** The `(account, normalized query)` these rows belong to. */
+  key: string;
+  items: SearchedProfile[];
+  nextCursor: PeopleSearchCursor | null;
+  loaded: boolean;
+  failed: boolean;
+}
+
+const EMPTY_PAGE: PeoplePageState = { key: "", items: [], nextCursor: null, loaded: false, failed: false };
+
 /**
  * One short-lived query per account, with no cross-account result cache.
  *
- * An empty query is not "no results": it is the People page's default state.
- * The reader is shown people the app can already see — chat peers and report
- * authors — because public profile enumeration is deliberately not available
- * to an empty search.
+ * The people directory and the Home search's People mode both read people
+ * through this hook, so there is one discovery request policy: normalized
+ * input, a debounce, an abortable request and cursor pagination that never
+ * appends a duplicate row. An empty query asks nothing and clears the rows —
+ * emptiness is the page's default state, not a "no results" claim.
+ *
+ * The returned rows always belong to the query/account that is current: a
+ * response that resolves after the query, the account or the component moved
+ * on is dropped, even when the transport ignores the abort signal. The rows are
+ * also gated on the current key at render time, so an account or query change
+ * cannot paint the previous result set even for the frame before the effect
+ * clears it.
  */
+export function usePeopleSearch(
+  query: string,
+  accountId: string | null,
+  options: { limit?: number; debounceMs?: number } = {},
+): PeopleSearchState {
+  const normalized = normalizePeopleQuery(query);
+  const limit = options.limit;
+  const debounceMs = options.debounceMs ?? 250;
+  const key = `${accountId ?? ""}\u0000${normalized}`;
+  const [page, setPage] = useState<PeoplePageState>(EMPTY_PAGE);
+  const [busy, setBusy] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  const pending = useRef(false);
+
+  const load = useCallback(async (cursor: PeopleSearchCursor | null) => {
+    const owner = controller.current;
+    if (!accountId || !normalized || normalized.length > 80) return;
+    if (!owner || owner.signal.aborted || pending.current) return;
+    pending.current = true; setBusy(true);
+    setPage((previous) => (previous.key === key ? { ...previous, failed: false } : previous));
+    try {
+      const next = await searchPeople(normalized, { cursor, signal: owner.signal, limit });
+      if (owner.signal.aborted || controller.current !== owner) return;
+      setPage((previous) => {
+        const base = previous.key === key ? previous : { ...EMPTY_PAGE, key };
+        return {
+          key,
+          items: [...new Map(
+            (cursor ? [...base.items, ...next.items] : next.items).map((person) => [person.id, person]),
+          ).values()],
+          nextCursor: next.nextCursor,
+          loaded: true,
+          failed: false,
+        };
+      });
+    } catch {
+      if (!owner.signal.aborted && controller.current === owner) {
+        setPage((previous) => (previous.key === key
+          ? { ...previous, loaded: true, failed: true }
+          : { ...EMPTY_PAGE, key, loaded: true, failed: true }));
+      }
+    } finally {
+      if (!owner.signal.aborted && controller.current === owner) {
+        pending.current = false;
+        setBusy(false);
+      }
+    }
+  }, [accountId, key, limit, normalized]);
+
+  useEffect(() => {
+    const owner = new AbortController();
+    controller.current = owner;
+    pending.current = false;
+    // A new query or account is a new result set: prior rows must not survive
+    // the change while the next request is still out.
+    setPage({ ...EMPTY_PAGE, key });
+    setBusy(false);
+    const usable = accountId !== null && normalized !== "" && normalized.length <= 80;
+    if (!usable) {
+      return () => { owner.abort(); };
+    }
+    const timer = setTimeout(() => { void load(null); }, debounceMs);
+    return () => { clearTimeout(timer); owner.abort(); };
+  }, [accountId, debounceMs, key, load, normalized]);
+
+  // The rendered rows are the ones the current key owns; a stale page is not
+  // read even before the effect above clears it.
+  const active = page.key === key ? page : EMPTY_PAGE;
+  const loadMore = useCallback(() => {
+    if (page.key === key) void load(page.nextCursor);
+  }, [key, load, page.key, page.nextCursor]);
+  const retry = useCallback(() => {
+    if (page.key === key) void load(page.nextCursor);
+  }, [key, load, page.key, page.nextCursor]);
+
+  return {
+    items: active.items,
+    nextCursor: active.nextCursor,
+    busy,
+    loaded: active.loaded,
+    failed: active.failed,
+    loadMore,
+    retry,
+  };
+}
+
 export function PeopleSearch({ query }: { query: string }) {
   const { user } = useAuth();
   const normalized = normalizePeopleQuery(query);
@@ -47,7 +165,7 @@ function normalizePerson(person: {
 }
 
 /** Viewer-authorized relationship state; never the counterpart's decisions. */
-function relationshipFor(view: ConversationProjection | undefined): string | null {
+export function relationshipLabel(view: ConversationProjection | undefined): string | null {
   if (!view) return null;
   if (view.ownBlocked) return "Blocked by you";
   if (view.mode === "CONNECTED") return "Friends";
@@ -56,17 +174,30 @@ function relationshipFor(view: ConversationProjection | undefined): string | nul
   return null;
 }
 
-function PersonRow({ person, relationship }: { person: SearchedProfile; relationship: string | null }) {
+/**
+ * One person row, shared by the People directory and the overlay's Home People
+ * mode so the identity/avatar presentation is literally the same surface. The
+ * row is the destination under the pointer; on a phone the same tap opens the
+ * one person card, whose explicit action reaches the profile. `onPick` lets the
+ * overlay remember the query and close itself when the row is taken.
+ */
+export function PersonRow({
+  person,
+  relationship,
+  onPick,
+}: {
+  person: SearchedProfile;
+  relationship: string | null;
+  onPick?: () => void;
+}) {
   const name = person.displayName?.trim() || person.username;
   return (
     <li>
-      {/* The row stays the destination under the pointer; on a phone the same
-          tap opens the one person card, whose explicit action reaches the
-          profile. */}
       <ProfilePreview person={person} className="w-full" openOnFocus={false}>
         <Link
           to={`/u/${encodeURIComponent(person.username)}`}
           className="flex min-h-[56px] w-full min-w-0 flex-1 items-center gap-3 rounded-m3-sm px-1 py-3 hover:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          onClick={(event) => { if (!event.defaultPrevented) onPick?.(); }}
         >
           <UserAvatar username={name} avatarUrl={person.avatarUrl} size={36} />
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
@@ -83,47 +214,23 @@ function PersonRow({ person, relationship }: { person: SearchedProfile; relation
 function PeopleQuery({ query, accountId }: { query: string; accountId: string }) {
   const chat = useMessaging();
   const projections = chat.accountId === accountId ? Object.values(chat.currentProjections ?? {}) : [];
-  const [page, setPage] = useState<PeopleSearchPage>({ items: [], nextCursor: null });
-  const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const controller = useRef<AbortController | null>(null);
-  const pending = useRef(false);
-  const load = useCallback(async (cursor: PeopleSearchCursor | null) => {
-    const owner = controller.current;
-    if (!owner || owner.signal.aborted || pending.current) return;
-    pending.current = true; setBusy(true); setFailed(false);
-    try {
-      const next = await searchPeople(query, { cursor, signal: owner.signal });
-      if (owner.signal.aborted || controller.current !== owner) return;
-      setPage(previous => ({ items: [...new Map((cursor ? [...previous.items, ...next.items] : next.items).map(person => [person.id, person])).values()], nextCursor: next.nextCursor }));
-      setLoaded(true);
-    } catch {
-      if (!owner.signal.aborted && controller.current === owner) setFailed(true);
-    } finally {
-      if (!owner.signal.aborted && controller.current === owner) { pending.current = false; setBusy(false); }
-    }
-  }, [query]);
-  useEffect(() => {
-    const owner = new AbortController(); controller.current = owner; pending.current = false;
-    const timer = query && query.length <= 80 ? setTimeout(() => { void load(null); }, 250) : null;
-    return () => { if (timer !== null) clearTimeout(timer); owner.abort(); };
-  }, [query, load]);
+  const source = usePeopleSearch(query, accountId);
+  const { items: people, nextCursor, busy, loaded, failed } = source;
 
   if (query.length > 80) return <p role="status" className="px-4 py-6 text-sm text-on-surface-variant">Try a shorter name or username.</p>;
   return <section aria-label="People results" className="min-w-0 px-3 pb-4">
     <p role="status" className="py-3 text-sm text-on-surface-variant">
-      {busy || (!loaded && !failed) ? "Searching people…" : loaded && !page.items.length ? "No people found." : `${page.items.length} ${page.items.length === 1 ? "person" : "people"} shown`}
+      {busy || (!loaded && !failed) ? "Searching people…" : loaded && !people.length ? "No people found." : `${people.length} ${people.length === 1 ? "person" : "people"} shown`}
     </p>
     <ul className="divide-y divide-outline-variant">
-      {page.items.map(person => {
-        const view = projections.find(projection => projection.peerId === person.id);
-        return <PersonRow key={person.id} person={person} relationship={relationshipFor(view)} />;
+      {people.map((person) => {
+        const view = projections.find((projection) => projection.peerId === person.id);
+        return <PersonRow key={person.id} person={person} relationship={relationshipLabel(view)} />;
       })}
     </ul>
     {failed && <div className="py-3"><p role="alert" className="mb-2 text-sm text-error">Couldn't search people. Check your connection and try again.</p>
-      <button type="button" className="fb-surface-button" onClick={() => { void load(page.nextCursor); }}>Try again</button></div>}
-    {!failed && page.nextCursor && <button type="button" className="fb-surface-button mt-3" disabled={busy} onClick={() => { void load(page.nextCursor); }}>Load more people</button>}
+      <button type="button" className="fb-surface-button" onClick={source.retry}>Try again</button></div>}
+    {!failed && nextCursor && <button type="button" className="fb-surface-button mt-3" disabled={busy} onClick={source.loadMore}>Load more people</button>}
   </section>;
 }
 
@@ -167,11 +274,14 @@ function SuggestedPeople({ accountId }: { accountId: string }) {
   );
   const peerKey = useMemo(() => [...peers.keys()].sort().join(","), [peers]);
 
-  const [peerPeople, setPeerPeople] = useState<SearchedProfile[]>([]);
   const [reportPeople, setReportPeople] = useState<SearchedProfile[]>([]);
   const [reportsLoaded, setReportsLoaded] = useState(false);
   const [reportsFailed, setReportsFailed] = useState(false);
-  const [peerLoaded, setPeerLoaded] = useState(peerKey === "");
+  // Peer rows belong to a peer set: a conversation change (or a block) must not
+  // paint the previous set while the next identity read is out.
+  const [peerRows, setPeerRows] = useState<{ key: string; people: SearchedProfile[]; loaded: boolean }>(
+    () => ({ key: peerKey, people: [], loaded: peerKey === "" }),
+  );
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -200,25 +310,43 @@ function SuggestedPeople({ accountId }: { accountId: string }) {
   useEffect(() => {
     const ids = peerKey ? peerKey.split(",") : [];
     if (ids.length === 0) {
-      setPeerPeople([]);
-      setPeerLoaded(true);
+      setPeerRows({ key: peerKey, people: [], loaded: true });
       return;
     }
     let cancelled = false;
-    setPeerLoaded(false);
+    // Keep rows only when they already belong to this peer set.
+    setPeerRows((previous) => ({
+      key: peerKey,
+      people: previous.key === peerKey ? previous.people : [],
+      loaded: false,
+    }));
     void fetchAccountIdentities(accountId, ids).then(identities => {
       if (cancelled) return;
-      setPeerPeople(ids.flatMap(id => {
-        const person = identities.get(id);
-        return person && person.username ? [normalizePerson(person)] : [];
-      }));
+      setPeerRows({
+        key: peerKey,
+        people: ids.flatMap(id => {
+          const person = identities.get(id);
+          return person && person.username ? [normalizePerson(person)] : [];
+        }),
+        loaded: true,
+      });
     }).catch(() => {
       // A chat identity miss must not hide the report authors that did load.
     }).finally(() => {
-      if (!cancelled) setPeerLoaded(true);
+      if (!cancelled) {
+        setPeerRows(previous => previous.key === peerKey ? { ...previous, loaded: true } : previous);
+      }
     });
     return () => { cancelled = true; };
   }, [accountId, peerKey, attempt]);
+
+  // Only the current peer set is rendered; a previous set is never read even
+  // for the frame before the effect above resets it.
+  const peerCurrent = peerRows.key === peerKey
+    ? peerRows
+    : { key: peerKey, people: [] as SearchedProfile[], loaded: peerKey === "" };
+  const peerPeople = peerCurrent.people;
+  const peerLoaded = peerCurrent.loaded;
 
   const rows = useMemo(() => {
     const seen = new Set<string>();
@@ -226,12 +354,12 @@ function SuggestedPeople({ accountId }: { accountId: string }) {
     for (const person of peerPeople) {
       if (seen.has(person.id)) continue;
       seen.add(person.id);
-      next.push({ person, relationship: relationshipFor(projectionById.get(person.id)) });
+      next.push({ person, relationship: relationshipLabel(projectionById.get(person.id)) });
     }
     for (const person of reportPeople) {
       if (seen.has(person.id)) continue;
       seen.add(person.id);
-      next.push({ person, relationship: relationshipFor(projectionById.get(person.id)) });
+      next.push({ person, relationship: relationshipLabel(projectionById.get(person.id)) });
     }
     return next.slice(0, SUGGESTION_LIMIT);
   }, [peerPeople, reportPeople, projectionById]);

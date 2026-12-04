@@ -57,6 +57,13 @@ export interface FeedFilters {
   nearLng?: number | null;
   /** Search radius in meters. */
   radiusM?: number | null;
+  /**
+   * Restrict the read to the caller's own reaction collection (the Liked /
+   * Disliked page and its search). Not a feed filter: `fetchMyReactions` reads
+   * it, and `fetchFeed` never does, so an ordinary feed read can never be
+   * narrowed to a collection it does not own.
+   */
+  reactions?: "liked" | "disliked" | "both";
 }
 
 /**
@@ -66,6 +73,13 @@ export interface FeedFilters {
  */
 const PAGE_LIMIT = 10;
 const CLIENT_FEED_RPC = "norfold_query_posts_client";
+/**
+ * The caller's own reaction collection (Liked / Disliked). It is a separate
+ * reader because P11 revoked direct `reactions` SELECT and the feed RPC cannot
+ * enumerate a membership set it was never given. Kept beside the feed RPC so
+ * both read paths share the same page size and row projection.
+ */
+export const MY_REACTIONS_RPC = "norfold_query_my_reactions_client";
 /**
  * Additive Nearby feed RPC (UXN-1). The normal feed RPC above is untouched;
  * this route is taken only when all three nearby filters are numeric.
@@ -335,6 +349,57 @@ export async function fetchFeed(filters: FeedFilters, cursor?: string): Promise<
     nearby
       ? nearbyArgs(filters, PAGE_LIMIT + 1, decodeCursor(cursor))
       : feedArgs(filters, PAGE_LIMIT + 1, decodeCursor(cursor)),
+  );
+  if (error) throw new ApiError(error.message, 400);
+  return toFeedPage((data ?? []) as ClientPostRow[], false);
+}
+
+/**
+ * Arguments for the Liked / Disliked reader.
+ *
+ * Deliberately has no user id: the SQL function reads membership from
+ * `auth.uid()` and refuses a caller with no session, so the client cannot ask
+ * for another account's collection. `reactions: "both"` is the overlay's
+ * combined search of the two sections; the page asks for one side per section.
+ */
+function myReactionsArgs(
+  filters: FeedFilters,
+  limit: number,
+  cursor: PostCursor | null,
+): Record<string, unknown> {
+  return {
+    p_kind: filters.reactions === "liked" ? "LIKED"
+      : filters.reactions === "disliked" ? "DISLIKED"
+        : null,
+    p_type: filters.type || null,
+    p_category: filters.category || null,
+    p_status: filters.status || null,
+    p_q: filters.q || null,
+    p_date_from: filters.dateFrom || null,
+    p_date_to: filters.dateTo || null,
+    p_cursor_created_at: cursor?.createdAt ?? null,
+    p_cursor_id: cursor?.id ?? null,
+    p_order: filters.sort === "oldest" ? "asc" : "desc",
+    p_limit: limit,
+  };
+}
+
+/**
+ * The caller's own Liked / Disliked collection, read directly from Supabase.
+ *
+ * The server applies membership (the caller's own reaction rows) BEFORE the
+ * filters and pagination, so a match past the first page is a real match rather
+ * than an artefact of filtering an arbitrary public page. The returned row is
+ * the feed's own projection, so `mapClientPost` (and every existing consumer)
+ * reads it unchanged.
+ */
+export async function fetchMyReactions(
+  filters: FeedFilters,
+  cursor?: string,
+): Promise<FeedPage> {
+  const { data, error } = await getSupabase().rpc(
+    MY_REACTIONS_RPC,
+    myReactionsArgs(filters, PAGE_LIMIT + 1, decodeCursor(cursor)),
   );
   if (error) throw new ApiError(error.message, 400);
   return toFeedPage((data ?? []) as ClientPostRow[], false);

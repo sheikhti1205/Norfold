@@ -50,8 +50,12 @@ vi.mock("../services/accountLabels", async (importOriginal) => {
 import { Returns } from "./Returns";
 import { ApiError } from "../services/session";
 import { TRUST_UNAVAILABLE_CODE } from "../services/trust";
+import { resetGlobalSearch, useGlobalSearchOpen } from "../components/globalSearch";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetGlobalSearch();
+});
 
 const RECOVERY = {
   returnId: "ret-1",
@@ -202,5 +206,19 @@ describe("recovered items", () => {
     renderScreen();
     expect(await screen.findByTestId("returns-unavailable")).toBeTruthy();
     expect(screen.getByTestId("returns-unavailable").textContent).toMatch(/not available in this build/i);
+  });
+
+  it("opens the shared search from the Recovered app bar", async () => {
+    function SearchProbe() {
+      const open = useGlobalSearchOpen();
+      return <output data-testid="search-open">{String(open)}</output>;
+    }
+    render(<MemoryRouter><Returns /><SearchProbe /></MemoryRouter>);
+    const trigger = await screen.findByRole("button", { name: "Search recovered items" });
+    expect(screen.getByTestId("search-open").textContent).toBe("false");
+
+    fireEvent.click(trigger);
+
+    expect(screen.getByTestId("search-open").textContent).toBe("true");
   });
 });

@@ -20,7 +20,13 @@ const { fetchFeedMock, handlers, onRealtimeMock, tabTapState } = vi.hoisted(() =
 
 vi.mock("../services/posts", () => ({ fetchFeed: fetchFeedMock }));
 vi.mock("../services/realtime", () => ({ onRealtime: onRealtimeMock }));
-vi.mock("../services/people", () => ({ searchPeople: vi.fn().mockResolvedValue({ items: [], nextCursor: null }) }));
+// The shared overlay's People mode reads the directory hook, which also uses
+// the module's query normaliser; keep the real exports and replace only the
+// network call, as the other suites that render People do.
+vi.mock("../services/people", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/people")>(),
+  searchPeople: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
+}));
 vi.mock("../auth", () => {
   // One stable identity: the overlay keys its requests off the account id, and
   // a fresh object on every render would also churn every consumer.

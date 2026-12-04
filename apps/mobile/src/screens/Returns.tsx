@@ -4,6 +4,7 @@ import {
   CloudOff,
   PackageCheck,
   RefreshCw,
+  Search,
   ShieldCheck,
   Star,
 } from "lucide-react";
@@ -14,6 +15,7 @@ import {
   StatusPill,
 } from "../components/settings";
 import { AppBar } from "../components/AppBar";
+import { toggleGlobalSearch } from "../components/globalSearch";
 import { announce } from "../components/LiveRegion";
 import { useAuth } from "../auth";
 import { fetchPost } from "../services/posts";
@@ -240,6 +242,14 @@ function ScopedReturns({ userId }: { userId: string }) {
         backTo="/"
         backLabel="Back to Home"
         utilities={false}
+        actions={<button
+          type="button"
+          className="fb-icon-control"
+          aria-label="Search recovered items"
+          onClick={(event) => toggleGlobalSearch(event.currentTarget)}
+        >
+          <Search size={20} aria-hidden="true" />
+        </button>}
       />
       <div className="space-y-6 px-4 py-5">
         <SettingsGroup

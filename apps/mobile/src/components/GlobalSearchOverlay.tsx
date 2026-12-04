@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Link, useLocation, useNavigate } from "react-router";
 import {
@@ -19,7 +19,7 @@ import {
   type SearchedProfile,
 } from "@norfold/shared";
 import { useAuth } from "../auth";
-import { fetchFeed } from "../services/posts";
+import { fetchFeed, fetchMyReactions } from "../services/posts";
 import { useMediaUrl } from "../services/media/privateMedia";
 import type { StoredHumanMessage } from "../services/messaging/history";
 import type { ConversationSummary } from "../services/messaging/conversationIndex";
@@ -33,37 +33,57 @@ import { CATEGORY_OPTIONS } from "./CategoryField";
 import { POST_TYPE_OPTIONS, STATUS_OPTIONS, statusLabel } from "./Segmented";
 import { UserAvatar } from "./UserAvatar";
 import { PostLink } from "./PostNavigation";
-import { identityHref } from "./identity";
-import { ProfilePreview } from "./ProfilePreview";
 import { ReportDatePicker } from "./ReportDatePicker";
 import { ReportPhotoPreview } from "./ReportPhotoPreview";
 import { SearchField } from "./SearchField";
 import { closeGlobalSearch, takeGlobalSearchSeed, useGlobalSearchOpen } from "./globalSearch";
-import { motionDurations, motionEasings } from "./uiMotion";
+import { PersonRow, usePeopleSearch, relationshipLabel } from "./PeopleSearch";
+import {
+  filterAndOrderReports,
+  loadRecoveredCollection,
+  peopleDirectoryHref,
+  resolveSearchScope,
+  searchRecoveredPosts,
+  type RecoveredCollection,
+  type SearchMode,
+} from "./searchScopes";
+import { motionDurations, motionEasings, useShouldReduceMotion } from "./uiMotion";
 import "./GlobalSearchOverlay.css";
 
 /**
  * The app's one search surface: a magnifier in a top bar opens a floating pill
- * bar - search icon, prompt, filter, close - over a blurred page. Outside the
- * chats tab the field searches reports only. On the chats tab the same surface
- * searches the signed-in account's own messages and the people it is already
- * connected to in those conversations, never the wider people directory.
+ * bar - search icon, prompt, filter, close - over a blurred page.
+ *
+ * The page decides the eligible result types, never the other way round:
+ *  - Home / Feed: Reports and People, a two-button row. Reports are the
+ *    discoverable reports; People is normal people discovery, connected or not.
+ *  - Chats: Messages and People. Messages are the account's own history,
+ *    grouped per peer; People are only its connected conversation partners.
+ *  - My Reports: the account's own reports only.
+ *  - People directory: people only, through the same discovery as Home.
+ *  - Recovered: the account's recovery collection only.
+ *  - Liked / Disliked: its own collection only; it never falls back to the feed.
  *
  * An empty field shows recent searches; typing replaces that card with live
- * results; no match says so and offers to clear the filters.
+ * results; no match says so and offers to clear the filters. Switching the
+ * result type keeps the typed query so the reader can compare in one open
+ * search.
  *
  * The overlay never navigates on open. Picking a result goes to the result. In
- * the reports scope Enter goes to the full `/search` page with the same
- * query and filters, so the deep-linkable destination still exists without
- * being a second search entry. The chat scope has no full search page, so Enter
- * focuses the first result there. Messages are only searched in that scope.
+ * the report scopes Enter goes to the full `/search` page with the same query
+ * and filters (My Reports keeps `scope=mine`); in People mode it opens the
+ * People directory with the query; Liked / Disliked opens `/reactions` with the
+ * same query and filters, so the fixed collection keeps its own scope while the
+ * reader can page through matches. The chat and recovered scopes have no full
+ * search page, so Enter focuses the first result there.
  *
  * Filters are one compact pill row, not a form. Each pill opens an app-styled
  * panel and writes its value straight into the pill, so the reader can see the
  * live query without a separate chip summary. Report dates use the item's
  * lost/found date (`event_date`), which is the bound the feed has always
- * supported, through the shared date sheet (`ReportDatePicker`). The chat scope
- * shows no report filters.
+ * supported, through the shared date sheet (`ReportDatePicker`). The chat and
+ * people scopes show no report filters; Recovered and Liked / Disliked reuse
+ * them over their own collections.
  */
 
 interface SearchFilters {
@@ -96,6 +116,13 @@ const MENU_TITLES: Record<FilterMenuKey, string> = {
   status: "Status",
   date: "Date lost or found",
   sort: "Sort",
+};
+
+/** The two-button selector's words, in the owner's order. */
+const MODE_LABELS: Record<SearchMode, string> = {
+  reports: "Reports",
+  people: "People",
+  messages: "Messages",
 };
 
 const DATE_PRESETS: readonly { key: DatePreset; label: string }[] = [
@@ -178,25 +205,105 @@ function messageSnippet(message: StoredHumanMessage): string {
  */
 function useChatLabels(accountId: string | null, peerIds: string[]) {
   const key = [...new Set(peerIds)].sort().join(",");
-  const [labels, setLabels] = useState<Map<string, ChatIdentity>>(() => (
-    accountId ? readCachedAccountIdentities(accountId, peerIds) : new Map<string, ChatIdentity>()
-  ));
+  // The account and peer set the map belongs to. Only the map for the current
+  // owner is returned, so an account or peer change can never render the
+  // previous account's names while the next read is in flight.
+  const ownerKey = `${accountId ?? ""}\u0000${key}`;
+  const [state, setState] = useState(() => ({
+    key: ownerKey,
+    labels: accountId
+      ? readCachedAccountIdentities(accountId, peerIds)
+      : new Map<string, ChatIdentity>(),
+  }));
   useEffect(() => {
     if (!accountId) {
-      setLabels(new Map<string, ChatIdentity>());
+      setState({ key: ownerKey, labels: new Map<string, ChatIdentity>() });
       return;
     }
     let cancelled = false;
     const ids = key ? key.split(",") : [];
-    setLabels(readCachedAccountIdentities(accountId, ids));
+    setState({ key: ownerKey, labels: readCachedAccountIdentities(accountId, ids) });
     if (ids.length > 0) {
       void fetchAccountIdentities(accountId, ids).then((next) => {
-        if (!cancelled) setLabels(next);
+        if (!cancelled) setState({ key: ownerKey, labels: next });
       }).catch(() => undefined); // A missing label never implies a deleted account.
     }
     return () => { cancelled = true; };
-  }, [accountId, key]);
-  return labels;
+  }, [accountId, key, ownerKey]);
+  return state.key === ownerKey ? state.labels : new Map<string, ChatIdentity>();
+}
+
+/**
+ * The account's Recovered collection, read once per open.
+ *
+ * Recovered membership is a fixed set, not a query: every keystroke and filter
+ * change narrows the same rows on the device instead of re-reading the whole
+ * collection. The promise is cached for this surface's lifetime and keyed by
+ * account, so an account switch never reuses another account's rows. A
+ * transient read failure is retryable and is not cached; a report that is
+ * genuinely gone is simply absent.
+ */
+function useRecoveredCollection(accountId: string | null, sessionId: string | null, enabled: boolean) {
+  const key = enabled && accountId ? JSON.stringify([accountId, sessionId]) : "";
+  const [state, setState] = useState<{
+    key: string;
+    posts: PostItem[];
+    loaded: boolean;
+    failed: boolean;
+    error: string | null;
+  }>({ key: "", posts: [], loaded: false, failed: false, error: null });
+  const [attempt, setAttempt] = useState(0);
+  const cache = useRef<{ key: string; promise: Promise<RecoveredCollection> } | null>(null);
+
+  useEffect(() => {
+    if (!key || !accountId) {
+      setState({ key, posts: [], loaded: false, failed: false, error: null });
+      return;
+    }
+    let cancelled = false;
+    setState({ key, posts: [], loaded: false, failed: false, error: null });
+    let entry = cache.current;
+    if (!entry || entry.key !== key) {
+      entry = { key, promise: loadRecoveredCollection() };
+      cache.current = entry;
+    }
+    entry.promise.then((result) => {
+      if (cancelled) return;
+      if (result.retryable) {
+        // A partial read is not cached: Try again must read the collection anew.
+        cache.current = null;
+        setState({
+          key,
+          posts: result.posts,
+          loaded: true,
+          failed: true,
+          error: "Couldn't read some recovered items. Check your connection and try again.",
+        });
+        return;
+      }
+      setState({ key, posts: result.posts, loaded: true, failed: false, error: null });
+    }).catch((reason) => {
+      if (cancelled) return;
+      cache.current = null;
+      setState({
+        key,
+        posts: [],
+        loaded: true,
+        failed: true,
+        error: friendlyError(reason).message,
+      });
+    });
+    return () => { cancelled = true; };
+  }, [accountId, attempt, key]);
+
+  const retry = useCallback(() => {
+    cache.current = null;
+    setAttempt((value) => value + 1);
+  }, []);
+  const active = state.key === key
+    ? state
+    : { key, posts: [] as PostItem[], loaded: false, failed: false, error: null };
+  return { posts: active.posts, loaded: active.loaded, failed: active.failed, error: active.error, retry };
 }
 
 /**
@@ -239,6 +346,43 @@ function matchedConversationPeople(
     if (matches.length >= 5) break;
   }
   return matches;
+}
+
+/**
+ * One peer's messages inside the chat search. The card key is the peer id, not
+ * the display text: two accounts with the same name must never share a card,
+ * and hits from different people must never be merged.
+ */
+interface MessageGroup {
+  key: string;
+  name: string;
+  avatarUrl: string | null;
+  messages: StoredHumanMessage[];
+}
+
+function groupMessagesByPeer(
+  messages: readonly StoredHumanMessage[],
+  conversationPeers: Map<string, string>,
+  labels: Map<string, ChatIdentity>,
+): MessageGroup[] {
+  const groups = new Map<string, MessageGroup>();
+  for (const message of messages) {
+    const peerId = conversationPeers.get(message.conversationId);
+    const key = peerId ? `peer:${peerId}` : `conversation:${message.conversationId}`;
+    let group = groups.get(key);
+    if (!group) {
+      const identity = peerId ? labels.get(peerId) : undefined;
+      group = {
+        key,
+        name: identityName(identity) ?? "Chat",
+        avatarUrl: identity?.avatarUrl ?? null,
+        messages: [],
+      };
+      groups.set(key, group);
+    }
+    group.messages.push(message);
+  }
+  return [...groups.values()];
 }
 
 /** A parsed calendar day, or null when the string is not a real date. */
@@ -362,24 +506,58 @@ function filterPillName(title: string, value: string, placeholder: string) {
   return value === placeholder ? title : `${title}: ${value}`;
 }
 
+/** The route that opened the search surface; an exiting surface keeps it. */
+interface SearchEntryLocation {
+  key: string;
+  pathname: string;
+  search: string;
+}
+
 export function GlobalSearchOverlay() {
   const open = useGlobalSearchOpen();
   return <AnimatePresence>{open && <SearchSurface />}</AnimatePresence>;
 }
 
 function SearchSurface() {
-  const { user } = useAuth();
+  const { user, authSessionId } = useAuth();
   const accountId = user?.id ?? null;
   const navigate = useNavigate();
   const location = useLocation();
-  // Opened from My reports, the report half stays that owner's own: same pill
-  // filters and `/search` keeps the scope. People are not searched outside
-  // chat at all.
-  const myReports = location.pathname === "/my";
-  // On the chats tab the same surface searches the signed-in account's own
-  // message history and connected conversation partners; everywhere else it
-  // searches reports only.
-  const chatScope = location.pathname === "/chats" || location.pathname.startsWith("/chats/");
+  // The page decides what may be searched, and it is the page that opened this
+  // surface. An animate-out keeps the surface mounted after a route change, so
+  // the entry location is captured once per opening: the destination's scope
+  // must not reinterpret rows that the previous page requested. `/search`
+  // carries its place in the `scope` parameter, so the same URL is not silently
+  // one scope for everyone.
+  const entry = useRef<SearchEntryLocation>({
+    key: location.key,
+    pathname: location.pathname,
+    search: location.search,
+  }).current;
+  const surfaceStale = location.key !== entry.key;
+  const scopeParam = new URLSearchParams(entry.search).get("scope");
+  const scope = resolveSearchScope(entry.pathname, scopeParam);
+  // One typed query survives a mode change, so the reader can compare the same
+  // words in Reports and People without typing them twice.
+  const [mode, setMode] = useState<SearchMode>(scope.initialMode);
+  const reduceMotion = useShouldReduceMotion();
+  const myReports = scope.kind === "my";
+  const chatScope = scope.kind === "chats";
+  const recoveredScope = scope.kind === "recovered";
+  const reactionsScope = scope.kind === "reactions";
+  const reportSource = scope.kind === "home" || scope.kind === "my" || scope.kind === "reports";
+  // A fixed scope has no selector: `mode` is not a way out of it.
+  const reportsMode = mode === "reports" && reportSource;
+  const messagesMode = mode === "messages" && chatScope;
+  const peopleMode = mode === "people";
+  // Home and the standalone People directory share one discovery path.
+  const directoryScope = scope.kind === "home" || scope.kind === "people";
+  const showsModeSelector = scope.modes.length > 1;
+  // Report filters narrow report-like scopes only. People and Messages hide
+  // them; Recovered reuses them over its own complete collection, and Liked /
+  // Disliked sends them to the reader's own reaction collection so the search
+  // and its full-results page agree on ordering and bounds.
+  const showsReportFilters = reportsMode || recoveredScope || reactionsScope;
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<SearchFilters>(EMPTY_FILTERS);
   const filterRevision = useRef(0);
@@ -391,8 +569,11 @@ function SearchSurface() {
   const [boundFocusTicket, setBoundFocusTicket] = useState(0);
   const [categoryQuery, setCategoryQuery] = useState("");
   const [recent, setRecent] = useState<string[]>(() => readRecent(user?.id));
-  const [reports, setReports] = useState<PostItem[]>([]);
-  const [messages, setMessages] = useState<StoredHumanMessage[]>([]);
+  const [results, setResults] = useState<{
+    key: string;
+    reports: PostItem[];
+    messages: StoredHumanMessage[];
+  }>({ key: "", reports: [], messages: [] });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -411,6 +592,8 @@ function SearchSurface() {
   const resultsId = useId();
   const groupPrefix = useId();
   const reportsHeadingId = `${groupPrefix}-reports`;
+  const recoveredHeadingId = `${groupPrefix}-recovered`;
+  const reactionHeadingId = `${groupPrefix}-reactions`;
   const messagesHeadingId = `${groupPrefix}-messages`;
   const peopleHeadingId = `${groupPrefix}-people`;
   const filtersId = useId();
@@ -422,16 +605,29 @@ function SearchSurface() {
   // not know, or an account with no public label, renders as "Chat" - never as a
   // raw id - and a peer with no label is simply left out of People.
   const messaging = useMessaging();
-  const conversations = messaging.conversations ?? [];
+  // The directory and label inputs are fenced to the messaging runtime's own
+  // account. A snapshot for another (or not-yet-opened) account must never feed
+  // this surface's Conversations read, labels or People list.
+  const chatsOwned = accountId !== null && messaging.accountId === accountId;
+  const conversations = chatsOwned ? messaging.conversations ?? [] : [];
   const conversationPeers = new Map(
     conversations.map((conversation) => [conversation.conversationId, conversation.peerId] as const),
   );
   // Labels are read for every conversation peer, not only the senders in the
   // message results, so the People group and the message rows share one read.
-  const chatPeerIds = chatScope
+  const chatPeerIds = chatsOwned && chatScope
     ? [...new Set(conversations.map((conversation) => conversation.peerId))]
     : [];
-  const chatLabels = useChatLabels(chatScope ? accountId : null, chatPeerIds);
+  const chatLabels = useChatLabels(chatsOwned && chatScope ? accountId : null, chatPeerIds);
+  // The Recovered collection is read once per open and filtered on the device.
+  const recoveredCollection = useRecoveredCollection(accountId, authSessionId, recoveredScope && !surfaceStale);
+  // Relationship labels for Home's People mode, when the live projection set
+  // belongs to this account. They describe the viewer's own side only.
+  const projectionByPeer = new Map(
+    messaging.accountId === accountId
+      ? Object.values(messaging.currentProjections ?? {}).map((view) => [view.peerId, view] as const)
+      : [],
+  );
 
   // A printable keystroke elsewhere in the app opens search with that
   // character already in the field, so the reader never types it twice.
@@ -445,25 +641,93 @@ function SearchSurface() {
   // the result row's click. Taking one still leaves search, and the card's
   // Close stays a card-only dismissal, so the navigation is the signal. The
   // location key changes even when the destination is the page already open.
-  const entryLocationKey = useRef(location.key);
+  // The surface closes on that change; until its exit finishes the result card
+  // below stays hidden, so no row from the entry page paints under the
+  // destination.
   useEffect(() => {
-    if (location.key !== entryLocationKey.current) closeGlobalSearch();
-  }, [location.key]);
+    if (surfaceStale) closeGlobalSearch();
+  }, [surfaceStale]);
 
   const trimmed = query.trim();
   const deferred = useDebounced(trimmed, 220);
   const settled = useDebounced(trimmed, 400);
   const range = appliedRange(filters);
   const activeCount = activeFilterCount(filters);
-  const shouldSearch = deferred.length > 0 || activeCount > 0;
-  // The chat scope has no report filters, so a word alone is its query state.
-  const scopeShouldSearch = chatScope ? deferred.length > 0 : shouldSearch;
-  // Inside chat, People is the account's own connected conversation partners,
-  // matched on their public label. Outside chat there is no People group at all.
-  const chatPeople = chatScope ? matchedConversationPeople(conversations, chatLabels, deferred) : [];
+  const queryActive = trimmed.length > 0;
+  const querySettled = trimmed === deferred;
+  // Report filters are a query state of their own in report-like scopes; every
+  // other mode needs a word.
+  const shouldSearch = showsReportFilters ? queryActive || activeCount > 0 : queryActive;
+  // Report scopes send their filters to the feed and must re-query when one
+  // changes. Recovered filters narrow a collection already in memory, so they
+  // are not a request input there.
+  const requestFilterKey = [
+    filters.type, filters.category, filters.status, filters.sort, range.from, range.to,
+  ].join("\u0001");
+  // The identity of the answer the report/message scopes may show. It carries
+  // the entry scope and the auth session as well as the account, so neither a
+  // route change nor a re-issued session can paint the previous answer. Tagging
+  // the stored rows with it also means a query, account or mode change cannot
+  // paint the previous result set, even on the frame before the request effect
+  // runs.
+  const scopeKey = `${scope.kind}\u0001${scopeParam ?? ""}`;
+  const requestKey = [
+    accountId ?? "", authSessionId ?? "", scopeKey, mode, deferred, requestFilterKey,
+  ].join("\u0001");
+  const resultsFresh = !surfaceStale && querySettled && results.key === requestKey;
+  const reports = resultsFresh ? results.reports : [];
+  const messages = resultsFresh ? results.messages : [];
+  // Chat's People mode is the account's own connected conversation partners,
+  // matched on their public label. Home and the People directory use the same
+  // discovery hook as the directory itself, so an unconnected person can appear
+  // there without ever appearing in Chats.
+  const chatPeople = !surfaceStale && chatScope && peopleMode
+    ? matchedConversationPeople(conversations, chatLabels, trimmed)
+    : [];
+  // One discovery hook, the same one the People directory uses. It is asked
+  // only while Home or the directory is showing People, so a report search
+  // never reads people.
+  const directory = usePeopleSearch(
+    peopleMode && directoryScope && !surfaceStale ? trimmed : "",
+    accountId,
+    { limit: 8 },
+  );
+  const peopleItems = chatScope && peopleMode ? chatPeople : directory.items;
+  const messageGroups = groupMessagesByPeer(messages, conversationPeers, chatLabels);
+  // Recovered results are a report collection filtered on the device: the same
+  // type/category/status/date/sort pills apply as in a report search. The query
+  // narrows the collection already read, so typing never re-reads membership.
+  const recoveredMatches = recoveredScope
+    ? searchRecoveredPosts(recoveredCollection.posts, trimmed)
+    : [];
+  // Every matching recovery stays in reach: a fixed scope has no wider page to
+  // defer a sixth row to, and the result card scrolls.
+  const recoveredResults = filterAndOrderReports(recoveredMatches, filters);
+  // The people request owns its own pending state: the hook's debounce gap must
+  // not look like "no people found". A query that normalizes away ("@") or
+  // exceeds the service's limit never starts a request, so it must not leave
+  // "Searching…" on screen either.
+  const directoryQuery = trimmed.replace(/^@/, "").trim();
+  const peopleQueryTooLong = peopleMode && !chatScope && directoryQuery.length > 80;
+  const directoryRequested = directoryQuery.length > 0 && directoryQuery.length <= 80;
+  const directoryPending = peopleMode && !chatScope && accountId !== null && directoryRequested &&
+    !directory.loaded && !directory.failed;
+  const recoveredPending = recoveredScope && shouldSearch && !recoveredCollection.loaded;
+  const activeLoading = peopleMode
+    ? (chatScope ? false : directory.busy || directoryPending)
+    : recoveredScope
+      ? recoveredPending
+      : loading || (shouldSearch && !resultsFresh);
+  const activeError = peopleMode
+    ? (chatScope || !directory.failed ? null : "Couldn't search people. Check your connection and try again.")
+    : recoveredScope
+      ? (shouldSearch && recoveredCollection.failed ? recoveredCollection.error : null)
+      : resultsFresh ? error : null;
 
   useEffect(() => {
-    if (chatScope || !accountId || !settled || settled !== trimmed) return;
+    // Every report-like scope reads the same natural-language filters, Recovered
+    // and Liked / Disliked included; People and Messages never narrow by them.
+    if (!showsReportFilters || !accountId || !settled || settled !== trimmed) return;
     let cancelled = false;
     const revision = filterRevision.current;
     void nlExtractLive(settled).then((result) => {
@@ -487,7 +751,7 @@ function SearchSurface() {
       });
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [accountId, chatScope, settled, trimmed]);
+  }, [accountId, showsReportFilters, settled, trimmed]);
 
   // The phone overlay sits 8px under the measured app bar, not under a guessed
   // height: 200% text makes the bar taller and must move the overlay with it.
@@ -578,87 +842,86 @@ function SearchSurface() {
     if (openMenu !== "category") setCategoryQuery("");
   }, [openMenu]);
 
+  // One request policy per selected mode. A late answer is dropped when the
+  // query, account, page or mode moves on, and the inactive mode's rows are
+  // cleared so a switch never shows the previous result set. Recovered is not
+  // here: it reads its collection once and narrows it in memory.
   useEffect(() => {
-    if (chatScope) return;
-    if (!shouldSearch) {
-      setReports([]);
+    if (surfaceStale || !querySettled) return;
+    if (peopleMode || recoveredScope || !shouldSearch || !accountId) {
+      setResults({ key: requestKey, reports: [], messages: [] });
       setLoading(false);
       setError(null);
       return;
     }
     let cancelled = false;
+    setResults({ key: requestKey, reports: [], messages: [] });
     setLoading(true);
     setError(null);
-    const reportRequest: Promise<PostItem[]> = accountId
-      ? fetchFeed({
-        ...(myReports ? { userId: accountId } : {}),
-        q: deferred,
-        type: filters.type,
-        category: filters.category,
-        status: filters.status,
-        sort: filters.sort,
-        dateFrom: range.from || undefined,
-        dateTo: range.to || undefined,
-      }).then((page) => page.items.slice(0, 5))
-      : Promise.resolve([]);
-    Promise.allSettled([reportRequest]).then(([reportResult]) => {
+    const request: Promise<{ reports?: PostItem[]; messages?: StoredHumanMessage[] }> =
+      reactionsScope
+        ? fetchMyReactions({
+          reactions: "both",
+          q: deferred,
+          type: filters.type,
+          category: filters.category,
+          status: filters.status,
+          sort: filters.sort,
+          dateFrom: range.from || undefined,
+          dateTo: range.to || undefined,
+        }).then((page) => ({ reports: page.items.slice(0, 5) }))
+        : reportsMode
+          ? fetchFeed({
+            ...(myReports ? { userId: accountId } : {}),
+            q: deferred,
+            type: filters.type,
+            category: filters.category,
+            status: filters.status,
+            sort: filters.sort,
+            dateFrom: range.from || undefined,
+            dateTo: range.to || undefined,
+          }).then((page) => ({ reports: page.items.slice(0, 5) }))
+          : searchMessagingHistory(accountId, deferred, 40).then((items) => ({ messages: items }));
+    request.then((result) => {
       if (cancelled) return;
-      if (reportResult.status === "fulfilled") setReports(reportResult.value);
-      else setReports([]);
-      setError(reportResult.status === "rejected" ? friendlyError(reportResult.reason).message : null);
+      setResults({
+        key: requestKey,
+        reports: result.reports ?? [],
+        messages: result.messages ?? [],
+      });
+      setError(null);
+      setLoading(false);
+    }).catch((reason) => {
+      if (cancelled) return;
+      setResults({ key: requestKey, reports: [], messages: [] });
+      setError(friendlyError(reason).message);
       setLoading(false);
     });
     return () => { cancelled = true; };
   }, [
     accountId,
     attempt,
-    chatScope,
     deferred,
-    filters.type,
-    filters.category,
-    filters.status,
-    filters.sort,
-    range.from,
-    range.to,
+    peopleMode,
+    querySettled,
+    reactionsScope,
+    recoveredScope,
+    requestFilterKey,
+    requestKey,
     shouldSearch,
+    surfaceStale,
     myReports,
+    reportsMode,
+    messagesMode,
   ]);
 
-  // The chat scope has its own request policy: the signed-in account's own
-  // message history only, never the feed, NL extraction or the people
-  // directory. Connected people are derived from the conversation list, so a
-  // pending or failed label read never blanks the message results. A late
-  // answer is dropped when the query, account or scope moves on.
+  // Leaving a report-like mode closes the report filter tray: a hidden tray
+  // that still owns focus would be an invisible control.
   useEffect(() => {
-    if (!chatScope) return;
-    if (!scopeShouldSearch) {
-      setMessages([]);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-    if (!accountId) {
-      setMessages([]);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    searchMessagingHistory(accountId, deferred, 40).then((items) => {
-      if (cancelled) return;
-      setMessages(items);
-      setError(null);
-      setLoading(false);
-    }).catch((reason) => {
-      if (cancelled) return;
-      setMessages([]);
-      setError(friendlyError(reason).message);
-      setLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, [accountId, attempt, chatScope, deferred, scopeShouldSearch]);
+    if (showsReportFilters) return;
+    setFiltersOpen(false);
+    setOpenMenu(null);
+  }, [showsReportFilters]);
 
   function remember(value: string) {
     setRecent((current) => {
@@ -727,12 +990,38 @@ function SearchSurface() {
     applyDateBound(bound, "");
   }
 
-  function seeAll() {
+  /**
+   * Enter submits the way this scope is allowed to grow:
+   *  * a report search opens the full `/search` page (My Reports keeps its own
+   *    scope; Home keeps the discoverable feed);
+   *  * People opens the People directory with the query;
+   *  * Liked / Disliked opens `/reactions` with the same query and filters, so
+   *    the fixed collection keeps its own scope while the reader can page
+   *    through matches past the first rendered row;
+   *  * scopes with no full page (Chats, Recovered) stay put and focus the first
+   *    result, so the query is never dropped and a fixed scope is never widened.
+   */
+  function submit() {
     if (trimmed) remember(trimmed);
-    const params = searchParamsFor(trimmed, filters);
-    if (myReports) params.set("scope", "mine");
-    closeGlobalSearch();
-    navigate(`/search${params.size ? `?${params}` : ""}`);
+    if (reportsMode) {
+      const params = searchParamsFor(trimmed, filters);
+      if (myReports) params.set("scope", "mine");
+      closeGlobalSearch();
+      navigate(`/search${params.size ? `?${params}` : ""}`);
+      return;
+    }
+    if (reactionsScope) {
+      const params = searchParamsFor(trimmed, filters);
+      closeGlobalSearch();
+      navigate(`/reactions${params.size ? `?${params}` : ""}`);
+      return;
+    }
+    if (peopleMode && directoryScope) {
+      closeGlobalSearch();
+      navigate(peopleDirectoryHref(trimmed));
+      return;
+    }
+    document.getElementById(resultsId)?.querySelector<HTMLElement>("a")?.focus();
   }
 
   function pickResult() {
@@ -740,11 +1029,38 @@ function SearchSurface() {
     closeGlobalSearch();
   }
 
-  const searchLabel = chatScope ? "Search chats" : "Search reports";
-  const searchPlaceholder = chatScope ? "Search messages and people…" : "Search reports…";
-  const resultCount = chatScope ? messages.length + chatPeople.length : reports.length;
-  const showRecent = !scopeShouldSearch;
-  const showEmpty = Boolean(accountId) && scopeShouldSearch && !loading && !error && resultCount === 0;
+  const searchLabel = messagesMode ? "Search chats"
+    : peopleMode ? "Search people"
+      : scope.label;
+  const searchPlaceholder = messagesMode ? "Search messages…"
+    : peopleMode ? "Name or @username"
+      : recoveredScope ? "Search recovered items…"
+        : reactionsScope ? "Search liked and disliked…"
+          : "Search reports…";
+  const resultCount = surfaceStale ? 0
+    : peopleMode ? peopleItems.length
+      : messagesMode ? messages.length
+        : recoveredScope ? recoveredResults.length
+          : reports.length;
+  // Liked / Disliked searches the account's own reaction collection, so it
+  // offers the same recent/empty treatment as every other scope.
+  const showRecent = !shouldSearch;
+  const showEmpty = Boolean(accountId) && shouldSearch &&
+    !activeLoading && !activeError && resultCount === 0;
+  const emptyTitle = messagesMode ? "No messages found"
+    : peopleMode ? "No people found"
+      : recoveredScope ? "No recovered items found"
+        : reactionsScope ? "No liked or disliked reports found"
+          : "No reports found";
+  const emptyHint = peopleQueryTooLong ? "Try a shorter name or username."
+    : messagesMode || recoveredScope ? "Try another word."
+      : peopleMode ? "Try another name or @username."
+        : "Try another search.";
+  const signedOutCopy = chatScope ? "Sign in to search chats and people."
+    : peopleMode ? "Sign in to search people."
+      : recoveredScope ? "Sign in to search recovered items."
+        : reactionsScope ? "Sign in to search liked and disliked reports."
+          : "Sign in to search reports.";
   const typeValue = filters.type === "LOST" ? "Lost" : filters.type === "FOUND" ? "Found" : "Type";
   const categoryValue = filters.category || "Category";
   const statusValue = filters.status ? statusLabel(filters.status) : "Status";
@@ -804,17 +1120,11 @@ function SearchSurface() {
             "data-global-search-input": "",
             autoFocus: true,
             autoComplete: "off",
-            "aria-controls": scopeShouldSearch ? resultsId : undefined,
+            "aria-controls": shouldSearch && !surfaceStale ? resultsId : undefined,
             onKeyDown: (event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
-                // There is no chat-search page, so Enter lands on the first
-                // result there instead of navigating away from the tab.
-                if (chatScope) {
-                  document.getElementById(resultsId)?.querySelector<HTMLElement>("a")?.focus();
-                } else {
-                  seeAll();
-                }
+                submit();
               } else if (event.key === "ArrowDown" && resultCount > 0) {
                 event.preventDefault();
                 document.getElementById(resultsId)?.querySelector<HTMLElement>("a")?.focus();
@@ -825,9 +1135,9 @@ function SearchSurface() {
         {/* Clearing filters is a real control beside the filter button, not
             an underlined link hiding at the end of the pill row. It exists
             only while a filter is in force: a disabled button would spend the
-            phone bar's width on nothing. The chat scope has no report filters,
-            so neither this nor the toggle is rendered there. */}
-        {!chatScope && <>
+            phone bar's width on nothing. People and Messages have no report
+            filters, so neither this nor the toggle is rendered there. */}
+        {showsReportFilters && <>
           {activeCount > 0 && <button
             type="button"
             className="fb-search-iconbtn fb-search-clear-filters"
@@ -865,7 +1175,30 @@ function SearchSurface() {
         </button>
       </div>
 
-      {!chatScope && filtersOpen && <div
+      {showsModeSelector && <div
+        className={reduceMotion ? "fb-search-modes fb-search-modes-instant" : "fb-search-modes"}
+        role="group"
+        aria-label="Search result type"
+      >
+        {/* One pill carries the selection and slides between the two options,
+            the same one-row treatment as the chat list filter. */}
+        <span
+          className="fb-search-mode-pill"
+          aria-hidden="true"
+          style={{ left: scope.modes.indexOf(mode) === 0 ? "4px" : "calc(50% + 4px)" }}
+        />
+        {scope.modes.map((option) => <button
+          key={option}
+          type="button"
+          className="fb-search-mode"
+          aria-pressed={mode === option}
+          onClick={() => setMode(option)}
+        >
+          {MODE_LABELS[option]}
+        </button>)}
+      </div>}
+
+      {showsReportFilters && filtersOpen && <div
         className="fb-search-filterbar"
         id={filtersId}
         role="group"
@@ -935,7 +1268,7 @@ function SearchSurface() {
         />}
       </div>}
 
-      <div className="fb-search-card" aria-live="polite">
+      {!surfaceStale && <div className="fb-search-card" aria-live="polite">
         {showRecent && <>
           <p className="fb-search-card-title">Recent searches</p>
           {recent.length === 0
@@ -950,87 +1283,114 @@ function SearchSurface() {
             </ul>}
         </>}
 
-        {scopeShouldSearch && <>
-          {loading && <p className="fb-search-note" role="status">Searching…</p>}
-          {error && <div className="fb-search-note" role="alert">
-            <p>{error}</p>
-            <button type="button" className="fb-search-reset" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
+        {shouldSearch && <>
+          {activeLoading && <p className="fb-search-note" role="status">Searching…</p>}
+          {activeError && <div className="fb-search-note" role="alert">
+            <p>{activeError}</p>
+            <button type="button" className="fb-search-reset" onClick={() => {
+              if (peopleMode && !chatScope) directory.retry();
+              else if (recoveredScope) recoveredCollection.retry();
+              else setAttempt((value) => value + 1);
+            }}>Try again</button>
           </div>}
           {resultCount > 0 && <div className="fb-search-groups" id={resultsId} role="group" aria-label="Search results">
-            {chatScope
-              ? <>
-                {messages.length > 0 && <section className="fb-search-group" aria-labelledby={messagesHeadingId}>
-                  <h3 className="fb-search-group-title" id={messagesHeadingId}>Messages</h3>
-                  <ul className="fb-search-list">
-                    {messages.map((message) => {
-                      const peerId = conversationPeers.get(message.conversationId);
-                      const peerIdentity = peerId ? chatLabels.get(peerId) : undefined;
-                      const conversationName = identityName(peerIdentity) ?? "Chat";
-                      const senderName = message.authorId === accountId
-                        ? "You"
-                        : identityName(chatLabels.get(message.authorId)) ?? conversationName;
-                      return <li key={`message-${message.id}`}>
-                        <SearchMessageRow
-                          message={message}
-                          conversationName={conversationName}
-                          avatarUrl={peerIdentity?.avatarUrl ?? null}
-                          senderName={senderName}
-                          onPick={pickResult}
-                        />
-                      </li>;
-                    })}
-                  </ul>
-                </section>}
-                {chatPeople.length > 0 && <section className="fb-search-group" aria-labelledby={peopleHeadingId}>
-                  <h3 className="fb-search-group-title" id={peopleHeadingId}>People</h3>
-                  <ul className="fb-search-list">
-                    {chatPeople.map((person) => <li key={`person-${person.id}`}>
-                      {/* The same person card the people directory carries: a rest or a
-                          tap answers "who is this?" in place, and the row itself is the
-                          destination only when the card did not take the gesture. */}
-                      <ProfilePreview person={person} className="w-full" openOnFocus={false}>
-                        <Link
-                          to={identityHref(person)}
-                          className="fb-gsearch-row"
-                          onClick={(event) => { if (!event.defaultPrevented) pickResult(); }}
-                        >
-                          <UserAvatar username={person.displayName?.trim() || person.username} avatarUrl={person.avatarUrl} size={32} />
-                          <span className="fb-gsearch-row-copy">
-                            <span className="fb-gsearch-row-title">{person.displayName?.trim() || person.username}</span>
-                            <span className="fb-gsearch-row-meta">@{person.username}</span>
-                          </span>
-                        </Link>
-                      </ProfilePreview>
+            {reportsMode && reports.length > 0 && <section className="fb-search-group" aria-labelledby={reportsHeadingId}>
+              <h3 className="fb-search-group-title" id={reportsHeadingId}>Reports</h3>
+              <ul className="fb-search-list">
+                {reports.map((report) => <li key={`report-${report.id}`}>
+                  <SearchReportRow report={report} onPick={pickResult} />
+                </li>)}
+              </ul>
+            </section>}
+
+            {reactionsScope && reports.length > 0 && <section className="fb-search-group" aria-labelledby={reactionHeadingId}>
+              <h3 className="fb-search-group-title" id={reactionHeadingId}>Liked and disliked</h3>
+              <ul className="fb-search-list">
+                {reports.map((report) => <li key={`reaction-${report.id}`}>
+                  <SearchReportRow report={report} onPick={pickResult} reaction={reactionBadge(report)} />
+                </li>)}
+              </ul>
+            </section>}
+
+            {messagesMode && messageGroups.length > 0 && <section className="fb-search-group" aria-labelledby={messagesHeadingId}>
+              <h3 className="fb-search-group-title" id={messagesHeadingId}>Messages</h3>
+              {/* One card per peer: the stable peer key separates two accounts
+                  with the same display name, and hits from different people
+                  are never merged. */}
+              <ul className="fb-search-peer-list">
+                {messageGroups.map((group) => <li
+                  key={group.key}
+                  className="fb-search-peer-card"
+                  data-testid="search-peer-card"
+                >
+                  <div className="fb-search-peer-head">
+                    <UserAvatar username={group.name} avatarUrl={group.avatarUrl} size={32} />
+                    <span className="fb-search-peer-name">{group.name}</span>
+                    <span className="fb-search-peer-count">
+                      {group.messages.length} {group.messages.length === 1 ? "match" : "matches"}
+                    </span>
+                  </div>
+                  <ul className="fb-search-peer-messages">
+                    {group.messages.map((message) => <li key={`message-${message.id}`}>
+                      <SearchMessageRow
+                        message={message}
+                        conversationName={group.name}
+                        avatarUrl={group.avatarUrl}
+                        senderName={message.authorId === accountId
+                          ? "You"
+                          : identityName(chatLabels.get(message.authorId)) ?? group.name}
+                        onPick={pickResult}
+                        compact
+                      />
                     </li>)}
                   </ul>
-                </section>}
-              </>
-              : <>
-                {reports.length > 0 && <section className="fb-search-group" aria-labelledby={reportsHeadingId}>
-                  <h3 className="fb-search-group-title" id={reportsHeadingId}>Reports</h3>
-                  <ul className="fb-search-list">
-                    {reports.map((report) => <li key={`report-${report.id}`}>
-                      <SearchReportRow report={report} onPick={pickResult} />
-                    </li>)}
-                  </ul>
-                </section>}
-              </>}
+                </li>)}
+              </ul>
+            </section>}
+
+            {peopleMode && peopleItems.length > 0 && <section className="fb-search-group" aria-labelledby={peopleHeadingId}>
+              <h3 className="fb-search-group-title" id={peopleHeadingId}>People</h3>
+              <ul className="fb-search-list">
+                {peopleItems.map((person) => <PersonRow
+                  key={`person-${person.id}`}
+                  person={person}
+                  relationship={relationshipLabel(projectionByPeer.get(person.id))}
+                  onPick={pickResult}
+                />)}
+              </ul>
+            </section>}
+
+            {recoveredScope && recoveredResults.length > 0 && <section className="fb-search-group" aria-labelledby={recoveredHeadingId}>
+              <h3 className="fb-search-group-title" id={recoveredHeadingId}>Recovered items</h3>
+              <ul className="fb-search-list">
+                {recoveredResults.map((report) => <li key={`recovered-${report.id}`}>
+                  <SearchReportRow report={report} onPick={pickResult} />
+                </li>)}
+              </ul>
+            </section>}
           </div>}
-          {showEmpty && (chatScope
-            ? <div className="fb-search-note">
-              <p><strong>No chats or people found</strong><br />Try another word.</p>
-            </div>
-            : <div className="fb-search-note">
-              <p><strong>No reports found</strong><br />Try another search.</p>
-              <button type="button" className="fb-search-reset" onClick={clearAll}>Start over</button>
-            </div>)}
-          {!accountId && <p className="fb-search-note">
-            {chatScope ? "Sign in to search chats and people." : "Sign in to search reports."}
-          </p>}
+          {showEmpty && <div className="fb-search-note">
+            <p><strong>{emptyTitle}</strong><br />{emptyHint}</p>
+            <button type="button" className="fb-search-reset" onClick={clearAll}>Start over</button>
+          </div>}
+          {!accountId && <p className="fb-search-note">{signedOutCopy}</p>}
         </>}
-      </div>
+      </div>}
     </motion.div>
   </>;
+}
+
+/**
+ * The reader's own reaction on a row, in the page's words.
+ *
+ * The feed folds a historical LIKE into the canonical LOVE, so the only two
+ * values a post row can carry for the caller are LOVE and DISLIKE.
+ */
+function reactionBadge(report: PostItem): "Liked" | "Disliked" | null {
+  const mine = report.reactionSummary?.myReaction ?? null;
+  if (mine === "DISLIKE") return "Disliked";
+  if (mine === "LOVE" || mine === "LIKE") return "Liked";
+  return null;
 }
 
 /**
@@ -1040,13 +1400,19 @@ function SearchSurface() {
  * this row. Recent searches keep their own rows; a person's row carries the
  * person card instead.
  */
-function SearchReportRow({ report, onPick }: { report: PostItem; onPick: () => void }) {
+function SearchReportRow({ report, onPick, reaction }: {
+  report: PostItem;
+  onPick: () => void;
+  /** The reader's own reaction, shown only on Liked / Disliked result rows. */
+  reaction?: "Liked" | "Disliked" | null;
+}) {
   return <ReportPhotoPreview post={report}>
     <PostLink to={`/posts/${report.id}`} className="fb-gsearch-row" onClick={onPick}>
       <SearchReportThumb report={report} />
       <span className="fb-gsearch-row-copy">
         <span className="fb-gsearch-row-title">{report.title}</span>
         <span className="fb-gsearch-row-meta">
+          {reaction && <span data-testid="search-reaction-badge" className="font-semibold">{reaction} · </span>}
           {report.type === "LOST" ? "Lost" : "Found"} · {report.category} · {statusLabel(report.status)}
         </span>
       </span>
@@ -1068,21 +1434,25 @@ function SearchMessageRow({
   avatarUrl,
   senderName,
   onPick,
+  compact = false,
 }: {
   message: StoredHumanMessage;
   conversationName: string;
   avatarUrl: string | null;
   senderName: string;
   onPick: () => void;
+  /** Inside a peer card the identity is the card head, so the row carries only
+   *  the sender and the matched body. */
+  compact?: boolean;
 }) {
   return <Link
     to={`/chats/${message.conversationId}`}
-    className="fb-gsearch-row"
+    className={compact ? "fb-gsearch-row fb-gsearch-row-message" : "fb-gsearch-row"}
     onClick={onPick}
   >
-    <UserAvatar username={conversationName} avatarUrl={avatarUrl} size={32} />
+    {!compact && <UserAvatar username={conversationName} avatarUrl={avatarUrl} size={32} />}
     <span className="fb-gsearch-row-copy">
-      <span className="fb-gsearch-row-title">{conversationName}</span>
+      {!compact && <span className="fb-gsearch-row-title">{conversationName}</span>}
       <span className="fb-gsearch-row-meta fb-gsearch-row-chatmeta">
         <span className="fb-gsearch-row-chatsender">{senderName}</span>
         <span className="fb-gsearch-row-chatsnippet" dir="auto">{messageSnippet(message)}</span>
