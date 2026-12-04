@@ -57,7 +57,8 @@ export function Diagnostics() {
   }, []);
 
   const fullSha = info?.buildGitSha ?? null;
-  const platform = Capacitor.isNativePlatform() ? "native" : "web";
+  const native = Capacitor.isNativePlatform();
+  const platform = native ? "native" : "web";
   const verbose = isDiagEnabled();
   const selfTestAvailable = monitoringSelfTestEnabled(
     import.meta.env as { VITE_MONITORING_SELFTEST?: string },
@@ -174,15 +175,17 @@ export function Diagnostics() {
         />
       </SettingsGroup>
 
-      <SettingsGroup title="Local intelligence">
-        <SettingsRow
-          title="Downloaded models"
-          description="Manage local tools and remove older downloads."
-          icon={Bot}
-          iconTone="ai"
-          route="/settings/local-intelligence/downloads"
-        />
-      </SettingsGroup>
+      {native && (
+        <SettingsGroup title="Local intelligence">
+          <SettingsRow
+            title="Downloaded models"
+            description="Manage local tools and remove older downloads."
+            icon={Bot}
+            iconTone="ai"
+            route="/settings/local-intelligence/downloads"
+          />
+        </SettingsGroup>
+      )}
 
       <SettingsGroup
         title="Sanitized export"

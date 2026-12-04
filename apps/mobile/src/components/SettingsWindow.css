@@ -103,7 +103,7 @@
 .fb-settings-window-results .fb-settings-row {
   min-height: 52px;
   padding: 0.5rem 0.75rem;
-  border-radius: 10px;
+  border-radius: 14px;
 }
 .fb-settings-window-results .fb-settings-row-title { font-size: 0.875rem; }
 .fb-settings-window-body { flex: 1; min-height: 0; overflow: hidden; }

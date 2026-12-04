@@ -8,6 +8,19 @@ describe("settingsIndex", () => {
     expect(searchSettings("theme", { platform: "web", signedIn: true, capabilities: [] }).map(row => row.id))
       .toContain("appearance");
   });
+  it("never offers the on-device model destinations to the web build", () => {
+    // The local tools and their downloads exist only in the Android build, so a
+    // web search must not surface a destination whose route redirects away.
+    const web = { platform: "web" as const, signedIn: true, capabilities: [] };
+    const android = { ...web, platform: "android" as const };
+    for (const term of ["downloaded models", "local tools", "models"]) {
+      const routes = searchSettings(term, web).map((row) => row.route);
+      expect(routes).not.toContain("/settings/local-intelligence/downloads");
+      expect(routes).not.toContain("/settings/local-intelligence");
+    }
+    expect(searchSettings("downloaded models", android).map((row) => row.id))
+      .toContain("downloaded-models");
+  });
   it("covers every settings row target from route_map.csv", () => {
     const routes = SETTINGS_INDEX.map((entry) => entry.route).sort();
     expect(routes).toEqual(
