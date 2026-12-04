@@ -847,64 +847,60 @@ describe("Shell adaptive navigation", () => {
     expect((document.activeElement as HTMLElement).getAttribute("href")).toBe("/chats");
   });
 
-  // Secondary destinations live behind More, so no top-level link claims them.
-  // The More row carries the visual current treatment instead; `/search` is a
-  // deep link to the search surface and selects nothing because the header owns
-  // the one search control.
-  it.each<[string, boolean]>([
-    ["/search", false],
-    ["/search?scope=people", true],
-    ["/saved", true],
-    ["/settings/returns", true],
-    ["/reactions", true],
-    ["/notifications", true],
-  ])("leaves the primary rail unselected on %s and marks More", (path, moreCurrent) => {
+  // The in-flow rail names its secondary destinations in place, so the matching
+  // row carries selection itself. `/search` is a deep link to the search
+  // surface and selects nothing because the header owns the one search control.
+  it.each<[string, string | null]>([
+    ["/search", null],
+    ["/search?scope=people", "/search?scope=people"],
+    ["/saved", "/saved"],
+    ["/settings/returns", "/settings/returns"],
+    ["/reactions", "/reactions"],
+    ["/notifications", "/notifications"],
+  ])("selects the rail destination for %s", (path, selectedHref) => {
     setWidth(800);
     storeNavLayout("rail");
     renderShell(path);
     const nav = screen.getByRole("navigation", { name: "Primary" });
     expect(
-      within(nav).getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page"),
-    ).toEqual([]);
-    const more = within(nav).getByRole("button", { name: "More" });
-    expect(more.querySelector(".fb-nav-active-bg") !== null).toBe(moreCurrent);
-    expect(more.className.includes("text-on-primary-container")).toBe(moreCurrent);
+      within(nav)
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("aria-current") === "page")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(selectedHref === null ? [] : [selectedHref]);
   });
 
-  it("keeps four primary destinations and one named More menu for the rest", () => {
+  it("keeps four primary destinations and lists the rest in place", () => {
     setWidth(800);
     storeNavLayout("rail");
     renderShell("/my");
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const links = within(nav).getAllByRole("link");
     // Top-to-bottom DOM order is also the visual and keyboard order. Four
-    // primary destinations, then the More disclosure that names the secondary
-    // destinations.
+    // primary destinations, then the five secondary rows the in-flow column
+    // has room to name, with no More disclosure between them.
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "/", "/my", "/chats", "/insights",
+      "/notifications", "/search?scope=people", "/reactions", "/saved", "/settings/returns",
     ]);
     expect(
       links.map((link) => link.getAttribute("aria-label") ?? link.textContent?.trim()),
-    ).toEqual(["Home", "My Reports", "Chats", "Insights"]);
+    ).toEqual([
+      "Home", "My Reports", "Chats", "Insights",
+      "Activity", "People", "Liked / Disliked", "Saved", "Recovered",
+    ]);
+    expect(within(nav).queryByRole("button", { name: "More" })).toBeNull();
     // The header owns the one persistent search and notification control; the
-    // rail does not paint a second copy of either.
+    // rail does not paint a second copy of either as a button.
     expect(within(nav).queryByRole("button", { name: "Search" })).toBeNull();
-    expect(within(nav).queryByRole("link", { name: "Activity" })).toBeNull();
-    const more = within(nav).getByRole("button", { name: "More" });
-    // React Aria emits the token `aria-haspopup="true"` for a menu trigger.
-    // WAI-ARIA defines "true" as equivalent to "menu", so both are valid for
-    // this primitive; the popup behaviour itself is asserted below and by the
-    // menu-opening tests.
-    expect(["menu", "true"]).toContain(more.getAttribute("aria-haspopup"));
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    expect(more.hasAttribute("aria-current")).toBe(false);
+    expect(within(nav).queryByRole("button", { name: "Notifications" })).toBeNull();
     const account = within(nav).getByRole("button", { name: /^Account/ });
     expect(account.getAttribute("aria-expanded")).toBe("false");
     expect(account.hasAttribute("aria-current")).toBe(false);
     // One identity control in the footer: no sibling settings glyph (R1).
     const pin = within(nav).getByRole("button", { name: "Expand navigation" });
     expect([...nav.querySelectorAll("a, button")]).toEqual([
-      pin, links[0], links[1], links[2], links[3], more, account,
+      pin, links[0], links[1], links[2], links[3], links[4], links[5], links[6], links[7], links[8], account,
     ]);
     expect(
       links
@@ -919,6 +915,34 @@ describe("Shell adaptive navigation", () => {
     const brand = nav.querySelector(".fb-nav-brand");
     expect(brand?.querySelector(".fb-nav-wordmark")?.textContent).toBe("Norfold");
     expect(nav.querySelector(".fb-nav-pin")).toBeNull();
+  });
+
+  it("lists every secondary destination in the wide rail with no More disclosure", () => {
+    setWidth(1280);
+    storeNavLayout("rail");
+    renderShell("/");
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    // There is room for the full list, so the three-dot disclosure is gone.
+    expect(within(nav).queryByRole("button", { name: "More" })).toBeNull();
+    const secondary = within(nav).getAllByRole("link").slice(4);
+    expect(secondary.map((link) => link.getAttribute("href"))).toEqual([
+      "/notifications", "/search?scope=people", "/reactions", "/saved", "/settings/returns",
+    ]);
+    for (const name of ["Activity", "People", "Liked / Disliked", "Saved", "Recovered"]) {
+      expect(within(nav).getByRole("link", { name })).toBeTruthy();
+    }
+    // The divider is decorative and sits between the two groups.
+    const divider = nav.querySelector(".fb-nav-rail-divider")!;
+    expect(divider.getAttribute("role")).toBe("presentation");
+    expect(divider.getAttribute("aria-hidden")).toBe("true");
+    const list = nav.querySelector(".fb-nav-rail-list")!;
+    const children = Array.from(list.children);
+    const dividerIndex = children.indexOf(divider);
+    expect(children[dividerIndex - 1]).toBe(within(nav).getByRole("link", { name: "Insights" }));
+    expect(children[dividerIndex + 1]).toBe(within(nav).getByRole("link", { name: "Activity" }));
+    // The five rows are ordinary destinations, not menu actions.
+    fireEvent.click(within(nav).getByRole("link", { name: "Saved" }));
+    expect(screen.getByText("Saved screen")).toBeTruthy();
   });
 
   it("leaves search and notifications to the one header utility, not the rail", () => {
@@ -937,10 +961,10 @@ describe("Shell adaptive navigation", () => {
     const utilities = screen.getByRole("navigation", { name: "App utilities" });
     expect(within(utilities).getByRole("button", { name: "Search" })).toBeTruthy();
     expect(within(utilities).getByRole("button", { name: "Notifications" })).toBeTruthy();
-    // The rail no longer repeats either control.
+    // The rail repeats neither control; Activity is a destination link, not the
+    // header's notification disclosure.
     const nav = screen.getByRole("navigation", { name: "Primary" });
     expect(within(nav).queryByRole("button", { name: "Search" })).toBeNull();
-    expect(within(nav).queryByRole("link", { name: "Activity" })).toBeNull();
     expect(within(nav).queryByRole("button", { name: "Notifications" })).toBeNull();
   });
 
@@ -954,9 +978,9 @@ describe("Shell adaptive navigation", () => {
     const pinned = screen.getByRole("navigation", { name: "Primary" });
     expect(pinned.getAttribute("data-pinned")).toBe("true");
     expect(loadAppearance().railPinned).toBe(true);
-    // Every persistent row is named in place, and the pin now collapses it
-    // again. Secondary names live in the More menu, one press away.
-    for (const label of ["Home", "My Reports", "Chats", "Insights", "More"]) {
+    // Every row is named in place, secondary destinations included, and the pin
+    // now collapses it again.
+    for (const label of ["Home", "My Reports", "Chats", "Insights", "Saved"]) {
       expect(within(pinned).getByText(label)).toBeTruthy();
     }
     fireEvent.click(within(pinned).getByRole("button", { name: "Collapse navigation" }));
@@ -964,29 +988,30 @@ describe("Shell adaptive navigation", () => {
     expect(loadAppearance().railPinned).toBe(false);
   });
 
-  it("names every secondary destination in More and follows it", async () => {
-    setWidth(800);
+  it("keeps the More menu in the phone drawer and follows a named destination", async () => {
+    setWidth(390);
     storeNavLayout("rail");
     renderShell("/");
-    const nav = screen.getByRole("navigation", { name: "Primary" });
-    fireEvent.click(within(nav).getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    const drawer = screen.getByRole("dialog", { name: "Navigation" });
+    // The temporary drawer is narrower than the screen, so the disclosure stays.
+    fireEvent.click(within(drawer).getByRole("button", { name: "More" }));
     const menu = await screen.findByRole("menu", { name: "More" });
     expect(
       within(menu).getAllByRole("menuitem").map((item) => item.textContent?.trim()),
     ).toEqual(["Activity", "People", "Liked / Disliked", "Saved", "Recovered"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Saved" }));
     await waitFor(() => expect(screen.getByText("Saved screen")).toBeTruthy());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull());
     await waitFor(() => expect(screen.queryByRole("menu", { name: "More" })).toBeNull());
   });
 
-  it("opens Recovered from More in the settings window, not a page swap", async () => {
-    setWidth(800);
+  it("opens Recovered from the rail in the settings window, not a page swap", async () => {
+    setWidth(1280);
     storeNavLayout("rail");
     renderShell("/");
     const nav = screen.getByRole("navigation", { name: "Primary" });
-    fireEvent.click(within(nav).getByRole("button", { name: "More" }));
-    const menu = await screen.findByRole("menu", { name: "More" });
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Recovered" }));
+    fireEvent.click(within(nav).getByRole("link", { name: "Recovered" }));
     await waitFor(() =>
       expect(screen.getByTestId("settings-window").textContent).toBe("/settings/returns"),
     );
@@ -1239,13 +1264,19 @@ describe("Shell adaptive navigation", () => {
       // scrolls the list rather than shrinking the rows.
       expect(item.minHeight).toBe("48px");
       expect(item.flexDirection).toBe("column");
-      // The More disclosure is a destination row too: same 48px target floor
-      // and the same stacked icon-over-label geometry as its siblings.
-      const more = within(nav).getByRole("button", { name: "More" });
-      const moreStyle = getComputedStyle(more);
-      expect(moreStyle.minHeight).toBe("48px");
-      expect(moreStyle.flexDirection).toBe("column");
-      expect(more.querySelector(".fb-nav-label")?.className).toContain("sr-only");
+      // The secondary destinations are ordinary rows too: same 48px target
+      // floor and the same stacked icon-over-label geometry as their siblings.
+      const secondary = within(nav).getByRole("link", { name: "Saved" });
+      const secondaryStyle = getComputedStyle(secondary);
+      expect(secondaryStyle.minHeight).toBe("48px");
+      expect(secondaryStyle.flexDirection).toBe("column");
+      expect(secondary.querySelector(".fb-nav-label")?.className).toContain("sr-only");
+      // The divider is a hairline, never a control or a tab stop.
+      const divider = nav.querySelector(".fb-nav-rail-divider") as HTMLElement;
+      expect(divider).toBeTruthy();
+      expect(getComputedStyle(divider).height).toBe("1px");
+      expect(divider.getAttribute("role")).toBe("presentation");
+      expect(divider.getAttribute("aria-hidden")).toBe("true");
       // Pinned, the same head names the app beside the mark.
       fireEvent.click(within(nav).getByRole("button", { name: "Expand navigation" }));
       const pinned = screen.getByRole("navigation", { name: "Primary" });
@@ -1254,7 +1285,7 @@ describe("Shell adaptive navigation", () => {
       // The label is already in the expanded panel; it is not left sr-only.
       expect(
         within(pinned)
-          .getByRole("button", { name: "More" })
+          .getByRole("link", { name: "Saved" })
           .querySelector(".fb-nav-label")
           ?.className,
       ).not.toContain("sr-only");

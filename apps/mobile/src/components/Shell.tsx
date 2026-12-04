@@ -52,8 +52,9 @@ const NAV: readonly NavRow[] = [
 ];
 
 /**
- * Secondary destinations, still reachable and named behind More. Search is
- * deliberately absent: the header's search control and this rail's old row
+ * Secondary destinations, named in place where the rail has room and behind
+ * More in the temporary phone drawer. Search is deliberately absent: the
+ * header's search control and this rail's old row
  * called the same `toggleGlobalSearch`, so the rail carried a duplicate
  * control. Activity stays here as the named route to the full inbox; the
  * header's notification control remains the one persistent notifications
@@ -619,7 +620,8 @@ export function Shell() {
  * large create button: it moved beside the bell in TopUtilities, so the phone
  * bar keeps its floating + and the rail head is the app mark that pins the
  * column. Search and notification controls belong to TopUtilities, never this
- * list; the rail's secondary destinations live behind one named More menu.
+ * list; the wide rail names its secondary destinations under a hairline, and
+ * only the temporary phone drawer keeps them behind one named More menu.
  * `activePath` allows a deterministic visual fixture; normal navigation is
  * router-owned.
  */
@@ -761,7 +763,7 @@ export function PrimaryNav({
 
   const belongsTo = (root: string) => pathname === root || pathname.startsWith(`${root}/`);
   // People is a Search scope, so the selection cannot be read from the
-  // pathname alone. Recovered is a Settings child but a named More
+  // pathname alone. Recovered is a Settings child but a named secondary
   // destination, so it is claimed before the Settings fallback.
   const peopleScope = new URLSearchParams(search).get("scope") === "people";
   const selectedPath = activePath ?? (belongsTo("/chats") || belongsTo("/connections") ? "/chats"
@@ -883,10 +885,11 @@ export function PrimaryNav({
 
   const railPrimary = NAV.map(renderDestination);
   const barItems = BAR_NAV.map(renderDestination);
-  // Secondary destinations stay reachable behind one named menu. The trigger
-  // wears the same 48px row as a destination and names itself in the expanded
-  // panel, so "More" is never an unlabelled glyph. Its pointer-only name grows
-  // to the right like the rows above it; a top name would sit on its neighbour.
+  // The temporary drawer keeps its secondary destinations behind one named
+  // menu: its narrow panel cannot afford nine rows at once. The trigger wears
+  // the same 48px row as a destination and names itself in the expanded panel,
+  // so "More" is never an unlabelled glyph. Its pointer-only name grows to the
+  // right like the rows above it; a top name would sit on its neighbour.
   const moreActive = NAV_MORE.some((destination) => selectedPath === destination.to);
   const moreRow = (
     <ActionMenu
@@ -973,8 +976,19 @@ export function PrimaryNav({
             inside that control (R1), so it has to stay reachable however many
             destinations the rail carries. */}
         <div className="fb-nav-rail-scroll">
-          {/* Four primary destinations, then the named More disclosure. */}
-          <div className="fb-nav-rail-list">{railPrimary}{moreRow}</div>
+          {/* The in-flow column has room to name every destination, so the
+              secondary rows follow the primaries under a hairline. Only the
+              temporary phone drawer, whose panel is narrower than the screen,
+              keeps the named More disclosure. */}
+          <div className="fb-nav-rail-list">
+            {railPrimary}
+            {drawer ? moreRow : (
+              <>
+                <div className="fb-nav-rail-divider" role="presentation" aria-hidden="true" />
+                {NAV_MORE.map(renderDestination)}
+              </>
+            )}
+          </div>
         </div>
         {drawer
           ? <OverlayDepthProvider depth={4}><AccountMenu onOpenSettings={onOpenSettings} /></OverlayDepthProvider>

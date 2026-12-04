@@ -318,8 +318,22 @@ html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
      rows paint over Insights instead of extending the scroll range. */
   flex: none;
 }
-/* Secondary destinations are not a second shelf of icons: they live behind the
-   named More row, which wears the same 48px destination geometry. */
+/* Secondary destinations are not a second shelf of icons: the in-flow column
+   names them in place under this hairline, and only the temporary phone drawer
+   keeps the named More row, which wears the same 48px destination geometry. */
+/* A decorative rule, never a control: no tab stop, no accessible name, and it
+   spans the same inset as the rows on either side of it. */
+.fb-nav-rail-divider {
+  flex: none;
+  height: 1px;
+  margin: .25rem .5rem;
+  background: var(--fb-outline-variant);
+}
+/* The icon rail is narrower than the pinned panel, so the hairline keeps a
+   shorter inset there instead of shrinking to a dash. */
+.fb-nav-rail[data-pinned="false"] .fb-nav-rail-divider {
+  margin-inline: .375rem;
+}
 /* Vertical items keep the bar's grammar (rounded row, active pill) but stack
    icon over label. Every row keeps the 48px target floor, so a short window
    scrolls the destination list (`.fb-nav-rail-scroll`) instead of shrinking
