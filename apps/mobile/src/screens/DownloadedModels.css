@@ -78,3 +78,17 @@
 .fb-model-row-error {
   color: var(--fb-error);
 }
+
+/* Verification has no honest percentage, so the task glyph is the indicator.
+   It is the row's only added motion and stops for the effective preference. */
+@keyframes fb-model-row-spin {
+  to { transform: rotate(360deg); }
+}
+.fb-model-row-spin {
+  animation: fb-model-row-spin 900ms linear infinite;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-model-row-spin { animation: none; }
+}
+html.fb-reduce-motion .fb-model-row-spin { animation: none; }

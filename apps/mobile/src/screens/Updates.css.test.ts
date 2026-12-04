@@ -67,6 +67,32 @@ describe("updates version-history row contract", () => {
     expect(guarded).toBe(true);
   });
 
+  it("honours the persisted reduced-motion override, not only the OS setting", () => {
+    expect(css).toMatch(/html\.fb-reduce-motion\s+\.fb-update-version > summary\s*\{[^}]*transition:\s*none;/);
+    expect(css).toMatch(/html\.fb-reduce-motion\s+\.fb-updates-spin\s*\{[^}]*animation:\s*none;/);
+  });
+
+  it("paints the in-place operation with the settings progress token", () => {
+    const bar = rule(".fb-update-job-progress");
+    expect(bar).toContain("height: 4px;");
+    expect(bar).toContain("accent-color: var(--fb-progress);");
+    expect(rule(".fb-update-job")).toContain("align-items: flex-start;");
+  });
+
+  it("lets the action slot yield width so the copy keeps a reading measure", () => {
+    const actions = rule(".fb-update-job-actions");
+    // Relative to the row, not a fixed one-line width that starves the copy in
+    // the settings window's narrow detail pane.
+    expect(actions).toContain("flex: 0 1 auto;");
+    expect(actions).toContain("flex-wrap: wrap;");
+    expect(actions).toContain("max-width: 55%;");
+    expect(actions).toContain("min-width: 0;");
+    expect(actions).not.toContain("flex: none;");
+    // The phone breakpoint still gives the three actions their own full line.
+    expect(css).toContain("flex-basis: 100%;");
+    expect(css).toContain("max-width: 100%;");
+  });
+
   it("never hardcodes a colour", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(css).not.toMatch(/\brgba?\(/i);

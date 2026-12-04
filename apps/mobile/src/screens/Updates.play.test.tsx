@@ -103,6 +103,9 @@ describe("updates screen in a Play build", () => {
     expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
     expect(screen.queryByText("Version history")).toBeNull();
     expect(screen.queryByText("Show update notices")).toBeNull();
+    // Play owns installation. No direct-download or verification row may leak
+    // into this branch.
+    expect(screen.queryByTestId("update-job")).toBeNull();
   });
 
   it("opens the Play listing from its only action", async () => {

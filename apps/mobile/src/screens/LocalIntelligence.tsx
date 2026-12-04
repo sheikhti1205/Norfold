@@ -18,7 +18,7 @@ export function LocalIntelligence({ service = getApplicationAi(), downloadsTo = 
         description={service.android ? "Uses text, category, date and location. Photo matching isn't available in this app yet." : "Text matching needs the Android app."} />
     </SettingsGroup>
     <SettingsGroup title="On this device">
-      <SettingsRow title="Downloaded models" description="Manage downloads and remove tools you no longer need." icon={Download} iconTone="neutral" route={downloadsTo} />
+      <SettingsRow title="Downloaded models" description="Manage downloads and free up space." icon={Download} iconTone="neutral" route={downloadsTo} />
     </SettingsGroup>
   </SettingsPage>;
 }

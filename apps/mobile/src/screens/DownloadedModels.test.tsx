@@ -225,6 +225,40 @@ describe("Downloaded models", () => {
     expect(idle.progress).toBe(1);
     expect(idle.slots).toBe(1);
   });
+  it("shows the file check as an indeterminate glyph, not a stalled percentage", async () => {
+    const { service } = device();
+    await service.ready;
+    act(() => {
+      service.manager.dispatch(descriptor.modelId, { type: "QUEUE_DOWNLOAD", userInitiated: true });
+      service.manager.dispatch(descriptor.modelId, { type: "START" });
+      service.manager.dispatch(descriptor.modelId, { type: "PROGRESS", downloadedBytes: 1024 });
+      service.manager.dispatch(descriptor.modelId, { type: "VERIFY_START" });
+    });
+    render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
+    await screen.findByText("Checking downloaded file…");
+    const row = document.querySelector(".fb-model-row") as HTMLElement;
+    // One indeterminate indicator: the task glyph turns; the transfer bar rests.
+    expect(row.querySelector(".fb-setting-icon svg")?.getAttribute("class")).toContain("fb-model-row-spin");
+    const bar = screen.getByRole("progressbar", { hidden: true });
+    expect(bar.getAttribute("value")).toBe("0");
+    expect(bar.hasAttribute("data-idle")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+  });
+  it("keeps a deliberate pause resumable without a failure sentence", async () => {
+    const { service } = device();
+    await service.ready;
+    act(() => {
+      service.manager.dispatch(descriptor.modelId, { type: "QUEUE_DOWNLOAD", userInitiated: true });
+      service.manager.dispatch(descriptor.modelId, { type: "START" });
+      service.manager.dispatch(descriptor.modelId, { type: "PROGRESS", downloadedBytes: 1024 });
+      service.manager.dispatch(descriptor.modelId, { type: "PAUSE" });
+    });
+    const { container } = render(<MemoryRouter><DownloadedModels service={service} /></MemoryRouter>);
+    await screen.findByRole("button", { name: "Resume" });
+    expect(screen.getByText(/Paused at/)).toBeTruthy();
+    // A pause is a state, not a failure: no recovery paragraph grows under it.
+    expect(container.textContent).not.toMatch(/interrupted|try again|download again/i);
+  });
   it("removes an unfinished download as the confirmation promises", async () => {
     const { service, files } = device();
     await service.ready;

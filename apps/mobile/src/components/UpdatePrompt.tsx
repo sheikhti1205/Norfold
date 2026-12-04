@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Capacitor } from "@capacitor/core";
+import { Download } from "lucide-react";
 import { AdaptiveTaskSurface } from "./AdaptiveTaskSurface";
 import { Button } from "./Button";
+import { SettingIconTile } from "./settings";
 import { useAppIdle } from "../hooks/appIdle";
 import { claimUpdatePrompt, checkForUpdates, refreshInstalledUpdates, dismissUpdate, setUpdateIdle, useUpdateSnapshot } from "../services/updates/runtime";
 import { useDistribution } from "../services/updates/distribution";
@@ -63,8 +65,7 @@ export function UpdatePrompt() {
   return (
     <AdaptiveTaskSurface
       open
-      title={`${shown.versionName} is ready`}
-      description="A newer version of Norfold is available. Nothing changes until you choose."
+      title="Update available"
       onClose={dismiss}
       width="compact"
       footer={
@@ -83,7 +84,17 @@ export function UpdatePrompt() {
         </>
       }
     >
-      <p className="text-sm text-on-surface-variant" data-testid="update-prompt-summary">
+      {/* One build and one purpose line: the version appears once, and the
+          title already says "available", so no badge repeats either. The only
+          choices stay in the footer. */}
+      <div className="flex items-center gap-3" data-testid="update-prompt-availability">
+        <SettingIconTile icon={Download} tone="warning" />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-sm font-medium text-on-surface">Norfold {shown.versionName}</span>
+          <span className="text-xs text-on-surface-variant">Download and install from Updates. Nothing changes until you choose.</span>
+        </span>
+      </div>
+      <p className="mt-3 text-sm text-on-surface-variant" data-testid="update-prompt-summary">
         {releaseNoteFor(shown.versionName)?.about
           ?? "A newer build of Norfold is ready. Open Updates to see what changed."}
       </p>

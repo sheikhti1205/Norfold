@@ -40,6 +40,8 @@ describe("Local intelligence", () => {
     expect(await screen.findByText("Downloads need the Android app.")).toBeTruthy();
     expect(screen.getByText(/normal search works without this helper/i)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Downloaded models" }).getAttribute("href")).toBe("/settings/local-intelligence/downloads");
+    // The management row states its purpose compactly, not as a catalogue.
+    expect(screen.getByText("Manage downloads and free up space.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
     // Possible Matches is one row now; on web it says what it needs.
     expect(screen.getByText("Text matching needs the Android app.")).toBeTruthy();

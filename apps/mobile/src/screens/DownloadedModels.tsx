@@ -21,8 +21,10 @@ import "./DownloadedModels.css";
  * shared icon tile, title and secondary styles) instead of nesting a control
  * inside a link or button. No second card style is introduced.
  */
-function ModelRow({ icon, title, state, size, guidance, progress, action }: {
+function ModelRow({ icon, iconClassName, title, state, size, guidance, progress, action }: {
   icon: LucideIcon;
+  /** Styles the glyph itself when the row's operation is indeterminate. */
+  iconClassName?: string;
   title: string;
   state?: ReactNode;
   /** Download size or transfer position; joins the state on the secondary line. */
@@ -39,7 +41,7 @@ function ModelRow({ icon, title, state, size, guidance, progress, action }: {
 }) {
   const id = useId();
   return <div className="fb-settings-row fb-model-row" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`}>
-    <SettingIconTile icon={icon} />
+    <SettingIconTile icon={icon} iconClassName={iconClassName} />
     <span className="fb-settings-row-copy">
       <span id={`${id}-title`} className="fb-settings-row-title">{title}</span>
       <span id={`${id}-description`} className="fb-settings-row-description">
@@ -116,6 +118,9 @@ export function LocalSearchHelperRow({ service, descriptor, phase, onRemove, onB
     : view.installed ? `${view.downloadSize} on this device`
       : view.transferDetail?.replace(/ downloaded$/, "") ?? view.downloadSize;
   const active = status?.download === "downloading" || status?.download === "paused";
+  // A queued or verifying file has no percentage to tell: the task glyph turns
+  // instead, and the transfer bar rests until bytes move again.
+  const checking = status?.download === "queued" || status?.download === "verifying";
   const progress = {
     label: "Local search helper download progress",
     value: view?.progress ?? null,
@@ -178,7 +183,8 @@ export function LocalSearchHelperRow({ service, descriptor, phase, onRemove, onB
   const action = (primary || retry || remove) ? <>{primary}{retry}{remove}</> : null;
 
   return <>
-    <ModelRow icon={Cpu} title="Local search helper" state={state} size={size}
+    <ModelRow icon={Cpu} iconClassName={checking ? "fb-model-row-spin" : undefined}
+      title="Local search helper" state={state} size={size}
       guidance={guidance} progress={progress} action={action} />
     {available && view?.installed && onRemove && <details className="fb-model-file-options">
       <summary>File options</summary>

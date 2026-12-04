@@ -125,7 +125,14 @@ describe("update prompt", () => {
     expect(dialog).toBeTruthy();
     // One paragraph and two choices: a short prompt, not a 44rem task.
     expect(dialog.closest(".fb-modal-panel")?.classList.contains("fb-compact-panel")).toBe(true);
-    expect(screen.getByText("0.15.0-beta.1 is ready")).toBeTruthy();
+    expect(screen.getByText("Update available")).toBeTruthy();
+    // One version and one explanation: the title already says "available", so
+    // no badge repeats it and the version is never printed twice.
+    expect(screen.queryByText("Available")).toBeNull();
+    const availability = screen.getByTestId("update-prompt-availability");
+    expect(availability.textContent).toContain("Norfold 0.15.0-beta.1");
+    expect(availability.textContent).toContain("Download and install from Updates.");
+    expect(availability.textContent).toContain("Nothing changes until you choose.");
     expect(screen.getByText(/The chat update: replies you can jump to/)).toBeTruthy();
     // The catalogue summary is a CI commit subject and is never shown to a reader.
     expect(screen.queryByText("Faster search and clearer failure messages.")).toBeNull();

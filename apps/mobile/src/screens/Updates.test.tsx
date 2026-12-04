@@ -135,6 +135,9 @@ describe("updates screen", () => {
     // toggle for update notices: the page is a history, not a mechanism.
     expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
     expect(screen.queryByText("Show update notices")).toBeNull();
+    // Web stays history-only: no transfer/verification row appears even if a
+    // native job snapshot were present.
+    expect(screen.queryByTestId("update-job")).toBeNull();
     expect(runtime.checkForUpdates).not.toHaveBeenCalled();
     expect(runtime.refreshInstalledUpdates).not.toHaveBeenCalled();
   });

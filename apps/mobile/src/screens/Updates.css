@@ -190,3 +190,76 @@
   }
   .fb-update-chevron { margin-inline-start: auto; }
 }
+
+/* The live operation is the same settings row the Download action occupied:
+   icon tile, copy, one trailing action slot. Status sits directly under the
+   title it belongs to, and the transfer bar is the only progress indicator. */
+.fb-update-job {
+  align-items: flex-start;
+}
+
+.fb-update-job .fb-setting-icon {
+  margin-top: 2px;
+}
+
+.fb-update-job-status {
+  display: block;
+}
+
+.fb-update-job-detail {
+  display: block;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The slot yields width to the state copy instead of holding its one-line
+   width. A wide viewport does not mean a wide row: the Updates page renders in
+   the settings window's detail pane, which SplitView keeps at a 320px floor
+   (`DETAIL_PANE_MIN_PX`). The cap is relative to the row, so the copy always
+   keeps a reading measure and the buttons wrap within the slot. */
+.fb-update-job-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-inline-start: auto;
+  min-width: 0;
+  max-width: 55%;
+}
+
+/* Compact labels inside the row; the button keeps its 48px target. A button
+   may narrow and wrap its own label rather than overflow the slot. */
+.fb-update-job-action {
+  padding-inline: 10px;
+}
+
+.fb-update-job-progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fb-surface-container-high);
+  accent-color: var(--fb-progress);
+}
+
+/* Narrow rows give the operation its own line rather than squeezing the state
+   copy into a one-character column. */
+@media (max-width: 480px) {
+  .fb-update-job { flex-wrap: wrap; }
+  .fb-update-job-actions {
+    flex-basis: 100%;
+    max-width: 100%;
+    justify-content: flex-start;
+    padding-inline-start: 38px;
+    margin-inline-start: 0;
+  }
+}
+
+/* The ONE effective motion preference: the OS setting and the persisted
+   override both stop the row transition and the verification glyph. */
+html.fb-reduce-motion .fb-update-version > summary { transition: none; }
+html.fb-reduce-motion .fb-update-chevron { transition: none; }
+html.fb-reduce-motion .fb-updates-spin { animation: none; }

@@ -3,9 +3,10 @@ import { Link } from "react-router";
 import { Capacitor } from "@capacitor/core";
 import { ChevronDown, CloudOff, Download, Globe, RefreshCw, Smartphone } from "lucide-react";
 import { UpdateChanges } from "../components/UpdateChanges";
-import { UpdateJob } from "../components/UpdateJob";
+import { UpdateJob, formatUpdateSize } from "../components/UpdateJob";
 import { nativeUpdates, useNativeUpdateState } from "../services/updates/nativeRuntime";
 import { openPlayListing, useDistribution } from "../services/updates/distribution";
+import { selectArtifact } from "../services/updates/catalogue";
 import { announce } from "../components/LiveRegion";
 import {
   PreferenceSwitchRow,
@@ -220,7 +221,6 @@ export function Updates() {
   }, [snapshot.history]);
 
   const checking = pressed === "checking";
-  const jobActive = ["downloading", "verifying", "ready", "installing", "needs-permission", "needs-confirmation"].includes(job.kind);
 
   const context: DestinationContext = {
     platform: native ? "android" : "web",
@@ -300,6 +300,45 @@ export function Updates() {
     .filter((feature) => feature.releaseId === featuredRelease?.id);
 
   const history = snapshot.history;
+
+  // The exact bytes this device would install, when the catalogue proves them.
+  // A missing match makes no size claim on the Download row.
+  const eligibleArtifact = eligible !== null && snapshot.installed !== null
+    ? selectArtifact(eligible, snapshot.installed)
+    : null;
+  const eligibleBytes = eligibleArtifact?.bytes ?? null;
+  // The Download row is only honest when the catalogue still proves an artifact
+  // for the release on offer; otherwise the recovery is a fresh check.
+  const downloadable = eligible !== null && eligibleArtifact !== null;
+  const runningReleaseId = "releaseId" in job ? job.releaseId : null;
+  const runningRelease = runningReleaseId === null ? null
+    : eligible?.id === runningReleaseId ? eligible
+      : snapshot.history.find((release) => release.id === runningReleaseId) ?? null;
+  const runningVersion = runningRelease?.versionName;
+  const runningBytes = runningRelease !== null && "artifacts" in runningRelease && snapshot.installed !== null
+    ? runningRelease.id === eligible?.id
+      ? eligibleBytes
+      : selectArtifact(runningRelease, snapshot.installed)?.bytes ?? null
+    : null;
+  // The operation replaces the Download row rather than opening a second
+  // progress surface, so status stays beside the action that started it.
+  //
+  // One row, but never a stale one: a settled job (installed, cancelled, or
+  // failed) about an earlier release must not mask the release this device can
+  // download now. Live phases keep their row regardless of what the catalogue
+  // publishes mid-operation.
+  const jobSettled = job.kind === "installed" || job.kind === "cancelled" || job.kind === "failed";
+  const jobSuperseded = jobSettled && eligible !== null && runningReleaseId !== eligible.id;
+  const showJob = native && job.kind !== "idle" && !jobSuperseded;
+  // A retry reuses the release this device was offered. If the catalogue moved
+  // on, or no longer proves an artifact, the honest recovery is a fresh check.
+  const retryUpdate = () => {
+    if (eligible !== null && eligibleArtifact !== null) {
+      void nativeUpdates.download(eligible, snapshot.installed);
+      return;
+    }
+    onCheckNow();
+  };
 
   // Play-distributed build: Google Play owns the update path (policy 9888379),
   // so this screen shows the running build and one action — the Play listing.
@@ -416,27 +455,30 @@ export function Updates() {
             description={checkLine}
             icon={RefreshCw}
             iconNode={checking ? <SettingIconTile icon={RefreshCw} iconClassName="fb-updates-spin" /> : undefined}
+            busy={checking}
             disabled={checking}
             onClick={onCheckNow}
           />
-          {eligible !== null ? (
-            native && !jobActive ? (
-              <SettingsRow
-                title={`Download ${eligible.versionName}`}
-                description={releaseNoteFor(eligible.versionName)?.about
-                  ?? "A newer Android build is ready to install."}
-                icon={Download}
-                value="Download"
-                onClick={() => void nativeUpdates.download(eligible, snapshot.installed)}
-              />
-            ) : (
-              <SettingsRow
-                title={`${eligible.versionName} is available`}
-                description={releaseNoteFor(eligible.versionName)?.about
-                  ?? "A newer Android build is ready to install."}
-                icon={Download}
-              />
-            )
+          {showJob ? (
+            <UpdateJob
+              state={job}
+              versionName={runningVersion}
+              bytes={runningBytes ?? undefined}
+              downloadable={downloadable}
+              onInstall={() => void nativeUpdates.install()}
+              onCancel={() => void nativeUpdates.cancel()}
+              onPermission={() => void nativeUpdates.openPermission()}
+              onRetry={retryUpdate}
+            />
+          ) : eligible !== null ? (
+            <SettingsRow
+              title={`Download ${eligible.versionName}`}
+              description={releaseNoteFor(eligible.versionName)?.about
+                ?? "A newer Android build is ready to install."}
+              icon={Download}
+              value={eligibleBytes !== null ? formatUpdateSize(eligibleBytes) : "Download"}
+              onClick={() => void nativeUpdates.download(eligible, snapshot.installed)}
+            />
           ) : null}
         </SettingsGroup>
 
@@ -469,17 +511,6 @@ export function Updates() {
             ) : null}
           </div>
         </SettingsGroup>
-
-        {native && job.kind !== "idle" ? (
-          <SettingsGroup title="Update progress">
-            <UpdateJob
-              state={job}
-              onInstall={() => void nativeUpdates.install()}
-              onCancel={() => void nativeUpdates.cancel()}
-              onPermission={() => void nativeUpdates.openPermission()}
-            />
-          </SettingsGroup>
-        ) : null}
 
         <SettingsGroup
           title="Update notices"
