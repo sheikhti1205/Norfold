@@ -119,10 +119,14 @@ describe("local cross-conversation message search (web)", () => {
       kind: "CLEAR_FOR_ME", eventId: nextId(), sequence: stateSequence, conversationId: CONVERSATION,
       peerId: B, throughSequence: clearedEnvelope.event.sequence, occurredAt: 11,
     }));
+    // The unsent hold expires 24h after the state change. A raw epoch value
+    // (12ms) would already be expired when the hold is read, so base the
+    // timestamp on the real clock and keep the hold assertable.
+    const unsentAt = Date.now();
     stateSequence += 1;
     await history.applyStateChange(state({
       kind: "UNSEND", eventId: nextId(), sequence: stateSequence, conversationId: CONVERSATION,
-      occurredAt: 12, messageId: unsent.id, authorId: B, recipientId: A,
+      occurredAt: unsentAt, messageId: unsent.id, authorId: B, recipientId: A,
       messageSequence: unsentEnvelope.event.sequence,
     }));
 

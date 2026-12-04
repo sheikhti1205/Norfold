@@ -569,9 +569,14 @@ describe("Shell nav hide/show with focusability (Wave A)", () => {
     fireEvent.click(screen.getByRole("button", { name: "go home" }));
     // Navigation is immediate: new content renders at once...
     expect(screen.getByText(/Home screen/)).toBeTruthy();
-    // ...and the nav returns to the tab order.
-    expect(await screen.findByRole("navigation", { name: "Primary" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "More destinations" })).toBeTruthy();
+    // ...and the nav returns to the tab order. The untouched Automatic default
+    // resolves to the rail at jsdom width, so prove a rail destination is back
+    // and focusable rather than looking for the bar-only More disclosure.
+    const nav = await screen.findByRole("navigation", { name: "Primary" });
+    const home = within(nav).getByRole("link", { name: "Home" });
+    expect(home.getAttribute("href")).toBe("/");
+    home.focus();
+    expect(document.activeElement).toBe(home);
   });
 
   it("navigating home → detail swaps content immediately and the nav exits", async () => {

@@ -564,16 +564,25 @@ describe("navigation preflight renders the production nav", () => {
     );
   }
 
-  it("renders one production navigation with all five actions in every variant", () => {
+  it("renders one production navigation with four bar destinations and a More panel in every variant", () => {
     storeNavLayout("bottom");
     renderRoute();
     for (const variant of NAV_VARIANTS) {
       const demo = screen.getByTestId(`fixture-nav-demo-${variant}`);
       const nav = within(demo).getByRole("navigation", { name: "Primary" });
       expect(nav.getAttribute("data-layout")).toBe("bottom");
+      // The bar itself carries four destinations; Create report moved into the
+      // More destinations panel and never sits on the bar.
       expect(within(nav).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-        "/", "/my", "/chats", "/settings", "/report",
+        "/", "/my", "/chats", "/settings",
       ]);
+      expect(within(nav).queryByRole("link", { name: "Create report" })).toBeNull();
+      const more = within(nav).getByRole("button", { name: "More destinations" });
+      expect(more.getAttribute("aria-expanded")).toBe("false");
+      // Opening the disclosure exposes the Create report link inside the panel.
+      fireEvent.click(more);
+      expect(more.getAttribute("aria-expanded")).toBe("true");
+      expect(within(nav).getByRole("link", { name: "Create report" }).getAttribute("href")).toBe("/report");
     }
   });
 
