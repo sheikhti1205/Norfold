@@ -91,6 +91,9 @@
 
 .fb-update-version { position: relative; }
 
+/* The disclosure row is the same row language as the settings lists it lives
+   beside: one rounded geometry that paints its state, never a bare list item.
+   Padding stays as-is so the radius never clips the version copy. */
 .fb-update-version > summary {
   display: flex;
   align-items: flex-start;
@@ -100,12 +103,24 @@
   cursor: pointer;
   list-style: none;
   color: var(--fb-on-surface);
+  border-radius: 14px;
+  transition: background-color 160ms cubic-bezier(.2, 0, 0, 1);
 }
 .fb-update-version > summary::-webkit-details-marker { display: none; }
+/* Pointer highlight and focus ring share the hover radius above. */
+.fb-update-version > summary:hover {
+  background: var(--fb-surface-container-low);
+}
 .fb-update-version > summary:focus-visible {
   outline: 2px solid var(--fb-focus);
   outline-offset: 2px;
-  border-radius: 0.5rem;
+  border-radius: 14px;
+}
+/* Open reads as selected, not merely hovered: the settings list's
+   `[aria-current="page"]` surface plus its hairline ring. */
+.fb-update-version[open] > summary {
+  background: var(--fb-surface-container);
+  box-shadow: inset 0 0 0 1px var(--fb-outline-variant);
 }
 
 .fb-update-version-copy {
@@ -133,10 +148,11 @@
   flex: none;
   margin-top: 0.125rem;
   color: var(--fb-on-surface-variant);
-  transition: transform 150ms ease;
+  transition: transform 160ms cubic-bezier(.2, 0, 0, 1);
 }
 .fb-update-version[open] .fb-update-chevron { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) {
+  .fb-update-version > summary { transition: none; }
   .fb-update-chevron { transition: none; }
 }
 
