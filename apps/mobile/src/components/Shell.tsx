@@ -1078,7 +1078,7 @@ export function PrimaryNav({
             initial={{ opacity: 0, pointerEvents: "none" }}
             animate={{ opacity: 1, pointerEvents: "auto" }}
             exit={{ opacity: 0, pointerEvents: "none" }}
-            transition={{ duration: reduceMotion ? 0 : motionDurations.standard, ease: "ease" }}
+            transition={{ duration: reduceMotion ? 0 : motionDurations.standard, ease: motionEasings.out }}
             onClick={closeMore}
           />
         )}

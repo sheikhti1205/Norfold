@@ -1038,8 +1038,8 @@ describe("app-wide search", () => {
     // order inside them.
     const headings = within(overlay).getAllByRole("heading", { level: 3 });
     expect(headings.map((heading) => heading.textContent)).toEqual(["Messages", "People"]);
-    expect(headings[0].closest("section")?.contains(messageRow)).toBe(true);
-    expect(headings[1].closest("section")?.contains(personRow)).toBe(true);
+    expect(headings[0]!.closest("section")?.contains(messageRow)).toBe(true);
+    expect(headings[1]!.closest("section")?.contains(personRow)).toBe(true);
     const rows = within(overlay).getAllByRole("link");
     expect(rows[0]).toBe(messageRow);
     expect(rows[1]).toBe(personRow);
@@ -1107,8 +1107,8 @@ describe("app-wide search", () => {
     // Reports then People, each an <h3> heading inside its own labelled section.
     const headings = within(overlay).getAllByRole("heading", { level: 3 });
     expect(headings.map((heading) => heading.textContent)).toEqual(["Reports", "People"]);
-    expect(headings[0].closest("section")?.contains(reportRow)).toBe(true);
-    expect(headings[1].closest("section")?.contains(personRow)).toBe(true);
+    expect(headings[0]!.closest("section")?.contains(reportRow)).toBe(true);
+    expect(headings[1]!.closest("section")?.contains(personRow)).toBe(true);
     // The links keep report-before-person order across the two groups.
     const rows = within(overlay).getAllByRole("link");
     expect(rows[0]).toBe(reportRow);
