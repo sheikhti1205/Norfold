@@ -529,12 +529,12 @@ describe("consumer route map", () => {
     router = createAppRouter();
     render(<App router={router} />);
     const dialog = await screen.findByRole("dialog", { name: "Report" });
-    expect(screen.getByText("Notifications screen")).toBeTruthy();
+    expect(await screen.findByText("Notifications screen")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(window.location.pathname).toBe("/notifications"));
     expect(window.location.search).toBe("?filter=all");
     expect(window.location.hash).toBe("#older");
-    expect(screen.getByText("Notifications screen")).toBeTruthy();
+    expect(await screen.findByText("Notifications screen")).toBeTruthy();
   });
 
   it("returns a replaced report to its stated origin rather than assuming history", async () => {
@@ -548,7 +548,7 @@ describe("consumer route map", () => {
     const dialog = await screen.findByRole("dialog", { name: "Report" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(window.location.pathname).toBe("/notifications"));
-    expect(screen.getByText("Notifications screen")).toBeTruthy();
+    expect(await screen.findByText("Notifications screen")).toBeTruthy();
   });
 
   it("never restores a different account's background under a report", async () => {
@@ -673,11 +673,13 @@ describe("consumer route map", () => {
     ["/my", "MyPosts screen"],
     ["/notifications", "Notifications screen"],
     ["/search", "Search screen"],
-  ])("renders signed route %s inside the shell", (route, markerText) => {
+  ])("renders signed route %s inside the shell", async (route, markerText) => {
     signedIn();
     renderAt(route);
+    // The secondary screens are lazy now, so the route element arrives after its
+    // chunk resolves behind the Suspense fallback.
+    expect(await screen.findByText(markerText)).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Primary" })).toBeTruthy();
-    expect(screen.getByText(markerText)).toBeTruthy();
   });
 
   // Settings is a window, never a page. A retired
@@ -721,17 +723,17 @@ describe("consumer route map", () => {
     ["/help", "Help screen"],
     ["/ai-connection", "AiConnection screen"],
     ["/report", "CreateReport screen"],
-  ])("renders %s without bottom nav (hidden by Shell design)", (route, markerText) => {
+  ])("renders %s without bottom nav (hidden by Shell design)", async (route, markerText) => {
     signedIn();
     renderAt(route);
-    expect(screen.getByText(markerText)).toBeTruthy();
+    expect(await screen.findByText(markerText)).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
   });
 
-  it("keeps the legacy /about route rendering About", () => {
+  it("keeps the legacy /about route rendering About", async () => {
     signedIn();
     renderAt("/about");
-    expect(screen.getByText("About screen")).toBeTruthy();
+    expect(await screen.findByText("About screen")).toBeTruthy();
   });
 
   it("keeps the /offline-ai redirect on the canonical on-device settings area", async () => {
@@ -755,9 +757,9 @@ describe("consumer route map", () => {
     expect(router?.state.location.pathname).toBe("/");
   });
 
-  it("renders the public shared report without auth", () => {
+  it("renders the public shared report without auth", async () => {
     renderAt(`/shared/${postId}`);
-    expect(screen.getByText("SharedReport screen")).toBeTruthy();
+    expect(await screen.findByText("SharedReport screen")).toBeTruthy();
   });
 
   it("guards signed routes with deliberate auth for both fresh and returning guests", () => {
@@ -886,14 +888,15 @@ describe("consumer route map", () => {
     expect(screen.getByText("AdminBootstrap screen")).toBeTruthy();
   });
 
-  it("resumes a pending shared-report link after sign-in", () => {
+  it("resumes a pending shared-report link after sign-in", async () => {
     sessionStorage.setItem(
       "norfold.pendingReportLink",
       JSON.stringify({ url: `${origin}/r/${postId}`, expiresAt: Date.now() + 60_000 }),
     );
     signedIn();
     renderAt("/");
-    expect(screen.getByText("PostDetail screen")).toBeTruthy();
+    // PostDetail is a lazy route now; the popup arrives after its chunk resolves.
+    expect(await screen.findByText("PostDetail screen")).toBeTruthy();
     expect(sessionStorage.getItem("norfold.pendingReportLink")).toBeNull();
   });
 });

@@ -61,7 +61,7 @@ describe("/notifications", () => {
     window.history.replaceState(null, "", "/notifications");
     renderApp();
 
-    expect(screen.getByRole("heading", { name: "Notifications" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Notifications" })).toBeTruthy();
     expect(await screen.findByText(/no notifications/i)).toBeTruthy();
     expect(screen.getByText(/all caught up/i)).toBeTruthy();
     expect(screen.queryByText(/not available yet/i)).toBeNull();
@@ -88,6 +88,8 @@ describe("/notifications", () => {
     window.history.replaceState(null, "", "/notifications");
     renderApp();
 
+    // The screen is a lazy route now; wait for it before pressing its control.
+    await screen.findByRole("heading", { name: "Notifications" });
     fireEvent.click(screen.getByRole("button", { name: "Back to home" }));
     await waitFor(() => expect(screen.getByText("Home screen")).toBeTruthy());
     expect(window.location.pathname).toBe("/");
@@ -97,7 +99,7 @@ describe("/notifications", () => {
     window.history.replaceState(null, "", "/notifications");
     renderApp();
 
-    expect(screen.getByRole("heading", { name: "Notifications" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Notifications" })).toBeTruthy();
     expect(native.back).not.toBeNull();
     act(() => native.back?.());
     await waitFor(() => expect(screen.getByText("Home screen")).toBeTruthy());

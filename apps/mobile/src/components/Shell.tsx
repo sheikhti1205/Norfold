@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Link, UNSAFE_NavigationContext, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "framer-motion";
@@ -10,6 +10,7 @@ import { MEDIUM_MAX_PX, READABLE_COLUMN_CLASS, useViewportWidth, useWideViewport
 import { InlineRailProvider, useNavLayout } from "./navLayout";
 import { clampRailWidth, loadAppearance, RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RAIL_WIDTH_STEP, saveAppearance, type NavLayout } from "../appearance";
 import { RouteTransition } from "./RouteTransition";
+import { RouteLoading } from "./RouteLoading";
 import { requestHistorySuppression } from "./backNavigation";
 import { NavigationSetup } from "./NavigationSetup";
 import { RoleOfferNotice } from "./RoleOfferNotice";
@@ -17,7 +18,6 @@ import { NavDrawerProvider } from "./navDrawer";
 import { AccountMenu } from "./AccountMenu";
 import { BrandMark } from "./BrandMark";
 import { useHoverLabel } from "./HoverLabel";
-import { SettingsWindow } from "./SettingsWindow";
 import { OverlayDepthProvider } from "./overlayFoundation";
 import { ChatDock } from "./ChatDock";
 import { GlobalSearchOverlay } from "./GlobalSearchOverlay";
@@ -34,6 +34,13 @@ import {
 } from "./uiMotion";
 import "./navOutsideBrand.css";
 import "./Shell.nav.css";
+
+// The floating settings window owns its own route tree and roughly thirty
+// screens. Splitting it behind a lazy boundary keeps that whole graph out of the
+// app entry chunk; it is fetched the first time a reader opens the window.
+const SettingsWindow = lazy(() =>
+  import("./SettingsWindow").then((loaded) => ({ default: loaded.SettingsWindow })),
+);
 
 /** Router link with framer press gestures (motion pass: always animated). */
 const MotionLink = motion.create(Link);
@@ -539,7 +546,16 @@ export function Shell() {
                 SettingsPage / the conversation header). The shell never stacks
                 a second global utility strip above it; the only brand it paints
                 is the wordmark inside the expanded rail panel. */}
-            <div className="min-h-0 flex-1"><RouteTransition /></div>
+            <div className="min-h-0 flex-1">
+              {/* The lazy page screens render through this outlet, so the
+                  boundary lives here: suspending a page must not unmount the
+                  shell's navigation, chat dock (and its in-memory drafts) or
+                  the settings window. The fallback is the app's boot surface,
+                  not a blank pane, and fills exactly this height. */}
+              <Suspense fallback={<RouteLoading fill />}>
+                <RouteTransition />
+              </Suspense>
+            </div>
           </div>
         </main>
         {/* A chosen side rail on a phone is a temporary drawer, never a column
@@ -604,17 +620,21 @@ export function Shell() {
             shell's z-order scale. The dock owns route eligibility itself, so a
             navigation never unmounts it and discards a draft. */}
         <ChatDock hostOccluded={dockOccluded} bottomNavVisible={bottomNavVisible} />
-        <SettingsWindow key={settingsWindow?.id} open={settingsWindow !== null} initialPath={settingsWindow?.path ?? "/settings"}
-          compactHost={mainRef.current}
-          returnFocus={settingsOpener.current}
-          onClose={() => {
-            setSettingsWindow(null);
-            if (settingsFromDrawer.current) {
-              settingsFromDrawer.current = false;
-              requestAnimationFrame(() => focusRailTrigger());
-            }
-          }}
-          onExit={(path) => { settingsFromDrawer.current = false; setSettingsWindow(null); navigate(path); }} />
+        {settingsWindow !== null && (
+          <Suspense fallback={null}>
+            <SettingsWindow key={settingsWindow.id} open initialPath={settingsWindow.path}
+              compactHost={mainRef.current}
+              returnFocus={settingsOpener.current}
+              onClose={() => {
+                setSettingsWindow(null);
+                if (settingsFromDrawer.current) {
+                  settingsFromDrawer.current = false;
+                  requestAnimationFrame(() => focusRailTrigger());
+                }
+              }}
+              onExit={(path) => { settingsFromDrawer.current = false; setSettingsWindow(null); navigate(path); }} />
+          </Suspense>
+        )}
         <GlobalSearchOverlay />
       </div>
     </TabTapProvider>

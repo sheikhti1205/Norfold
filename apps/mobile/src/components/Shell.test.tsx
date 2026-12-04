@@ -93,7 +93,7 @@ describe("Shell floating primary navigation", () => {
     localStorage.clear();
   });
 
-  it("opens an in-app settings link inside the window instead of replacing the page", () => {
+  it("opens an in-app settings link inside the window instead of replacing the page", async () => {
     render(
       <MemoryRouter initialEntries={["/"]}>
         <Routes><Route element={<Shell />}>
@@ -104,12 +104,12 @@ describe("Shell floating primary navigation", () => {
     );
     fireEvent.click(screen.getByRole("link", { name: "Notification preferences" }));
     // The section opens over the current screen, at that exact section.
-    expect(screen.getByTestId("settings-window").textContent).toBe("/settings/notifications");
+    expect((await screen.findByTestId("settings-window")).textContent).toBe("/settings/notifications");
     expect(screen.getByRole("link", { name: "Notification preferences" })).toBeTruthy();
     expect(screen.queryByText("Notification page")).toBeNull();
   });
 
-  it("intercepts programmatic push and replace without changing the page behind the window", () => {
+  it("intercepts programmatic push and replace without changing the page behind the window", async () => {
     function Home() {
       const navigate = useNavigate();
       return <><p>Home screen</p>
@@ -124,9 +124,9 @@ describe("Shell floating primary navigation", () => {
       </Route></Routes>
     </MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "Open notifications" }));
-    expect(screen.getByTestId("settings-window").textContent).toContain("/settings/notifications?tab=push");
+    expect((await screen.findByTestId("settings-window")).textContent).toContain("/settings/notifications?tab=push");
     fireEvent.click(screen.getByRole("button", { name: "Open appearance" }));
-    expect(screen.getByTestId("settings-window").textContent).toContain("/settings/appearance");
+    expect((await screen.findByTestId("settings-window")).textContent).toContain("/settings/appearance");
     fireEvent.click(screen.getByRole("button", { name: "Close window" }));
     expect(screen.getByText("Home screen")).toBeTruthy();
     expect(screen.queryByText("Settings page (must not render)")).toBeNull();
@@ -176,7 +176,7 @@ describe("Shell floating primary navigation", () => {
       </MemoryRouter>,
     );
     fireEvent.click(await screen.findByRole("link", { name: "Settings" }));
-    expect(screen.getByTestId("settings-window").textContent).toBe("/settings");
+    expect((await screen.findByTestId("settings-window")).textContent).toBe("/settings");
     expect(screen.queryByText("Settings screen")).toBeNull();
     expect(screen.getByText("Home screen")).toBeTruthy();
   });
@@ -1593,7 +1593,7 @@ describe("Shell chat dock host (R19 T3)", () => {
     expect(dockState().bottomNav).toBe("false");
   });
 
-  it("occludes the host while the settings window is open, and only then", () => {
+  it("occludes the host while the settings window is open, and only then", async () => {
     setWidth(1200);
     storeNavLayout("bottom");
     renderShell("/");
@@ -1602,7 +1602,7 @@ describe("Shell chat dock host (R19 T3)", () => {
     expect(dockState().occluded).toBe("true");
     // DOM order matches the z-order scale: the dock, then the window above it.
     const dock = screen.getByTestId("chat-dock");
-    const settings = screen.getByTestId("settings-window");
+    const settings = await screen.findByTestId("settings-window");
     expect(dock.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close window" }));
     expect(dockState().occluded).toBe("false");

@@ -21,27 +21,13 @@ import { ForgotPassword } from "./screens/ForgotPassword";
 import { Recovery } from "./screens/Recovery";
 import { CreatePassword } from "./screens/CreatePassword";
 import { Home } from "./screens/Home";
-import { SearchScreen } from "./screens/SearchScreen";
-import { CreateReport } from "./screens/CreateReport";
-import { PostDetail } from "./screens/PostDetail";
-import { Profile } from "./screens/Profile";
-import { ProfileEdit } from "./screens/ProfileEdit";
-import { PublicProfile } from "./screens/PublicProfile";
-import { About } from "./screens/About";
 import { UpdatePrompt } from "./components/UpdatePrompt";
+import { RouteLoading } from "./components/RouteLoading";
 import { DesktopNotifications } from "./components/DesktopNotifications";
 import { NativeUpdateLifecycle } from "./services/updates/nativeRuntime";
 import { chatConversationFromPath, reportVisibleChats } from "./services/pushRuntime";
 import { modalLayerCount, subscribeModalLayers } from "./hooks/modalLayers";
 import { subscribeChatDock, visibleDockConversation } from "./components/chatDock";
-import { MyPosts } from "./screens/MyPosts";
-import { EditReport } from "./screens/EditReport";
-import { SavedReports } from "./screens/SavedReports";
-import { Insights } from "./screens/Insights";
-import { Reactions } from "./screens/Reactions";
-import { Help } from "./screens/Help";
-import { AiConnection } from "./screens/AiConnection";
-import { Notifications } from "./screens/Notifications";
 import { CommunityGuidelines, PrivacyPolicy, Terms } from "./screens/Legal";
 import { DeleteAccountRequest } from "./screens/DeleteAccountRequest";
 import { ReportLinkHandler } from "./components/ReportLinkHandler";
@@ -49,13 +35,11 @@ import { RouteHead } from "./components/RouteHead";
 import { ChatPushLinkHandler } from "./components/ChatPushLinkHandler";
 import { ShareToSheet } from "./components/ShareToSheet";
 import { AuthLinkBootstrap } from "./components/AuthLinkBootstrap";
-import { SharedReport } from "./screens/SharedReport";
 import { useAuth } from "./auth";
 import { SavedReportsProvider } from "./hooks/useSavedReports";
 import { Connections, LegacyChatsRedirect, MessagingThread } from "./screens/Messaging";
 import { MessagingLifecycle } from "./components/MessagingLifecycle";
 import { PostNavigationProvider, postBackgroundLocation } from "./components/PostNavigation";
-import { PostModal } from "./components/PostModal";
 import { VideoPlayerProvider } from "./components/media/VideoPlayerProvider";
 import { SignedOutEntry } from "./screens/RememberedAccounts";
 import { clearAuthReturnTo, getAuthReturnRoute, peekAuthReturnTo } from "./utils/authReturnTo";
@@ -68,6 +52,31 @@ import { clearAuthReturnTo, getAuthReturnRoute, peekAuthReturnTo } from "./utils
 const FixtureRoute = import.meta.env.DEV
   ? lazy(() => import("./fixture/FixtureRoute").then((loaded) => ({ default: loaded.FixtureRoute })))
   : null;
+
+// On-demand route screens. The shell, Home and the auth/redirect gates stay in
+// the entry; every screen a reader navigates to later is split into its own
+// chunk so the first paint does not carry them. Each lazy maps its named export
+// explicitly. `Notifications` stays eagerly reachable through the header's
+// notification popover, so its lazy route does not move that graph on its own.
+const Profile = lazy(() => import("./screens/Profile").then((m) => ({ default: m.Profile })));
+const ProfileEdit = lazy(() => import("./screens/ProfileEdit").then((m) => ({ default: m.ProfileEdit })));
+const PublicProfile = lazy(() => import("./screens/PublicProfile").then((m) => ({ default: m.PublicProfile })));
+const Insights = lazy(() => import("./screens/Insights").then((m) => ({ default: m.Insights })));
+const Notifications = lazy(() => import("./screens/Notifications").then((m) => ({ default: m.Notifications })));
+const SavedReports = lazy(() => import("./screens/SavedReports").then((m) => ({ default: m.SavedReports })));
+const Reactions = lazy(() => import("./screens/Reactions").then((m) => ({ default: m.Reactions })));
+const MyPosts = lazy(() => import("./screens/MyPosts").then((m) => ({ default: m.MyPosts })));
+const CreateReport = lazy(() => import("./screens/CreateReport").then((m) => ({ default: m.CreateReport })));
+const PostDetail = lazy(() => import("./screens/PostDetail").then((m) => ({ default: m.PostDetail })));
+const EditReport = lazy(() => import("./screens/EditReport").then((m) => ({ default: m.EditReport })));
+const About = lazy(() => import("./screens/About").then((m) => ({ default: m.About })));
+const Help = lazy(() => import("./screens/Help").then((m) => ({ default: m.Help })));
+const AiConnection = lazy(() => import("./screens/AiConnection").then((m) => ({ default: m.AiConnection })));
+const SearchScreen = lazy(() => import("./screens/SearchScreen").then((m) => ({ default: m.SearchScreen })));
+const SharedReport = lazy(() => import("./screens/SharedReport").then((m) => ({ default: m.SharedReport })));
+// PostModal statically imports PostDetail, so the contextual-report host is
+// split too; otherwise it would drag the report screen back into the entry.
+const PostModal = lazy(() => import("./components/PostModal").then((m) => ({ default: m.PostModal })));
 
 /** `/posts/<id>` is the one address that is always a report surface. */
 const REPORT_PATH = /^\/posts\/[^/]+$/;
@@ -246,6 +255,10 @@ function AppRouteTree() {
             <AccountDeletionFeedback />
             <ReportDeletionFeedbackProvider>
              <PostNavigationProvider value={user?.id ?? null}>
+            {/* Page screens suspend inside the Shell's outlet boundary. This one
+                covers the routes that render outside it (the public shared
+                report), so no lazy element can ever load without a boundary. */}
+            <Suspense fallback={<RouteLoading />}>
             <Routes location={background ?? location}>
               <Route path="/shared/:id" element={<SharedReport />} />
               <Route path="/privacy" element={<main className="nf-public-document"><PrivacyPolicy publicView /></main>} />
@@ -343,7 +356,11 @@ function AppRouteTree() {
             <Route path="/auth/callback" element={<Splash />} />
             <Route path="*" element={<Navigate to="/splash" replace />} />
            </Routes>
-            {background && <Routes location={location}>
+            </Suspense>
+            {/* The report popup is its own boundary: a lazily loaded PostModal
+                must not suspend the background page out of the tree, or the feed
+                behind the popup (and its draft) would be destroyed on open. */}
+            {background && <Suspense fallback={null}><Routes location={location}>
               <Route path="/posts/:id" element={<RequireAuth>
                 <PostModal onClose={() => {
                   if (!closesToFeed) { void navigate(-1); return; }
@@ -353,7 +370,7 @@ function AppRouteTree() {
                   );
                 }} />
               </RequireAuth>} />
-            </Routes>}
+            </Routes></Suspense>}
              </PostNavigationProvider>
             </ReportDeletionFeedbackProvider>
           </ErrorBoundary>

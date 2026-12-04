@@ -146,6 +146,9 @@ describe("QA L: every settings backTo lands on a mounted route", () => {
       await act(async () => { await router!.navigate(route); });
       await waitFor(() => {
         expect(document.body.textContent!.length, route).toBeGreaterThan(0);
+        // Secondary screens are lazy: wait for the route's Suspense fallback to
+        // clear, so a stuck fallback still fails this reachability check.
+        expect(document.querySelector('[data-route-loading="true"]'), route).toBeNull();
       });
       expect(screen.queryByText("Loading Norfold…"), route).toBeNull();
       expect(screen.queryByRole("heading", { name: "Something went wrong" }), route).toBeNull();
