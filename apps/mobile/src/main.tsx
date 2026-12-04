@@ -42,12 +42,14 @@ async function boot(){
   // (src/fixture/README.md), so it mounts outside the app shell instead of
   // waiting on a session restore it does not need. It answers its path — the
   // catalogue and the chrome stage — and still answers the hash form a
-  // pre-migration bookmark carries.
+  // pre-migration bookmark carries. Dev/audit-only: `import.meta.env.DEV` is
+  // statically false in a build, so the branch and its dynamic import are
+  // dropped and no fixture chunk is emitted into a production bundle.
   const fixturePath=window.location.pathname;
   const fixtureRoute=fixturePath==='/__fixture'||fixturePath.startsWith('/__fixture/')
     ? `${fixturePath}${window.location.search}`
     : window.location.hash.startsWith('#/__fixture')?window.location.hash.slice(1):'';
-  if(fixtureRoute){
+  if(import.meta.env.DEV&&fixtureRoute){
     const root=document.getElementById('root');
     if(root){
       const {mountFixturePreview}=await import('./fixture/preview');

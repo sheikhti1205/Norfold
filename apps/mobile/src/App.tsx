@@ -1,6 +1,6 @@
 import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocation, useNavigate, useNavigationType, type Location } from "react-router";
 import { MotionConfig } from "framer-motion";
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { AuthProvider } from "./auth";
 import { ThemeProvider } from "./theme";
 import { motionConfigValueFor, useAppearance } from "./appearance";
@@ -50,9 +50,6 @@ import { ChatPushLinkHandler } from "./components/ChatPushLinkHandler";
 import { ShareToSheet } from "./components/ShareToSheet";
 import { AuthLinkBootstrap } from "./components/AuthLinkBootstrap";
 import { SharedReport } from "./screens/SharedReport";
-// L-FIXTURE additive-only: deterministic visual preflight route (static,
-// network-free). No guards changed; the route mounts no data-bound screens.
-import { FixtureRoute } from "./fixture/FixtureRoute";
 import { useAuth } from "./auth";
 import { SavedReportsProvider } from "./hooks/useSavedReports";
 import { Connections, LegacyChatsRedirect, MessagingThread } from "./screens/Messaging";
@@ -62,6 +59,15 @@ import { PostModal } from "./components/PostModal";
 import { VideoPlayerProvider } from "./components/media/VideoPlayerProvider";
 import { SignedOutEntry } from "./screens/RememberedAccounts";
 import { clearAuthReturnTo, getAuthReturnRoute, peekAuthReturnTo } from "./utils/authReturnTo";
+
+// L-FIXTURE additive-only: deterministic visual preflight route (static,
+// network-free). No guards changed; the route mounts no data-bound screens.
+// The import is lazy and DEV-only: a production build folds `import.meta.env.DEV`
+// to false, so neither the lazy component nor its dynamic import survives and no
+// fixture chunk is emitted. Dev and test load the real module on first visit.
+const FixtureRoute = import.meta.env.DEV
+  ? lazy(() => import("./fixture/FixtureRoute").then((loaded) => ({ default: loaded.FixtureRoute })))
+  : null;
 
 /** `/posts/<id>` is the one address that is always a report surface. */
 const REPORT_PATH = /^\/posts\/[^/]+$/;
@@ -278,10 +284,14 @@ function AppRouteTree() {
             <Route path="/verify" element={<Verify />} />
             {/* L-FIXTURE additive-only: static visual preflight (no auth).
                 FB-AUD-07: dev/audit-only — import.meta.env.DEV is
-                statically false in production builds, so the route is
-                compiled out of prod while dev + test keep working. */}
-            {import.meta.env.DEV ? (
-              <Route path="/__fixture" element={<FixtureRoute />} />
+                statically false in production builds, so the route and its
+                lazy import are compiled out of prod while dev + test keep
+                working. */}
+            {import.meta.env.DEV && FixtureRoute ? (
+              <Route
+                path="/__fixture"
+                element={<Suspense fallback={<Splash />}><FixtureRoute /></Suspense>}
+              />
             ) : null}
             {/* W0-C (S3) additive-only: social profile completion. Unchanged
                 guards everywhere else; the wrapper redirects to /auth when no

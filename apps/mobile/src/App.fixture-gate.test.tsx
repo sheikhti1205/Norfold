@@ -109,10 +109,12 @@ afterEach(() => {
 });
 
 describe("FB-AUD-07 fixture route gate", () => {
-  it("exposes /__fixture when DEV is on (dev/audit builds)", () => {
+  it("exposes /__fixture when DEV is on (dev/audit builds)", async () => {
     vi.stubEnv("DEV", true);
     renderAt("/__fixture");
-    expect(screen.getByText("Fixture screen")).toBeTruthy();
+    // The route element is React.lazy now, so the mocked screen arrives after
+    // the dynamic import resolves behind the Suspense fallback.
+    expect(await screen.findByText("Fixture screen")).toBeTruthy();
   });
 
   it("hides /__fixture when DEV is off (production build)", async () => {
