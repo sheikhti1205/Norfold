@@ -524,6 +524,141 @@
   margin-inline-start: auto;
 }
 
+/* -------------------------------------------------------------------------
+   Attachments: an optional, compact row under the composer. The picker is a
+   real button that fronts a hidden file input, and every selected file is one
+   line with its own remove control.
+   ------------------------------------------------------------------------- */
+
+.fb-feedback-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 0.5rem 0.25rem 0;
+}
+
+.fb-feedback-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.fb-feedback-attach {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--fb-outline-variant);
+  border-radius: 999px;
+  background: var(--fb-surface-container-low);
+  color: var(--fb-on-surface);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.fb-feedback-attach:hover:not(:disabled) {
+  border-color: var(--fb-outline);
+}
+
+.fb-feedback-attach:focus-visible {
+  outline: 2px solid var(--fb-focus);
+  outline-offset: 2px;
+}
+
+.fb-feedback-attach:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.fb-feedback-attachment-hint {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--fb-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+.fb-feedback-attachment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0.25rem 0 0;
+  padding: 0 0.25rem;
+  list-style: none;
+}
+
+.fb-feedback-attachment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--fb-outline-variant);
+  border-radius: 10px;
+  background: var(--fb-surface-container-low);
+  min-width: 0;
+}
+
+.fb-feedback-attachment[data-status="failed"] {
+  border-color: var(--fb-error);
+}
+
+.fb-feedback-attachment-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.875rem;
+  color: var(--fb-on-surface);
+  overflow-wrap: anywhere;
+}
+
+.fb-feedback-attachment-state {
+  font-size: 0.75rem;
+  color: var(--fb-on-surface-variant);
+}
+
+.fb-feedback-attachment-error {
+  font-size: 0.75rem;
+  color: var(--fb-error);
+  overflow-wrap: anywhere;
+}
+
+.fb-feedback-attachment-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fb-on-surface-variant);
+  cursor: pointer;
+}
+
+.fb-feedback-attachment-remove:hover:not(:disabled) {
+  background: var(--fb-surface-container);
+  color: var(--fb-on-surface);
+}
+
+.fb-feedback-attachment-remove:focus-visible {
+  outline: 2px solid var(--fb-focus);
+  outline-offset: 2px;
+}
+
+.fb-feedback-attachment-remove:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fb-feedback-rating-pill,
   .fb-feedback-rating-option,

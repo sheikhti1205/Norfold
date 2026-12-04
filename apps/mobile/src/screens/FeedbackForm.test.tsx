@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 
-const { mockSubmitFeedback, mockListMyFeedback, mockRatingContext, mockRateApp } = vi.hoisted(() => ({
+const { mockSubmitFeedback, mockListMyFeedback, mockRatingContext, mockRateApp, mockSubmitWithAttachments, mockUploadAttachment, mockRemoveAttachment } = vi.hoisted(() => ({
   mockSubmitFeedback: vi.fn(),
   mockListMyFeedback: vi.fn(),
   mockRatingContext: vi.fn(),
   mockRateApp: vi.fn(),
+  mockSubmitWithAttachments: vi.fn(),
+  mockUploadAttachment: vi.fn(),
+  mockRemoveAttachment: vi.fn(),
 }));
 
 const realtimeMock = vi.hoisted(() => {
@@ -37,6 +40,9 @@ vi.mock("../services/feedback", async (importOriginal) => {
   return {
     ...actual,
     submitFeedback: (...args: unknown[]) => mockSubmitFeedback(...args),
+    submitFeedbackWithAttachments: (...args: unknown[]) => mockSubmitWithAttachments(...args),
+    uploadFeedbackAttachment: (...args: unknown[]) => mockUploadAttachment(...args),
+    removeFeedbackAttachment: (...args: unknown[]) => mockRemoveAttachment(...args),
     listMyFeedback: (...args: unknown[]) => mockListMyFeedback(...args),
     fetchAppRatingContext: (...args: unknown[]) => mockRatingContext(...args),
     rateApp: (...args: unknown[]) => mockRateApp(...args),
@@ -58,6 +64,9 @@ beforeEach(() => {
   realtimeMock.join.mockClear();
   realtimeMock.leave.mockClear();
   mockSubmitFeedback.mockResolvedValue("feedback-1");
+  mockSubmitWithAttachments.mockResolvedValue("feedback-2");
+  mockUploadAttachment.mockResolvedValue("me/attachment.jpg");
+  mockRemoveAttachment.mockResolvedValue(undefined);
   mockRatingContext.mockReset().mockResolvedValue({ myScore: null, average: null, count: 0 });
   mockRateApp.mockReset();
   mockListMyFeedback.mockResolvedValue([
@@ -295,6 +304,75 @@ describe("the one feedback form", () => {
     expect(error.textContent).not.toMatch(/PGRST202|schema/i);
     // No fake success.
     expect(screen.queryByTestId("feedback-notice")).toBeNull();
+  });
+
+  it("uploads a selected file and submits with its staged id, not the blob", async () => {
+    renderScreen();
+    fireEvent.click(screen.getByRole("radio", { name: /something is broken/i }));
+    fireEvent.change(screen.getByLabelText(/tell us what happened/i), {
+      target: { value: "Here is a screenshot." },
+    });
+    const file = new File([new Uint8Array(64)], "screenshot.png", { type: "image/png" });
+    fireEvent.change(screen.getByTestId("feedback-attachment-input"), { target: { files: [file] } });
+    expect(await screen.findByText("screenshot.png")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /send feedback/i }));
+
+    await waitFor(() => expect(mockSubmitWithAttachments).toHaveBeenCalledTimes(1));
+    const [draft, ids] = mockSubmitWithAttachments.mock.calls[0] as [Record<string, unknown>, string[]];
+    expect(draft.message).toBe("Here is a screenshot.");
+    expect(ids).toHaveLength(1);
+    expect(mockUploadAttachment).toHaveBeenCalledTimes(1);
+    // The bytes went to storage; the submit carries only the staged id.
+    expect(mockSubmitFeedback).not.toHaveBeenCalled();
+    expect(Object.keys(draft).sort()).toEqual([
+      "appVersion", "category", "deviceClass", "includeTechnicalInfo", "message", "platform", "screen",
+    ]);
+  });
+
+  it("lets the reader remove a selected file before sending", async () => {
+    renderScreen();
+    const file = new File([new Uint8Array(16)], "notes.txt", { type: "text/plain" });
+    fireEvent.change(screen.getByTestId("feedback-attachment-input"), { target: { files: [file] } });
+    fireEvent.click(await screen.findByRole("button", { name: "Remove notes.txt" }));
+    await waitFor(() => expect(screen.queryByText("notes.txt")).toBeNull());
+    expect(mockRemoveAttachment).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("feedback-attachments")).toBeNull();
+  });
+
+  it("refuses a type outside the narrow policy without uploading", async () => {
+    renderScreen();
+    const file = new File([new Uint8Array(12)], "animation.gif", { type: "image/gif" });
+    fireEvent.change(screen.getByTestId("feedback-attachment-input"), { target: { files: [file] } });
+    expect(await screen.findByTestId("feedback-error")).toBeTruthy();
+    expect(screen.queryByText("animation.gif")).toBeNull();
+    expect(mockUploadAttachment).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed upload attached and retries it on the next send", async () => {
+    mockUploadAttachment.mockRejectedValueOnce(new ApiError("offline", 502, "UPLOAD_FAILED"));
+    renderScreen();
+    fireEvent.click(screen.getByRole("radio", { name: /something is broken/i }));
+    fireEvent.change(screen.getByLabelText(/tell us what happened/i), { target: { value: "Retry this file." } });
+    const file = new File([new Uint8Array(32)], "retry.png", { type: "image/png" });
+    fireEvent.change(screen.getByTestId("feedback-attachment-input"), { target: { files: [file] } });
+    await screen.findByText("retry.png");
+    fireEvent.click(screen.getByRole("button", { name: /send feedback/i }));
+    expect(await screen.findByTestId("feedback-error")).toBeTruthy();
+    expect(mockSubmitWithAttachments).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /send feedback/i }));
+    await waitFor(() => expect(mockSubmitWithAttachments).toHaveBeenCalledTimes(1));
+    expect(mockUploadAttachment).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps sending without attachments on the shipped submit", async () => {
+    renderScreen();
+    fireEvent.click(screen.getByRole("radio", { name: /something is broken/i }));
+    fireEvent.change(screen.getByLabelText(/tell us what happened/i), { target: { value: "No files here." } });
+    fireEvent.click(screen.getByRole("button", { name: /send feedback/i }));
+    await waitFor(() => expect(mockSubmitFeedback).toHaveBeenCalledTimes(1));
+    expect(mockSubmitWithAttachments).not.toHaveBeenCalled();
+    expect(mockUploadAttachment).not.toHaveBeenCalled();
   });
 });
 

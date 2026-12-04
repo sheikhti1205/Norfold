@@ -1,20 +1,28 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
-import { Check } from "lucide-react";
+import { Check, Paperclip, X } from "lucide-react";
 import { Button } from "../components/Button";
 import { announce } from "../components/LiveRegion";
 import { SettingsPage, StatusPill } from "../components/settings";
 import { widthBand } from "../components/responsive";
 import { APP_VERSION } from "../services/appCapabilities";
 import {
+  FEEDBACK_ATTACHMENT_ACCEPT,
+  FEEDBACK_ATTACHMENT_MAX,
   FEEDBACK_CATEGORY_LABELS,
   FEEDBACK_CATEGORIES,
   FEEDBACK_MESSAGE_MAX,
   FEEDBACK_STATUS_LABELS,
+  createFeedbackAttachment,
   fetchAppRatingContext,
   listMyFeedback,
   rateApp,
+  removeFeedbackAttachment,
   submitFeedback,
+  submitFeedbackWithAttachments,
+  uploadFeedbackAttachment,
+  validateFeedbackAttachment,
+  type FeedbackAttachment,
   type FeedbackCategory,
   type MyFeedback,
   type AppRatingContext,
@@ -89,6 +97,9 @@ function ScopedFeedbackForm() {
   const ratingSaving = useRef(false);
   const [pendingScore, setPendingScore] = useState<number | null>(null);
   const [ratingNotice, setRatingNotice] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<FeedbackAttachment[]>([]);
+  const attachmentFiles = useRef<Map<string, File>>(new Map());
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const loadRating = useCallback(async () => {
     setRatingError(null);
@@ -181,6 +192,70 @@ function ScopedFeedbackForm() {
     };
   }, [includeTechnical]);
 
+  /** Add picked files, refusing any the narrow server policy would reject. */
+  const addFiles = (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    setError(null);
+    const picked: FeedbackAttachment[] = [];
+    let refusal: string | null = null;
+    for (const file of Array.from(list)) {
+      if (attachments.length + picked.length >= FEEDBACK_ATTACHMENT_MAX) {
+        refusal = `You can attach up to ${FEEDBACK_ATTACHMENT_MAX} files.`;
+        break;
+      }
+      const problem = validateFeedbackAttachment(file);
+      if (problem) {
+        refusal = problem;
+        continue;
+      }
+      const entry = createFeedbackAttachment(file);
+      attachmentFiles.current.set(entry.id, file);
+      picked.push(entry);
+    }
+    if (picked.length > 0) setAttachments((current) => [...current, ...picked]);
+    if (refusal) {
+      setError(refusal);
+      announce(refusal);
+    }
+  };
+
+  /** Drop a file: revoke its bytes and its staged metadata. Never blocks. */
+  const removeFile = async (attachment: FeedbackAttachment) => {
+    attachmentFiles.current.delete(attachment.id);
+    setAttachments((current) => current.filter((entry) => entry.id !== attachment.id));
+    await removeFeedbackAttachment(attachment);
+  };
+
+  /** Upload any not-yet-staged files; returns their ids in selection order. */
+  const stageAttachments = async (): Promise<string[]> => {
+    const ids: string[] = [];
+    for (const attachment of attachments) {
+      if (attachment.status === "uploaded") {
+        ids.push(attachment.id);
+        continue;
+      }
+      const file = attachmentFiles.current.get(attachment.id);
+      if (!file) throw new Error("That file is no longer available. Choose it again.");
+      setAttachments((current) => current.map((entry) => entry.id === attachment.id
+        ? { ...entry, status: "uploading", error: undefined }
+        : entry));
+      try {
+        const objectKey = await uploadFeedbackAttachment(attachment, file);
+        setAttachments((current) => current.map((entry) => entry.id === attachment.id
+          ? { ...entry, status: "uploaded", objectKey }
+          : entry));
+        ids.push(attachment.id);
+      } catch (uploadError) {
+        const sentence = friendlyError(uploadError).message;
+        setAttachments((current) => current.map((entry) => entry.id === attachment.id
+          ? { ...entry, status: "failed", error: sentence }
+          : entry));
+        throw uploadError;
+      }
+    }
+    return ids;
+  };
+
   const send = async (): Promise<void> => {
     if (sending) return;
     if (category === "") {
@@ -196,16 +271,22 @@ function ScopedFeedbackForm() {
     setSending(true);
     setError(null);
     setNotice(null);
+    const draft = {
+      category: category as FeedbackCategory,
+      message,
+      includeTechnicalInfo: includeTechnical,
+      appVersion: scalars.appVersion,
+      platform: scalars.platform,
+      screen: scalars.screen,
+      deviceClass: scalars.deviceClass,
+    };
     try {
-      await submitFeedback({
-        category,
-        message,
-        includeTechnicalInfo: includeTechnical,
-        appVersion: scalars.appVersion,
-        platform: scalars.platform,
-        screen: scalars.screen,
-        deviceClass: scalars.deviceClass,
-      });
+      if (attachments.length === 0) {
+        await submitFeedback(draft);
+      } else {
+        const ids = await stageAttachments();
+        await submitFeedbackWithAttachments(draft, ids);
+      }
       if (!alive.current) return;
       const outcome = "Thanks, your feedback was sent.";
       setNotice(outcome);
@@ -213,6 +294,8 @@ function ScopedFeedbackForm() {
       setMessage("");
       setCategory("");
       setIncludeTechnical(false);
+      setAttachments([]);
+      attachmentFiles.current.clear();
       await loadMine();
     } catch (err) {
       if (!alive.current) return;
@@ -406,9 +489,62 @@ function ScopedFeedbackForm() {
               Send feedback
             </Button>
           </div>
+          <div className="fb-feedback-attachments">
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              accept={FEEDBACK_ATTACHMENT_ACCEPT}
+              className="fb-feedback-file-input"
+              data-testid="feedback-attachment-input"
+              aria-label="Add files to your feedback"
+              onChange={(event) => {
+                addFiles(event.target.files);
+                event.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              className="fb-feedback-attach"
+              onClick={() => fileInput.current?.click()}
+              disabled={sending || attachments.length >= FEEDBACK_ATTACHMENT_MAX}
+            >
+              <Paperclip size={16} aria-hidden="true" />
+              <span>Attach a file</span>
+            </button>
+            <span className="fb-feedback-attachment-hint">
+              Images, PDF or text · up to {FEEDBACK_ATTACHMENT_MAX} files · 8 MB each
+            </span>
+          </div>
+          {attachments.length > 0 ? (
+            <ul className="fb-feedback-attachment-list" data-testid="feedback-attachments">
+              {attachments.map((attachment) => (
+                <li key={attachment.id} className="fb-feedback-attachment" data-status={attachment.status}>
+                  <span className="fb-feedback-attachment-name">{attachment.fileName}</span>
+                  {attachment.status === "uploading" ? (
+                    <span className="fb-feedback-attachment-state" role="status">Uploading…</span>
+                  ) : null}
+                  {attachment.status === "failed" ? (
+                    <span className="fb-feedback-attachment-error" role="alert">
+                      {attachment.error ?? "Upload failed. Try again."}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="fb-feedback-attachment-remove"
+                    aria-label={`Remove ${attachment.fileName}`}
+                    disabled={sending}
+                    onClick={() => void removeFile(attachment)}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <p id={technicalNoteId} className="fb-feedback-composer-note">
             Adds your app version, device type, platform and screen. Never your message,
-            photos, location or account details.
+            location or account details.
           </p>
         </div>
         {notice ? (

@@ -1,21 +1,24 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { StaffFeedback, StaffFeedbackDetail } from "./StaffFeedback";
 import { chooseSelectOption } from "../test-utils/select";
 import { ApiError } from "../services/session";
-const f = vi.hoisted(() => ({ user: "staff-a", role: vi.fn(), list: vi.fn(), detail: vi.fn(), review: vi.fn() }));
+const f = vi.hoisted(() => ({ user: "staff-a", role: vi.fn(), list: vi.fn(), detail: vi.fn(), review: vi.fn(), attachments: vi.fn(), download: vi.fn() }));
 vi.mock("../auth", () => ({ useAuth: () => ({ user: { id: f.user } }) }));
 vi.mock("../services/roles", () => ({ fetchMyRole: () => f.role() }));
 vi.mock("../services/feedback", async importOriginal => ({ ...await importOriginal<typeof import("../services/feedback")>(),
-  listStaffFeedback: (...args: unknown[]) => f.list(...args), fetchStaffFeedback: (...args: unknown[]) => f.detail(...args), reviewFeedback: (...args: unknown[]) => f.review(...args) }));
+  listStaffFeedback: (...args: unknown[]) => f.list(...args), fetchStaffFeedback: (...args: unknown[]) => f.detail(...args), reviewFeedback: (...args: unknown[]) => f.review(...args),
+  listStaffFeedbackAttachments: (...args: unknown[]) => f.attachments(...args), downloadStaffFeedbackAttachment: (...args: unknown[]) => f.download(...args) }));
 const time = "2026-10-29T00:00:00Z";
 const row = { id: "feedback-1", category: "BUG", status: "NEW", createdAt: time, updatedAt: time };
 const detail = { ...row, message: "The button does not respond", adminNote: null, technicalContext: { platform: "android", device_class: "phone" } };
+const attachment = { id: "att-1", fileName: "screenshot.png", mimeType: "image/png" as const, byteSize: 2048, storagePath: "u1/att-1.png", createdAt: time };
 afterEach(cleanup);
 beforeEach(() => { vi.resetAllMocks(); f.user = "staff-a"; f.role.mockResolvedValue({ isAdmin: false, capabilities: ["feedback_read"] });
-  f.list.mockResolvedValue({ items: [row], nextCursor: null }); f.detail.mockResolvedValue(detail); f.review.mockResolvedValue(undefined); });
+  f.list.mockResolvedValue({ items: [row], nextCursor: null }); f.detail.mockResolvedValue(detail); f.review.mockResolvedValue(undefined);
+  f.attachments.mockResolvedValue([]); f.download.mockResolvedValue(undefined); });
 function tree(path = "/settings/moderation/feedback") { return <MemoryRouter initialEntries={[path]}><Routes>
   <Route path="/settings/moderation/feedback" element={<StaffFeedback />} /><Route path="/settings/moderation/feedback/:feedbackId" element={<StaffFeedbackDetail />} />
   <Route path="/settings" element={<p>Settings root</p>} /></Routes></MemoryRouter>; }
@@ -82,4 +85,32 @@ it("an in-flight write cannot publish another account's success or support text"
   const view = render(tree("/settings/moderation/feedback/feedback-1")); fireEvent.click(await screen.findByRole("button", { name: "Mark resolved" }));
   f.user = "staff-b"; f.role.mockResolvedValue({ isAdmin: false, capabilities: [] }); view.rerender(tree("/settings/moderation/feedback/feedback-1"));
   await act(async () => { finish(); }); expect(screen.queryByText("Review saved.")).toBeNull(); expect(screen.queryByText(detail.message)).toBeNull();
+});
+it("reviewers see attached files and download them by their authoritative key", async () => {
+  f.attachments.mockResolvedValue([attachment]);
+  render(tree("/settings/moderation/feedback/feedback-1"));
+  expect(await screen.findByText("screenshot.png")).toBeTruthy();
+  expect(screen.getByText(/2 KB · image\/png/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Download" }));
+  await waitFor(() => expect(f.download).toHaveBeenCalledWith(attachment));
+  expect(f.attachments).toHaveBeenCalledWith("feedback-1");
+});
+it("says plainly when a feedback row has no files", async () => {
+  render(tree("/settings/moderation/feedback/feedback-1"));
+  expect(await screen.findByText("No files were attached to this feedback.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+});
+it("an ordinary account never requests feedback files", async () => {
+  f.role.mockResolvedValue({ isAdmin: false, capabilities: [] });
+  render(tree("/settings/moderation/feedback/feedback-1"));
+  expect(await screen.findByText("Settings root")).toBeTruthy();
+  expect(f.attachments).not.toHaveBeenCalled();
+});
+it("an attachment read failure is reported and retried, not shown as no files", async () => {
+  f.attachments.mockRejectedValueOnce(new ApiError("missing", 500, "PGRST202")).mockResolvedValueOnce([attachment]);
+  render(tree("/settings/moderation/feedback/feedback-1"));
+  const retry = await screen.findByRole("button", { name: "Retry files" });
+  expect(screen.queryByText("No files were attached to this feedback.")).toBeNull();
+  fireEvent.click(retry);
+  expect(await screen.findByText("screenshot.png")).toBeTruthy();
 });

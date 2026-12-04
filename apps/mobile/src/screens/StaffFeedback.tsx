@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { Bug, Lightbulb, MessageSquare, MousePointerClick } from "lucide-react";
 import { useAuth } from "../auth";
@@ -8,7 +8,7 @@ import { announce } from "../components/LiveRegion";
 import { RequireCapability } from "../components/RequireCapability";
 import { SettingsGroup, SettingsPage, SettingsRow, StatusPill } from "../components/settings";
 import { safetyReviewError } from "../components/AppealCopy";
-import { FEEDBACK_CATEGORY_LABELS, fetchStaffFeedback, listStaffFeedback, reviewFeedback, type FeedbackCategory, type FeedbackStatus, type FeedbackCursor } from "../services/feedback";
+import { FEEDBACK_CATEGORY_LABELS, downloadStaffFeedbackAttachment, fetchStaffFeedback, listStaffFeedback, listStaffFeedbackAttachments, reviewFeedback, type FeedbackCategory, type FeedbackStatus, type FeedbackCursor, type StaffFeedbackAttachment } from "../services/feedback";
 import { ApiError } from "../services/session";
 import { formatSafetyDate } from "../utils/safetyCopy";
 import { useSafetyPages, useSafetyResource } from "../utils/useSafetyResource";
@@ -17,6 +17,13 @@ import "../components/AdminConsole.css";
 import "../components/SafetyReview.css";
 
 const STAFF_STATUS = { NEW: "New", REVIEWING: "Being reviewed", RESOLVED: "Resolved" };
+
+/** A file size a reviewer can read at a glance. */
+function formatByteSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 /** The category in one glance; the icon names the kind, the label confirms it. */
 const CATEGORY_ICONS = {
@@ -59,6 +66,24 @@ function FeedbackDetail({ id }: { id: string }) {
   const [note, setNote] = useState<string | null>(null);
   const [saving, setSaving] = useState(false); const [stale, setStale] = useState(false);
   const [notice, setNotice] = useState<string | null>(null); const [error, setError] = useState<unknown>(null);
+  const [attachments, setAttachments] = useState<StaffFeedbackAttachment[] | null>(null);
+  const [attachmentError, setAttachmentError] = useState<unknown>(null);
+  const [downloading, setDownloading] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setAttachments(null); setAttachmentError(null);
+    listStaffFeedbackAttachments(id)
+      .then((rows) => { if (live) setAttachments(rows); })
+      .catch((err) => { if (live) setAttachmentError(err); });
+    return () => { live = false; };
+  }, [id]);
+  const download = async (attachment: StaffFeedbackAttachment) => {
+    if (downloading) return;
+    setDownloading(attachment.id); setAttachmentError(null);
+    try { await downloadStaffFeedbackAttachment(attachment); }
+    catch (err) { if (alive.current) setAttachmentError(err); }
+    finally { if (alive.current) setDownloading(null); }
+  };
   const row = resource.value;
   const review = async (status: FeedbackStatus) => {
     if (pending.current || !row || stale) return;
@@ -96,6 +121,16 @@ function FeedbackDetail({ id }: { id: string }) {
         </div>
       </SettingsGroup>
       <SettingsGroup title="Message"><p className="fb-safety-copy fb-safety-text">{row.message}</p></SettingsGroup>
+      <SettingsGroup title="Files">
+        {attachmentError != null ? <div role="alert" className="fb-safety-copy"><p>{safetyReviewError(attachmentError, "feedback")}</p><button className="fb-safety-read-action" onClick={() => { setAttachmentError(null); setAttachments(null); listStaffFeedbackAttachments(id).then(setAttachments).catch(setAttachmentError); }}>Retry files</button></div>
+          : attachments === null ? <p role="status" className="fb-safety-copy">Loading files…</p>
+            : attachments.length === 0 ? <p className="fb-safety-copy">No files were attached to this feedback.</p>
+              : <ul className="fb-case-message-list">{attachments.map((attachment) => <li key={attachment.id}>
+                <span className="fb-case-message-type">{attachment.fileName}</span>
+                <span className="fb-case-message-time">{formatByteSize(attachment.byteSize)} · {attachment.mimeType}</span>
+                <button type="button" className="fb-safety-read-action" disabled={downloading !== null} onClick={() => void download(attachment)}>{downloading === attachment.id ? "Saving…" : "Download"}</button>
+              </li>)}</ul>}
+      </SettingsGroup>
       <SettingsGroup title="Technical details">
         {row.technicalContext ? <dl className="fb-safety-facts">{([
           ["app_version", "App version"], ["platform", "Platform"], ["screen", "Screen"], ["device_class", "Device type"],

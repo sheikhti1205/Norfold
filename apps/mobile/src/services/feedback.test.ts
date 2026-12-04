@@ -1,22 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  FEEDBACK_ATTACHMENT_BUCKET,
+  FEEDBACK_ATTACHMENT_MAX,
   FEEDBACK_CATEGORIES,
   FEEDBACK_CATEGORY_LABELS,
   FEEDBACK_MESSAGE_MAX,
   FEEDBACK_STATUSES,
   FEEDBACK_STATUS_LABELS,
+  createFeedbackAttachment,
+  downloadStaffFeedbackAttachment,
   listMyFeedback,
+  listStaffFeedbackAttachments,
+  removeFeedbackAttachment,
   submitFeedback,
+  submitFeedbackWithAttachments,
+  uploadFeedbackAttachment,
   fetchAppRatingContext,
   rateApp,
 } from "./feedback";
 
-const { clientMock, orderMock, selectMock, fromMock } = vi.hoisted(() => {
+const { clientMock, orderMock, selectMock, fromMock, storageMock, bucketMock, getUserMock } = vi.hoisted(() => {
   const orderMock = vi.fn();
   const selectMock = vi.fn((_columns: string) => ({ order: orderMock }));
   const fromMock = vi.fn((_table: string) => ({ select: selectMock }));
-  const clientMock = { rpc: vi.fn(), from: fromMock };
-  return { clientMock, orderMock, selectMock, fromMock };
+  const bucketMock = { upload: vi.fn(), remove: vi.fn(), download: vi.fn() };
+  const storageMock = { from: vi.fn(() => bucketMock) };
+  const getUserMock = vi.fn();
+  const clientMock = { rpc: vi.fn(), from: fromMock, storage: storageMock, auth: { getUser: getUserMock } };
+  return { clientMock, orderMock, selectMock, fromMock, storageMock, bucketMock, getUserMock };
 });
 
 describe("app experience rating", () => {
@@ -49,6 +60,11 @@ beforeEach(() => {
   fromMock.mockClear();
   selectMock.mockClear();
   orderMock.mockReset();
+  storageMock.from.mockClear();
+  bucketMock.upload.mockReset();
+  bucketMock.remove.mockReset();
+  bucketMock.download.mockReset();
+  getUserMock.mockReset();
 });
 
 function lastCall(name: string): Record<string, unknown> {
@@ -237,5 +253,195 @@ describe("reading my own submissions", () => {
   it("carries a refusal rather than showing an empty history", async () => {
     orderMock.mockResolvedValue({ data: null, error: { message: "permission denied", code: "42501" } });
     await expect(listMyFeedback()).rejects.toMatchObject({ status: 403, code: "42501" });
+  });
+});
+
+const at = "2026-12-04T10:00:00Z";
+
+function pngFile(size = 1234): File {
+  return new File([new Uint8Array(size)], "shot.png", { type: "image/png" });
+}
+
+describe("feedback attachments", () => {
+  it("uploads to the caller's own folder and stages the exact derived key", async () => {
+    getUserMock.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+    bucketMock.upload.mockResolvedValue({ data: {}, error: null });
+    clientMock.rpc.mockResolvedValue({ data: "whatever", error: null });
+    const file = pngFile();
+    const attachment = createFeedbackAttachment(file);
+    clientMock.rpc.mockResolvedValue({ data: attachment.id, error: null });
+
+    await expect(uploadFeedbackAttachment(attachment, file)).resolves.toBe(`u1/${attachment.id}.png`);
+
+    expect(storageMock.from).toHaveBeenCalledWith(FEEDBACK_ATTACHMENT_BUCKET);
+    expect(bucketMock.upload).toHaveBeenCalledWith(`u1/${attachment.id}.png`, file, {
+      contentType: "image/png",
+      upsert: false,
+    });
+    expect(lastCall("norfold_stage_feedback_attachment")).toEqual({
+      p_attachment_id: attachment.id,
+      p_mime_type: "image/png",
+      p_byte_size: 1234,
+      p_file_name: "shot.png",
+    });
+  });
+
+  it("refuses an unsupported type and an oversized file before uploading", async () => {
+    await expect(uploadFeedbackAttachment(
+      { id: "00000000-0000-4000-8000-000000000001", fileName: "a.gif", mimeType: "image/gif", byteSize: 10, status: "ready" },
+      pngFile(10),
+    )).rejects.toMatchObject({ status: 400, code: "UNSUPPORTED_TYPE" });
+    await expect(uploadFeedbackAttachment(
+      { id: "00000000-0000-4000-8000-000000000001", fileName: "a.png", mimeType: "image/png", byteSize: 8 * 1024 * 1024 + 1, status: "ready" },
+      pngFile(10),
+    )).rejects.toMatchObject({ status: 400, code: "TOO_LARGE" });
+    expect(bucketMock.upload).not.toHaveBeenCalled();
+  });
+
+  it("does not upload bytes for a signed-out caller", async () => {
+    getUserMock.mockResolvedValue({ data: null, error: { message: "no session" } });
+    const file = pngFile();
+    await expect(uploadFeedbackAttachment(createFeedbackAttachment(file), file))
+      .rejects.toMatchObject({ status: 401, code: "28000" });
+    expect(bucketMock.upload).not.toHaveBeenCalled();
+  });
+
+  it("reclaims the uploaded bytes when staging refuses them", async () => {
+    getUserMock.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+    bucketMock.upload.mockResolvedValue({ data: {}, error: null });
+    bucketMock.remove.mockResolvedValue({ data: [], error: null });
+    clientMock.rpc.mockResolvedValue({ data: null, error: { message: "refused", code: "28000" } });
+    const file = pngFile();
+    const attachment = createFeedbackAttachment(file);
+
+    await expect(uploadFeedbackAttachment(attachment, file)).rejects.toMatchObject({ status: 401 });
+    expect(bucketMock.remove).toHaveBeenCalledWith([`u1/${attachment.id}.png`]);
+  });
+
+  it("maps a storage refusal without claiming the file was staged", async () => {
+    getUserMock.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+    bucketMock.upload.mockResolvedValue({ data: null, error: { message: "quota exceeded" } });
+    const file = pngFile();
+    await expect(uploadFeedbackAttachment(createFeedbackAttachment(file), file))
+      .rejects.toMatchObject({ status: 502 });
+    expect(clientMock.rpc).not.toHaveBeenCalled();
+  });
+
+  it("treats an already-present object as the same retry and still stages it", async () => {
+    getUserMock.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+    bucketMock.upload.mockResolvedValue({
+      data: null,
+      error: { message: "The resource already exists", statusCode: 409 },
+    });
+    const file = pngFile();
+    const attachment = createFeedbackAttachment(file);
+    clientMock.rpc.mockResolvedValue({ data: attachment.id, error: null });
+
+    await expect(uploadFeedbackAttachment(attachment, file)).resolves.toBe(`u1/${attachment.id}.png`);
+    expect(lastCall("norfold_stage_feedback_attachment")).toEqual({
+      p_attachment_id: attachment.id,
+      p_mime_type: "image/png",
+      p_byte_size: 1234,
+      p_file_name: "shot.png",
+    });
+    // The bytes were already there; a 409 must not trigger a reclaim.
+    expect(bucketMock.remove).not.toHaveBeenCalled();
+  });
+
+  it("removes a staged file and its metadata, and only bytes for a draft", async () => {
+    bucketMock.remove.mockResolvedValue({ data: [], error: null });
+    clientMock.rpc.mockResolvedValue({ data: null, error: null });
+    const uploaded = { id: "00000000-0000-4000-8000-000000000001", fileName: "a.png", mimeType: "image/png", byteSize: 10, status: "uploaded" as const, objectKey: "u1/a.png" };
+    await removeFeedbackAttachment(uploaded);
+    expect(bucketMock.remove).toHaveBeenCalledWith(["u1/a.png"]);
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_discard_feedback_attachment", { p_attachment_id: uploaded.id });
+
+    clientMock.rpc.mockClear();
+    bucketMock.remove.mockClear();
+    await removeFeedbackAttachment({ ...uploaded, status: "ready", objectKey: undefined });
+    expect(bucketMock.remove).not.toHaveBeenCalled();
+    expect(clientMock.rpc).not.toHaveBeenCalled();
+  });
+
+  it("submits the seven scalars plus staged ids, never a blob", async () => {
+    clientMock.rpc.mockResolvedValue({ data: "feedback-9", error: null });
+    await expect(submitFeedbackWithAttachments(
+      { category: "BUG", message: " with files ", includeTechnicalInfo: false, platform: "android" },
+      ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"],
+    )).resolves.toBe("feedback-9");
+    expect(lastCall("norfold_submit_feedback_with_attachments")).toEqual({
+      p_category: "BUG",
+      p_message: "with files",
+      p_include_technical_info: false,
+      p_app_version: null,
+      p_platform: "android",
+      p_screen: null,
+      p_device_class: null,
+      p_attachments: ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"],
+    });
+  });
+
+  it("refuses too many or duplicate ids before a round trip", async () => {
+    const ids = Array.from({ length: FEEDBACK_ATTACHMENT_MAX }, (_, i) => `id-${i}`);
+    await expect(submitFeedbackWithAttachments({ category: "BUG", message: "hi", includeTechnicalInfo: false }, [...ids, "extra"]))
+      .rejects.toMatchObject({ status: 400, code: "TOO_MANY_ATTACHMENTS" });
+    await expect(submitFeedbackWithAttachments({ category: "BUG", message: "hi", includeTechnicalInfo: false }, [ids[0]!, ids[0]!]))
+      .rejects.toMatchObject({ status: 400, code: "DUPLICATE_ATTACHMENT" });
+    expect(clientMock.rpc).not.toHaveBeenCalled();
+  });
+
+  it("maps a submit refusal instead of returning a fake id", async () => {
+    clientMock.rpc.mockResolvedValue({ data: null, error: { message: "refused", code: "42501" } });
+    await expect(submitFeedbackWithAttachments({ category: "BUG", message: "hi", includeTechnicalInfo: false }, []))
+      .rejects.toMatchObject({ status: 403, code: "42501" });
+  });
+
+  it("parses only well-formed staff attachment rows", async () => {
+    clientMock.rpc.mockResolvedValue({
+      data: [
+        { id: "att-1", file_name: "shot.png", mime_type: "image/png", byte_size: 1234, storage_path: "u1/att-1.png", created_at: at },
+        { id: "att-2", file_name: "bad.gif", mime_type: "image/gif", byte_size: 10, storage_path: "u1/att-2.gif", created_at: at },
+        { id: "", file_name: "x.png", mime_type: "image/png", byte_size: 10, storage_path: "u1/x.png", created_at: at },
+      ],
+      error: null,
+    });
+    await expect(listStaffFeedbackAttachments("feedback-1")).resolves.toEqual([
+      { id: "att-1", fileName: "shot.png", mimeType: "image/png", byteSize: 1234, storagePath: "u1/att-1.png", createdAt: at },
+    ]);
+    expect(lastCall("norfold_staff_feedback_attachments")).toEqual({ p_feedback_id: "feedback-1" });
+  });
+
+  it("reports a non-array or refused staff response as an error", async () => {
+    clientMock.rpc.mockResolvedValue({ data: { items: [] }, error: null });
+    await expect(listStaffFeedbackAttachments("feedback-1")).rejects.toMatchObject({ status: 500, code: "UNEXPECTED_SHAPE" });
+    clientMock.rpc.mockResolvedValue({ data: null, error: { message: "denied", code: "42501" } });
+    await expect(listStaffFeedbackAttachments("feedback-1")).rejects.toMatchObject({ status: 403, code: "42501" });
+  });
+
+  it("downloads with the caller's session and saves with attachment semantics", async () => {
+    const created = vi.fn(() => "blob:attachment");
+    const anchor = { href: "", download: "", rel: "", style: {} as Record<string, string>, click: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal("URL", { createObjectURL: created, revokeObjectURL: vi.fn() });
+    vi.stubGlobal("document", { createElement: () => anchor, body: { appendChild: vi.fn() } });
+    try {
+      bucketMock.download.mockResolvedValue({ data: new Blob(["bytes"], { type: "image/png" }), error: null });
+      await downloadStaffFeedbackAttachment({ id: "att-1", fileName: "shot.png", mimeType: "image/png", byteSize: 1234, storagePath: "u1/att-1.png", createdAt: at });
+      expect(storageMock.from).toHaveBeenCalledWith(FEEDBACK_ATTACHMENT_BUCKET);
+      expect(bucketMock.download).toHaveBeenCalledWith("u1/att-1.png");
+      expect(anchor.download).toBe("shot.png");
+      expect(anchor.click).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses an inline render and maps a download refusal", async () => {
+    bucketMock.download.mockResolvedValue({ data: new Blob(["bytes"], { type: "image/png" }), error: null });
+    await expect(downloadStaffFeedbackAttachment({ id: "att-1", fileName: "shot.png", mimeType: "image/png", byteSize: 1234, storagePath: "u1/att-1.png", createdAt: at }))
+      .rejects.toMatchObject({ status: 500, code: "DOWNLOAD_UNAVAILABLE" });
+
+    bucketMock.download.mockResolvedValue({ data: null, error: { message: "gone" } });
+    await expect(downloadStaffFeedbackAttachment({ id: "att-1", fileName: "shot.png", mimeType: "image/png", byteSize: 1234, storagePath: "u1/att-1.png", createdAt: at }))
+      .rejects.toMatchObject({ status: 502 });
   });
 });
