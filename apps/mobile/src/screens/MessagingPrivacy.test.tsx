@@ -27,10 +27,17 @@ vi.mock("../services/accountRules", async (original) => {
   return { ...mod, fetchContactRules: async () => mod.DEFAULT_CONTACT_RULES };
 });
 vi.mock("../services/messaging/backupRuntime", () => ({ driveBackup: () => mocks.backup }));
-vi.mock("../appearance", () => ({
-  useAppearance: () => ({ settings: { highQualityPhoto: false }, update: mocks.update }),
-  ACCENT_OPTIONS: [],
-}));
+// Partial mock: the page renders BackupSettings, whose motion helpers import
+// the appearance module's reduced-motion exports. Only the appearance hook and
+// the accent list are replaced; everything else stays real.
+vi.mock("../appearance", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("../appearance")>();
+  return {
+    ...mod,
+    useAppearance: () => ({ settings: { highQualityPhoto: false }, update: mocks.update }),
+    ACCENT_OPTIONS: [],
+  };
+});
 
 import { MessagingPrivacy } from "./MessagingPrivacy";
 
