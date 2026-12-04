@@ -93,6 +93,11 @@ export const OWNED_STORAGE_NAMESPACES: readonly {
   // key is `files/<sender uid>/<conversation id>/<uuid>-<name>`, so the account
   // sweep uses the uid segment, not the bucket root.
   { bucket: "norfold-chat-files", prefixFor: (uid: string) => `files/${uid}/` },
+  // 20261204101000: private feedback attachments, keyed `<uid>/<uuid>.<ext>`.
+  // The sweep removes the caller's own folder; abandoned drafts left by an
+  // account that never deletes are separately reclaimed by the feedback
+  // cleanup RPCs in the same migration.
+  { bucket: "norfold-feedback-attachments", prefixFor: (uid: string) => `${uid}/` },
 ];
 
 export interface TableAdmin {

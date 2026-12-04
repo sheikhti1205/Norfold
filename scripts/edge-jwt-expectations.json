@@ -166,6 +166,27 @@
         }
       ]
     },
+    "cleanup-feedback-attachments": {
+      "verifyJwt": false,
+      "status": "DERIVED",
+      "evidence": [
+        {
+          "class": "source-auth",
+          "source": "supabase/functions/cleanup-feedback-attachments/index.ts",
+          "detail": "\"Production authorization mirrors cleanup-report-media: the canonical server wrapper verifies a secret API key in `apikey`. Anonymous and ordinary user credentials cannot sweep.\" Handler uses withSupabase({ auth: \"secret\" })."
+        },
+        {
+          "class": "caller",
+          "source": ".github/workflows/cleanup-feedback-attachments.yml",
+          "detail": "curl POST /functions/v1/cleanup-feedback-attachments with only `-H \"apikey: ${SUPABASE_SECRET_KEY}\"`."
+        },
+        {
+          "class": "deploy",
+          "source": ".github/workflows/backend-deploy.yml",
+          "detail": "supabase functions deploy cleanup-feedback-attachments --no-verify-jwt --yes"
+        }
+      ]
+    },
     "cleanup-report-media": {
       "verifyJwt": false,
       "status": "DERIVED",

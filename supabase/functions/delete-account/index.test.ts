@@ -158,6 +158,8 @@ Deno.test("happy path sweeps every owned namespace, then profile row, then auth 
     "list:norfold-report-media:u1/:0",
     // Private chat files are keyed by `files/<uid>/`, not the bucket root.
     "list:norfold-chat-files:files/u1/:0",
+    // Private feedback attachments live under the caller's own `<uid>/` folder.
+    "list:norfold-feedback-attachments:u1/:0",
     "users.delete:id=u1",
     "auth.deleteUser:u1",
   ]);
@@ -328,6 +330,7 @@ Deno.test("registry covers every known user-bytes namespace with uid-scoped trai
     "norfold-comment-media :: probe-uid/",
     "norfold-report-media :: probe-uid/",
     "norfold-chat-files :: files/probe-uid/",
+    "norfold-feedback-attachments :: probe-uid/",
   ]);
   // Coverage rule part 2: no entry may sweep (or miss) another account.
   for (const namespace of OWNED_STORAGE_NAMESPACES) {

@@ -95,6 +95,10 @@ on:
         description: "Deploy the public account-deletion-request Edge Function (after 20261201191000)"
         type: boolean
         default: false
+      deploy_feedback_cleanup:
+        description: "Deploy the cleanup-feedback-attachments sweeper Edge Function (after 20261204101000)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -273,6 +277,15 @@ jobs:
           # Do not force-uninstall or vacuum; queued keys stay until storage
           # removal succeeds.
           supabase functions deploy cleanup-report-media --no-verify-jwt --yes
+      - name: Deploy cleanup-feedback-attachments
+        if: inputs.deploy_feedback_cleanup
+        run: |
+          supabase link --project-ref "$PROJECT_REF"
+          # Internal sweeper only: the function validates the secret API key
+          # itself and leases exact keys through norfold_claim_feedback_cleanup.
+          # Deploy only after 20261204101000 (metadata + claim/done RPCs) is
+          # live; with it absent every claim fails closed and nothing is swept.
+          supabase functions deploy cleanup-feedback-attachments --no-verify-jwt --yes
       - name: Deploy chat-wake
         if: inputs.deploy_chat_wake
         run: |

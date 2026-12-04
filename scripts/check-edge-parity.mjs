@@ -105,6 +105,7 @@ export const EDGE_FUNCTIONS = [
   "cleanup-chat-files",
   "cleanup-chat-media",
   "cleanup-comment-media",
+  "cleanup-feedback-attachments",
   "cleanup-report-media",
   "copy-chat-evidence",
   "delete-account",
