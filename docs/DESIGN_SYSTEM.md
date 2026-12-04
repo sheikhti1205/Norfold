@@ -64,7 +64,8 @@ after report changes rather than trusting a cached title/photo.
 - `/search` contains Reports and People. `/notifications` is the full inbox;
   `/settings/notifications` configures preferences.
 - `/profile` and `/profile/edit` remain supported; `/u/:username` is public
-  identity, `/settings/returns` owns recovery-linked ratings.
+  identity; `/recovered` owns recovery-linked ratings, and `/settings/returns`
+  redirects there.
 - `/settings/local-intelligence` owns Smart Search/matching tools and downloads.
   `/ai-models`, `/offline-ai`, `/settings/ai/models` are compatibility redirects.
   `/settings/ai` remains separate optional provider-key cloud Chat configuration.
