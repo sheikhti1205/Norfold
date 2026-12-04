@@ -170,10 +170,13 @@ describe("Option B navigation rail", () => {
     expect(railDesktop).toContain(".fb-rail-anchor:has(> .fb-nav-rail)");
     expect(railDesktop).toContain(".fb-rail-anchor > .fb-nav-rail");
     // The rejected mechanism was a border ring whose 24px outer corner and
-    // 20px inner edge both drew on the surface-colored viewport.
+    // 20px inner edge both drew on the surface-colored viewport. The floating
+    // More panel is a separate card whose own 24px corner is covered by the
+    // navigation surface contract, so this check stays scoped to the rail.
     expect(navCss).not.toContain("border-inline-width");
     expect(navCss).not.toContain("border-block-end-width");
-    expect(navCss).not.toContain("border-radius: 24px");
+    expect(railColumn).not.toContain("border-radius: 24px");
+    expect(railSurface).not.toContain("border-radius: 24px");
   });
 
   it("shapes the rail with the canonical squircle and keeps the 20px fallback", () => {

@@ -271,9 +271,10 @@ describe("bottom bar disclosure paint", () => {
     expect(declaration(createTile, "color")).toBe("var(--fb-on-primary)");
 
     // One plus glyph rotating into the close cross: the bar's More control is
-    // the panel's own close, so there is no second control to swap in.
-    expect(declaration(body(".fb-nav-more-icon"), "transition"))
-      .toContain("transform 220ms");
+    // the panel's own close, so there is no second control to swap in. Match the
+    // rule by its declaration, because the reduced-motion arm earlier in the
+    // sheet also names this selector with `transition: none`.
+    expect(css).toContain(".fb-nav-more-icon { transition: transform 220ms");
     expect(css).toContain(
       '.fb-nav-more[data-open="true"] .fb-nav-more-icon { transform: rotate(135deg); }',
     );
