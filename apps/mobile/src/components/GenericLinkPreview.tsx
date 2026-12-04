@@ -346,6 +346,9 @@ export function GenericLinkPreview({ href }: { href: string }) {
   const [state, setState] = useState<PreviewState | null>(null);
   const [brokenMedia, setBrokenMedia] = useState<ReadonlySet<string>>(() => new Set());
   const [brokenIcon, setBrokenIcon] = useState<ReadonlySet<string>>(() => new Set());
+  // The ratio read from the bitmap that actually loaded, tied to its source so
+  // a swapped picture can never reuse an older measurement.
+  const [measured, setMeasured] = useState<{ src: string; ratio: number } | null>(null);
   const [embedOpen, setEmbedOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -502,11 +505,15 @@ export function GenericLinkPreview({ href }: { href: string }) {
   const aspectStyle = preview?.imageWidth && preview?.imageHeight
     ? { aspectRatio: `${preview.imageWidth} / ${preview.imageHeight}` }
     : undefined;
-  // The card width follows this same measured ratio, so a capped tall picture
-  // carries its own width instead of reserving an empty column beside it.
+  // The card width follows this same source ratio, so a capped tall picture
+  // carries its own width instead of reserving an empty column beside it. A
+  // payload without dimensions falls back to the bitmap that actually loaded.
   const sourceRatio = preview?.imageWidth && preview?.imageHeight
     ? preview.imageWidth / preview.imageHeight
-    : 0;
+    : measured && measured.src === imageSrc
+      && Number.isFinite(measured.ratio) && measured.ratio > 0
+      ? measured.ratio
+      : 0;
 
   const sourceUrl = (() => {
     try {
@@ -634,6 +641,13 @@ export function GenericLinkPreview({ href }: { href: string }) {
         decoding="async"
         referrerPolicy="no-referrer"
         onError={() => breakMedia(imageSrc)}
+        onLoad={(event) => {
+          if (preview?.imageWidth && preview?.imageHeight) return;
+          const { naturalWidth, naturalHeight } = event.currentTarget;
+          if (naturalWidth > 0 && naturalHeight > 0) {
+            setMeasured({ src: imageSrc, ratio: naturalWidth / naturalHeight });
+          }
+        }}
       />
       {reelCover ? (
         <span className="fb-linkp-play" aria-hidden="true">

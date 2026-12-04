@@ -286,6 +286,30 @@ describe("GenericLinkPreview", () => {
     }
   });
 
+  it("measures the loaded bitmap when the payload carries no image dimensions", async () => {
+    fetchPreviewMock.mockResolvedValue({
+      url: "https://measured.example.com/a",
+      title: "Measured cover",
+      imageDataUrl: PICTURE,
+    });
+    const { container } = render(<GenericLinkPreview href="https://measured.example.com/a" />);
+
+    await waitFor(() => expect(screen.getByText("Measured cover")).toBeTruthy());
+    const card = container.querySelector<HTMLElement>(".fb-linkp-media-card");
+    expect(card).toBeTruthy();
+    expect(card?.classList.contains("fb-linkp-ratio")).toBe(false);
+
+    const image = mediaImage(container);
+    expect(image).toBeTruthy();
+    Object.defineProperty(image!, "naturalWidth", { value: 1320, configurable: true });
+    Object.defineProperty(image!, "naturalHeight", { value: 2347, configurable: true });
+    fireEvent.load(image!);
+
+    await waitFor(() => expect(card?.classList.contains("fb-linkp-ratio")).toBe(true));
+    expect(Number(card?.style.getPropertyValue("--fb-linkp-ratio")))
+      .toBeCloseTo(1320 / 2347, 5);
+  });
+
   it("renders a reel cover with a play control and no title row above the media", async () => {
     const href = "https://www.facebook.com/reel/1184082287641251/";
     fetchPreviewMock.mockResolvedValue({
