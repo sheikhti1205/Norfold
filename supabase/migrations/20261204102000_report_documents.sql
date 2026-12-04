@@ -72,9 +72,9 @@ begin
     -- Keep the exact old photo-only message for an image (and a null type, which
     -- the old client could only send for a photo); a non-image is a document
     -- attempt and gets the file wording.
-    raise exception case
-      when p_mime_type is null or p_mime_type like 'image/%' then 'Unsupported photo type'
-      else 'Unsupported file type' end
+    raise exception '%',
+      case when p_mime_type is null or p_mime_type like 'image/%' then 'Unsupported photo type'
+           else 'Unsupported file type' end
       using errcode = '22023';
   end if;
   if p_file_name is null or char_length(btrim(p_file_name)) not between 1 and 120 then
@@ -113,9 +113,11 @@ begin
    where o.bucket_id = 'norfold-report-media'
      and o.name = v_key;
   if not found then
-    raise exception case when v_is_document
-      then 'Uploaded file was not found in storage'
-      else 'Uploaded photo was not found in storage' end using errcode = '22023';
+    raise exception '%',
+      case when v_is_document then
+        'Uploaded file was not found in storage'
+        else 'Uploaded photo was not found in storage' end
+      using errcode = '22023';
   end if;
   if v_is_document then
     -- A document shares the photo bucket, so the declared type and the stored
@@ -129,9 +131,11 @@ begin
     end if;
   end if;
   if v_object_size is not null and v_object_size <> p_file_size then
-    raise exception case when v_is_document
-      then 'Uploaded file size does not match'
-      else 'Uploaded photo size does not match' end using errcode = '22023';
+    raise exception '%',
+      case when v_is_document then
+        'Uploaded file size does not match'
+        else 'Uploaded photo size does not match' end
+      using errcode = '22023';
   end if;
 
   insert into public.uploads (
