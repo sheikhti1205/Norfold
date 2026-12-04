@@ -18,12 +18,22 @@ begin;
 -- ---------------------------------------------------------------------------
 -- 1. Bucket: the two document types join the existing photo allowlist.
 -- ---------------------------------------------------------------------------
-update storage.buckets
-   set allowed_mime_types = array[
-         'image/jpeg','image/png','image/webp','image/gif',
-         'application/pdf','text/plain'
-       ]
- where id = 'norfold-report-media';
+-- Hosted postgres may update storage.buckets. The NOSUPERUSER replay role
+-- deliberately has SELECT only, so the same bytes must be a no-op there; the
+-- bucket already carries this allowlist from the first application.
+do $rd_bucket$
+begin
+  if pg_catalog.to_regclass('storage.buckets') is not null then
+    if pg_catalog.has_table_privilege('storage.buckets', 'UPDATE') then
+      update storage.buckets
+         set allowed_mime_types = array[
+               'image/jpeg','image/png','image/webp','image/gif',
+               'application/pdf','text/plain'
+             ]
+       where id = 'norfold-report-media';
+    end if;
+  end if;
+end $rd_bucket$;
 
 -- ---------------------------------------------------------------------------
 -- 2. Governed staging, extended in place.
