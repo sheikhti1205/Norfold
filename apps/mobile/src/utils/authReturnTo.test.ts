@@ -4,7 +4,7 @@ import { clearAuthReturnTo, getAuthReturnRoute, rememberAuthReturnTo, safeAuthRe
 
 beforeEach(() => sessionStorage.clear());
 
-it.each(["/posts/p1?from=search", "/u/someone", "/chats/c1", "/settings/privacy", "/search?q=black%20wallet", "/notifications", "/about", "/help", "/ai-connection", "/ai-models", "/offline-ai", "/insights", "/reactions"])("keeps a protected internal destination %s", route => {
+it.each(["/posts/p1?from=search", "/u/someone", "/chats/c1", "/settings/privacy", "/search?q=black%20wallet", "/notifications", "/about", "/help", "/ai-connection", "/ai-models", "/offline-ai", "/insights", "/reactions", "/recovered"])("keeps a protected internal destination %s", route => {
   expect(safeAuthReturnTo(route)).toBe(route);
   rememberAuthReturnTo(route);
   expect(getAuthReturnRoute()).toBe(route);
@@ -19,7 +19,7 @@ it.each(["https://evil.example", "//evil.example", "/\\evil", "/%2fevil", "/post
 });
 
 // Exact-match destinations must not be accepted as path prefixes.
-it.each(["/insights/private", "/insightsX", "/reactions/1", "/reactionsX"])("refuses exact-match destination prefix %s", route => {
+it.each(["/insights/private", "/insightsX", "/reactions/1", "/reactionsX", "/recovered/1", "/recoveredX"])("refuses exact-match destination prefix %s", route => {
   expect(safeAuthReturnTo(route)).toBeNull();
   rememberAuthReturnTo(route);
   expect(getAuthReturnRoute()).toBe("/");
