@@ -32,13 +32,14 @@ grant select, insert on public.rd_verify_results to authenticated, service_role;
 -- ---------------------------------------------------------------------------
 -- Fixtures (database owner; this is test setup).
 -- ---------------------------------------------------------------------------
-insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+-- The full-chain harness models auth.users without instance_id/aud/role; use the
+-- columns it actually defines so the probe runs on the same harness as every
+-- other SQL gate.
+insert into auth.users (id, email, raw_user_meta_data, created_at, updated_at)
 values
-  ('d1111111-1111-4111-8111-111111111111', '00000000-0000-0000-0000-000000000000',
-   'authenticated', 'authenticated', 'rdowner@example.test',
+  ('d1111111-1111-4111-8111-111111111111', 'rdowner@example.test',
    '{"username": "rdowner"}'::jsonb, now(), now()),
-  ('d2222222-2222-4222-8222-222222222222', '00000000-0000-0000-0000-000000000000',
-   'authenticated', 'authenticated', 'rdother@example.test',
+  ('d2222222-2222-4222-8222-222222222222', 'rdother@example.test',
    '{"username": "rdother"}'::jsonb, now(), now());
 
 insert into storage.objects (bucket_id, name, metadata) values
