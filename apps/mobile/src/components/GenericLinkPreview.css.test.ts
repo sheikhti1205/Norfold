@@ -106,6 +106,9 @@ describe("GenericLinkPreview geometry", () => {
     const ratio = bodies(".fb-linkp-media-card.fb-linkp-ratio");
     expect(ratio).toContain("width: calc(62dvh * var(--fb-linkp-ratio))");
     expect(ratio).toContain("max-width: 100%");
+    const ratioThumb = bodies(".fb-linkp-media-card.fb-linkp-ratio .fb-linkp-thumb");
+    expect(ratioThumb).toContain("width: 100%");
+    expect(ratioThumb).toContain("object-fit: contain");
     expect(atRuleBody("@media (min-width: 840px)"))
       .toContain("width: calc(48dvh * var(--fb-linkp-ratio))");
   });

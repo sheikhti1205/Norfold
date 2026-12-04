@@ -118,12 +118,13 @@ describe("YouTubeEmbed compact press targets", () => {
     expect(previewCss).not.toContain(":not(:has(> .fb-yt-thumb))");
   });
 
-  it("reserves metadata space without clipping a long title", () => {
-    expect(bodies(".fb-yt-meta")).toContain("min-height: 6rem;");
-    const title = bodies(".fb-yt-title");
-    expect(title).toContain("overflow-wrap: anywhere;");
-    expect(title).not.toContain("line-clamp");
-    expect(title).not.toContain("overflow: hidden");
+  it("overlays a two-line caption instead of reserving card height", () => {
+    const caption = bodies(".fb-yt-caption");
+    expect(caption).toContain("position: absolute;");
+    expect(caption).toContain("inset-block-end: 0;");
+    const title = bodies(".fb-yt-card-title");
+    expect(title).toContain("-webkit-line-clamp: 2;");
+    expect(title).toContain("overflow: hidden;");
   });
 
   it("paints no second card inside the bubble", () => {

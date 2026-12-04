@@ -123,6 +123,12 @@ describe("chat transcript own and received gutters", () => {
       .toEqual(["100%"]);
     expect(declarations(ruleBody(`${fallbackRowSelector} .fb-chat-message`)).get("width"))
       .toEqual(["100%"]);
+    // A grouped album cell is already bounded, so the same hugging card packs
+    // its bubble at max-content inside the cell instead of filling it.
+    const albumCellSelector = ".fb-chat-run > .fb-chat-line-row:has(.fb-linkp-media-card.fb-linkp-ratio, .fb-yt-preview[data-frame]) > .fb-chat-row-surface > .fb-chat-message-surface";
+    const albumCell = declarations(ruleBody(albumCellSelector));
+    expect(albumCell.get("width")).toEqual(["max-content"]);
+    expect(albumCell.get("max-width")).toEqual(["100%"]);
     const surface = bodies(".fb-chat-message-surface").join("\n");
     expect(surface).toContain("width:max-content;");
     expect(surface).toContain("max-width:min(100%, 34rem);");

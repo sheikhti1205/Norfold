@@ -361,6 +361,15 @@
   max-width: 100%;
 }
 
+/* A ratio card states its width from the height cap, so the picture fills that
+   width; a bitmap smaller than the cap would otherwise leave a gutter beside
+   it. `contain` keeps a declared ratio that disagrees with the bitmap from
+   stretching the picture. */
+.fb-linkp-media-card.fb-linkp-ratio .fb-linkp-thumb {
+  width: 100%;
+  object-fit: contain;
+}
+
 /* Rule 5, desktop: the same true-ratio cap, lower so a tall post leaves the
    conversation visible around it. */
 @media (min-width: 840px) {

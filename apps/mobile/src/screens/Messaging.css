@@ -208,6 +208,12 @@
 .fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card:not(.fb-linkp-ratio), .fb-linkp-media-native) { width:100%; }
 .fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card:not(.fb-linkp-ratio), .fb-linkp-media-native) > .fb-chat-row-surface > .fb-chat-message-surface { width:100%; }
 .fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card:not(.fb-linkp-ratio), .fb-linkp-media-native) .fb-chat-message { width:100%; }
+/* A grouped album cell is already a bounded width; a card that states its own
+   width still hugs inside it instead of stretching the bubble to the cell. */
+.fb-chat-run > .fb-chat-line-row:has(.fb-linkp-media-card.fb-linkp-ratio, .fb-yt-preview[data-frame]) > .fb-chat-row-surface > .fb-chat-message-surface {
+  width: max-content;
+  max-width: 100%;
+}
 /* The message menu control lives in the bubble's own top-inline-end corner.
    Its button is a transparent 48px square, the project's house minimum for a
    press target, anchored flush inside the bubble so the whole target sits
