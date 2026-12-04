@@ -32,15 +32,16 @@ grant select, insert on public.rd_verify_results to authenticated, service_role;
 -- ---------------------------------------------------------------------------
 -- Fixtures (database owner; this is test setup).
 -- ---------------------------------------------------------------------------
--- The full-chain harness models auth.users without instance_id/aud/role; use the
--- columns it actually defines so the probe runs on the same harness as every
--- other SQL gate.
-insert into auth.users (id, email, raw_user_meta_data, created_at, updated_at)
+-- The chain's auth trigger requires a valid username AND phone in the user
+-- metadata, and the harness models no other auth.users columns. Create the two
+-- profiles directly, exactly as the feedback probe does; auth.uid() is driven by
+-- the request.jwt.claim.sub setting below.
+insert into public.users(id, username, email, phone, email_verified, created_at, updated_at)
 values
-  ('d1111111-1111-4111-8111-111111111111', 'rdowner@example.test',
-   '{"username": "rdowner"}'::jsonb, now(), now()),
-  ('d2222222-2222-4222-8222-222222222222', 'rdother@example.test',
-   '{"username": "rdother"}'::jsonb, now(), now());
+  ('d1111111-1111-4111-8111-111111111111', 'rdowner', 'rdowner@example.test', '+8801980000001', 1,
+   '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z'),
+  ('d2222222-2222-4222-8222-222222222222', 'rdother', 'rdother@example.test', '+8801980000002', 1,
+   '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z');
 
 insert into storage.objects (bucket_id, name, metadata) values
   ('norfold-report-media',
