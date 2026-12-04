@@ -733,9 +733,11 @@ const CLIENT_EXECUTE_ROLES = ["public", "authenticated"];
  * suffix filter used to miss are pinned too (ACL-closure review A4).
  * Any change here is a security-model change and should be deliberate.
  */
-// M4: 86 names independently verified against the real full-chain PostgreSQL
-// catalog (has_function_privilege), not copied from a partially parsed chain.
-// The two app-rating additions are verified against their migration, not the catalog.
+// M4: the original names were independently verified against the real
+// full-chain PostgreSQL catalog (has_function_privilege), not copied from a
+// partially parsed chain. The reactions reader added by 20261204100000, the
+// feedback attachment RPCs added by 20261204101000 and the two app-rating
+// additions are verified against their migrations, not the catalog.
 const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "complete_social_profile",
   "has_account_password",
@@ -781,8 +783,12 @@ const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "norfold_device_enrollment_proof",
   "norfold_devices",
   "norfold_discard_comment_media",
+  "norfold_discard_feedback_attachment",
   "norfold_discard_staged_upload",
   "norfold_feed_reaction_state_client",
+  "norfold_feedback_key_retiring",
+  "norfold_feedback_object_attached",
+  "norfold_feedback_object_staged",
   "norfold_fetch_chat_media_delivery",
   "norfold_get_contact_rules",
   "norfold_get_notification_preferences_client",
@@ -819,6 +825,7 @@ const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "norfold_post_social_state_client",
   "norfold_propose_match",
   "norfold_public_connection_count_client",
+  "norfold_query_my_reactions_client",
   "norfold_query_posts_client",
   "norfold_query_posts_nearby_client",
   "norfold_rate_app_client",
@@ -828,6 +835,7 @@ const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "norfold_record_report_view",
   "norfold_register_device_token_client",
   "norfold_register_web_push_subscription_client",
+  "norfold_remove_post_attachment_client",
   "norfold_report_sharing",
   "norfold_reputation_tier",
   "norfold_reserve_chat_media",
@@ -850,11 +858,14 @@ const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "norfold_staff_appeal",
   "norfold_staff_appeals",
   "norfold_staff_feedback",
+  "norfold_staff_feedback_attachments",
   "norfold_staff_feedback_detail",
+  "norfold_stage_feedback_attachment",
   "norfold_stage_upload",
   "norfold_standing",
   "norfold_submit_appeal",
   "norfold_submit_feedback",
+  "norfold_submit_feedback_with_attachments",
   "norfold_submit_message_report",
   "norfold_submit_person_report",
   "norfold_submit_report",

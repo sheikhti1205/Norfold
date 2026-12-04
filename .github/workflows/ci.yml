@@ -274,7 +274,7 @@ jobs:
       - name: Apply full available chain and assert role and real auth-trigger behavior
         # Empty SELECT probes and SQL errors fail; fixtures run once and roll
         # back. Platform stubs are local-only, never hosted or JWT evidence.
-        run: node scripts/sql-behavior.mjs --apply-chain --probe supabase/tests/verify_20261022143000_roles_capabilities.sql --probe supabase/tests/verify_roles_invitation_regressions.sql
+        run: node scripts/sql-behavior.mjs --apply-chain --probe supabase/tests/verify_20261022143000_roles_capabilities.sql --probe supabase/tests/verify_roles_invitation_regressions.sql --probe supabase/tests/verify_20261204101000_feedback_attachments.sql --probe supabase/tests/verify_20261204102000_report_documents.sql --probe supabase/tests/verify_20261204100000_my_reactions_reader.sql
       - name: Replay the newest migrations as a NOSUPERUSER owner
         # The apply above runs as the container superuser, exactly the privilege
         # gap that let a superuser-only function SET clause reach production.
