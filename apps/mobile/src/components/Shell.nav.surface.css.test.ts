@@ -7,10 +7,9 @@ import { describe, expect, it } from "vitest";
  *
  * The slot and the row paint nothing. The bottom bar's destinations sit on its
  * neutral control track (`--fb-surface-container`, the same family as the
- * filter row) and the selected destination is a surface thumb carrying its
- * word, per the approved demo. The thumb is inset 4px inside the 48px link, so
- * it reads as a 40px pill, with a dark/AMOLED override that mirrors the
- * segmented control.
+ * filter row) and one measured capsule indicator paints the selection, per the
+ * approved demo. That indicator is a child of the pill, inset 4px inside the
+ * 40px band, with a dark/AMOLED override that mirrors the segmented control.
  *
  * Every demo declaration is scoped to `data-layout="bottom"`. The shared
  * `.fb-nav-link` / `.fb-nav-link-active` / `.fb-nav-active-bg` /
@@ -75,12 +74,14 @@ describe("bottom bar surface", () => {
     expect(declaration(pill, "justify-content")).toBe("space-between");
     expect(declaration(pill, "flex")).toBe("1 1 0");
     expect(declaration(pill, "border-radius")).toBe("999px");
+    // The capsule owns the measured indicator's containing block.
+    expect(declaration(pill, "position")).toBe("relative");
   });
 
-  it("keeps the selected destination's own surface thumb", () => {
+  it("keeps the bottom bar's painted highlight rule", () => {
     const active = body('.fb-nav-slot[data-layout="bottom"] .fb-nav-active-bg');
-    // 40px tall inside the 48px link, exactly like the demo's rail pill. The
-    // thumb's position and shadow stay on the shared rule below.
+    // The shared rule keeps the 4px inset for the rail/drawer highlight; the
+    // capsule's own indicator overrides the box below.
     expect(declaration(active, "inset")).toBe("4px");
     expect(declaration(active, "border-radius")).toBe("999px");
     expect(declaration(active, "background")).toBe("var(--fb-surface)");
@@ -106,12 +107,19 @@ describe("bottom bar surface", () => {
     expect(declaration(link, "width")).toBe("48px");
     expect(declaration(link, "flex")).toBe("0 0 48px");
     expect(declaration(link, "padding")).toBe("0");
-    expect(declaration(link, "gap")).toBe("6px");
+    // The label's own margin supplies the gap, so a collapsed word does not
+    // shift the inactive icon.
+    expect(declaration(link, "gap")).toBe("0");
 
     const active = body('.fb-nav-slot[data-layout="bottom"] .fb-nav-link-active');
     expect(declaration(active, "flex")).toBe("0 1 auto");
     expect(declaration(active, "width")).toBe("auto");
     expect(declaration(active, "padding")).toBe("0 10px");
+
+    // A measured pill gives every destination an inline width; the flex
+    // fallback above still applies when no layout pass exists.
+    const measured = body('.fb-nav-slot[data-layout="bottom"] .fb-nav-pill.measured .fb-nav-link');
+    expect(declaration(measured, "flex")).toBe("0 0 auto");
 
     // The shared row is the rail's and keeps its 48px floor and weight.
     const shared = rule(".fb-nav-link");
@@ -122,14 +130,24 @@ describe("bottom bar surface", () => {
     expect(declaration(rule(".fb-nav-link-active"), "font-weight")).toBe("600");
   });
 
-  it("always names the bottom bar's selected destination", () => {
+  it("keeps every bottom word mounted and expands only the selected one", () => {
     const label = body('.fb-nav-slot[data-layout="bottom"] .fb-nav-label');
+    // Every destination renders its word; a resting one collapses to zero
+    // while keeping the painted font and truncation rules for its expansion.
+    expect(declaration(label, "max-width")).toBe("0");
+    expect(declaration(label, "opacity")).toBe("0");
+    expect(declaration(label, "margin-left")).toBe("0");
     expect(declaration(label, "font-size")).toBe("0.8125rem");
     expect(declaration(label, "font-weight")).toBe("650");
-    expect(declaration(label, "max-width")).toBe("130px");
+    // The demo's word tracking, and the same value the measurer falls back to.
+    expect(declaration(label, "letter-spacing")).toBe("-0.01em");
     expect(declaration(label, "text-overflow")).toBe("ellipsis");
-    expect(declaration(label, "opacity")).toBe("1");
-    expect(label).not.toContain("position: absolute");
+
+    const activeLabel = body('.fb-nav-slot[data-layout="bottom"] .fb-nav-link-active .fb-nav-label');
+    expect(declaration(activeLabel, "max-width")).toBe("130px");
+    expect(declaration(activeLabel, "opacity")).toBe("1");
+    expect(declaration(activeLabel, "margin-left")).toBe("6px");
+    expect(activeLabel).not.toContain("position: absolute");
 
     // The shared label is the rail's: 12px, no truncation rule of its own.
     const shared = rule(".fb-nav-label");
@@ -145,11 +163,39 @@ describe("bottom bar surface", () => {
     // it too is scoped to the bottom bar.
     const tight = body("@container (max-width: 21rem)");
     expect(declaration(tight, "padding")).toBe("0 8px");
-    expect(declaration(tight, "gap")).toBe("4px");
     expect(declaration(tight, "font-size")).toBe("0.78125rem");
+    expect(tight).toContain("margin-left: 4px");
     expect(tight).toContain('.fb-nav-slot[data-layout="bottom"]');
     expect(tight).not.toContain("position");
     expect(tight).not.toContain("width");
+  });
+
+  it("keeps one measured indicator for the whole capsule", () => {
+    const indicator = body('.fb-nav-slot[data-layout="bottom"] .fb-nav-pill > .fb-nav-active-bg');
+    expect(declaration(indicator, "top")).toBe("4px");
+    expect(declaration(indicator, "height")).toBe("40px");
+    expect(declaration(indicator, "left")).toBe("0");
+    expect(declaration(indicator, "right")).toBe("auto");
+    expect(declaration(indicator, "width")).toBe("0");
+    expect(declaration(indicator, "pointer-events")).toBe("none");
+    // The box slides on the demo's curve; the selected tab does not resize with
+    // it, so the tab's only transition is its ink.
+    expect(declaration(indicator, "transition"))
+      .toContain("left 260ms cubic-bezier(.2,.9,.25,1.05)");
+    expect(declaration(indicator, "transition"))
+      .toContain("width 260ms cubic-bezier(.2,.9,.25,1.05)");
+    expect(declaration(body('.fb-nav-slot[data-layout="bottom"] .fb-nav-link'), "transition"))
+      .toBe("color 160ms");
+    // The selected link no longer owns a thumb: the capsule does.
+    expect(css).not.toContain(".fb-nav-link-active .fb-nav-active-bg {");
+  });
+
+  it("commits measured geometry without transitions for one frame", () => {
+    // Both selectors share one declaration; query the second, whose line ends
+    // the group's selector list.
+    const instant = body('.fb-nav-slot[data-layout="bottom"] .fb-nav-pill.instant .fb-nav-label');
+    expect(declaration(instant, "transition")).toBe("none !important");
+    expect(css).toContain('.fb-nav-slot[data-layout="bottom"] .fb-nav-pill.instant > .fb-nav-active-bg');
   });
 
   it("dims the bar's band while the compact settings window is open", () => {
@@ -178,5 +224,54 @@ describe("bottom bar surface", () => {
         "color",
       ),
     ).toBe("var(--fb-on-surface)");
+  });
+});
+
+/**
+ * Phone bar disclosure paint. A jsdom test can find all six links while the
+ * panel is blank in Chrome, so the resting visibility is pinned here as a CSS
+ * state: the open selector is the settled value, and the closed selector keeps
+ * its paint for the exit by delaying `visibility` instead of cutting it.
+ */
+describe("bottom bar disclosure paint", () => {
+  it("keeps the closed panel mounted but hidden until the exit paints", () => {
+    const panel = body(".fb-nav-panel");
+    expect(declaration(panel, "visibility")).toBe("hidden");
+    expect(declaration(panel, "opacity")).toBe("0");
+    expect(declaration(panel, "transform")).toBe("translateY(10px)");
+    expect(panel).toContain("visibility 0s linear 220ms");
+  });
+
+  it("settles the open panel and all six cells from the open state", () => {
+    const open = body('.fb-nav-panel[data-open="true"]');
+    expect(declaration(open, "opacity")).toBe("1");
+    expect(declaration(open, "visibility")).toBe("visible");
+    expect(open).toContain("visibility 0s linear 0s");
+
+    const cells = body('.fb-nav-panel[data-open="true"] .fb-nav-panel-cell');
+    expect(declaration(cells, "opacity")).toBe("1");
+    expect(declaration(cells, "transition-delay"))
+      .toBe("calc(40ms + var(--i, 0) * 16ms)");
+  });
+
+  it("removes the rejected visible heading rule", () => {
+    expect(css).not.toContain(".fb-nav-panel-title");
+  });
+
+  it("makes the departing panel unable to swallow a press", () => {
+    expect(css).toContain('.fb-nav-panel[data-open="false"] * { pointer-events: none; }');
+    expect(css).toContain('.fb-nav-panel[data-open="false"],');
+  });
+
+  it("drops stagger, travel and delayed visibility under reduced motion", () => {
+    // The OS arm excludes an explicit "full" override; the effective class is
+    // still the final authority.
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?:root:not\(\[data-reduce-motion-override="full"\]\) \.fb-nav-scrim/,
+    );
+    expect(css).toContain("transition: none;");
+    expect(css).toContain(
+      'html.fb-reduce-motion .fb-nav-panel[data-open="true"] .fb-nav-panel-cell { transition-delay: 0s; }',
+    );
   });
 });

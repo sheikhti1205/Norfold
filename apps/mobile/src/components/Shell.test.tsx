@@ -192,8 +192,9 @@ describe("Shell floating primary navigation", () => {
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const links = within(nav).getAllByRole("link");
     expect(links.filter((link) => link.getAttribute("aria-current") === "page").map((link) => link.getAttribute("aria-label") ?? link.textContent)).toEqual([label]);
-    expect(within(nav).getByText(label).getAttribute("aria-hidden")).not.toBe("true");
-    expect(links.slice(0, 4).filter((link) => link.textContent?.trim()).map((link) => link.textContent?.trim())).toEqual([label]);
+    // The selected destination names itself; the bar's always-mounted words are
+    // covered by the bottom-bar suite below.
+    expect(within(nav).getByRole("link", { name: label }).getAttribute("aria-current")).toBe("page");
   });
 
   it.each(["/chats/thread", "/connections/thread"])("selects Chats when a thread rail is rendered at %s", (path) => {
@@ -403,6 +404,35 @@ describe("Shell bottom bar more destinations", () => {
     }
   });
 
+  it("shows no visible panel heading, keeping the name on the dialog and control", () => {
+    renderBottomShell("/");
+    const more = screen.getByRole("button", { name: "More destinations" });
+    fireEvent.click(more);
+    const panel = screen.getByRole("dialog", { name: "More destinations" });
+    // The owner rejected the visible heading; the name is nonvisual now.
+    expect(within(panel).queryByText("More destinations")).toBeNull();
+    expect(panel.querySelector(".fb-nav-panel-title")).toBeNull();
+    // The close control keeps the panel's leading row without a title band.
+    expect(
+      within(panel).getByRole("button", { name: "Close destinations" }).parentElement?.className,
+    ).toContain("fb-nav-panel-head");
+  });
+
+  it("keeps all six cells mounted, with their resting paint owned by CSS", () => {
+    renderBottomShell("/");
+    const more = screen.getByRole("button", { name: "More destinations" });
+    const panel = panelFor(more);
+    expect(panel.getAttribute("data-open")).toBe("false");
+    const cells = Array.from(panel.querySelectorAll<HTMLElement>(".fb-nav-panel-cell"));
+    expect(cells).toHaveLength(6);
+    // An interrupted entrance must not be able to freeze a cell at zero: the
+    // resting opacity/offset are CSS state, never inline values.
+    for (const cell of cells) {
+      expect(cell.style.opacity).toBe("");
+      expect(cell.style.transform).toBe("");
+    }
+  });
+
   it("marks the current route inside the open panel", () => {
     renderBottomShell("/saved");
     const more = screen.getByRole("button", { name: "More destinations" });
@@ -453,6 +483,64 @@ describe("Shell bottom bar more destinations", () => {
     expect(screen.queryByRole("dialog", { name: "More destinations" })).toBeNull();
     expect(more.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByText("Saved screen")).toBeTruthy();
+  });
+
+  it("closes the panel when only the query changes", async () => {
+    storeLayout("bottom");
+    // The move comes from the page, not from a panel cell (which closes the
+    // panel on click anyway), so this pins the route effect itself.
+    function SearchPage() {
+      const navigate = useNavigate();
+      return <><p>Search screen</p>
+        <button onClick={() => navigate("/search?scope=people")}>Scope people</button>
+      </>;
+    }
+    render(
+      <HoverLabelProvider>
+        <MemoryRouter initialEntries={["/search"]}>
+          <Routes><Route element={<Shell />}>
+            <Route path="/search" element={<SearchPage />} />
+          </Route></Routes>
+        </MemoryRouter>
+      </HoverLabelProvider>,
+    );
+    const more = screen.getByRole("button", { name: "More destinations" });
+    fireEvent.click(more);
+    expect(screen.getByRole("dialog", { name: "More destinations" })).toBeTruthy();
+    // People keeps this pathname and changes only `?scope=people`; the panel
+    // must not outlive a query-only move even though the path is unchanged.
+    fireEvent.click(screen.getByRole("button", { name: "Scope people" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "More destinations" })).toBeNull(),
+    );
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("keeps one selection indicator node for the whole bottom capsule", () => {
+    renderBottomShell("/");
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    const pill = nav.querySelector(".fb-nav-pill")!;
+    const indicators = Array.from(pill.children)
+      .filter((node) => node.classList.contains("fb-nav-active-bg"));
+    expect(indicators).toHaveLength(1);
+    // It is the capsule's child, not mounted inside the selected link.
+    expect(nav.querySelector(".fb-nav-link .fb-nav-active-bg")).toBeNull();
+
+    // Every word stays mounted; only the selected one is exposed to AT.
+    const labels = Array.from(pill.querySelectorAll<HTMLElement>(".fb-nav-label"));
+    expect(labels.map((node) => node.textContent)).toEqual([
+      "Home", "My Reports", "Chats", "Settings",
+    ]);
+    expect(
+      labels.filter((node) => node.getAttribute("aria-hidden") !== "true")
+        .map((node) => node.textContent),
+    ).toEqual(["Home"]);
+
+    // Moving the selection reuses that one node instead of replacing it.
+    fireEvent.click(within(nav).getByRole("link", { name: "Chats" }));
+    expect(screen.getByRole("link", { name: "Chats" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("navigation", { name: "Primary" })
+      .querySelector(".fb-nav-pill > .fb-nav-active-bg")).toBe(indicators[0]);
   });
 
   it("leaves the rail's own destinations unchanged", () => {

@@ -118,6 +118,7 @@ vi.mock("./screens/Diagnostics", () => ({ Diagnostics: marker("Diagnostics") }))
 
 import { ONBOARDING_STORAGE_KEY, ONBOARDING_VERSION } from "./services/onboarding";
 import { App, createAppRouter } from "./App";
+import { APPEARANCE_STORAGE_KEY, DEFAULT_APPEARANCE } from "./appearance";
 import { readRememberedAccounts, rememberAccount } from "./services/rememberedAccounts";
 import { peekAuthReturnTo, rememberAuthReturnTo } from "./utils/authReturnTo";
 let router: ReturnType<typeof createAppRouter> | undefined;
@@ -680,6 +681,66 @@ describe("consumer route map", () => {
     // chunk resolves behind the Suspense fallback.
     expect(await screen.findByText(markerText)).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Primary" })).toBeTruthy();
+  });
+
+  it("keeps one navigation frame mounted from Home to My Reports and back", async () => {
+    signedIn();
+    renderAt("/");
+    const nav = await screen.findByRole("navigation", { name: "Primary" });
+    // Home and the protected destinations now share one frame, so the bar is
+    // not torn down and rebuilt on every Home <-> destination move. A replaced
+    // bar is what dropped the selection indicator's continuity.
+    fireEvent.click(within(nav).getByRole("link", { name: "My Reports" }));
+    await waitFor(() => expect(router?.state.location.pathname).toBe("/my"));
+    expect(await screen.findByText("MyPosts screen")).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Primary" })).toBe(nav);
+
+    fireEvent.click(within(nav).getByRole("link", { name: "Home" }));
+    await waitFor(() => expect(router?.state.location.pathname).toBe("/"));
+    expect(await screen.findByText("Home screen")).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Primary" })).toBe(nav);
+  });
+
+  it("keeps one bottom highlight node across Home and My Reports", async () => {
+    const previous = window.innerWidth;
+    const stored = localStorage.getItem(APPEARANCE_STORAGE_KEY);
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "bottom", navLayoutChosen: true }),
+    );
+    signedIn();
+    try {
+      renderAt("/");
+      const nav = await screen.findByRole("navigation", { name: "Primary" });
+      const indicator = Array.from(nav.querySelector(".fb-nav-pill")!.children)
+        .find((node) => node.classList.contains("fb-nav-active-bg"));
+      expect(indicator).toBeTruthy();
+      expect(nav.querySelectorAll(".fb-nav-active-bg")).toHaveLength(1);
+
+      fireEvent.click(within(nav).getByRole("link", { name: "My Reports" }));
+      await waitFor(() => expect(router?.state.location.pathname).toBe("/my"));
+      expect(await screen.findByText("MyPosts screen")).toBeTruthy();
+      const nextPill = screen.getByRole("navigation", { name: "Primary" })
+        .querySelector(".fb-nav-pill")!;
+      expect(
+        Array.from(nextPill.children).find((node) => node.classList.contains("fb-nav-active-bg")),
+      ).toBe(indicator);
+
+      fireEvent.click(within(nav).getByRole("link", { name: "Home" }));
+      await waitFor(() => expect(router?.state.location.pathname).toBe("/"));
+      expect(await screen.findByText("Home screen")).toBeTruthy();
+      expect(
+        Array.from(
+          screen.getByRole("navigation", { name: "Primary" })
+            .querySelector(".fb-nav-pill")!.children,
+        ).find((node) => node.classList.contains("fb-nav-active-bg")),
+      ).toBe(indicator);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: previous });
+      if (stored === null) localStorage.removeItem(APPEARANCE_STORAGE_KEY);
+      else localStorage.setItem(APPEARANCE_STORAGE_KEY, stored);
+    }
   });
 
   // Settings is a window, never a page. A retired

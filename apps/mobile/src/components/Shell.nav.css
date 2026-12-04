@@ -32,6 +32,7 @@
   }
 }
 .fb-nav-pill {
+  position: relative;
   display: flex; flex: 1 1 0; min-width: 0; height: 56px;
   align-items: center; justify-content: space-between;
   padding: 0 3px; border-radius: 999px;
@@ -87,14 +88,13 @@ button.fb-nav-link:focus-visible { outline: 2px solid var(--fb-focus); outline-o
 .fb-nav-icon { flex: none; transition: transform 0.15s ease-out; }
 .fb-nav-link-active .fb-nav-icon { transform: scale(1.12); }
 /* Raw CSS transitions cannot see MotionConfig: honor the effective motion
-   preference (persisted override layered on the OS setting) so the
-   selected-icon emphasis collapses to instant under reduced motion. The
-   `html.fb-reduce-motion` class is toggled by applyAppearance(); the media
-   query covers pre-JS paint. */
+   preference (persisted override layered on the OS setting). The media query
+   covers pre-JS paint, but an explicit "full" override must keep the motion, so
+   it is excluded once `applyAppearance()` has written the marker. */
 @media (prefers-reduced-motion: reduce) {
-  .fb-nav-icon { transition: none; }
-  .fb-nav-link-active .fb-nav-icon { transform: none; }
-  .fb-nav-more-icon { transition: none; }
+  :root:not([data-reduce-motion-override="full"]) .fb-nav-icon { transition: none; }
+  :root:not([data-reduce-motion-override="full"]) .fb-nav-link-active .fb-nav-icon { transform: none; }
+  :root:not([data-reduce-motion-override="full"]) .fb-nav-more-icon { transition: none; }
 }
 html.fb-reduce-motion .fb-nav-icon { transition: none; }
 html.fb-reduce-motion .fb-nav-link-active .fb-nav-icon { transform: none; }
@@ -108,17 +108,50 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
    Only `data-layout="bottom"` gets the fixed 48px destinations, the
    word-sized active row, the surface thumb and the 13px/650 word. */
 .fb-nav-slot[data-layout="bottom"] .fb-nav-link {
-  flex: 0 0 48px; width: 48px; padding: 0; gap: 6px;
+  flex: 0 0 48px; width: 48px; padding: 0; gap: 0;
+  /* Only the ink travels: the demo snaps the tab box to the measured width and
+     animates the word inside it, while the single pill slides underneath. */
+  transition: color 160ms;
 }
 .fb-nav-slot[data-layout="bottom"] .fb-nav-link-active {
   flex: 0 1 auto; width: auto; padding: 0 10px;
 }
+/* A measured pill sets every destination width inline; without a layout pass
+   (jsdom, a zero-width host) the flex fallback above still applies. */
+.fb-nav-slot[data-layout="bottom"] .fb-nav-pill.measured .fb-nav-link {
+  flex: 0 0 auto;
+}
 .fb-nav-slot[data-layout="bottom"] .fb-nav-label {
-  max-width: 130px; font-size: 0.8125rem; font-weight: 650;
-  text-overflow: ellipsis; opacity: 1;
+  max-width: 0; opacity: 0; margin-left: 0; overflow: hidden;
+  font-size: 0.8125rem; font-weight: 650; letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  transition: max-width 260ms cubic-bezier(.2,.9,.25,1.05), opacity 140ms ease,
+    margin-left 260ms cubic-bezier(.2,.9,.25,1.05);
+}
+.fb-nav-slot[data-layout="bottom"] .fb-nav-link-active .fb-nav-label {
+  max-width: 130px; opacity: 1; margin-left: 6px;
 }
 .fb-nav-slot[data-layout="bottom"] .fb-nav-active-bg {
   inset: 4px; border-radius: 999px; background: var(--fb-surface);
+}
+/* One indicator owns the whole capsule (demo `.rpill`). The selected link no
+   longer paints a thumb of its own; this node's left/width come from the
+   measured layout and slide on the demo's curve, while each word expands in
+   place. */
+.fb-nav-slot[data-layout="bottom"] .fb-nav-pill > .fb-nav-active-bg {
+  top: 4px; left: 0; right: auto; bottom: auto; width: 0; height: 40px;
+  pointer-events: none;
+  transition: left 260ms cubic-bezier(.2,.9,.25,1.05),
+    width 260ms cubic-bezier(.2,.9,.25,1.05), opacity 140ms ease;
+}
+.fb-nav-slot[data-layout="bottom"] .fb-nav-pill > .fb-nav-active-bg[data-visible="false"] {
+  opacity: 0;
+}
+/* First paint, a resize and reduced motion commit geometry with transitions off
+   so the bar never animates in from a measurement. */
+.fb-nav-slot[data-layout="bottom"] .fb-nav-pill.instant > .fb-nav-active-bg,
+.fb-nav-slot[data-layout="bottom"] .fb-nav-pill.instant .fb-nav-label {
+  transition: none !important;
 }
 /* Dark and AMOLED: `--fb-surface` sits BEHIND the track there, so a surface
    thumb would read as a hole. Lift it by the foreground tone exactly like the
@@ -130,13 +163,14 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
 }
 .fb-nav-slot[data-layout="bottom"] .fb-nav-link-active .fb-nav-icon { transform: none; }
 /* The phone bar always names the selected destination (approved demo). The
-   tight tier only shrinks the word and its padding once the row is 336px or
-   narrower, so four fixed 48px destinations and the 52px More action still fit
-   down to a 320px viewport; the label ellipsizes instead of ever being clipped
-   to an invisible box. */
+   tight tier only shrinks the word, its gap and its padding once the row is
+   336px or narrower, so four fixed 48px destinations and the 52px More action
+   still fit down to a 320px viewport; the label ellipsizes instead of ever
+   being clipped to an invisible box. */
 @container (max-width: 21rem) {
-  .fb-nav-slot[data-layout="bottom"] .fb-nav-link-active { padding: 0 8px; gap: 4px; }
+  .fb-nav-slot[data-layout="bottom"] .fb-nav-link-active { padding: 0 8px; }
   .fb-nav-slot[data-layout="bottom"] .fb-nav-label { font-size: 0.78125rem; }
+  .fb-nav-slot[data-layout="bottom"] .fb-nav-link-active .fb-nav-label { margin-left: 4px; }
 }
 .fb-nav-more {
   display: inline-flex; flex: none; width: 52px; height: 52px;
@@ -144,8 +178,10 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
   border: 0; border-radius: 50%; cursor: pointer; font: inherit;
   box-shadow: var(--shadow-md);
 }
-/* Chevron up when closed, down when open. Transform-only, on the compositor. */
-.fb-nav-more-icon { transition: transform 220ms cubic-bezier(0.2, 0, 0, 1); }
+/* Chevron up when closed, down when open. Transform-only, on the compositor.
+   The approved demo turns it 180 deg over 220ms on the position curve; the
+   previous cubic-bezier(.2,0,0,1) matched the duration but not the movement. */
+.fb-nav-more-icon { transition: transform 220ms cubic-bezier(0.2, 0.9, 0.25, 1.05); }
 .fb-nav-more[data-open="true"] .fb-nav-more-icon { transform: rotate(180deg); }
 .fb-nav-more:focus-visible, .fb-nav-link:focus-visible {
   outline: 3px solid var(--fb-focus); outline-offset: 2px;
@@ -154,12 +190,22 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
    from the screen edge, and sits 8px above the bar's own band. It is an opaque
    surface token with the existing shadow: no glass, no blur, no translucency.
    The scrim covers only the page above the bar (its bottom edge is the bar's
-   top), so the bar's own controls stay live and undimmed. */
+   top), so the bar's own controls stay live and undimmed.
+
+   Open state paints from `data-open`, not from an entrance animation finishing:
+   the open selector IS the resting value, so a cell whose transition is
+   interrupted still settles at opacity 1. The closed state keeps its paint for
+   the 220ms exit by delaying `visibility`, while `pointer-events` and the
+   accessibility tree turn off immediately so the departing layer can never
+   swallow the next click. */
 .fb-nav-scrim {
   position: absolute; z-index: 63;
   inset-inline: 0; bottom: 100%; height: 100vh;
   background: var(--scrim);
+  opacity: 0; pointer-events: none;
+  transition: opacity 220ms ease;
 }
+.fb-nav-scrim[data-open="true"] { opacity: 1; pointer-events: auto; }
 .fb-nav-panel {
   position: absolute; z-index: 64;
   inset-inline: 12px; bottom: calc(100% + 8px);
@@ -167,26 +213,37 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
   background: var(--fb-surface-container-low);
   color: var(--fb-on-surface);
   box-shadow: var(--shadow-md);
+  opacity: 0; transform: translateY(10px); visibility: hidden;
+  pointer-events: none;
+  transition: opacity 220ms ease, transform 220ms cubic-bezier(.2,.9,.25,1.05),
+    visibility 0s linear 220ms;
 }
-.fb-nav-panel[data-open="false"] { visibility: hidden; pointer-events: none; }
+.fb-nav-panel[data-open="true"] {
+  opacity: 1; transform: none; visibility: visible; pointer-events: auto;
+  transition: opacity 220ms ease, transform 220ms cubic-bezier(.2,.9,.25,1.05),
+    visibility 0s linear 0s;
+}
+/* The exiting panel keeps painting but can never intercept the next press,
+   even before `inert` is written. */
+.fb-nav-panel[data-open="false"],
+.fb-nav-panel[data-open="false"] * { pointer-events: none; }
+/* The owner removed the visible heading, so the head holds only the close
+   control: a compact 32px row instead of a full title band. The 40px control
+   keeps its hit target while overhanging the row by 4px each side. */
 .fb-nav-panel-head {
-  display: flex; align-items: center; justify-content: space-between;
-  min-height: 40px; padding-inline-start: 4px;
-}
-.fb-nav-panel-title {
-  font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.11em;
-  text-transform: uppercase; color: var(--fb-on-surface-variant);
+  display: flex; height: 32px; align-items: center; justify-content: flex-end;
 }
 .fb-nav-panel-close {
   display: inline-flex; width: 40px; height: 40px; align-items: center;
-  justify-content: center; padding: 0; border: 0; border-radius: 999px;
-  background: transparent; color: var(--fb-on-surface-variant); cursor: pointer;
+  justify-content: center; margin-block: -4px; padding: 0; border: 0;
+  border-radius: 999px; background: transparent;
+  color: var(--fb-on-surface-variant); cursor: pointer;
 }
 .fb-nav-panel-close:hover { background: var(--fb-surface-container); }
 .fb-nav-panel-close:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
 .fb-nav-panel-create {
   display: flex; width: 100%; height: 52px; align-items: center; gap: 8px;
-  margin: 8px 0 10px; padding: 0 14px; border-radius: 14px;
+  margin: 4px 0 10px; padding: 0 14px; border-radius: 14px;
   font-size: 0.875rem; font-weight: 650; text-decoration: none;
 }
 .fb-nav-panel-create:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
@@ -198,6 +255,12 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
   align-items: center; justify-content: center; gap: 4px;
   border-radius: 10px; color: var(--fb-on-surface-variant);
   text-decoration: none;
+  opacity: 0; transform: translateY(6px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+.fb-nav-panel[data-open="true"] .fb-nav-panel-cell {
+  opacity: 1; transform: none;
+  transition-delay: calc(40ms + var(--i, 0) * 16ms);
 }
 .fb-nav-panel-cell:hover { background: var(--fb-surface-container); }
 .fb-nav-panel-cell:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }
@@ -210,6 +273,26 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
   font-size: 0.6875rem; font-weight: 500; line-height: 1.12;
   text-align: center; overflow-wrap: anywhere;
 }
+/* The six cells must be visible at rest under both motion preferences; the
+   reduced-motion arms remove the stagger, travel and delayed visibility. An
+   explicit "full" override is excluded from the OS media arm, because the
+   effective preference (not the OS alone) decides. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduce-motion-override="full"]) .fb-nav-scrim,
+  :root:not([data-reduce-motion-override="full"]) .fb-nav-panel,
+  :root:not([data-reduce-motion-override="full"]) .fb-nav-panel-cell,
+  :root:not([data-reduce-motion-override="full"]) .fb-nav-pill > .fb-nav-active-bg,
+  :root:not([data-reduce-motion-override="full"]) .fb-nav-pill .fb-nav-link,
+  :root:not([data-reduce-motion-override="full"]) .fb-nav-pill .fb-nav-label { transition: none; }
+  :root:not([data-reduce-motion-override="full"]) .fb-nav-panel[data-open="true"] .fb-nav-panel-cell { transition-delay: 0s; }
+}
+html.fb-reduce-motion .fb-nav-scrim,
+html.fb-reduce-motion .fb-nav-panel,
+html.fb-reduce-motion .fb-nav-panel-cell,
+html.fb-reduce-motion .fb-nav-pill > .fb-nav-active-bg,
+html.fb-reduce-motion .fb-nav-pill .fb-nav-link,
+html.fb-reduce-motion .fb-nav-pill .fb-nav-label { transition: none; }
+html.fb-reduce-motion .fb-nav-panel[data-open="true"] .fb-nav-panel-cell { transition-delay: 0s; }
 /* Canonical rail geometry. `--fb-rail-head-center` is the vertical centre of
    the head's 48px brand row (8px rail padding plus half the row) and follows
    the same padding tiers as the rail itself. The wordmark lives inside the
@@ -476,8 +559,8 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fb-nav-rail { transition: none; }
-  .fb-rail-anchor:has(> .fb-nav-rail) { transition: none; }
+  :root:not([data-reduce-motion-override="full"]) .fb-nav-rail { transition: none; }
+  :root:not([data-reduce-motion-override="full"]) .fb-rail-anchor:has(> .fb-nav-rail) { transition: none; }
 }
 html.fb-reduce-motion .fb-nav-rail { transition: none; }
 html.fb-reduce-motion .fb-rail-anchor:has(> .fb-nav-rail) { transition: none; }

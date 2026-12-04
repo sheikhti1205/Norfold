@@ -6,7 +6,7 @@ import { Archive, BarChart3, Bell, Bookmark, ChevronUp, ClipboardList, Heart, Ho
 import { Focusable, Tooltip, TooltipTrigger } from "react-aria-components";
 import { TabTapProvider, useTabTap } from "./TabTap";
 import { LiveRegion } from "./LiveRegion";
-import { MEDIUM_MAX_PX, READABLE_COLUMN_CLASS, useViewportWidth, useWideViewport, WIDE_CANVAS_CLASS, widthBand } from "./responsive";
+import { MEDIUM_MAX_PX, READABLE_COLUMN_CLASS, useRootFontPx, useViewportWidth, useWideViewport, WIDE_CANVAS_CLASS, widthBand } from "./responsive";
 import { InlineRailProvider, useNavLayout } from "./navLayout";
 import { clampRailWidth, loadAppearance, RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RAIL_WIDTH_STEP, saveAppearance, type NavLayout } from "../appearance";
 import { RouteTransition } from "./RouteTransition";
@@ -30,8 +30,9 @@ import {
   motionEasings,
   motionSprings,
   pressFeedback,
-  useShouldReduceMotion,
+  shouldReduceMotion,
 } from "./uiMotion";
+import { computeBottomNavLayout } from "./bottomNavLayout";
 import "./navOutsideBrand.css";
 import "./Shell.nav.css";
 
@@ -646,6 +647,36 @@ export function Shell() {
 }
 
 /**
+ * Measure a destination word with the font the bar paints it in. The demo's
+ * layout is driven by text widths, not guesses; the arithmetic stays in
+ * `computeBottomNavLayout`.
+ */
+function measureNavigationText(
+  text: string,
+  fontSize: string,
+  fontWeight: number,
+  letterSpacing: string,
+  fontFamily?: string,
+): number {
+  if (typeof document === "undefined") return 0;
+  const span = document.createElement("span");
+  span.style.position = "absolute";
+  span.style.left = "-10000px";
+  span.style.top = "0";
+  span.style.visibility = "hidden";
+  span.style.whiteSpace = "nowrap";
+  span.style.fontFamily = fontFamily || getComputedStyle(document.body).fontFamily;
+  span.style.fontSize = fontSize;
+  span.style.fontWeight = String(fontWeight);
+  span.style.letterSpacing = letterSpacing;
+  span.textContent = text;
+  document.body.appendChild(span);
+  const width = span.getBoundingClientRect().width;
+  span.remove();
+  return width;
+}
+
+/**
  * The one primary navigation, rendered as a bottom bar or a side rail.
  *
  * Both layouts share destinations and selection. The rail no longer carries the
@@ -689,7 +720,7 @@ export function PrimaryNav({
   fullscreen?: boolean;
 }) {
   const { notifyTabTap } = useTabTap();
-  const { pathname, search } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const navigate = useNavigate();
   // One pointer-only naming gesture for the rail and the phone bar's create
   // action. The panel still expands after two seconds; the shared pill only
@@ -799,16 +830,20 @@ export function PrimaryNav({
   // is local to the bar: the rail and the temporary drawer keep their own,
   // unchanged navigation.
   const [moreOpen, setMoreOpen] = useState(false);
-  // The demos fade the scrim and lift the cells in; both collapse to instant
-  // when the reader asked for reduced motion (the effective, override-aware
-  // flag — the same one MotionConfig and the CSS degrade honors).
-  const reduceMotion = useShouldReduceMotion();
+  // The panel/scrim paint from `data-open` in Shell.nav.css; reduced motion is
+  // the stylesheet's transition-free arm.
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const moreCloseRef = useRef<HTMLButtonElement>(null);
   const morePanelRef = useRef<HTMLDivElement>(null);
   const moreWasOpen = useRef(false);
+  // Closing because the reader chose a destination is navigation, not a
+  // dismissal: focus must not jump back to the bar control afterwards.
+  const restoreMoreFocus = useRef(true);
   const morePanelId = `fb-nav-more-panel-${layoutScope}`;
-  const closeMore = useCallback(() => setMoreOpen(false), []);
+  const closeMore = useCallback((restoreFocus = true) => {
+    restoreMoreFocus.current = restoreFocus;
+    setMoreOpen(false);
+  }, []);
   // One decision, not a session: Escape, a destination, the close control or
   // the scrim closes it. The listener only exists while the panel is open.
   useEffect(() => {
@@ -816,11 +851,11 @@ export function PrimaryNav({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
-      setMoreOpen(false);
+      closeMore();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [moreOpen]);
+  }, [moreOpen, closeMore]);
   // `inert` is a boolean property in a browser but only an attribute in jsdom,
   // so write the attribute explicitly instead of relying on the prop alone.
   useEffect(() => {
@@ -829,17 +864,26 @@ export function PrimaryNav({
   // Open moves focus into the panel; close returns it to the control that
   // opened it. The first render must not steal focus from the route.
   useEffect(() => {
-    if (moreOpen) moreCloseRef.current?.focus({ preventScroll: true });
-    else if (moreWasOpen.current) moreButtonRef.current?.focus({ preventScroll: true });
+    if (moreOpen) {
+      restoreMoreFocus.current = true;
+      moreCloseRef.current?.focus({ preventScroll: true });
+    } else if (moreWasOpen.current && restoreMoreFocus.current) {
+      moreButtonRef.current?.focus({ preventScroll: true });
+    }
     moreWasOpen.current = moreOpen;
   }, [moreOpen]);
-  // A real route change is a decision too (a panel destination, a back step or
-  // a deep link), so a panel can never outlive the page it was opened over.
-  useEffect(() => { setMoreOpen(false); }, [pathname]);
+  // A real navigation is a decision too: a panel destination, a back step or a
+  // deep link, including a query-only move such as `/search?scope=people`.
+  useEffect(() => {
+    restoreMoreFocus.current = false;
+    setMoreOpen(false);
+  }, [pathname, search, hash]);
   // The bar unmounts for the keyboard and fullscreen; never restore an open
   // panel when it returns.
   useEffect(() => {
-    if (fullscreen || (keyboardOpen && !rail)) setMoreOpen(false);
+    if (!fullscreen && !(keyboardOpen && !rail)) return;
+    restoreMoreFocus.current = false;
+    setMoreOpen(false);
   }, [fullscreen, keyboardOpen, rail]);
 
   const belongsTo = (root: string) => pathname === root || pathname.startsWith(`${root}/`);
@@ -853,6 +897,92 @@ export function PrimaryNav({
     : belongsTo("/my") ? "/my" : belongsTo("/insights") ? "/insights" : belongsTo("/reactions") ? "/reactions"
     : belongsTo("/saved") ? "/saved" : belongsTo("/notifications") ? "/notifications"
     : pathname === "/search" ? (peopleScope ? "/search?scope=people" : "/search") : pathname);
+
+  // One selection indicator for the whole capsule (demo `.rpill`), measured
+  // from the pill and the selected word instead of mounted under the selected
+  // link. The rail keeps its own Framer layout pill below.
+  const pillRef = useRef<HTMLDivElement>(null);
+  const [barLayout, setBarLayout] = useState<ReturnType<typeof computeBottomNavLayout> | null>(null);
+  const [barInstant, setBarInstant] = useState(true);
+  const applyBarLayout = useRef<((animate: boolean) => void) | null>(null);
+  const barFirstLayout = useRef(true);
+  const barHasLayout = useRef(false);
+  const activeBarIndex = BAR_NAV.findIndex((destination) => destination.to === selectedPath);
+  const barLabels = useMemo(() => BAR_NAV.map((destination) => destination.label), []);
+  const barState = useRef({ activeIndex: activeBarIndex });
+  barState.current = { activeIndex: activeBarIndex };
+  // The 21rem tight tier is expressed in rem, so a text-scale change must
+  // re-measure even when the viewport did not move.
+  const rootFontPx = useRootFontPx();
+
+  useLayoutEffect(() => {
+    const pill = pillRef.current;
+    if (!pill) { barHasLayout.current = false; setBarLayout(null); return; }
+    const apply = (animate: boolean) => {
+      const inner = pill.clientWidth - 6;
+      if (!(inner > 0) || barState.current.activeIndex < 0) {
+        barHasLayout.current = false;
+        setBarLayout(null);
+        setBarInstant(false);
+        return;
+      }
+      const row = pill.parentElement;
+      const tight = (row?.clientWidth ?? 0) > 0 && row!.clientWidth <= 21 * rootFontPx;
+      // Measure with the font the selected word is actually painted in: the
+      // tight tier and the reader's text scale both change it.
+      const paintedLabel = pill.querySelector<HTMLElement>(".fb-nav-link-active .fb-nav-label");
+      const painted = paintedLabel ? getComputedStyle(paintedLabel) : null;
+      const weight = painted ? Number(painted.fontWeight) || 650 : 650;
+      const spacing = painted && painted.letterSpacing !== "normal" ? painted.letterSpacing : "-0.01em";
+      setBarLayout(computeBottomNavLayout({
+        container: inner,
+        activeIndex: barState.current.activeIndex,
+        labels: barLabels,
+        tight,
+        measureText: (text, fallbackSize) =>
+          measureNavigationText(
+            text,
+            painted?.fontSize || fallbackSize,
+            weight,
+            spacing,
+            painted?.fontFamily,
+          ),
+      }));
+      barHasLayout.current = true;
+      // The effective preference, not the OS media query alone: an explicit
+      // "full" override must keep the motion even when the OS asks to reduce.
+      setBarInstant(!animate || shouldReduceMotion());
+    };
+    applyBarLayout.current = apply;
+    apply(false);
+    const onResize = () => apply(false);
+    window.addEventListener("resize", onResize);
+    const observer = typeof ResizeObserver === "function"
+      ? new ResizeObserver(() => apply(false))
+      : null;
+    observer?.observe(pill);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      observer?.disconnect();
+      applyBarLayout.current = null;
+    };
+  }, [barLabels, rail, fullscreen, keyboardOpen, rootFontPx]);
+
+  // A selection change travels from the visible state. The first paint, a
+  // resize and a bar that had no box yet (a secondary route) commit with
+  // transitions off, so the bar never flies in from a guess.
+  useLayoutEffect(() => {
+    const first = barFirstLayout.current;
+    barFirstLayout.current = false;
+    applyBarLayout.current?.(!first && barHasLayout.current);
+  }, [activeBarIndex]);
+
+  useEffect(() => {
+    if (!barInstant || !barLayout) return;
+    if (typeof requestAnimationFrame !== "function") { setBarInstant(false); return; }
+    const frame = requestAnimationFrame(() => setBarInstant(false));
+    return () => cancelAnimationFrame(frame);
+  }, [barInstant, barLayout]);
 
   const railPinned = rail && (drawer || railPinnedState);
   // Hovering the icon rail must not open the named
@@ -883,17 +1013,16 @@ export function PrimaryNav({
     if (railPinned || hoverExpanded) dismissHoverLabel();
   }, [railPinned, hoverExpanded, dismissHoverLabel]);
   if (fullscreen || (keyboardOpen && !rail)) return null;
-  const renderDestination = (destination: NavRow) => {
+  const renderDestination = (destination: NavRow, index: number) => {
     const { label, icon: Icon, to } = destination;
     const selected = selectedPath === to;
     const body = <>
-      {selected && (
+      {rail && selected && (
         <motion.span
-          // One layout id per layout AND per mounted nav: a rail and a bar
-          // briefly coexist at the breakpoint, and repeated fixture demos
-          // would otherwise share (and lose) the pill.
+          // One layout id per layout and mounted nav: a rail and a bar briefly
+          // coexist at the breakpoint, and fixtures would share the pill.
           layoutId={`fb-nav-active-${layout}-${layoutScope}`}
-          className={`fb-nav-active-bg${layout === "bottom" ? "" : " bg-primary-container"}`}
+          className="fb-nav-active-bg bg-primary-container"
           transition={motionSprings.snappy}
           aria-hidden="true"
         />
@@ -904,34 +1033,22 @@ export function PrimaryNav({
         className="fb-nav-icon"
         aria-hidden="true"
       />
-      {rail && !railPinned ? (
-        // Compact icon rail: accessible name always present; React Aria
-        // exposes the same name visually on hover AND keyboard focus.
-        <span className="fb-nav-label sr-only">{label}</span>
-      ) : railPinned ? (
-        // Pinned panel: every destination is named in place, selected or not.
-        <span className="fb-nav-label">{label}</span>
+      {rail ? (
+        railPinned
+          ? <span className="fb-nav-label">{label}</span>
+          : <span className="fb-nav-label sr-only">{label}</span>
       ) : (
-        <AnimatePresence initial={false}>
-          {selected && (
-            <motion.span
-              key="fb-nav-label"
-              className="fb-nav-label"
-              initial={{ opacity: 0, width: 0 }}
-              animate={{ opacity: 1, width: "auto" }}
-              exit={{ opacity: 0, width: 0 }}
-              transition={{ duration: motionDurations.fast }}
-              style={{ overflow: "hidden", whiteSpace: "nowrap" }}
-            >{label}</motion.span>
-          )}
-        </AnimatePresence>
+        // Every bottom word stays mounted and collapses to zero width, so the
+        // bar expands it toward the measured selection instead of popping a
+        // label into the DOM. The link's aria-label is the accessible name.
+        <span className="fb-nav-label" aria-hidden={selected ? undefined : true}>{label}</span>
       )}
     </>;
     const trigger = (
       <MotionLink
         key={to}
         to={to}
-        aria-label={selected ? undefined : label}
+        aria-label={label}
         aria-current={selected ? "page" : undefined}
         {...(rail ? hoverLabel(label, "right") : {})}
         onClick={() => {
@@ -943,23 +1060,20 @@ export function PrimaryNav({
         whileTap={pressFeedback.iconButton}
         transition={{ duration: motionDurations.instant }}
         className={`fb-nav-link ${selected ? `fb-nav-link-active${layout === "bottom" ? "" : " text-on-primary-container"}` : "text-on-surface-variant"}`}
+        style={!rail && barLayout ? { width: `${barLayout.widths[index]}px` } : undefined}
       >
         {body}
       </MotionLink>
     );
-    // The rail names its destinations itself: the fixed hover label above for
-    // pointer dwell, and the in-place expansion on hover/focus (plus every
-    // pinned row), so a second tooltip would repeat a name that is already on
-    // screen. The bottom bar keeps its tooltip: only the selected label there
-    // is painted.
+    // The rail names its destinations itself, so only the bar keeps a tooltip.
     if (rail) return trigger;
     return <TooltipTrigger key={label} delay={350}>
-      <Focusable>{trigger}</Focusable><Tooltip placement={rail ? "right" : "top"} className="fb-nav-tooltip">{label}</Tooltip>
+      <Focusable>{trigger}</Focusable><Tooltip placement="top" className="fb-nav-tooltip">{label}</Tooltip>
     </TooltipTrigger>;
   };
 
   const railPrimary = NAV.map(renderDestination);
-  const barItems = BAR_NAV.map(renderDestination);
+  const barItems = BAR_NAV.map((destination, index) => renderDestination(destination, index));
   // The temporary drawer keeps its secondary destinations behind one named
   // menu: its narrow panel cannot afford nine rows at once. The trigger wears
   // the same 48px row as a destination and names itself in the expanded panel,
@@ -1088,27 +1202,17 @@ export function PrimaryNav({
       exit="exit"
       transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
     >
-      <AnimatePresence>
-        {/* The scrim leaves with the panel, but must never catch a press on its
-            way out or stay exposed behind a closed disclosure. */}
-        {moreOpen && (
-          <motion.div
-            key="fb-nav-scrim"
-            className="fb-nav-scrim"
-            aria-hidden="true"
-            initial={{ opacity: 0, pointerEvents: "none" }}
-            animate={{ opacity: 1, pointerEvents: "auto" }}
-            exit={{ opacity: 0, pointerEvents: "none" }}
-            transition={{ duration: reduceMotion ? 0 : motionDurations.standard, ease: motionEasings.out }}
-            onClick={closeMore}
-          />
-        )}
-      </AnimatePresence>
-      {/* The panel stays mounted so its closed geometry is stable, but a closed
-          disclosure is not a dialog. The shell's typing guard and HoverLabel
-          both treat any mounted `[role="dialog"]` as a layer that owns the
-          screen, so the hidden panel must not register as one. */}
-      <motion.div
+      {/* Both stay mounted so closed geometry is stable; `data-open` owns the
+          paint, and the closed state is inert and non-interactive. */}
+      <div
+        className="fb-nav-scrim"
+        aria-hidden="true"
+        data-open={moreOpen ? "true" : "false"}
+        onClick={() => closeMore()}
+      />
+      {/* A closed panel must not claim `role="dialog"`: the shell's typing guard
+          and HoverLabel treat any mounted dialog as an open layer. */}
+      <div
         ref={morePanelRef}
         id={morePanelId}
         className="fb-nav-panel"
@@ -1117,23 +1221,21 @@ export function PrimaryNav({
         aria-hidden={!moreOpen || undefined}
         inert={!moreOpen || undefined}
         data-open={moreOpen ? "true" : "false"}
-        initial={false}
-        animate={{ opacity: moreOpen ? 1 : 0, y: moreOpen ? 0 : 10 }}
-        transition={{ duration: motionDurations.standard, ease: motionEasings.out }}
       >
+        {/* The owner removed the visible heading. The close affordance keeps a
+            compact row at the panel's trailing edge instead of a title band. */}
         <div className="fb-nav-panel-head">
-          <span className="fb-nav-panel-title">More destinations</span>
           <button
             ref={moreCloseRef}
             type="button"
             className="fb-nav-panel-close"
             aria-label="Close destinations"
-            onClick={closeMore}
+            onClick={() => closeMore()}
           >
             <X size={20} aria-hidden="true" />
           </button>
         </div>
-        <Link to="/report" className="fb-nav-panel-create bg-primary text-on-primary" onClick={closeMore}>
+        <Link to="/report" className="fb-nav-panel-create bg-primary text-on-primary" onClick={() => closeMore(false)}>
           <Plus size={20} aria-hidden="true" />
           <span>Create report</span>
         </Link>
@@ -1142,29 +1244,39 @@ export function PrimaryNav({
             const { to, label, icon: Icon } = destination;
             const selected = selectedPath === to;
             return (
-              <MotionLink
+              <Link
                 key={to}
                 to={to}
                 aria-current={selected ? "page" : undefined}
                 className={`fb-nav-panel-cell ${selected ? "fb-nav-panel-cell-current" : ""}`}
-                onClick={closeMore}
-                initial={{ opacity: 0, y: 6 }}
-                animate={moreOpen ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }}
-                transition={{
-                  duration: reduceMotion ? 0 : 0.18,
-                  ease: motionEasings.out,
-                  delay: reduceMotion || !moreOpen ? 0 : 0.04 + index * 0.016,
-                }}
+                style={{ "--i": index } as CSSProperties}
+                onClick={() => closeMore(false)}
               >
                 <Icon size={22} className="fb-nav-panel-cell-icon" aria-hidden="true" />
                 <span className="fb-nav-panel-cell-label">{label}</span>
-              </MotionLink>
+              </Link>
             );
           })}
         </div>
-      </motion.div>
+      </div>
       <div className="fb-nav-row">
-        <div className="fb-nav-pill">{barItems}</div>
+        <div
+          ref={pillRef}
+          className={`fb-nav-pill${barLayout ? " measured" : ""}${barInstant ? " instant" : ""}`}
+        >
+          {/* One indicator for the capsule, not one per selected link. Its
+              left/width come from the measured layout and slide on the demo's
+              curve; the rail keeps its own per-row pill. */}
+          <span
+            className="fb-nav-active-bg"
+            aria-hidden="true"
+            data-visible={activeBarIndex >= 0 ? "true" : "false"}
+            style={barLayout
+              ? { left: `${barLayout.indicatorLeft}px`, width: `${barLayout.indicatorWidth}px` }
+              : undefined}
+          />
+          {barItems}
+        </div>
         <motion.button
           ref={moreButtonRef}
           type="button"

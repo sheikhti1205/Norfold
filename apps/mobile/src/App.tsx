@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocation, useNavigate, useNavigationType, type Location } from "react-router";
+import { createBrowserRouter, Navigate, Outlet, Route, RouterProvider, Routes, useLocation, useNavigate, useNavigationType, type Location } from "react-router";
 import { MotionConfig } from "framer-motion";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { AuthProvider } from "./auth";
@@ -92,16 +92,36 @@ function isBackgroundPath(pathname: string): boolean {
  * session: just the route the popup's Close returns to.
  */
 const FEED_BACKGROUND = { pathname: "/", search: "", hash: "", key: "direct-report-feed", state: null } as const;
-function StartScreen() {
-  const { user, booting, bootError, needsProfile } = useAuth();
-  const location = useLocation();
+/**
+ * The frame shared by every signed-in destination.
+ *
+ * Home lives in the same route branch as Chats, Reports and the rest, so one
+ * Shell instance survives the move between them. That is what lets the bottom
+ * bar's single selection indicator travel between destinations; a separate
+ * Shell for Home was torn down and rebuilt on every Home <-> Chats move.
+ */
+function RootGate() {
+  const { user, booting, bootError } = useAuth();
   if (booting || (bootError && !user)) return <Splash />;
   if (user) return <Shell />;
+  // Signed out: the child route decides. The index shows the public entry (or
+  // resumes an auth return); every protected child is behind RequireAuth.
+  return <Outlet />;
+}
+
+/**
+ * The signed-in Home screen, or the public landing for the same address.
+ *
+ * An explicit "show me Home" is a presentation choice, not auth authority: it
+ * is settled ahead of a protected destination so a signed-out reader can read
+ * the public page without losing where they were headed. Only a successful
+ * sign-in consumes that destination.
+ */
+function HomeEntry() {
+  const { user, needsProfile } = useAuth();
+  const location = useLocation();
+  if (user) return <Home />;
   if (needsProfile) return <Navigate to="/complete-profile" replace />;
-  // An explicit "show me Home" is a presentation choice, not auth authority: it
-  // is settled ahead of a protected destination so a signed-out reader can read
-  // the public page without losing where they were headed. Only a successful
-  // sign-in consumes that destination.
   const showPublic = (location.state as { showPublic?: unknown } | null)?.showPublic === true;
   if (!showPublic && getAuthReturnRoute() !== "/") return <Navigate to="/auth" replace />;
   return <SignedOutEntry />;
@@ -266,10 +286,7 @@ function AppRouteTree() {
               <Route path="/delete-account" element={<main className="nf-public-document"><DeleteAccountRequest publicView /></main>} />
               <Route path="/terms" element={<main className="nf-public-document"><Terms publicView /></main>} />
               <Route path="/community-guidelines" element={<main className="nf-public-document"><CommunityGuidelines publicView /></main>} />
-             <Route path="/" element={<StartScreen />}>
-               <Route index element={<Home />} />
-             </Route>
-            <Route path="/splash" element={<Splash />} />
+             <Route path="/splash" element={<Splash />} />
             <Route path="/onboarding" element={<OnboardingRoute />} />
             <Route
               path="/auth"
@@ -326,34 +343,37 @@ function AppRouteTree() {
               <Route path="/settings/*" element={<RequireAuth><SettingsDeepLink /></RequireAuth>} />
               <Route path="/ai-models" element={<RequireAuth><SettingsDeepLink destination="/settings/local-intelligence" /></RequireAuth>} />
               <Route path="/offline-ai" element={<RequireAuth><SettingsDeepLink destination="/settings/local-intelligence" /></RequireAuth>} />
-            <Route
-              element={
-                <RequireAuth>
-                  <Shell />
-                </RequireAuth>
-              }
-            >
-              <Route path="/search" element={<SearchScreen />} />
-              <Route path="/report" element={<CreateReport />} />
-              <Route path="/posts/:id" element={<PostDetail />} />
-              <Route path="/my" element={<MyPosts />} />
-              <Route path="/my/:id/edit" element={<EditReport />} />
-              <Route path="/saved" element={<SavedReports />} />
-              <Route path="/insights" element={<Insights />} />
-              <Route path="/reactions" element={<Reactions />} />
-              <Route path="/recovered" element={<Returns />} />
-              <Route path="/profile" element={<Profile />} />
-              <Route path="/profile/edit" element={<ProfileEdit />} />
-              <Route path="/u/:username" element={<PublicProfile />} />
-              <Route path="/notifications" element={<Notifications />} />
-              <Route path="/chats" element={<Connections />}>
-                <Route path=":conversationId" element={<MessagingThread />} />
+            {/* One Shell instance owns every signed-in destination, Home
+                included. This shared pathless route is the frame: moving between
+                Home and Chats keeps the bottom bar's single selection indicator
+                mounted instead of rebuilding a second Shell. The guard sits
+                inside the frame so a signed-out deep link still resumes through
+                /auth without changing the route element. */}
+            <Route element={<RootGate />}>
+              <Route index element={<HomeEntry />} />
+              <Route element={<RequireAuth><Outlet /></RequireAuth>}>
+                <Route path="/search" element={<SearchScreen />} />
+                <Route path="/report" element={<CreateReport />} />
+                <Route path="/posts/:id" element={<PostDetail />} />
+                <Route path="/my" element={<MyPosts />} />
+                <Route path="/my/:id/edit" element={<EditReport />} />
+                <Route path="/saved" element={<SavedReports />} />
+                <Route path="/insights" element={<Insights />} />
+                <Route path="/reactions" element={<Reactions />} />
+                <Route path="/recovered" element={<Returns />} />
+                <Route path="/profile" element={<Profile />} />
+                <Route path="/profile/edit" element={<ProfileEdit />} />
+                <Route path="/u/:username" element={<PublicProfile />} />
+                <Route path="/notifications" element={<Notifications />} />
+                <Route path="/chats" element={<Connections />}>
+                  <Route path=":conversationId" element={<MessagingThread />} />
+                </Route>
+                <Route path="/connections" element={<LegacyChatsRedirect />} />
+                <Route path="/connections/:conversationId" element={<LegacyChatsRedirect />} />
+                <Route path="/about" element={<About />} />
+                <Route path="/help" element={<Help />} />
+                <Route path="/ai-connection" element={<AiConnection />} />
               </Route>
-              <Route path="/connections" element={<LegacyChatsRedirect />} />
-              <Route path="/connections/:conversationId" element={<LegacyChatsRedirect />} />
-              <Route path="/about" element={<About />} />
-              <Route path="/help" element={<Help />} />
-              <Route path="/ai-connection" element={<AiConnection />} />
             </Route>
             {/* Path entry points a cold link lands on. The one-shot handlers
                 above read the address bar themselves, so the placeholder
