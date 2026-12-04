@@ -1427,9 +1427,12 @@ function ReportForm() {
     await restorePromiseRef.current;
     const remaining = photoSlotLimit() - photosRef.current.length;
     if (remaining <= 0) {
-      setPhotoLimitNotice(
-        `Reports hold up to ${MAX_REPORT_PHOTOS} photos in a fixed order. Remove one first.`,
-      );
+      // Documents may be what consumed the shared slots; name the real limit
+      // rather than the photo cap the form no longer offers.
+      const limit = photoSlotLimit();
+      setPhotoLimitNotice(limit === 0
+        ? "All attachment slots are used by documents. Remove a document to add photos."
+        : `Reports hold up to ${limit} photos in a fixed order. Remove one first.`);
       return;
     }
     const controller = new AbortController();
@@ -1450,6 +1453,14 @@ function ReportForm() {
         if (controller.signal.aborted) {
           cancelled = true;
           break;
+        }
+        // The picker was asked for `remaining`, but a vendor picker can ignore
+        // that limit. Refuse here too, so a draft whose slots are partly held
+        // by documents can never accept more photos than the form offers.
+        if (photoSlotLimit() - photosRef.current.length <= 0) {
+          overflow += 1;
+          setPickProgress({ done: selectionIndex + 1, total: picks.length });
+          continue;
         }
         const position = selectionIndex + 1;
         const result = await processReportBatch(
@@ -1498,7 +1509,7 @@ function ReportForm() {
       // Append: failures from an earlier batch (or a retried row's
       // siblings) stay until the user retries or dismisses them.
       setFailedPicks((current) => [...current, ...failedRows]);
-      const notice = formatBatchNotice(accepted, duplicates, unreadable, overflow);
+      const notice = formatBatchNotice(accepted, duplicates, unreadable, overflow, photoSlotLimit());
       setPhotoLimitNotice(
         cancelled
           ? [notice, "cancelled"].filter(Boolean).join(" · ") || "Photo processing cancelled."
@@ -1604,7 +1615,7 @@ function ReportForm() {
       accepted += 1;
     }
     setPhotoFileErrors(failures);
-    setPhotoLimitNotice(formatBatchNotice(accepted, duplicates, unreadable, overflow) || null);
+    setPhotoLimitNotice(formatBatchNotice(accepted, duplicates, unreadable, overflow, photoSlotLimit()) || null);
     diag("report.picker.web", {
       picked: list.length,
       accepted,

@@ -67,6 +67,18 @@ describe("ReportMediaPicker", () => {
     expect(screen.getByRole("button", { name: "Choose up to 5 photos" })).toBeTruthy();
   });
 
+  it("explains document-held slots instead of offering a zero-photo budget", () => {
+    const props = getDefaultProps({ maxPhotos: 0 });
+    render(<ReportMediaPicker {...props} />);
+    expect(screen.getByText("Photos")).toBeTruthy();
+    expect(screen.getByText(/all attachment slots are used by documents/i)).toBeTruthy();
+    // No dead add controls and no "0 photos" promise.
+    expect(screen.queryByRole("button", { name: "Take photo" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /choose up to/i })).toBeNull();
+    expect(screen.queryByText(/add up to 0 photos/i)).toBeNull();
+    expect(screen.queryByText("0/0")).toBeNull();
+  });
+
   it("add and per-photo actions have at least 48px hit targets without losing their actions", () => {
     const props = getDefaultProps({ photos: [createMockPhoto("p1"), createMockPhoto("p2")] });
     render(<ReportMediaPicker {...props} />);

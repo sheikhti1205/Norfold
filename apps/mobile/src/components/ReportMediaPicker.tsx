@@ -135,6 +135,32 @@ export function ReportMediaPicker({
     [disabled, onPreview]
   );
 
+  // Documents can consume every shared attachment slot. Reporting "0 photos"
+  // beside two dead buttons would describe a limit the form does not offer.
+  if (photoLimit === 0) {
+    return (
+      <div className="flex flex-col gap-3" data-testid="report-media-picker">
+        <header className="flex items-center gap-2">
+          <h2 className="text-sm font-medium text-on-surface">Photos</h2>
+        </header>
+        <p className="text-xs text-on-surface-variant">
+          All attachment slots are used by documents. Remove a document to add photos.
+        </p>
+        {photos.length > 0 && (
+          <ReportPhotoCarousel
+            photos={photos}
+            onRemove={handleRemove}
+            onMove={handleMove}
+            onMakeCover={handleMakeCover}
+            onPreview={handlePreview}
+            disabled={disabled}
+            maxHeightPx={photoMaxHeightPx}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-3" data-testid="report-media-picker">
       <header className="flex items-center gap-2">

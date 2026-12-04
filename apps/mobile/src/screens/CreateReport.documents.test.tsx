@@ -171,6 +171,23 @@ describe("CreateReport documents", () => {
     expect(screen.queryByRole("img", { name: /keys\.pdf/i })).toBeNull();
   });
 
+  it("names the shared slots when documents use every attachment slot", async () => {
+    seedBasics();
+    render(<CreateReport />);
+    await fillTitleCategory("Lost folder");
+    const docs = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"].map(
+      (name) => new File(["note"], name, { type: "text/plain" }),
+    );
+    pickDocuments(...docs);
+    await screen.findByText("e.txt");
+
+    // The shared five-attachment budget is spent by documents, so the form
+    // must not offer a zero-photo picker beside dead controls.
+    expect(screen.getByText(/all attachment slots are used by documents/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /choose up to 0 photos/i })).toBeNull();
+    expect(screen.queryByText(/add up to 0 photos/i)).toBeNull();
+  });
+
   it("rejects a file that is not a PDF or plain text", async () => {
     seedBasics();
     render(<CreateReport />);

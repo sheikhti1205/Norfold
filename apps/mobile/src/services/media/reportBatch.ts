@@ -168,17 +168,24 @@ export async function processReportBatch(
 /**
  * Build a notice like "2 photos added · 1 already selected · 1 unreadable".
  * Zero clauses are omitted; the empty string means "nothing happened".
+ * `limit` is the photo budget the form actually offered: documents can consume
+ * shared attachment slots, so naming the bare photo cap would overstate it.
  */
 export function formatBatchNotice(
   added: number,
   duplicateCount: number,
   unreadableCount: number,
   overflowCount = 0,
+  limit = MAX_REPORT_PHOTOS,
 ): string {
   const parts: string[] = [];
   if (added > 0) parts.push(`${added} photo${added === 1 ? "" : "s"} added`);
   if (duplicateCount > 0) parts.push(`${duplicateCount} already selected`);
   if (unreadableCount > 0) parts.push(`${unreadableCount} unreadable`);
-  if (overflowCount > 0) parts.push(`${overflowCount} over the ${MAX_REPORT_PHOTOS} limit`);
+  if (overflowCount > 0) {
+    parts.push(limit > 0
+      ? `${overflowCount} over the ${limit} limit`
+      : `${overflowCount} not added (no photo slots left)`);
+  }
   return parts.join(" · ");
 }
