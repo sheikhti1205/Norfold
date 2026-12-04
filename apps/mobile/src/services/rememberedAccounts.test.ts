@@ -5,6 +5,8 @@ import { readRememberedAccounts, rememberAccount, refreshRememberedAccount, remo
 
 const KEY = "norfold.rememberedAccounts";
 const user = (id = "account-a"): PublicUser => ({ id, username: `person_${id}`, displayName: "A Person", email: `${id}@example.com`, phone: "private-phone", emailVerified: true, phoneVerified: false, avatarUrl: "https://example.com/signed?token=private", createdAt: "2026-01-01" });
+const storageAvatar = (id = "account-a", file = "photo.jpg") => `https://refabc.supabase.co/storage/v1/object/public/norfold-images/avatars/${id}/${file}`;
+const googleAvatar = "https://lh3.googleusercontent.com/a/photo";
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
@@ -83,4 +85,79 @@ it("does not certify a destructive removal or overwrite siblings when storage ca
   expect(readRememberedAccounts()).toEqual([]); // Presentation remains forgiving.
   expect(removeRememberedAccount("account-a")).toBe(false);
   expect(rememberAccount(user("account-b"))).toBe(false);
+});
+
+it("round-trips the account's own public profile photo", () => {
+  expect(rememberAccount({ ...user(), avatarUrl: ` ${storageAvatar()} ` })).toBe(true);
+  expect(readRememberedAccounts()[0]?.avatarUrl).toBe(storageAvatar());
+  expect(JSON.parse(localStorage.getItem(KEY)!).accounts[0].avatarUrl).toBe(storageAvatar());
+  rememberAccount({ ...user(), avatarUrl: googleAvatar });
+  expect(readRememberedAccounts()[0]?.avatarUrl).toBe(googleAvatar);
+});
+
+it("keeps a legacy version-1 record readable without a photo", () => {
+  localStorage.setItem(KEY, JSON.stringify({ version: 1, accounts: [{
+    id: "legacy", username: "old_user", displayName: "Old User",
+    loginEmail: "legacy@example.com", lastUsedAt: Date.now(),
+  }] }));
+  const [account] = readRememberedAccounts();
+  expect(account).toEqual(expect.objectContaining({ id: "legacy", username: "old_user" }));
+  expect(account?.avatarUrl).toBeUndefined();
+  expect(removeRememberedAccount("legacy")).toBe(true);
+});
+
+it.each([
+  { label: "non-https", url: "http://refabc.supabase.co/storage/v1/object/public/norfold-images/avatars/account-a/photo.jpg" },
+  { label: "another account's object", url: storageAvatar("account-b") },
+  { label: "lookalike host", url: "https://refabc.supabase.co.evil.com/storage/v1/object/public/norfold-images/avatars/account-a/photo.jpg" },
+  { label: "multi-label supabase host", url: "https://a.b.supabase.co/storage/v1/object/public/norfold-images/avatars/account-a/photo.jpg" },
+  { label: "foreign bucket", url: "https://refabc.supabase.co/storage/v1/object/public/other-bucket/avatars/account-a/photo.jpg" },
+  { label: "dot traversal", url: "https://refabc.supabase.co/storage/v1/object/public/norfold-images/avatars/account-a/../account-b/photo.jpg" },
+  { label: "encoded traversal", url: "https://refabc.supabase.co/storage/v1/object/public/norfold-images/avatars/account-a/%2e%2e/photo.jpg" },
+  { label: "bare prefix", url: "https://refabc.supabase.co/storage/v1/object/public/norfold-images/avatars/account-a/" },
+  { label: "lookalike google host", url: "https://googleusercontent.com.evil.com/a/photo" },
+  { label: "unrelated host", url: "https://cdn.example.com/photo.jpg" },
+  { label: "signed token URL", url: "https://example.com/signed?token=private" },
+  { label: "oversized", url: `https://lh3.googleusercontent.com/a/${"x".repeat(2100)}` },
+  { label: "Google URL with userinfo", url: "https://user:pass@lh3.googleusercontent.com/a/photo" },
+  { label: "Google URL with query token", url: "https://lh3.googleusercontent.com/a/photo?token=private" },
+  { label: "Google URL with fragment", url: "https://lh3.googleusercontent.com/a/photo#private" },
+  { label: "app object URL with userinfo", url: storageAvatar().replace("https://", "https://user:pass@") },
+  { label: "app object URL with query token", url: `${storageAvatar()}?token=private` },
+  { label: "app object URL with fragment", url: `${storageAvatar()}#private` },
+])("drops only an unusable photo, never the account: $label", ({ url }) => {
+  expect(rememberAccount({ ...user(), avatarUrl: url })).toBe(true);
+  expect(readRememberedAccounts()).toEqual([expect.objectContaining({ id: "account-a" })]);
+  expect(readRememberedAccounts()[0]?.avatarUrl).toBeUndefined();
+  expect(localStorage.getItem(KEY)).not.toMatch(/token=|user:pass@|#private/);
+});
+
+it("keeps each photo with its own account through refresh and removal", () => {
+  rememberAccount({ ...user("account-a"), avatarUrl: storageAvatar("account-a") });
+  rememberAccount({ ...user("account-b"), avatarUrl: googleAvatar });
+  const photo = (id: string) => readRememberedAccounts().find(a => a.id === id)?.avatarUrl;
+  expect(photo("account-a")).toBe(storageAvatar("account-a"));
+  expect(photo("account-b")).toBe(googleAvatar);
+
+  // A profile refresh updates the matching row only.
+  refreshRememberedAccount({ ...user("account-a"), avatarUrl: storageAvatar("account-a", "second.jpg") });
+  expect(photo("account-a")).toBe(storageAvatar("account-a", "second.jpg"));
+  expect(photo("account-b")).toBe(googleAvatar);
+
+  // Removing the photo clears it; a sibling keeps its own.
+  refreshRememberedAccount({ ...user("account-a"), avatarUrl: null });
+  expect(photo("account-a")).toBeUndefined();
+  expect(photo("account-b")).toBe(googleAvatar);
+
+  // A refresh never opts an unremembered account in.
+  refreshRememberedAccount({ ...user("account-c"), avatarUrl: storageAvatar("account-c") });
+  expect(readRememberedAccounts().map(a => a.id).sort()).toEqual(["account-a", "account-b"]);
+
+  // Another account's photo URL is not imported onto a row.
+  rememberAccount({ ...user("account-b"), avatarUrl: storageAvatar("account-a") });
+  expect(readRememberedAccounts().find(a => a.id === "account-b")?.avatarUrl).toBeUndefined();
+
+  // Removing the row removes its photo reference with it.
+  expect(removeRememberedAccount("account-a")).toBe(true);
+  expect(readRememberedAccounts().map(a => a.id)).toEqual(["account-b"]);
 });

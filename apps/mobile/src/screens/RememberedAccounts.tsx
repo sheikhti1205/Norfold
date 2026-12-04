@@ -38,7 +38,7 @@ export function SignedOutEntry() {
           <button type="button" aria-label={`Continue as ${account.displayName}, @${account.username}`}
             className="flex min-h-14 min-w-0 flex-1 items-center gap-[12px] rounded-m3-sm px-[4px] text-left hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
             onClick={() => navigate("/signin", { state: { rememberedAccountId: account.id } })}>
-            <UserAvatar username={account.displayName} size={36} />
+            <UserAvatar avatarUrl={account.avatarUrl} username={account.displayName} size={36} />
             <span className="min-w-0 flex-1 break-words"><span className="block font-semibold">{account.displayName}</span>
               <span className="block text-sm text-on-surface-variant">@{account.username}</span>
               <span className="block break-all text-xs text-on-surface-variant">{account.maskedEmail}</span></span>

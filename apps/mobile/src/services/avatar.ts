@@ -2,7 +2,14 @@ import type { PublicUser } from "@norfold/shared";
 import { getSupabase } from "./supabaseClient";
 import { ApiError } from "./session";
 import { fetchMe } from "./auth";
-import { IMAGES_BUCKET } from "./postsUpload";
+import {
+  AVATAR_BUCKET,
+  AVATAR_PREFIX,
+  AVATAR_STORAGE_PUBLIC_MARKER,
+  MAX_AVATAR_URL_LENGTH,
+  isAvatarStorageUrl,
+  isDisplayableAvatarUrl,
+} from "./avatarUrl";
 import { duringAppActivity } from "./appActivity";
 
 /**
@@ -29,12 +36,17 @@ import { duringAppActivity } from "./appActivity";
  * - the avatar URL is public identity (same as display name), never a secret.
  */
 
-export const AVATAR_BUCKET = IMAGES_BUCKET;
-export const AVATAR_PREFIX = "avatars";
-export const MAX_AVATAR_URL_LENGTH = 2048;
-
-/** Supabase Storage public-object path marker (same as commentBodyMedia). */
-const AVATAR_STORAGE_PUBLIC_MARKER = "/storage/v1/object/public/";
+// The URL policy and its public constants live in the dependency-free
+// `./avatarUrl` module so the remembered-account projection can validate a
+// stored photo without importing this module's session stack. Re-exported here
+// for existing callers.
+export {
+  AVATAR_BUCKET,
+  AVATAR_PREFIX,
+  MAX_AVATAR_URL_LENGTH,
+  isAvatarStorageUrl,
+  isDisplayableAvatarUrl,
+};
 
 const AVATAR_MIME_TYPES: Readonly<Record<string, string>> = {
   "image/jpeg": "jpg",
@@ -60,43 +72,6 @@ function extensionForAvatar(mimeType: string): string | null {
 /** Storage object key for a new avatar: `avatars/{uid}/{uuid}.{ext}`. */
 export function avatarObjectKey(uid: string, extension: string): string {
   return `${AVATAR_PREFIX}/${uid}/${crypto.randomUUID()}.${extension}`;
-}
-
-/**
- * True when `url` is an https URL into this bucket's `avatars/{uid}/` prefix
- * for the given uid. FBX-022 exact-host bind (the same discipline as
- * `commentBodyMedia.commentMediaProvenance`): the host must be a single-label
- * `<project-ref>.supabase.co` and the path must start (position 0) with
- * `/storage/v1/object/public/norfold-images/avatars/{uid}/` followed by an
- * object name. Lookalike hosts, subdomain/suffix tricks, foreign buckets,
- * other uids, bare prefixes, and traversal shapes all fail. Client-side fast
- * path only — the RPC re-checks server-side (fail closed), so a mismatch
- * here never reaches the backend.
- */
-export function isAvatarStorageUrl(url: string, uid: string): boolean {
-  const trimmed = url.trim();
-  if (!trimmed || !uid || trimmed.length > MAX_AVATAR_URL_LENGTH) return false;
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== "https:") return false;
-  const host = parsed.hostname.toLowerCase();
-  if (!host.endsWith(".supabase.co")) return false;
-  // Single-label project ref only: `evil.supabase.co.evil.com` (caught
-  // above) and `a.b.supabase.co` never reach the path checks.
-  const projectRef = host.slice(0, -".supabase.co".length);
-  if (projectRef === "" || projectRef.includes(".")) return false;
-  const prefix = `${AVATAR_STORAGE_PUBLIC_MARKER}${AVATAR_BUCKET}/${AVATAR_PREFIX}/${uid}/`;
-  if (!parsed.pathname.startsWith(prefix)) return false;
-  // An object name must follow the prefix — the bare prefix is not a URL.
-  if (parsed.pathname.length <= prefix.length) return false;
-  if (parsed.pathname.includes("..")) return false;
-  // Encoded dots decode server-side — reject them here too.
-  if (parsed.pathname.toLowerCase().includes("%2e")) return false;
-  return true;
 }
 
 /**
@@ -138,31 +113,6 @@ export function objectKeyFromAvatarUrl(url: string | null | undefined): string |
   const segments = key.split("/");
   if (segments.length !== 3 || !segments[1] || !segments[2]) return null;
   return key;
-}
-
-/**
- * A public avatar address safe to render: either an object this deployment
- * stores under `avatars/{uid}/`, or the Google profile picture a social sign-in
- * seeded. Those are the only two shapes the write paths ever produce, so
- * discovery can reject anything else without inventing a third policy.
- *
- * The previous discovery filter accepted only an object *key*, which silently
- * erased every real profile picture (a Google URL or our own public URL) and
- * rendered colorless initials beside a person who had a photo.
- */
-export function isDisplayableAvatarUrl(url: string, uid: string): boolean {
-  if (isAvatarStorageUrl(url, uid)) return true;
-  const trimmed = url.trim();
-  if (!trimmed || trimmed.length > MAX_AVATAR_URL_LENGTH) return false;
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== "https:") return false;
-  const host = parsed.hostname.toLowerCase();
-  return host === "googleusercontent.com" || host.endsWith(".googleusercontent.com");
 }
 
 /**

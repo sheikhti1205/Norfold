@@ -1,4 +1,5 @@
 import type { PublicUser } from "@norfold/shared";
+import { isCredentialFreeAvatarUrl, isDisplayableAvatarUrl } from "./avatarUrl";
 
 /** Presentation only. Never authorizes an account or copies an SDK session. */
 export interface RememberedAccount {
@@ -8,6 +9,8 @@ export interface RememberedAccount {
   maskedEmail: string;
   /** Retained only by the explicit logout choice, for normal auth prefill. */
   loginEmail: string;
+  /** Public profile photo supplied by the app profile; absent when unusable. */
+  avatarUrl?: string;
   lastUsedAt: number;
 }
 
@@ -18,6 +21,18 @@ const cleanText = (value: unknown, max: number): value is string => typeof value
   && value.length > 0 && value.length <= max
   && ![...value].some(char => char.charCodeAt(0) <= 0x1f || char.charCodeAt(0) === 0x7f);
 
+/**
+ * The shared avatar URL policy (`services/avatarUrl.ts`) plus the storage-only
+ * rule: a canonical app or Google picture is a plain path, so a userinfo,
+ * query, or fragment reference is signed/tokenized and must not be retained on
+ * this device. A rejected photo drops only the photo; the account stays.
+ */
+function isStorableAvatarUrl(value: unknown, accountId: string): value is string {
+  return typeof value === "string"
+    && isDisplayableAvatarUrl(value, accountId)
+    && isCredentialFreeAvatarUrl(value);
+}
+
 function project(value: unknown): RememberedAccount | null {
   if (!value || typeof value !== "object") return null;
   const a = value as Partial<RememberedAccount>;
@@ -26,8 +41,10 @@ function project(value: unknown): RememberedAccount | null {
     || typeof a.lastUsedAt !== "number" || !Number.isSafeInteger(a.lastUsedAt)
     || a.lastUsedAt < 0 || a.lastUsedAt > Date.now() + 60_000) return null;
   const [local, domain] = a.loginEmail.split("@");
+  const avatarUrl = isStorableAvatarUrl(a.avatarUrl, a.id) ? a.avatarUrl.trim() : null;
   return { id: a.id, username: a.username, displayName: a.displayName,
-    loginEmail: a.loginEmail, maskedEmail: `${local![0]}…@${domain}`, lastUsedAt: a.lastUsedAt };
+    loginEmail: a.loginEmail, maskedEmail: `${local![0]}…@${domain}`, lastUsedAt: a.lastUsedAt,
+    ...(avatarUrl ? { avatarUrl } : {}) };
 }
 
 function decodeAccounts(raw: string | null): RememberedAccount[] {
@@ -59,7 +76,8 @@ function write(accounts: RememberedAccount[]): boolean {
 
 export function rememberAccount(user: PublicUser): boolean {
   const account = project({ id: user.id, username: user.username,
-    displayName: user.displayName?.trim() || user.username, loginEmail: user.email, lastUsedAt: Date.now() });
+    displayName: user.displayName?.trim() || user.username, loginEmail: user.email,
+    avatarUrl: user.avatarUrl, lastUsedAt: Date.now() });
   if (!account) return false;
   // A failed read is not an empty list: never overwrite retained siblings.
   try { return write([account, ...decodeAccounts(localStorage.getItem(KEY)).filter(a => a.id !== account.id)]); }
