@@ -59,6 +59,12 @@ function renderPage() {
   return render(<MemoryRouter initialEntries={["/reactions"]}><Reactions /></MemoryRouter>);
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   io.user = { id: "reader" };
   io.session = "session-a";
@@ -158,13 +164,13 @@ it("reaches a match past the first page through the same collection cursor", asy
 });
 
 it("drops a prior session's collection when the auth session changes", async () => {
-  let secondAnswer: ((page: { items: PostItem[]; nextCursor: null; total: number }) => void) | null = null;
+  const secondAnswer = deferred<{ items: PostItem[]; nextCursor: null; total: number }>();
   io.fetchMyReactions.mockImplementation((filters: FeedFilters) => {
     if (filters.reactions === "disliked") {
       return Promise.resolve({ items: [], nextCursor: null, total: 0 });
     }
     if (io.session === "session-b") {
-      return new Promise((resolve) => { secondAnswer = resolve; });
+      return secondAnswer.promise;
     }
     return Promise.resolve({ items: [likedPost], nextCursor: null, total: 1 });
   });
@@ -178,6 +184,6 @@ it("drops a prior session's collection when the auth session changes", async () 
   // The remount is immediate: the previous session's row is not the next
   // session's collection, even before its own read resolves.
   expect(screen.queryByText("Blue wallet")).toBeNull();
-  secondAnswer?.({ items: [], nextCursor: null, total: 0 });
+  secondAnswer.resolve({ items: [], nextCursor: null, total: 0 });
   await waitFor(() => expect(screen.queryByText("Blue wallet")).toBeNull());
 });

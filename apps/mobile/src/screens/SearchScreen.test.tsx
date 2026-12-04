@@ -3,14 +3,19 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter, useLocation } from "react-router";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PeopleSearchPage } from "../services/people";
 
 const { fetchFeedMock, tabTapState, nlExtractLiveMock, peopleSearchMock } = vi.hoisted(() => ({
   fetchFeedMock: vi.fn(),
   tabTapState: { tapCount: 0 },
   nlExtractLiveMock: vi.fn(),
   // Previously this seam always answered "no people"; keep that default so a
-  // test that only asserts reachability still gets a well-formed page.
-  peopleSearchMock: vi.fn(async () => ({ items: [], nextCursor: null })),
+  // test that only asserts reachability still gets a well-formed page. The
+  // contract types keep mockResolvedValue accepting real rows instead of the
+  // never[] an untyped empty array infers.
+  peopleSearchMock: vi.fn(async (
+    ..._args: Parameters<typeof import("../services/people").searchPeople>
+  ): Promise<PeopleSearchPage> => ({ items: [], nextCursor: null })),
 }));
 const locationFixMock = vi.hoisted(() => vi.fn());
 vi.mock("../services/locationAdapter", () => ({
@@ -41,7 +46,7 @@ vi.mock("../services/people", async original => ({
   ...await original<typeof import("../services/people")>(),
   // The People directory is the one caller here; keep the contract's normaliser
   // and cursor types real while the request itself is controllable.
-  searchPeople: (...args: unknown[]) => peopleSearchMock(...args),
+  searchPeople: (...args: Parameters<typeof import("../services/people").searchPeople>) => peopleSearchMock(...args),
 }));
 import { clearFeedCaches } from "../hooks/feedCache";
 import * as feedHook from "../hooks/useFeed";

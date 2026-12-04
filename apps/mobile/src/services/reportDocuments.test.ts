@@ -168,7 +168,7 @@ describe("openReportDocument (web)", () => {
 
     expect(popup.opener).toBeNull();
     expect(popup.location.href).toBe("blob:document");
-    const blob = (URL.createObjectURL as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0] as Blob;
+    const blob = (URL.createObjectURL as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Blob;
     expect(blob.type).toBe("application/pdf");
   });
 
@@ -193,7 +193,7 @@ describe("openReportDocument (web)", () => {
       fileSize: textBytes.byteLength,
     });
 
-    const blob = (URL.createObjectURL as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0] as Blob;
+    const blob = (URL.createObjectURL as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Blob;
     expect(blob.type).toBe("text/plain;charset=utf-8");
   });
 
@@ -221,7 +221,7 @@ describe("downloadReportDocument (web)", () => {
     });
 
     expect(clickSpy).toHaveBeenCalled();
-    const blob = (URL.createObjectURL as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0] as Blob;
+    const blob = (URL.createObjectURL as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Blob;
     expect(blob.type).toBe("application/pdf");
   });
 });
