@@ -152,6 +152,11 @@ export function resolveChunkGroups(): ChunkGroupRule[] {
     // its own content-addressed chunk. Nothing under services/messaging imports
     // a component or a screen, so this boundary adds no chunk cycle.
     { name: "app-messaging", test: /src[\\/]services[\\/]messaging[\\/]/, priority: 10 },
+    // Fixture surface: a dev/audit-only route whose modules are retained by CSS
+    // side effects and shared with the separate preview entry. Extracting them
+    // keeps the shared app chunk under the per-chunk budget and gives the
+    // fixture cost its own address.
+    { name: "app-fixture", test: /src[\\/]fixture[\\/]/, priority: 10 },
     // NO catch-all group on purpose. Grouping every remaining package (or all
     // of @sentry) merges chunks that are otherwise only reached through a
     // dynamic import into one eagerly-loaded file: measured, an `@sentry` group

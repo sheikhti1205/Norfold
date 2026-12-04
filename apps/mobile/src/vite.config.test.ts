@@ -135,6 +135,11 @@ describe("resolveChunkGroups", () => {
     expect(groupFor(`${posixRoot}/src/services/messaging/runtime.ts`)).toBe("app-messaging");
   });
 
+  it("extracts the dev/audit fixture surface into its own chunk", () => {
+    expect(groupFor(`${root}\\src\\fixture\\FixtureRoute.tsx`)).toBe("app-fixture");
+    expect(groupFor(`${posixRoot}/src/fixture/preview.tsx`)).toBe("app-fixture");
+  });
+
   it("publishes unique group names", () => {
     const names = groups.map((group) => group.name);
     expect(new Set(names).size).toBe(names.length);

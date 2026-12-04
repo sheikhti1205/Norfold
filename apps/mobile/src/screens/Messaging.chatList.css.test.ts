@@ -161,10 +161,13 @@ describe("chat list filter", () => {
     expect(os).toContain(".fb-chat-filter-pill");
     expect(os).toContain(".fb-chat-filter-label");
     expect(os).toContain("transition:none;");
-    const override = blockAt("html.fb-reduce-motion");
-    expect(override).toContain(".fb-chat-filter-pill");
-    expect(override).toContain(".fb-chat-filter-label");
-    expect(override).toContain("transition:none;");
+    // `blockAt` returns only the braces' contents, so the override's selector
+    // list (which lives in the prelude) is outside it. Pin the selectors on the
+    // file and the body by slicing the rule up to its closing brace.
+    expect(css).toContain("html.fb-reduce-motion .fb-chat-filter-pill");
+    expect(css).toContain("html.fb-reduce-motion .fb-chat-filter-label");
+    const overrideStart = css.indexOf("html.fb-reduce-motion");
+    expect(css.slice(overrideStart, css.indexOf("}", overrideStart))).toContain("transition:none;");
   });
 });
 
