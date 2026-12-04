@@ -1200,6 +1200,13 @@ const NON_FUNCTION_DYNAMIC_DDL = new Set([
   "d8feeb1cb33b23c3f6405f1ecf7050da0790ac74ba19092c4ee18882db618043",
   "587ee1815bb5042d23a832cfb0f8b34b6d2c098dfdcf7027c56e3d12b263e687",
   "4d58a147ab35f5cfe19721cb7b4663755ebcd48dfd47dc9056afdf1e3fb3f70b",
+  // Feedback attachments (20261204101000): §4 creates the private bucket and
+  // four narrow object policies inside `do $fb_storage$` via `execute`, each
+  // conditional on its absence so the NOSUPERUSER replay of an already-migrated
+  // database touches nothing. The block executes only bucket INSERT and policy
+  // CREATE — no GRANT or REVOKE — so it is non-function dynamic DDL. Editing
+  // the block changes this hash and the gate refuses until it is re-pinned.
+  "1feaeac05a274783c54abcd20ed1bcae7efc713529739514f7e24f5ac9e6d482",
 ]);
 
 // Immutable applied admission loop: expand all eight concrete declarations and
