@@ -142,13 +142,16 @@ begin
      order by o.name
      limit v_remaining
   ), queued as (
-    insert into public.feedback_attachment_cleanup_queue
+    insert into public.feedback_attachment_cleanup_queue as ins
       (attachment_id, object_key, reason, not_before, leased_at, attempts)
     select regexp_replace(split_part(d.object_key, '/', 2), '\.[a-z]+$', ''),
            d.object_key, 'ORPHAN', clock_timestamp(), clock_timestamp(), 1
       from due d
     on conflict on constraint feedback_attachment_cleanup_queue_object_key_key do nothing
-    returning attachment_id, object_key, reason
+    -- Qualify the returning list: the function's OUT columns carry the same
+    -- names, so bare `attachment_id, object_key, reason` is ambiguous at run
+    -- time even though the migration itself applies cleanly.
+    returning ins.attachment_id, ins.object_key, ins.reason
   )
   select coalesce(array_agg(q.attachment_id order by q.object_key), array[]::text[]),
          coalesce(array_agg(q.object_key order by q.object_key), array[]::text[]),
