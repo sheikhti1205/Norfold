@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
+import { Check } from "lucide-react";
 import { Button } from "../components/Button";
-import { TextAreaField } from "../components/Fields";
 import { announce } from "../components/LiveRegion";
-import { PreferenceRadioRow, PreferenceSwitchRow, SettingsGroup, SettingsPage, StatusPill } from "../components/settings";
+import { SettingsPage, StatusPill } from "../components/settings";
 import { widthBand } from "../components/responsive";
 import { APP_VERSION } from "../services/appCapabilities";
 import {
@@ -28,6 +28,7 @@ import {
   joinAppRatingRoom,
   onRealtime,
 } from "../services/realtime";
+import "./FeedbackForm.css";
 
 /** One line per kind, so a reader picks the right one before writing. */
 const FEEDBACK_CATEGORY_HINTS: Readonly<Record<FeedbackCategory, string>> = {
@@ -36,6 +37,9 @@ const FEEDBACK_CATEGORY_HINTS: Readonly<Record<FeedbackCategory, string>> = {
   USABILITY: "A screen is confusing, cramped, or hard to reach.",
   OTHER: "Anything that does not fit the other three.",
 };
+
+/** The counter turns into a warning this close to the server's bound. */
+const FEEDBACK_COUNTER_WARNING = 200;
 
 /**
  * The one feedback form.
@@ -56,6 +60,12 @@ const FEEDBACK_CATEGORY_HINTS: Readonly<Record<FeedbackCategory, string>> = {
  * `id, category, status, created_at, updated_at` and deliberately withholds
  * the message, the technical context and the moderator's note (MC D32). This
  * screen shows the four it was given: the kind, the state and the date.
+ *
+ * THE SCREEN IS ONE SUPPORT TASK, NOT A SETTINGS PAGE. The rating, the kind,
+ * the message and the history are one column, in the order a reader answers
+ * them. Selection is the product's selected-state language (a sliding pill on
+ * the rating, a filled rounded card on the kind), and the message is the
+ * shared 20px composer shell with its action in the composer's own foot.
  */
 export function FeedbackForm() {
   const { user } = useAuth();
@@ -64,6 +74,7 @@ export function FeedbackForm() {
 
 function ScopedFeedbackForm() {
   const alive = useSafetyLifetime();
+  const uid = useId();
   const [category, setCategory] = useState<FeedbackCategory | "">("");
   const [message, setMessage] = useState("");
   const [includeTechnical, setIncludeTechnical] = useState(false);
@@ -215,138 +226,245 @@ function ScopedFeedbackForm() {
     }
   };
 
+  const selectedScore = pendingScore ?? rating?.myScore ?? null;
+  const nearLimit = FEEDBACK_MESSAGE_MAX - message.length <= FEEDBACK_COUNTER_WARNING;
+  const messageId = `${uid}-message`;
+  const counterId = `${uid}-counter`;
+  const technicalNoteId = `${uid}-technical-note`;
+
   return (
     <SettingsPage
       title="Send feedback"
       backTo="/settings"
-      description="Tell us what is working and what is not."
+      className="fb-feedback-page"
     >
-      <SettingsGroup title="Rate your experience with Norfold">
-        <div className="px-3 py-2">
-          {rating ? <>
-            <fieldset aria-busy={ratingBusy} className="flex flex-wrap gap-1">
-              <legend className="sr-only">Rate your experience with Norfold</legend>
-              {[1, 2, 3, 4, 5].map((score) => (
-                <label key={score} className="flex min-h-[48px] min-w-[48px] cursor-pointer items-center justify-center gap-1 text-sm text-on-surface">
-                  <input type="radio" name="app-rating" value={score} aria-label={`${score} out of 5`}
-                    checked={(pendingScore ?? rating.myScore) === score} onChange={() => setPendingScore(score)}
-                    onClick={() => void saveRating(score)} className="accent-primary" />
-                  <span>{score}</span>
-                </label>
-              ))}
-            </fieldset>
-            {pendingScore !== null && <p className="text-sm text-on-surface-variant">Rating not saved yet.</p>}
-            <p className="text-sm text-on-surface-variant">
-              {rating.count === 0 ? "No ratings yet." : `${rating.average!.toFixed(1)} out of 5 from ${rating.count} ${rating.count === 1 ? "rating" : "ratings"}.`}
-            </p>
-          </> : !ratingError ? <p role="status" className="text-sm text-on-surface-variant">Loading ratings…</p> : null}
-          {ratingNotice && <p className="text-sm text-on-surface-variant">{ratingNotice}</p>}
-          {ratingError && <div role="alert" className="text-sm text-error">
-            <p>{ratingError === "load" ? "Could not load ratings." : "Could not save your rating."}</p>
-            <button type="button" className="min-h-[48px] underline" onClick={() => {
-              if (ratingError === "load") void loadRating();
-              else if (pendingScore !== null) void saveRating(pendingScore);
-            }}>Retry rating</button>
-          </div>}
+      <header className="fb-feedback-intro">
+        <p className="fb-feedback-lead">Tell us what is working, or what is not.</p>
+        <p className="fb-feedback-boundary">
+          Only what you write, the kind you choose, and the details you opt into reach our team.
+        </p>
+      </header>
+
+      <section className="fb-feedback-section" aria-labelledby={`${uid}-rating-title`}>
+        <h2 id={`${uid}-rating-title`} className="fb-feedback-section-title">
+          Rate your experience with Norfold
+        </h2>
+        <div className="fb-feedback-rating">
+          {rating ? (
+            <>
+              <fieldset aria-busy={ratingBusy} className="fb-feedback-rating-fieldset">
+                <legend className="sr-only">Rate your experience with Norfold</legend>
+                <div
+                  className="fb-feedback-rating-track"
+                  data-selected={selectedScore ?? undefined}
+                >
+                  <span
+                    className="fb-feedback-rating-pill"
+                    data-empty={selectedScore === null || undefined}
+                    aria-hidden="true"
+                  />
+                  {[1, 2, 3, 4, 5].map((score) => (
+                    <label
+                      key={score}
+                      className="fb-feedback-rating-option"
+                      data-selected={selectedScore === score || undefined}
+                    >
+                      <input
+                        type="radio"
+                        name="app-rating"
+                        value={score}
+                        aria-label={`${score} out of 5`}
+                        checked={selectedScore === score}
+                        onChange={() => setPendingScore(score)}
+                        onClick={() => void saveRating(score)}
+                        className="fb-feedback-rating-input"
+                      />
+                      <span className="fb-feedback-rating-score" aria-hidden="true">{score}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              {pendingScore !== null && (
+                <p className="fb-feedback-rating-note">Rating not saved yet.</p>
+              )}
+              <p className="fb-feedback-rating-caption">
+                {rating.count === 0
+                  ? "No ratings yet."
+                  : `${rating.average!.toFixed(1)} out of 5 from ${rating.count} ${rating.count === 1 ? "rating" : "ratings"}.`}
+              </p>
+              {ratingNotice && (
+                <p role="status" className="fb-feedback-rating-note">{ratingNotice}</p>
+              )}
+            </>
+          ) : !ratingError ? (
+            <p role="status" className="fb-feedback-rating-caption">Loading ratings…</p>
+          ) : null}
+          {ratingError && (
+            <div role="alert" className="fb-feedback-alert">
+              <p>{ratingError === "load" ? "Could not load ratings." : "Could not save your rating."}</p>
+              <button type="button" className="fb-feedback-retry" onClick={() => {
+                if (ratingError === "load") void loadRating();
+                else if (pendingScore !== null) void saveRating(pendingScore);
+              }}>Retry rating</button>
+            </div>
+          )}
         </div>
-      </SettingsGroup>
-      <SettingsGroup title="What kind of feedback is this?">
-        <fieldset className="fb-choice-fieldset flex flex-col">
+      </section>
+
+      <section className="fb-feedback-section" aria-labelledby={`${uid}-category-title`}>
+        <h2 id={`${uid}-category-title`} className="fb-feedback-section-title">
+          What kind of feedback is this?
+        </h2>
+        <fieldset className="fb-feedback-category-fieldset">
           <legend className="sr-only">What kind of feedback is this?</legend>
-          <div className="fb-choice-list flex flex-col">
-            {FEEDBACK_CATEGORIES.map((value) => (
-              <PreferenceRadioRow
-                key={value}
-                name="feedback-category"
-                value={value}
-                title={FEEDBACK_CATEGORY_LABELS[value]}
-                description={FEEDBACK_CATEGORY_HINTS[value]}
-                checked={category === value}
-                onChange={() => {
-                  setCategory(value);
-                  setError(null);
-                }}
-              />
-            ))}
+          <div className="fb-feedback-category-list">
+            {FEEDBACK_CATEGORIES.map((value) => {
+              const optionId = `${uid}-category-${value}`;
+              const checked = category === value;
+              return (
+                <label key={value} className="fb-feedback-category" data-checked={checked || undefined}>
+                  <input
+                    type="radio"
+                    name="feedback-category"
+                    value={value}
+                    checked={checked}
+                    onChange={() => {
+                      setCategory(value);
+                      setError(null);
+                    }}
+                    aria-labelledby={`${optionId}-title`}
+                    aria-describedby={`${optionId}-hint`}
+                    className="fb-feedback-category-input"
+                  />
+                  <span className="fb-feedback-category-mark" aria-hidden="true">
+                    {checked && <Check size={14} strokeWidth={3} />}
+                  </span>
+                  <span className="fb-feedback-category-copy">
+                    <span id={`${optionId}-title`} className="fb-feedback-category-title">
+                      {FEEDBACK_CATEGORY_LABELS[value]}
+                    </span>
+                    <span id={`${optionId}-hint`} className="fb-feedback-category-hint">
+                      {FEEDBACK_CATEGORY_HINTS[value]}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
           </div>
         </fieldset>
-      </SettingsGroup>
+      </section>
 
-      <SettingsGroup title="Your message">
-        <TextAreaField
-          label="Tell us what happened"
-          hint={`Up to ${FEEDBACK_MESSAGE_MAX} characters. ${message.length} used.`}
-          value={message}
-          maxLength={FEEDBACK_MESSAGE_MAX}
-          onChange={(event) => {
-            setMessage(event.target.value);
-            setError(null);
-          }}
-        />
-        <div className="px-3 py-2">
-          <Button onClick={() => void send()} loading={sending}>
-            Send feedback
-          </Button>
+      <section className="fb-feedback-section" aria-labelledby={`${uid}-message-title`}>
+        <h2 id={`${uid}-message-title`} className="fb-feedback-section-title">Your message</h2>
+        <div className="fb-composer-shell fb-feedback-composer">
+          <div className="fb-feedback-composer-field">
+            <label htmlFor={messageId} className="sr-only">Tell us what happened</label>
+            <textarea
+              id={messageId}
+              className="fb-feedback-message"
+              rows={5}
+              value={message}
+              maxLength={FEEDBACK_MESSAGE_MAX}
+              placeholder="Describe what happened, or what you would like to change."
+              aria-describedby={`${counterId} ${technicalNoteId}`}
+              onChange={(event) => {
+                setMessage(event.target.value);
+                setError(null);
+              }}
+            />
+          </div>
+          <div className="fb-feedback-composer-footer">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={includeTechnical}
+              aria-describedby={technicalNoteId}
+              className="fb-feedback-technical"
+              onClick={() => setIncludeTechnical(!includeTechnical)}
+            >
+              <span aria-hidden="true" className="fb-switch-track" data-checked={includeTechnical}>
+                <span className="fb-switch-thumb">
+                  {includeTechnical && <Check size={14} strokeWidth={3} />}
+                </span>
+              </span>
+              <span className="fb-feedback-technical-label">Include technical details</span>
+            </button>
+            <span
+              id={counterId}
+              className="fb-feedback-counter"
+              data-warning={nearLimit || undefined}
+              data-testid="feedback-counter"
+              aria-label={`${message.length} of ${FEEDBACK_MESSAGE_MAX} characters used`}
+            >
+              {message.length} / {FEEDBACK_MESSAGE_MAX}
+            </span>
+            <Button
+              className="fb-feedback-send"
+              onClick={() => void send()}
+              loading={sending}
+            >
+              Send feedback
+            </Button>
+          </div>
+          <p id={technicalNoteId} className="fb-feedback-composer-note">
+            Adds your app version, device type, platform and screen. Never your message,
+            photos, location or account details.
+          </p>
         </div>
         {notice ? (
-          <p role="status" data-testid="feedback-notice" className="px-3 py-2 text-sm text-on-surface-variant">
+          <p role="status" data-testid="feedback-notice" className="fb-feedback-line">
             {notice}
           </p>
         ) : null}
         {error ? (
-          <p role="alert" data-testid="feedback-error" className="px-3 py-2 text-sm text-error">
+          <p role="alert" data-testid="feedback-error" className="fb-feedback-line" data-tone="error">
             {error}
           </p>
         ) : null}
-      </SettingsGroup>
+      </section>
 
-      <SettingsGroup
-        title="Technical details"
-        description="Optional. It helps us find the problem faster."
-      >
-        <PreferenceSwitchRow
-          title="Include technical details"
-          description="Adds your app version, your device type, your platform and the screen you were on. It never adds your message, your photos, your location or your account details."
-          checked={includeTechnical}
-          onChange={(value) => setIncludeTechnical(value)}
-        />
-      </SettingsGroup>
-
-      <SettingsGroup
-        title="Feedback you sent"
-        description="Track the status of your own feedback here. Our team can review what you send."
-      >
-        {historyError && <div role="alert" data-testid="feedback-history-error">
-          <p>{historyError}</p>
-          <button type="button" className="min-h-[48px] px-3" onClick={() => void loadMine()}>Retry feedback history</button>
-        </div>}
+      <section className="fb-feedback-section" aria-labelledby={`${uid}-history-title`}>
+        <h2 id={`${uid}-history-title`} className="fb-feedback-section-title">Feedback you sent</h2>
+        <p className="fb-feedback-section-note">
+          Track the status of your own feedback here. Our team can review what you send.
+        </p>
+        {historyError && (
+          <div role="alert" data-testid="feedback-history-error" className="fb-feedback-alert">
+            <p>{historyError}</p>
+            <button type="button" className="fb-feedback-retry" onClick={() => void loadMine()}>
+              Retry feedback history
+            </button>
+          </div>
+        )}
         {!historyError && mine === null ? (
-          <p role="status" className="fb-settings-row-description">
+          <p role="status" className="fb-feedback-line">
             Loading your feedback…
           </p>
         ) : null}
         {mine !== null && mine.length === 0 ? (
-          <p className="fb-settings-row-description">You haven’t sent any feedback yet.</p>
+          <p className="fb-feedback-line">You haven’t sent any feedback yet.</p>
         ) : null}
-        {mine?.map((row) => (
-          <div
-            key={row.id}
-            className="fb-settings-row"
-            data-testid="feedback-history-row"
-            aria-label={`${FEEDBACK_CATEGORY_LABELS[row.category]}, ${FEEDBACK_STATUS_LABELS[row.status]}`}
-          >
-            <span className="fb-settings-row-copy">
-              <span className="fb-settings-row-title">{FEEDBACK_CATEGORY_LABELS[row.category]}</span>
-              <span className="fb-settings-row-description">Sent {formatSafetyDate(row.createdAt)}</span>
-            </span>
-            <span className="fb-settings-row-value">
-              <StatusPill tone={row.status === "RESOLVED" ? "success" : "neutral"}>
-                {FEEDBACK_STATUS_LABELS[row.status]}
-              </StatusPill>
-            </span>
-          </div>
-        ))}
-      </SettingsGroup>
+        {mine !== null && mine.length > 0 ? (
+          <ul className="fb-feedback-history">
+            {mine.map((row) => (
+              <li
+                key={row.id}
+                className="fb-feedback-history-row"
+                data-testid="feedback-history-row"
+                aria-label={`${FEEDBACK_CATEGORY_LABELS[row.category]}, ${FEEDBACK_STATUS_LABELS[row.status]}`}
+              >
+                <span className="fb-feedback-history-copy">
+                  <span className="fb-feedback-history-title">{FEEDBACK_CATEGORY_LABELS[row.category]}</span>
+                  <span className="fb-feedback-history-date">Sent {formatSafetyDate(row.createdAt)}</span>
+                </span>
+                <StatusPill tone={row.status === "RESOLVED" ? "success" : "neutral"}>
+                  {FEEDBACK_STATUS_LABELS[row.status]}
+                </StatusPill>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </section>
     </SettingsPage>
   );
 }

@@ -1,0 +1,549 @@
+/* The feedback screen is one support task, not a settings list. It borrows the
+   product's own surfaces: the 20px composer shell for the message, the chat
+   filter's 48px track / 40px inset pill for the rating, and the selected-card
+   language for the four kinds. Every colour is a theme token; the dark and
+   AMOLED pill is lifted by the same foreground mix the shared segmented
+   control uses. */
+
+.fb-feedback-page.fb-settings-page .fb-settings-page-content {
+  gap: 1.5rem;
+}
+
+.fb-feedback-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.25rem 0.25rem 0;
+  min-width: 0;
+}
+
+.fb-feedback-lead {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--fb-on-surface);
+  overflow-wrap: anywhere;
+}
+
+.fb-feedback-boundary {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--fb-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+.fb-feedback-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.fb-feedback-section-title {
+  margin: 0;
+  padding-inline: 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--fb-on-surface-variant);
+}
+
+.fb-feedback-section-note {
+  margin: 0;
+  padding-inline: 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--fb-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+/* -------------------------------------------------------------------------
+   Rating: one widget. A 48px track with a 40px pill inset 4px; the pill is
+   positioned by the track's data-selected attribute so left/width animate
+   between the five equal cells.
+   ------------------------------------------------------------------------- */
+
+.fb-feedback-rating {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-inline: 0.25rem;
+  min-width: 0;
+}
+
+.fb-feedback-rating-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.fb-feedback-rating-track {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  height: 48px;
+  border-radius: 999px;
+  background: var(--fb-surface-container-high);
+  isolation: isolate;
+}
+
+.fb-feedback-rating-pill {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 0;
+  width: calc((100% - 8px) / 5);
+  height: 40px;
+  border-radius: 999px;
+  background: var(--fb-surface);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+  opacity: 1;
+  transition:
+    left 260ms cubic-bezier(.2, .9, .25, 1.05),
+    width 260ms cubic-bezier(.2, .9, .25, 1.05),
+    opacity 160ms ease;
+}
+
+.fb-feedback-rating-pill[data-empty="true"] {
+  opacity: 0;
+}
+
+.fb-feedback-rating-track[data-selected="1"] .fb-feedback-rating-pill {
+  left: 4px;
+}
+
+.fb-feedback-rating-track[data-selected="2"] .fb-feedback-rating-pill {
+  left: calc(4px + (100% - 8px) / 5);
+}
+
+.fb-feedback-rating-track[data-selected="3"] .fb-feedback-rating-pill {
+  left: calc(4px + (100% - 8px) / 5 + (100% - 8px) / 5);
+}
+
+.fb-feedback-rating-track[data-selected="4"] .fb-feedback-rating-pill {
+  left: calc(4px + (100% - 8px) / 5 + (100% - 8px) / 5 + (100% - 8px) / 5);
+}
+
+.fb-feedback-rating-track[data-selected="5"] .fb-feedback-rating-pill {
+  left: calc(4px + (100% - 8px) / 5 + (100% - 8px) / 5 + (100% - 8px) / 5 + (100% - 8px) / 5);
+}
+
+/* Dark and AMOLED: --fb-surface sits behind the raised track there, so a
+   surface pill would read as a hole. Lift it by the foreground tone with the
+   same mix the shared segmented control uses. Tokens only. */
+:root.dark .fb-feedback-rating-pill {
+  background: color-mix(in srgb, var(--fb-on-surface) 12%, var(--fb-surface-container-high));
+  box-shadow: var(--shadow-sm);
+}
+
+.fb-feedback-rating-option {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 48px;
+  color: var(--fb-on-surface-variant);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.fb-feedback-rating-option[data-selected="true"] {
+  color: var(--fb-on-surface);
+  font-weight: 650;
+}
+
+.fb-feedback-rating-option:has(input:focus-visible) {
+  outline: 2px solid var(--fb-focus);
+  outline-offset: 2px;
+  border-radius: 999px;
+}
+
+.fb-feedback-rating-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.fb-feedback-rating-score {
+  position: relative;
+  z-index: 1;
+}
+
+.fb-feedback-rating-caption,
+.fb-feedback-rating-note {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--fb-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+/* -------------------------------------------------------------------------
+   Kind: four selectable cards. 14px radius, a 48px+ target, a filled
+   container and a primary inset ring when chosen.
+   ------------------------------------------------------------------------- */
+
+.fb-feedback-category-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.fb-feedback-category-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fb-feedback-category {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 12px 14px;
+  border: 1px solid var(--fb-outline-variant);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--fb-on-surface);
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.fb-feedback-category:hover {
+  background: var(--fb-surface-container-low);
+}
+
+.fb-feedback-category[data-checked="true"] {
+  background: var(--fb-surface-container);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--fb-primary);
+}
+
+.fb-feedback-category:has(input:focus-visible) {
+  outline: 2px solid var(--fb-focus);
+  outline-offset: 2px;
+}
+
+.fb-feedback-category-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.fb-feedback-category-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border: 1px solid var(--fb-outline);
+  border-radius: 50%;
+  color: var(--fb-on-primary);
+}
+
+.fb-feedback-category[data-checked="true"] .fb-feedback-category-mark {
+  border-color: var(--fb-primary);
+  background: var(--fb-primary);
+}
+
+.fb-feedback-category-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fb-feedback-category-title {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  font-weight: 500;
+  color: var(--fb-on-surface);
+  overflow-wrap: break-word;
+}
+
+.fb-feedback-category[data-checked="true"] .fb-feedback-category-title {
+  font-weight: 600;
+}
+
+.fb-feedback-category-hint {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--fb-on-surface-variant);
+  overflow-wrap: break-word;
+}
+
+/* -------------------------------------------------------------------------
+   Message: the shared composer shell, with its own footer for the opt-in,
+   the counter and the one primary action.
+   ------------------------------------------------------------------------- */
+
+.fb-feedback-composer.fb-composer-shell {
+  overflow: hidden;
+  background: var(--fb-surface-container-low);
+}
+
+.fb-feedback-composer-field {
+  min-width: 0;
+}
+
+.fb-feedback-message {
+  display: block;
+  width: 100%;
+  min-height: 132px;
+  max-height: 260px;
+  margin: 0;
+  padding: 12px 12px 8px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--fb-on-surface);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.5;
+  resize: none;
+  overflow-y: auto;
+}
+
+.fb-feedback-message::placeholder {
+  color: var(--fb-on-surface-variant);
+  opacity: 1;
+}
+
+.fb-feedback-message:focus-visible {
+  outline: 2px solid var(--fb-focus);
+  outline-offset: -2px;
+  border-radius: 16px;
+}
+
+.fb-feedback-composer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 8px 8px;
+  border-top: 1px solid var(--fb-outline-variant);
+}
+
+.fb-feedback-technical {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  margin-inline-end: auto;
+  padding: 0 6px 0 2px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fb-on-surface-variant);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+
+.fb-feedback-technical:hover {
+  background: var(--fb-surface-container);
+  color: var(--fb-on-surface);
+}
+
+.fb-feedback-technical:focus-visible {
+  outline: 2px solid var(--fb-focus);
+  outline-offset: 2px;
+}
+
+.fb-feedback-technical[aria-checked="true"] {
+  color: var(--fb-on-surface);
+}
+
+.fb-feedback-technical-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fb-feedback-counter {
+  margin-inline-start: auto;
+  color: var(--fb-on-surface-variant);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fb-feedback-counter[data-warning="true"] {
+  color: var(--fb-error);
+  font-weight: 600;
+}
+
+.fb-feedback-send {
+  flex: none;
+}
+
+.fb-feedback-composer-note {
+  margin: 0;
+  padding: 0 12px 10px;
+  color: var(--fb-on-surface-variant);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.fb-feedback-line {
+  margin: 0;
+  padding-inline: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--fb-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+.fb-feedback-line[data-tone="error"] {
+  color: var(--fb-error);
+}
+
+.fb-feedback-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--fb-outline-variant);
+  border-radius: 12px;
+  background: var(--fb-surface-container-low);
+  color: var(--fb-error);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.fb-feedback-alert p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.fb-feedback-retry {
+  min-height: 48px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--fb-outline-variant);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fb-on-surface);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.fb-feedback-retry:hover {
+  background: var(--fb-surface-container);
+}
+
+.fb-feedback-retry:focus-visible {
+  outline: 2px solid var(--fb-focus);
+  outline-offset: 2px;
+}
+
+/* -------------------------------------------------------------------------
+   History: the reader's own submissions, compact, with the existing status
+   pill. No card chrome; one hairline between rows.
+   ------------------------------------------------------------------------- */
+
+.fb-feedback-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.fb-feedback-history-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 0.625rem 0.25rem;
+}
+
+.fb-feedback-history-row + .fb-feedback-history-row {
+  border-top: 1px solid var(--fb-outline-variant);
+}
+
+.fb-feedback-history-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.fb-feedback-history-title {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  font-weight: 500;
+  color: var(--fb-on-surface);
+  overflow-wrap: break-word;
+}
+
+.fb-feedback-history-date {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--fb-on-surface-variant);
+}
+
+.fb-feedback-history-row > .fb-status-pill {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fb-feedback-rating-pill,
+  .fb-feedback-rating-option,
+  .fb-feedback-category {
+    transition: none;
+  }
+}
+
+html.fb-reduce-motion .fb-feedback-rating-pill,
+html.fb-reduce-motion .fb-feedback-rating-option,
+html.fb-reduce-motion .fb-feedback-category {
+  transition: none;
+}
+
+@media (forced-colors: active) {
+  .fb-feedback-rating-pill {
+    border: 1px solid CanvasText;
+  }
+  .fb-feedback-category[data-checked="true"] {
+    border-color: Highlight;
+    box-shadow: none;
+  }
+}

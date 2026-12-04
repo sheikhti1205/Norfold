@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 
 const { mockSubmitFeedback, mockListMyFeedback, mockRatingContext, mockRateApp } = vi.hoisted(() => ({
@@ -44,6 +44,7 @@ vi.mock("../services/feedback", async (importOriginal) => {
 });
 
 import { FeedbackForm } from "./FeedbackForm";
+import { FEEDBACK_MESSAGE_MAX } from "../services/feedback";
 import { ApiError } from "../services/session";
 const viewer = vi.hoisted(() => ({ id: "me" }));
 vi.mock("../auth", () => ({ useAuth: () => ({ user: { id: viewer.id } }) }));
@@ -79,6 +80,17 @@ function renderScreen() {
 }
 
 describe("the one feedback form", () => {
+  it("keeps the task's headings in the order a reader answers them", () => {
+    renderScreen();
+    expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
+      "Send feedback",
+      "Rate your experience with Norfold",
+      "What kind of feedback is this?",
+      "Your message",
+      "Feedback you sent",
+    ]);
+  });
+
   it.each([
     "/settings/feedback?email=synthetic-person@example.invalid",
     "/u/synthetic-member-id?access_token=synthetic-not-a-credential",
@@ -141,6 +153,48 @@ describe("the one feedback form", () => {
     expect(screen.getAllByRole("radio", { name: /something is broken|an idea|hard to use|something else/i })).toHaveLength(4);
     expect(screen.getByRole("radio", { name: /something is broken/i })).toBeTruthy();
     expect(screen.getByRole("radio", { name: /hard to use/i })).toBeTruthy();
+  });
+
+  it("makes each kind a checked card with its hint and a real radio", () => {
+    renderScreen();
+    const bug = screen.getByRole("radio", { name: /something is broken/i }) as HTMLInputElement;
+    const card = bug.closest(".fb-feedback-category") as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(bug.checked).toBe(false);
+    expect(card.getAttribute("data-checked")).toBeNull();
+    expect(card.textContent).toMatch(/something crashes/i);
+    fireEvent.click(bug);
+    expect(bug.checked).toBe(true);
+    expect(card.getAttribute("data-checked")).toBe("true");
+  });
+
+  it("counts the message inside the composer and warns near the limit", () => {
+    renderScreen();
+    const area = screen.getByLabelText(/tell us what happened/i) as HTMLTextAreaElement;
+    const counter = screen.getByTestId("feedback-counter");
+    expect(area.closest(".fb-composer-shell")).toBeTruthy();
+    expect(counter.textContent).toBe(`0 / ${FEEDBACK_MESSAGE_MAX}`);
+    expect(counter.getAttribute("data-warning")).toBeNull();
+    fireEvent.change(area, { target: { value: "x".repeat(FEEDBACK_MESSAGE_MAX - 10) } });
+    expect(counter.textContent).toBe(`${FEEDBACK_MESSAGE_MAX - 10} / ${FEEDBACK_MESSAGE_MAX}`);
+    expect(counter.getAttribute("data-warning")).toBe("true");
+  });
+
+  it("keeps the primary send in the composer and blocks a second send while one is in flight", async () => {
+    let finish!: () => void;
+    mockSubmitFeedback.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    renderScreen();
+    fireEvent.click(screen.getByRole("radio", { name: /something is broken/i }));
+    fireEvent.change(screen.getByLabelText(/tell us what happened/i), {
+      target: { value: "The map does not load." },
+    });
+    const send = screen.getByRole("button", { name: /send feedback/i }) as HTMLButtonElement;
+    expect(send.closest(".fb-feedback-composer")).toBeTruthy();
+    fireEvent.click(send);
+    await waitFor(() => expect(send.disabled).toBe(true));
+    fireEvent.click(send);
+    expect(mockSubmitFeedback).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); });
   });
 
   it("sends the kind, the message and no technical value while the switch is off", async () => {
@@ -255,6 +309,19 @@ describe("app rating", () => {
     expect(screen.getByText(/rating saved/i)).toBeTruthy();
     expect(screen.getByLabelText(/tell us what happened/i)).toBeTruthy();
   });
+  it("renders one five-step radio widget and moves the pill to the chosen score", async () => {
+    mockRateApp.mockResolvedValue({ myScore: 4, average: 4, count: 1 });
+    const view = renderScreen();
+    const group = await screen.findByRole("group", { name: "Rate your experience with Norfold" });
+    expect(within(group).getAllByRole("radio")).toHaveLength(5);
+    const pill = view.container.querySelector(".fb-feedback-rating-pill") as HTMLElement;
+    const track = pill.closest(".fb-feedback-rating-track") as HTMLElement;
+    expect(pill.getAttribute("data-empty")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "4 out of 5" }));
+    await waitFor(() => expect(pill.getAttribute("data-empty")).toBeNull());
+    expect(track.getAttribute("data-selected")).toBe("4");
+  });
+
   it("shows the current score and aggregate, and updates both after editing", async () => {
     mockRatingContext.mockResolvedValue({ myScore: 2, average: 3.5, count: 2 });
     mockRateApp.mockResolvedValue({ myScore: 4, average: 4.5, count: 2 });
