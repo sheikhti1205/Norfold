@@ -5,16 +5,16 @@ import { describe, expect, it } from "vitest";
 /**
  * Static contract for the chat list's filter and its conversation rows.
  *
- * The filter is the approved demo's one-line segmented row: a 48px track with
- * no rim of its own, a 40px thumb painted on a pseudo-element inset 4px inside
- * the pressed option, `--fb-surface` on `--fb-surface-container-high` (lifted by
- * the foreground tone in dark and AMOLED), and the icon-only 48px form in the
- * narrow desktop pane. Rows are full-bleed list lines, not inset cards: no
- * margin, no corner radius, and one hairline between neighbours only.
+ * The filter is the approved demo's measured segmented row: a 48px track with
+ * no rim of its own, one absolutely positioned 40px pill at `top:4px` that
+ * slides between four tabs, `--fb-surface` on `--fb-surface-container-high`
+ * (lifted by the foreground tone in dark), every label kept in the DOM but
+ * collapsed to zero width except the selected one, and the demo's own
+ * 260/160/140/180 ms transitions. The component measures the container and
+ * writes the widths; these assertions read the shipped declarations only.
  *
- * These assertions read the shipped declarations in `Messaging.css`. The
- * rendered widths at 390, 320 and the 260px pane remain a deployed-browser
- * check and are not claimed here.
+ * Rows stay full-bleed list lines: no margin, no corner radius, one hairline
+ * between neighbours.
  */
 const css = readFileSync(new URL("./Messaging.css", import.meta.url), "utf8");
 
@@ -46,27 +46,37 @@ function declaration(source: string, property: string): string | null {
 }
 
 describe("chat list filter", () => {
-  it("is a 48px track that carries no rim of its own", () => {
+  it("is a 48px measured track that carries no rim of its own", () => {
     const track = body(".fb-chat-filter-track");
     expect(declaration(track, "height")).toBe("48px");
     expect(declaration(track, "padding")).toBe("0");
     expect(declaration(track, "background")).toBe("var(--fb-surface-container-high)");
     expect(declaration(track, "box-sizing")).toBe("border-box");
+    expect(declaration(track, "position")).toBe("relative");
+    expect(declaration(track, "transition")).toBe("width 260ms cubic-bezier(.2,.9,.25,1.05)");
   });
 
-  it("paints the pressed option's thumb as a 4px-inset pseudo-element on the surface", () => {
-    const thumb = body('.fb-chat-filter-item[aria-pressed="true"]::before');
-    expect(declaration(thumb, "content")).toBe('""');
-    expect(declaration(thumb, "position")).toBe("absolute");
-    expect(declaration(thumb, "inset")).toBe("4px");
-    expect(declaration(thumb, "background")).toBe("var(--fb-surface)");
-    expect(declaration(thumb, "z-index")).toBe("0");
-    // The pseudo-element is positioned against the item itself.
-    expect(declaration(body(".fb-chat-filter-item"), "position")).toBe("relative");
+  it("keeps the demo's host gutters and compact inset", () => {
+    expect(declaration(body(".fb-chat-filter-host"), "padding")).toBe(".25rem .75rem");
+    expect(declaration(body(".fb-chat-filter-host.compact"), "padding")).toBe(".25rem");
   });
 
-  it("lifts the thumb by the foreground tone in dark and AMOLED", () => {
-    const dark = body(':root.dark .fb-chat-filter-item[aria-pressed="true"]::before');
+  it("paints one absolutely positioned pill on the surface", () => {
+    const pill = body(".fb-chat-filter-pill");
+    expect(declaration(pill, "position")).toBe("absolute");
+    expect(declaration(pill, "top")).toBe("4px");
+    expect(declaration(pill, "left")).toBe("4px");
+    expect(declaration(pill, "height")).toBe("40px");
+    expect(declaration(pill, "background")).toBe("var(--fb-surface)");
+    expect(declaration(pill, "box-shadow")).toBe("var(--shadow-sm)");
+    expect(declaration(pill, "z-index")).toBe("0");
+    expect(declaration(pill, "transition")).toBe(
+      "left 260ms cubic-bezier(.2,.9,.25,1.05), width 260ms cubic-bezier(.2,.9,.25,1.05)",
+    );
+  });
+
+  it("lifts the pill by the foreground tone in dark and AMOLED", () => {
+    const dark = body(":root.dark .fb-chat-filter-pill");
     expect(declaration(dark, "background")).toBe(
       "color-mix(in srgb, var(--fb-on-surface) 12%, var(--fb-surface-container-high))",
     );
@@ -75,31 +85,86 @@ describe("chat list filter", () => {
     );
   });
 
-  it("keeps the icon and the label above the thumb", () => {
-    const icon = body(".fb-chat-filter-icon");
-    const label = body(".fb-chat-filter-label");
-    expect(declaration(icon, "position")).toBe("relative");
-    expect(declaration(icon, "z-index")).toBe("1");
-    expect(declaration(label, "position")).toBe("relative");
-    expect(declaration(label, "z-index")).toBe("1");
-  });
-
-  it("keeps the 48px target and paints no background on the item itself", () => {
-    const item = body(".fb-chat-filter-item");
-    expect(declaration(item, "min-height")).toBe("48px");
-    expect(declaration(item, "background")).toBe("transparent");
-    // The pressed thumb is the pseudo-element above, so the item adds no fill.
+  it("replaces the pressed pseudo-element and the container query with the pill", () => {
+    expect(css).not.toContain('.fb-chat-filter-item[aria-pressed="true"]::before');
+    expect(css).not.toContain("@container (max-width: 300px)");
+    // The item itself adds no fill: the pill is the only painted background.
     expect(declaration(body('.fb-chat-filter-item[aria-pressed="true"]'), "background")).toBeNull();
+    expect(css).toContain(".fb-chat-filter-track.instant, .fb-chat-filter-track.instant * { transition:none !important; }");
   });
 
-  it("keeps the icon-only form in the narrow desktop pane", () => {
-    const compact = blockAt("@container (max-width: 300px)");
-    expect(declaration(compact, "padding")).toBe(".25rem");
-    expect(compact).toContain(".fb-chat-filter-item { min-width:0; }");
-    expect(compact).toContain(
-      '.fb-chat-filter-item[aria-pressed="true"] { flex:0 0 48px; width:48px; padding:0; }',
-    );
-    expect(compact).toContain(".fb-chat-filter-label { display:none; }");
+  it("animates tab width and colour and keeps every label mounted", () => {
+    const item = body(".fb-chat-filter-item");
+    expect(declaration(item, "position")).toBe("relative");
+    expect(declaration(item, "flex")).toBe("0 0 auto");
+    expect(declaration(item, "transition")).toBe("width 260ms cubic-bezier(.2,.9,.25,1.05), color 160ms");
+    const label = body(".fb-chat-filter-label");
+    expect(declaration(label, "max-width")).toBe("0");
+    expect(declaration(label, "opacity")).toBe("0");
+    expect(declaration(label, "transition")).toBe("max-width 260ms cubic-bezier(.2,.9,.25,1.05), opacity 140ms");
+    const active = body('.fb-chat-filter-item[aria-pressed="true"] .fb-chat-filter-label');
+    expect(declaration(active, "max-width")).toBe("150px");
+    expect(declaration(active, "opacity")).toBe("1");
+    // Without a measurement the tabs still share the row.
+    expect(declaration(body(".fb-chat-filter-track:not(.measured) .fb-chat-filter-item"), "flex")).toBe("1 1 0");
+  });
+
+  it("uses the demo's 20/18px icon, 6px gap and 14px active padding", () => {
+    const icon = body(".fb-chat-filter-icon svg");
+    expect(declaration(icon, "width")).toBe("20px");
+    expect(declaration(icon, "height")).toBe("20px");
+    expect(declaration(icon, "transition")).toBe("width 180ms, height 180ms");
+    const activeIcon = body('.fb-chat-filter-item[aria-pressed="true"] .fb-chat-filter-icon svg');
+    expect(declaration(activeIcon, "width")).toBe("18px");
+    expect(declaration(activeIcon, "height")).toBe("18px");
+    expect(declaration(body('.fb-chat-filter-item[aria-pressed="true"] .fb-chat-filter-icon'), "margin-right")).toBe("6px");
+    expect(declaration(body('.fb-chat-filter-item[aria-pressed="true"]'), "padding")).toBe("0 14px");
+  });
+
+  it("shows the selected word and hides the selected icon when compact", () => {
+    expect(declaration(
+      body('.fb-chat-filter-track.compact .fb-chat-filter-item[aria-pressed="true"] .fb-chat-filter-icon'),
+      "display",
+    )).toBe("none");
+    expect(declaration(
+      body('.fb-chat-filter-track.compact .fb-chat-filter-item[aria-pressed="true"]'),
+      "padding",
+    )).toBe("0 10px");
+  });
+
+  it("drops to the icons-only form with a 48px active target", () => {
+    expect(declaration(
+      body(".fb-chat-filter-track.icons .fb-chat-filter-item .fb-chat-filter-label"),
+      "display",
+    )).toBe("none");
+    expect(declaration(
+      body('.fb-chat-filter-track.icons .fb-chat-filter-item[aria-pressed="true"]'),
+      "padding",
+    )).toBe("0");
+    expect(declaration(
+      body('.fb-chat-filter-track.icons .fb-chat-filter-item[aria-pressed="true"] .fb-chat-filter-icon'),
+      "display",
+    )).toBe("grid");
+  });
+
+  it("paints the Requests badge as the demo's 18px chip", () => {
+    const badge = body(".fb-chat-filter-item .fb-chat-count");
+    expect(declaration(badge, "min-width")).toBe("18px");
+    expect(declaration(badge, "height")).toBe("18px");
+    expect(declaration(badge, "border-radius")).toBe("999px");
+    expect(declaration(badge, "background")).toBe("var(--fb-primary)");
+    expect(declaration(badge, "margin-left")).toBe("4px");
+  });
+
+  it("collapses every transition for reduced motion, OS or override", () => {
+    const os = blockAt("@media (prefers-reduced-motion: reduce)");
+    expect(os).toContain(".fb-chat-filter-pill");
+    expect(os).toContain(".fb-chat-filter-label");
+    expect(os).toContain("transition:none;");
+    const override = blockAt("html.fb-reduce-motion");
+    expect(override).toContain(".fb-chat-filter-pill");
+    expect(override).toContain(".fb-chat-filter-label");
+    expect(override).toContain("transition:none;");
   });
 });
 

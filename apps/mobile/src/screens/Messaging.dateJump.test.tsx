@@ -164,7 +164,7 @@ describe("jumping to a message's day", () => {
     expect(within(dialog).queryByRole("button", { name: "Today" })).toBeNull();
   });
 
-  it("keeps the thread's bell in the open pane and no magnifier or sync control in the header", async () => {
+  it("keeps the thread's bell and one shared magnifier in the surface that owns the utilities, with no sync control in the header", async () => {
     // jsdom has no layout engine, so `useContentWidth` only sees the mocked
     // measure. A wide workspace opens the third pane by default; the utilities
     // must be reachable there instead of vanishing with the header's width.
@@ -174,9 +174,9 @@ describe("jumping to a message's day", () => {
     await open();
     const details = screen.getByRole("complementary", { name: "Conversation info" });
     const header = document.querySelector<HTMLElement>(".fb-chat-header")!;
-    // Exactly one bell, in the details pane while that pane owns the width the
-    // header used to. The Chats list app bar owns the shared magnifier, so the
-    // thread paints no second search control anywhere.
+    // Exactly one bell and one shared magnifier, both in the details pane while
+    // that pane owns the width the header used to. The magnifier opens the same
+    // shared search the app bar does, so there is no second copy anywhere.
     const notifications = await waitFor(() => {
       const found = screen.getAllByRole("button", { name: "Notifications" });
       expect(found).toHaveLength(1);
@@ -184,7 +184,10 @@ describe("jumping to a message's day", () => {
     });
     expect(details.contains(notifications[0]!)).toBe(true);
     expect(within(header).queryByRole("button", { name: "Notifications" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+    const detailsMagnifier = within(details).getByRole("button", { name: "Search" });
+    expect(detailsMagnifier.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getAllByRole("button", { name: "Search" })).toHaveLength(1);
+    expect(within(header).queryByRole("button", { name: "Search" })).toBeNull();
     // Sync is no longer a header control. The labelled row in the details list
     // is the one manual retry, and it is not the utilities heading's control.
     const retry = screen.getByRole("button", { name: "Sync messages" });
@@ -194,12 +197,13 @@ describe("jumping to a message's day", () => {
     expect(paneUtilities!.contains(retry)).toBe(false);
     expect(within(header).queryByRole("button", { name: "Sync messages" })).toBeNull();
 
-    // Collapsing the pane returns the bell to the header: still one copy, and
-    // still no magnifier or sync control in the header.
+    // Collapsing the pane returns the bell and the one shared magnifier to the
+    // header; sync is still never a header control.
     fireEvent.click(screen.getByRole("button", { name: "Hide conversation details" }));
     await screen.findByRole("button", { name: "Show conversation details" });
     expect(within(header).getByRole("button", { name: "Notifications" })).toBeTruthy();
-    expect(within(header).queryByRole("button", { name: "Search" })).toBeNull();
+    expect(within(header).getByRole("button", { name: "Search" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getAllByRole("button", { name: "Search" })).toHaveLength(1);
     expect(within(header).queryByRole("button", { name: "Sync messages" })).toBeNull();
     // The collapse above wrote this device's layout habit; leave the default
     // for the rest of the file.

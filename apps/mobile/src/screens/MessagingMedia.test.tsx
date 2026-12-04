@@ -2634,7 +2634,7 @@ it("does not derive the Requests tab from a cached relationship when presentatio
   // The row is a conversation with an unknown relationship, not a request.
   expect(await screen.findByText("Request body")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Requests, 0" }));
-  expect(await screen.findByText("No requests conversations")).toBeTruthy();
+  expect(await screen.findByText("No requests yet")).toBeTruthy();
   expect(screen.queryByText("Request body")).toBeNull();
 });
 

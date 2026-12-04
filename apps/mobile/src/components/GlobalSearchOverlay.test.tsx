@@ -1034,10 +1034,32 @@ describe("app-wide search", () => {
     expect(messageRow.getAttribute("href")).toBe("/chats/conversation-1");
     expect(personRow.getAttribute("href")).toBe("/u/bilal");
 
-    // Message rows come first, then people: one list, one order.
+    // Two named groups, Messages then People; the rows keep message-before-person
+    // order inside them.
+    const headings = within(overlay).getAllByRole("heading", { level: 3 });
+    expect(headings.map((heading) => heading.textContent)).toEqual(["Messages", "People"]);
+    expect(headings[0].closest("section")?.contains(messageRow)).toBe(true);
+    expect(headings[1].closest("section")?.contains(personRow)).toBe(true);
     const rows = within(overlay).getAllByRole("link");
     expect(rows[0]).toBe(messageRow);
     expect(rows[1]).toBe(personRow);
+  });
+
+  it("omits the Messages heading when only people match in chat", async () => {
+    io.searchMessagingHistory.mockResolvedValue([]);
+    io.searchPeople.mockResolvedValue({ items: [person], nextCursor: null });
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search chats" }), { target: { value: "amira" } });
+    const personRow = await within(overlay).findByRole("link", { name: /Amira Saleh/ });
+    expect(personRow.getAttribute("href")).toBe("/u/amira");
+
+    // An empty group is not rendered: no Messages heading, no empty section.
+    const headings = within(overlay).getAllByRole("heading", { level: 3 });
+    expect(headings.map((heading) => heading.textContent)).toEqual(["People"]);
+    expect(within(overlay).queryByRole("heading", { name: "Messages" })).toBeNull();
+    expect(overlay.querySelectorAll(".fb-search-group")).toHaveLength(1);
   });
 
   it("says no chats or people match in the chat scope", async () => {
@@ -1070,6 +1092,43 @@ describe("app-wide search", () => {
     expect(await within(overlay).findByText("Amira Saleh")).toBeTruthy();
     expect(within(overlay).getByRole("button", { name: "Advanced search" })).toBeTruthy();
     expect(io.searchMessagingHistory).not.toHaveBeenCalled();
+  });
+
+  it("groups reports and people under named headings outside chat", async () => {
+    io.fetchFeed.mockResolvedValue({ items: [report], nextCursor: null, total: 1 });
+    io.searchPeople.mockResolvedValue({ items: [person], nextCursor: null });
+    render(<Harness />);
+    const { overlay } = await openSearch();
+
+    fireEvent.change(within(overlay).getByRole("searchbox"), { target: { value: "wallet" } });
+    const reportRow = await within(overlay).findByRole("link", { name: /Blue wallet near the library/ });
+    const personRow = await within(overlay).findByRole("link", { name: /Amira Saleh/ });
+
+    // Reports then People, each an <h3> heading inside its own labelled section.
+    const headings = within(overlay).getAllByRole("heading", { level: 3 });
+    expect(headings.map((heading) => heading.textContent)).toEqual(["Reports", "People"]);
+    expect(headings[0].closest("section")?.contains(reportRow)).toBe(true);
+    expect(headings[1].closest("section")?.contains(personRow)).toBe(true);
+    // The links keep report-before-person order across the two groups.
+    const rows = within(overlay).getAllByRole("link");
+    expect(rows[0]).toBe(reportRow);
+    expect(rows[1]).toBe(personRow);
+  });
+
+  it("omits the People heading when a query matches no people", async () => {
+    io.fetchFeed.mockResolvedValue({ items: [report], nextCursor: null, total: 1 });
+    io.searchPeople.mockResolvedValue({ items: [], nextCursor: null });
+    render(<Harness />);
+    const { overlay } = await openSearch();
+
+    fireEvent.change(within(overlay).getByRole("searchbox"), { target: { value: "wallet" } });
+    await within(overlay).findByRole("link", { name: /Blue wallet near the library/ });
+
+    // Only the non-empty group survives; no empty People heading or section.
+    const headings = within(overlay).getAllByRole("heading", { level: 3 });
+    expect(headings.map((heading) => heading.textContent)).toEqual(["Reports"]);
+    expect(within(overlay).queryByRole("heading", { name: "People" })).toBeNull();
+    expect(overlay.querySelectorAll(".fb-search-group")).toHaveLength(1);
   });
 
   it("searches reports and people from My reports without widening the report half", async () => {

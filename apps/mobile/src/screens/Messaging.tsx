@@ -102,6 +102,7 @@ import { chooseNativeImage, chooseNativeImages, importNativeImageUri, importedIm
 import { captureChatWakeFloorsOnResume, reportConversationRead } from "../services/pushRuntime";
 import { unreadAfterRead } from "../services/chatNotifications";
 import { FOLLOW_PX, JUMP_PX, useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
+import { computeChatFilterLayout, type ChatFilterLayout } from "./chatFilterLayout";
 import "./Messaging.css";
 
 /**
@@ -1254,6 +1255,30 @@ const EMPTY_FILTER_HEADING: Record<string, string> = {
   Requests: "No requests yet",
 };
 
+/**
+ * Measure a filter word with the font it paints in, exactly as the demo's
+ * offscreen measurer does. Layout stays pure: this is the only DOM read the
+ * geometry needs, and the helper only receives the number it returns.
+ */
+function measureFilterText(text: string, fontSize: string, fontWeight: number, letterSpacing: string): number {
+  if (typeof document === "undefined") return 0;
+  const span = document.createElement("span");
+  span.style.position = "absolute";
+  span.style.left = "-10000px";
+  span.style.top = "0";
+  span.style.visibility = "hidden";
+  span.style.whiteSpace = "nowrap";
+  span.style.fontFamily = getComputedStyle(document.body).fontFamily;
+  span.style.fontSize = fontSize;
+  span.style.fontWeight = String(fontWeight);
+  span.style.letterSpacing = letterSpacing;
+  span.textContent = text;
+  document.body.appendChild(span);
+  const width = span.getBoundingClientRect().width;
+  span.remove();
+  return width;
+}
+
 function ConnectionsSession({ accountId, selectedId, pane }: {
   accountId: string; selectedId?: string; pane?: SplitPaneState;
 }) {
@@ -1270,6 +1295,71 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
     return !!shown && !shown.ownHidden && !shown.ownDeclined
       && shown.mode === "REQUEST" && shown.request === "INCOMING";
   }).length;
+  const filterRef = useRef<HTMLDivElement>(null);
+  const [filterLayout, setFilterLayout] = useState<ChatFilterLayout | null>(null);
+  const [filterInstant, setFilterInstant] = useState(true);
+  const animateFilter = useRef(false);
+  const applyFilterLayout = useRef<((animate: boolean) => void) | null>(null);
+  const activeFilterIndex = FILTER_OPTIONS.findIndex((option) => option.value === filter);
+  const filterLabels = useMemo(() => FILTER_OPTIONS.map((option) => option.value), []);
+  const filterBadges = useMemo(
+    () => FILTER_OPTIONS.map((option) => (option.value === "Requests" ? requests : 0)),
+    [requests],
+  );
+  // Read by the observer without re-registering it on every press.
+  const filterState = useRef({ activeIndex: activeFilterIndex, badges: filterBadges });
+  filterState.current = { activeIndex: activeFilterIndex, badges: filterBadges };
+
+  // The demo's strip is measured, not guessed: the track width, every tab width
+  // and the pill box all come from this container's width, never the viewport.
+  useLayoutEffect(() => {
+    const element = filterRef.current;
+    if (!element) return;
+    const apply = (animate: boolean) => {
+      // jsdom and a zero-width pane keep the CSS flex fallback: never write
+      // inline geometry that the browser has not measured. There is nothing to
+      // protect from animating, so drop the instant class here rather than on a
+      // later frame that would update state outside the test's act().
+      if (typeof ResizeObserver === "undefined") { setFilterLayout(null); setFilterInstant(false); return; }
+      const container = element.clientWidth;
+      if (!(container > 0)) { setFilterLayout(null); setFilterInstant(false); return; }
+      const next = computeChatFilterLayout({
+        container,
+        activeIndex: filterState.current.activeIndex,
+        labels: filterLabels,
+        badges: filterState.current.badges,
+        measureText: measureFilterText,
+      });
+      setFilterLayout(next);
+      setFilterInstant(!animate || shouldReduceMotion());
+    };
+    applyFilterLayout.current = apply;
+    apply(false);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => apply(false));
+    observer.observe(element);
+    return () => { observer.disconnect(); applyFilterLayout.current = null; };
+  }, [filterLabels, pane?.collapsed]);
+
+  // A press is the one change that travels; a resize, a badge change or a
+  // reduced-motion preference lands with the instant class instead.
+  useLayoutEffect(() => {
+    const animate = animateFilter.current;
+    animateFilter.current = false;
+    applyFilterLayout.current?.(animate);
+  }, [activeFilterIndex, filterBadges]);
+
+  useEffect(() => {
+    // Only a measured layout needs the one-frame head start; without one the
+    // fallback row has no geometry to animate, so leave it be.
+    if (!filterInstant || !filterLayout) return;
+    // One frame with transitions off is enough for the browser to accept the
+    // measured widths; environments without rAF simply drop the class now.
+    if (typeof requestAnimationFrame !== "function") { setFilterInstant(false); return; }
+    const frame = requestAnimationFrame(() => setFilterInstant(false));
+    return () => { if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame); };
+  }, [filterInstant, filterLayout]);
+
   // A row's hidden/dismissed state is a durable local privacy fact, not a
   // relationship: the accepted view answers while it exists, and an explicit
   // clear may only fall back to this account's own cached hide/dismiss flags.
@@ -1301,7 +1391,7 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
       onExpand={pane.toggle} toggleRef={pane.railToggleRef} />;
   }
   return <section className="fb-chat-page" aria-label="Chats">
-    <AppBar title="Chats" autoFocus showUtilityCreate={!(sidebar && pane && selectedId)} actions={<>
+    <AppBar title="Chats" autoFocus showUtilityCreate={false} actions={<>
       {/* One control per state: this hides the list while it is open, and the
           rail's own head brings it back once it is collapsed. Only the surface
           that can actually collapse offers it: a wide split with a thread
@@ -1313,18 +1403,31 @@ function ConnectionsSession({ accountId, selectedId, pane }: {
       </button>}
     </>} />
     <BackupPrompt sequences={chat.conversations.reduce((total, row) => total + row.lastSequence, 0)} />
-    <div className="fb-chat-filters" role="group" aria-label="Show conversations">
-      <div className="fb-chat-filter-host">
-        <div className="fb-chat-filter-track">
-          {FILTER_OPTIONS.map(({ value, Icon }) => {
+    <div ref={filterRef} className="fb-chat-filters" role="group" aria-label="Show conversations">
+      <div className={filterLayout?.compact ? "fb-chat-filter-host compact" : "fb-chat-filter-host"}>
+        <div
+          className={["fb-chat-filter-track", filterLayout ? "measured" : "",
+            filterLayout?.compact ? "compact" : "", filterLayout?.icons ? "icons" : "",
+            filterInstant ? "instant" : ""].filter(Boolean).join(" ")}
+          style={filterLayout ? { width: `${filterLayout.avail}px` } : undefined}>
+          {/* One pill carries the thumb and slides between options; the pressed
+              item never paints a pseudo-element of its own. */}
+          <span className="fb-chat-filter-pill" aria-hidden="true"
+            style={filterLayout ? { left: `${filterLayout.pillLeft}px`, width: `${filterLayout.pillWidth}px` } : undefined} />
+          {FILTER_OPTIONS.map(({ value, Icon }, index) => {
             const active = filter === value;
             const count = value === "Requests" ? requests : 0;
+            const width = filterLayout?.widths[index];
             return <button key={value} type="button" className="fb-chat-filter-item"
+              style={width !== undefined ? { width: `${width}px` } : undefined}
               aria-label={value === "Requests" ? `Requests, ${count}` : value}
-              aria-pressed={active} onClick={() => setFilter(value)}>
-              <Icon size={18} aria-hidden="true" className="fb-chat-filter-icon" />
-              {active && <span className="fb-chat-filter-label">{value}{value === "Requests" && count > 0
-                && <span className="fb-chat-count" aria-hidden="true">{count}</span>}</span>}
+              aria-pressed={active}
+              onClick={() => { if (!active) { animateFilter.current = true; setFilter(value); } }}>
+              <span className="fb-chat-filter-icon" aria-hidden="true"><Icon size={20} /></span>
+              {/* Every word stays mounted so it can transition open; the button's
+                  own aria-label is the accessible name. */}
+              <span className="fb-chat-filter-label" aria-hidden="true">{value}</span>
+              {count > 0 && <span className="fb-chat-count" aria-hidden="true">{count}</span>}
             </button>;
           })}
         </div>
@@ -4529,7 +4632,7 @@ export function ThreadSession({
     {row && <button type="button" className="fb-chat-info-row" onClick={() => { setSheet(null); setReportTarget("account"); }}><Flag size={20} aria-hidden="true" /><span>Report account</span></button>}
   </div>;
   return <ChatDetailsLayout details={conversationInfo()} onCompactOpen={() => setSheet("actions")}
-    utilities={<TopUtilities />} onExpandedChange={setDetailsExpanded}
+    utilities={<TopUtilities showCreate={false} />} onExpandedChange={setDetailsExpanded}
     identity={<><UserAvatar username={name || person?.username} avatarUrl={person?.avatarUrl} size={72} shape="squircle" />
       <strong dir="auto">{name || "Conversation"}</strong><span className="fb-chat-secondary">{!presentationView ? "Saved chat" : presentationView.mode === "CONNECTED" ? "Friends" : "Message request"}</span></>}>
     {detailsToggle => <section ref={pageRef} className="fb-chat-page" aria-label="Conversation" data-surface={surface} tabIndex={-1}>
@@ -4585,7 +4688,7 @@ export function ThreadSession({
       {/* The app utilities are the thread header's while it owns the width.
           Once the details pane opens they move there (same controls, one
           copy); the compact header keeps only back, identity and collapse. */}
-      {wideApp && !detailsExpanded && <TopUtilities />}
+      {wideApp && !detailsExpanded && <TopUtilities showCreate={false} />}
     </header>
     {/* The selection bar is the mode's only header treatment: it replaces the
         entry control, names the count and owns the destructive action. It stays

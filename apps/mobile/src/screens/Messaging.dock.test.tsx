@@ -548,7 +548,10 @@ it("measures the window box, not the viewport, for utilities and the details pan
   const paneUtilities = details.querySelector(".fb-chat-details-utilities");
   expect(paneUtilities).toBeTruthy();
   expect(paneUtilities!.contains(retry[0]!)).toBe(false);
-  expect(within(details).queryByRole("button", { name: "Search" })).toBeNull();
+  // The pane that owns the utilities owns the one shared magnifier; sync stays
+  // the labelled row above, never a utilities control.
+  expect(within(details).getByRole("button", { name: "Search" }).getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getAllByRole("button", { name: "Search" })).toHaveLength(1);
 });
 
 it("keeps the same rows and draft across a minimize, with no re-read or remount", async () => {

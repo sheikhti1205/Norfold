@@ -30,6 +30,7 @@ import {
   motionEasings,
   motionSprings,
   pressFeedback,
+  useShouldReduceMotion,
 } from "./uiMotion";
 import "./navOutsideBrand.css";
 import "./Shell.nav.css";
@@ -777,6 +778,10 @@ export function PrimaryNav({
   // is local to the bar: the rail and the temporary drawer keep their own,
   // unchanged navigation.
   const [moreOpen, setMoreOpen] = useState(false);
+  // The demos fade the scrim and lift the cells in; both collapse to instant
+  // when the reader asked for reduced motion (the effective, override-aware
+  // flag — the same one MotionConfig and the CSS degrade honors).
+  const reduceMotion = useShouldReduceMotion();
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const moreCloseRef = useRef<HTMLButtonElement>(null);
   const morePanelRef = useRef<HTMLDivElement>(null);
@@ -873,7 +878,7 @@ export function PrimaryNav({
         />
       )}
       <Icon
-        size={22}
+        size={layout === "bottom" ? 24 : 22}
         strokeWidth={selected ? 2.5 : 2}
         className="fb-nav-icon"
         aria-hidden="true"
@@ -1062,7 +1067,22 @@ export function PrimaryNav({
       exit="exit"
       transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
     >
-      {moreOpen && <div className="fb-nav-scrim" aria-hidden="true" onClick={closeMore} />}
+      <AnimatePresence>
+        {/* The scrim leaves with the panel, but must never catch a press on its
+            way out or stay exposed behind a closed disclosure. */}
+        {moreOpen && (
+          <motion.div
+            key="fb-nav-scrim"
+            className="fb-nav-scrim"
+            aria-hidden="true"
+            initial={{ opacity: 0, pointerEvents: "none" }}
+            animate={{ opacity: 1, pointerEvents: "auto" }}
+            exit={{ opacity: 0, pointerEvents: "none" }}
+            transition={{ duration: reduceMotion ? 0 : motionDurations.standard, ease: "ease" }}
+            onClick={closeMore}
+          />
+        )}
+      </AnimatePresence>
       {/* The panel stays mounted so its closed geometry is stable, but a closed
           disclosure is not a dialog. The shell's typing guard and HoverLabel
           both treat any mounted `[role="dialog"]` as a layer that owns the
@@ -1097,20 +1117,27 @@ export function PrimaryNav({
           <span>Create report</span>
         </Link>
         <div className="fb-nav-panel-grid">
-          {PANEL_NAV.map((destination) => {
+          {PANEL_NAV.map((destination, index) => {
             const { to, label, icon: Icon } = destination;
             const selected = selectedPath === to;
             return (
-              <Link
+              <MotionLink
                 key={to}
                 to={to}
                 aria-current={selected ? "page" : undefined}
                 className={`fb-nav-panel-cell ${selected ? "fb-nav-panel-cell-current" : ""}`}
                 onClick={closeMore}
+                initial={{ opacity: 0, y: 6 }}
+                animate={moreOpen ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }}
+                transition={{
+                  duration: reduceMotion ? 0 : 0.18,
+                  ease: motionEasings.out,
+                  delay: reduceMotion || !moreOpen ? 0 : 0.04 + index * 0.016,
+                }}
               >
                 <Icon size={22} className="fb-nav-panel-cell-icon" aria-hidden="true" />
                 <span className="fb-nav-panel-cell-label">{label}</span>
-              </Link>
+              </MotionLink>
             );
           })}
         </div>

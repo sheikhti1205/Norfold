@@ -366,6 +366,10 @@ function SearchSurface() {
     sort: null,
   });
   const resultsId = useId();
+  const groupPrefix = useId();
+  const reportsHeadingId = `${groupPrefix}-reports`;
+  const messagesHeadingId = `${groupPrefix}-messages`;
+  const peopleHeadingId = `${groupPrefix}-people`;
   const filtersId = useId();
   const dateFromId = `${filtersId}-date-from`;
   const dateToId = `${filtersId}-date-to`;
@@ -913,69 +917,89 @@ function SearchSurface() {
             <p>{error}</p>
             <button type="button" className="fb-search-reset" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
           </div>}
-          {resultCount > 0 && <ul className="fb-search-list" id={resultsId} aria-label="Search results">
+          {resultCount > 0 && <div className="fb-search-groups" id={resultsId} role="group" aria-label="Search results">
             {chatScope
               ? <>
-                {messages.map((message) => {
-                  const peerId = conversationPeers.get(message.conversationId);
-                  const peerIdentity = peerId ? chatLabels.get(peerId) : undefined;
-                  const conversationName = identityName(peerIdentity) ?? "Chat";
-                  const senderName = message.authorId === accountId
-                    ? "You"
-                    : identityName(chatLabels.get(message.authorId)) ?? conversationName;
-                  return <li key={`message-${message.id}`}>
-                    <SearchMessageRow
-                      message={message}
-                      conversationName={conversationName}
-                      avatarUrl={peerIdentity?.avatarUrl ?? null}
-                      senderName={senderName}
-                      onPick={pickResult}
-                    />
-                  </li>;
-                })}
-                {people.map((person) => <li key={`person-${person.id}`}>
-                  {/* The same person card the people directory carries: a rest or a
-                      tap answers "who is this?" in place, and the row itself is the
-                      destination only when the card did not take the gesture. */}
-                  <ProfilePreview person={person} className="w-full" openOnFocus={false}>
-                    <Link
-                      to={identityHref(person)}
-                      className="fb-gsearch-row"
-                      onClick={(event) => { if (!event.defaultPrevented) pickResult(); }}
-                    >
-                      <UserAvatar username={person.displayName?.trim() || person.username} avatarUrl={person.avatarUrl} size={32} />
-                      <span className="fb-gsearch-row-copy">
-                        <span className="fb-gsearch-row-title">{person.displayName?.trim() || person.username}</span>
-                        <span className="fb-gsearch-row-meta">@{person.username}</span>
-                      </span>
-                    </Link>
-                  </ProfilePreview>
-                </li>)}
+                {messages.length > 0 && <section className="fb-search-group" aria-labelledby={messagesHeadingId}>
+                  <h3 className="fb-search-group-title" id={messagesHeadingId}>Messages</h3>
+                  <ul className="fb-search-list">
+                    {messages.map((message) => {
+                      const peerId = conversationPeers.get(message.conversationId);
+                      const peerIdentity = peerId ? chatLabels.get(peerId) : undefined;
+                      const conversationName = identityName(peerIdentity) ?? "Chat";
+                      const senderName = message.authorId === accountId
+                        ? "You"
+                        : identityName(chatLabels.get(message.authorId)) ?? conversationName;
+                      return <li key={`message-${message.id}`}>
+                        <SearchMessageRow
+                          message={message}
+                          conversationName={conversationName}
+                          avatarUrl={peerIdentity?.avatarUrl ?? null}
+                          senderName={senderName}
+                          onPick={pickResult}
+                        />
+                      </li>;
+                    })}
+                  </ul>
+                </section>}
+                {people.length > 0 && <section className="fb-search-group" aria-labelledby={peopleHeadingId}>
+                  <h3 className="fb-search-group-title" id={peopleHeadingId}>People</h3>
+                  <ul className="fb-search-list">
+                    {people.map((person) => <li key={`person-${person.id}`}>
+                      {/* The same person card the people directory carries: a rest or a
+                          tap answers "who is this?" in place, and the row itself is the
+                          destination only when the card did not take the gesture. */}
+                      <ProfilePreview person={person} className="w-full" openOnFocus={false}>
+                        <Link
+                          to={identityHref(person)}
+                          className="fb-gsearch-row"
+                          onClick={(event) => { if (!event.defaultPrevented) pickResult(); }}
+                        >
+                          <UserAvatar username={person.displayName?.trim() || person.username} avatarUrl={person.avatarUrl} size={32} />
+                          <span className="fb-gsearch-row-copy">
+                            <span className="fb-gsearch-row-title">{person.displayName?.trim() || person.username}</span>
+                            <span className="fb-gsearch-row-meta">@{person.username}</span>
+                          </span>
+                        </Link>
+                      </ProfilePreview>
+                    </li>)}
+                  </ul>
+                </section>}
               </>
               : <>
-                {reports.map((report) => <li key={`report-${report.id}`}>
-                  <SearchReportRow report={report} onPick={pickResult} />
-                </li>)}
-                {people.map((person) => <li key={`person-${person.id}`}>
-                  {/* The same person card the people directory carries: a rest or a
-                      tap answers "who is this?" in place, and the row itself is the
-                      destination only when the card did not take the gesture. */}
-                  <ProfilePreview person={person} className="w-full" openOnFocus={false}>
-                    <Link
-                      to={identityHref(person)}
-                      className="fb-gsearch-row"
-                      onClick={(event) => { if (!event.defaultPrevented) pickResult(); }}
-                    >
-                      <UserAvatar username={person.displayName?.trim() || person.username} avatarUrl={person.avatarUrl} size={32} />
-                      <span className="fb-gsearch-row-copy">
-                        <span className="fb-gsearch-row-title">{person.displayName?.trim() || person.username}</span>
-                        <span className="fb-gsearch-row-meta">@{person.username}</span>
-                      </span>
-                    </Link>
-                  </ProfilePreview>
-                </li>)}
+                {reports.length > 0 && <section className="fb-search-group" aria-labelledby={reportsHeadingId}>
+                  <h3 className="fb-search-group-title" id={reportsHeadingId}>Reports</h3>
+                  <ul className="fb-search-list">
+                    {reports.map((report) => <li key={`report-${report.id}`}>
+                      <SearchReportRow report={report} onPick={pickResult} />
+                    </li>)}
+                  </ul>
+                </section>}
+                {people.length > 0 && <section className="fb-search-group" aria-labelledby={peopleHeadingId}>
+                  <h3 className="fb-search-group-title" id={peopleHeadingId}>People</h3>
+                  <ul className="fb-search-list">
+                    {people.map((person) => <li key={`person-${person.id}`}>
+                      {/* The same person card the people directory carries: a rest or a
+                          tap answers "who is this?" in place, and the row itself is the
+                          destination only when the card did not take the gesture. */}
+                      <ProfilePreview person={person} className="w-full" openOnFocus={false}>
+                        <Link
+                          to={identityHref(person)}
+                          className="fb-gsearch-row"
+                          onClick={(event) => { if (!event.defaultPrevented) pickResult(); }}
+                        >
+                          <UserAvatar username={person.displayName?.trim() || person.username} avatarUrl={person.avatarUrl} size={32} />
+                          <span className="fb-gsearch-row-copy">
+                            <span className="fb-gsearch-row-title">{person.displayName?.trim() || person.username}</span>
+                            <span className="fb-gsearch-row-meta">@{person.username}</span>
+                          </span>
+                        </Link>
+                      </ProfilePreview>
+                    </li>)}
+                  </ul>
+                </section>}
               </>}
-          </ul>}
+          </div>}
           {showEmpty && (chatScope
             ? <div className="fb-search-note">
               <p><strong>No chats or people found</strong><br />Try another word.</p>

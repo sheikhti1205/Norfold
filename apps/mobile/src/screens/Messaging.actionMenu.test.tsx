@@ -279,20 +279,30 @@ describe("chats list chrome", () => {
       expect(button.getAttribute("aria-pressed")).toBe("false");
     }
 
-    // Only the pressed option paints its word; the other three are icon targets.
-    expect(within(all).getByText("All")).toBeTruthy();
-    expect(within(unread).queryByText("Unread")).toBeNull();
-    expect(within(archived).queryByText("Archived")).toBeNull();
-    expect(within(requestsButton).queryByText("Requests")).toBeNull();
+    // jsdom cannot observe layout, so it cannot see the collapsed word. Encode
+    // the real contract instead: every button keeps its word mounted and
+    // aria-hidden (the button's own aria-label is the accessible name), and the
+    // row holds exactly one decorative pill. The visible-word rule — only the
+    // pressed label opens to max-width:150px/opacity:1 — is pinned by
+    // Messaging.chatList.css.test.ts, not jsdom.
+    const words = [[all, "All"], [unread, "Unread"], [archived, "Archived"],
+      [requestsButton, "Requests"]] as const;
+    for (const [button, word] of words) {
+      expect(within(button).getByText(word).getAttribute("aria-hidden")).toBe("true");
+    }
+    const pills = document.querySelectorAll(".fb-chat-filters .fb-chat-filter-pill");
+    expect(pills).toHaveLength(1);
+    expect(pills[0]!.getAttribute("aria-hidden")).toBe("true");
 
-    // Pressing another option moves both the state and the one visible word.
+    // Pressing another option moves the pressed state; every word stays mounted.
     fireEvent.click(unread);
     expect(unread.getAttribute("aria-pressed")).toBe("true");
     expect(all.getAttribute("aria-pressed")).toBe("false");
-    expect(within(unread).getByText("Unread")).toBeTruthy();
-    expect(within(all).queryByText("All")).toBeNull();
+    for (const [button, word] of words) {
+      expect(within(button).getByText(word).getAttribute("aria-hidden")).toBe("true");
+    }
 
-    // Requests keeps its count badge inside the label while pressed.
+    // The Requests count badge is its own mounted sibling while pressed.
     fireEvent.click(requestsButton);
     expect(within(requestsButton).getByText("Requests")).toBeTruthy();
     expect(within(requestsButton).getByText("1")).toBeTruthy();

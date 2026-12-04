@@ -90,47 +90,70 @@
 .fb-chat-icon:hover, .fb-chat-icon:active { background:var(--fb-surface-container); }
 .fb-chat-page button:disabled { opacity:.5; cursor:default; }
 .fb-chat-page :is(button,a,textarea):focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
-/* Chats list filter: one unbroken line with four states. The outer row is the
-   size container so the track reacts to the pane it actually sits in; the padded
-   host keeps the phone gutter and the compact pane's 4px inset, and the 48px
-   track has no rim of its own: the 40px thumb is a pseudo-element inset 4px
-   inside the pressed option. Only the pressed option paints its word, so the
-   row cannot wrap. */
-.fb-chat-filters { container-type:inline-size; }
-.fb-chat-filter-host { display:block; padding:.25rem .75rem; }
-.fb-chat-filter-track { display:flex; align-items:center; flex-wrap:nowrap; box-sizing:border-box;
-  width:100%; height:48px; padding:0; border-radius:999px; background:var(--fb-surface-container-high); }
-.fb-chat-filter-item { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:.375rem;
-  flex:1 1 0; min-width:44px; min-height:48px; padding:0; border:0; border-radius:999px;
-  background:transparent; color:var(--fb-on-surface-variant); font:inherit;
-  font-size:.84375rem; font-weight:650; white-space:nowrap; cursor:pointer; }
-.fb-chat-filter-item:hover { color:var(--fb-on-surface); }
-.fb-chat-filter-item[aria-pressed="true"] { flex:0 1 auto; min-width:0; padding:0 .875rem;
-  color:var(--fb-on-surface); }
-/* The pressed thumb is the demo's 40px pill, inset 4px on every side inside the
-   pressed option, so its width is the option width minus 8px. The icon and
-   label above it stay unpainted text, so the item itself carries no background. */
-.fb-chat-filter-item[aria-pressed="true"]::before { content:""; position:absolute; inset:4px;
-  border-radius:999px; background:var(--fb-surface); box-shadow:var(--shadow-sm); z-index:0; }
+/* Chats list filter, ported from the approved demo (`bottom-rail-lab.html`,
+   `createFilter`). The component measures this row and sets the track, the four
+   tabs and the one pill from that measurement; the demo's algorithm decides
+   compact (<300px), the icons-only fallback and every width. One absolutely
+   positioned pill sits behind the tabs, so no pressed item paints its own
+   pseudo-element and the thumb glides between states. Every label stays in the
+   DOM collapsed to zero width; only the pressed one opens. */
+.fb-chat-filters { position:relative; }
+.fb-chat-filter-host { display:block; box-sizing:border-box; padding:.25rem .75rem; transition:padding 200ms; }
+.fb-chat-filter-host.compact { padding:.25rem; }
+.fb-chat-filter-track { position:relative; display:flex; align-items:center; flex-wrap:nowrap; box-sizing:border-box;
+  width:100%; height:48px; padding:0; border-radius:999px; background:var(--fb-surface-container-high);
+  transition:width 260ms cubic-bezier(.2,.9,.25,1.05); }
+/* First paint, a resize and reduced motion all commit widths with transitions
+   off, so the row never animates into place from a measurement. */
+.fb-chat-filter-track.instant, .fb-chat-filter-track.instant * { transition:none !important; }
+.fb-chat-filter-pill { position:absolute; top:4px; left:4px; height:40px; width:0; border-radius:999px;
+  background:var(--fb-surface); box-shadow:var(--shadow-sm); z-index:0; pointer-events:none;
+  transition:left 260ms cubic-bezier(.2,.9,.25,1.05), width 260ms cubic-bezier(.2,.9,.25,1.05); }
 /* Dark and AMOLED: `--fb-surface` sits behind the raised track there, so a
-   surface thumb would read as a hole. Lift it by the foreground tone with the
+   surface pill would read as a hole. Lift it by the foreground tone with the
    same mix and shadow the shared segmented control uses. */
-:root.dark .fb-chat-filter-item[aria-pressed="true"]::before {
+:root.dark .fb-chat-filter-pill {
   background:color-mix(in srgb, var(--fb-on-surface) 12%, var(--fb-surface-container-high));
   box-shadow:0 1px 2px rgb(0 0 0 / .45), 0 2px 10px rgb(0 0 0 / .3); }
-.fb-chat-filter-icon { flex:none; position:relative; z-index:1; }
-/* The word never pushes the row to a second line: the pressed item may shrink
-   and its label elides instead. Inactive items render no word at all. */
-.fb-chat-filter-label { position:relative; z-index:1; display:block; min-width:0; max-width:100%; overflow:hidden;
-  text-overflow:ellipsis; white-space:nowrap; }
-/* The 260px desktop pane is the icon-only form: the pressed option keeps its
-   48px target and the other three split the remainder. */
-@container (max-width: 300px) {
-  .fb-chat-filter-host { padding:.25rem; }
-  .fb-chat-filter-item { min-width:0; }
-  .fb-chat-filter-item[aria-pressed="true"] { flex:0 0 48px; width:48px; padding:0; }
-  .fb-chat-filter-label { display:none; }
+.fb-chat-filter-item { position:relative; z-index:1; display:inline-flex; align-items:center; justify-content:center;
+  gap:0; flex:0 0 auto; box-sizing:border-box; min-height:48px; padding:0; border:0; border-radius:999px;
+  background:none; color:var(--fb-on-surface-variant); font:inherit; font-size:.84375rem; font-weight:650;
+  letter-spacing:-.005em; white-space:nowrap; overflow:hidden; cursor:pointer;
+  transition:width 260ms cubic-bezier(.2,.9,.25,1.05), color 160ms; }
+.fb-chat-filter-item:hover { color:var(--fb-on-surface); }
+.fb-chat-filter-item[aria-pressed="true"] { color:var(--fb-on-surface); padding:0 14px; }
+.fb-chat-filter-track.compact .fb-chat-filter-item[aria-pressed="true"] { padding:0 10px; }
+.fb-chat-filter-track.icons .fb-chat-filter-item[aria-pressed="true"] { padding:0; }
+.fb-chat-filter-icon { width:20px; height:20px; display:grid; place-items:center; flex:0 0 auto; }
+.fb-chat-filter-icon svg { width:20px; height:20px; transition:width 180ms, height 180ms; }
+.fb-chat-filter-item[aria-pressed="true"] .fb-chat-filter-icon svg { width:18px; height:18px; }
+.fb-chat-filter-item[aria-pressed="true"] .fb-chat-filter-icon { margin-right:6px; }
+/* Compact shows the selected word and hides its icon; the icons-only fallback
+   reverses that and keeps a 48px target with no padding. */
+.fb-chat-filter-track.compact .fb-chat-filter-item[aria-pressed="true"] .fb-chat-filter-icon { display:none; }
+.fb-chat-filter-track.icons .fb-chat-filter-item[aria-pressed="true"] .fb-chat-filter-icon { display:grid; margin-right:0; }
+.fb-chat-filter-label { position:relative; z-index:1; display:block; min-width:0; max-width:0; opacity:0;
+  overflow:hidden; font-size:13.5px; font-weight:650; letter-spacing:-.005em; text-overflow:ellipsis;
+  white-space:nowrap; transition:max-width 260ms cubic-bezier(.2,.9,.25,1.05), opacity 140ms; }
+.fb-chat-filter-item[aria-pressed="true"] .fb-chat-filter-label { max-width:150px; opacity:1; }
+.fb-chat-filter-track.icons .fb-chat-filter-item .fb-chat-filter-label { display:none; }
+.fb-chat-filter-item .fb-chat-count { margin-left:4px; margin-inline-start:4px; min-width:18px; height:18px; padding:0 5px;
+  border-radius:999px; background:var(--fb-primary); color:var(--fb-on-primary); font-size:10.5px;
+  font-weight:700; line-height:1; letter-spacing:0; display:inline-flex; align-items:center;
+  justify-content:center; flex:0 0 auto; }
+/* jsdom and a zero-width measure never get inline widths: the tabs fall back to
+   a plain flex split so the row still fills its track. */
+.fb-chat-filter-track:not(.measured) .fb-chat-filter-item { flex:1 1 0; }
+@media (prefers-reduced-motion: reduce) {
+  .fb-chat-filter-host, .fb-chat-filter-track, .fb-chat-filter-item, .fb-chat-filter-pill,
+  .fb-chat-filter-label, .fb-chat-filter-icon svg { transition:none; }
 }
+html.fb-reduce-motion .fb-chat-filter-host,
+html.fb-reduce-motion .fb-chat-filter-track,
+html.fb-reduce-motion .fb-chat-filter-item,
+html.fb-reduce-motion .fb-chat-filter-pill,
+html.fb-reduce-motion .fb-chat-filter-label,
+html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
 /* The thread scrolls down, never sideways: a conversation that can be dragged
    left and right reads as a broken page. Intentionally horizontal strips
    (pins, staged photos) own their own overflow-x. */

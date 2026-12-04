@@ -32,6 +32,15 @@ vi.mock("../services/messaging/runtime", () => ({
   readMessagingUnsentHold: async () => null,
   purgeMessagingUnsentHold: async () => undefined,
 }));
+// The chat list mounts the optional BackupPrompt. These cases are list and
+// filter contracts, not backup integration, so keep the real Drive grant, key,
+// upload ticker and runtime lease out of the render; `null` is the honest
+// "no prompt" answer and matches every sibling chat suite.
+vi.mock("../services/messaging/backupRuntime", () => ({
+  driveBackup: () => ({ promptDecision: () => null }),
+  startDriveBackup: () => () => undefined,
+  clearDriveBackup: () => undefined,
+}));
 import { Connections, LegacyChatsRedirect, replyPreview, replySwipeFor, ThreadSession } from "./Messaging";
 import { GlobalSearchOverlay } from "../components/GlobalSearchOverlay";
 import { resetGlobalSearch } from "../components/globalSearch";
@@ -98,19 +107,26 @@ it("names each empty filter state instead of interpolating its label", async () 
 });
 it("counts visible incoming requests and separates archived/unread filters", async () => {
   render(app());await screen.findByRole("link",{name:"Open conversation with River Jones"});
-  // One full-width four-state row: only the pressed option paints its word.
+  // One full-width four-state row. Every word stays mounted so it can
+  // transition open, but the CSS collapses the unpressed ones; the button's
+  // own aria-label remains the accessible name.
   expect(document.querySelector(".fb-chat-filters .fb-seg")).toBeNull();
+  // One pill inside the track and all four words mounted; only the pressed
+  // word is painted, which the CSS contract pins.
+  expect(document.querySelectorAll(".fb-chat-filters .fb-chat-filter-pill")).toHaveLength(1);
+  expect(document.querySelectorAll(".fb-chat-filters .fb-chat-filter-label")).toHaveLength(4);
   const all=screen.getByRole("button",{name:"All"});
   const unread=screen.getByRole("button",{name:"Unread"});
   const archived=screen.getByRole("button",{name:"Archived"});
   const requestsTab=screen.getByRole("button",{name:"Requests, 1"});
   expect(all.getAttribute("aria-pressed")).toBe("true");
-  expect(within(all).getByText("All")).toBeTruthy();
-  expect(within(requestsTab).queryByText("Requests")).toBeNull();
+  expect(within(all).getByText("All").getAttribute("aria-hidden")).toBe("true");
+  expect(within(requestsTab).getByText("Requests").getAttribute("aria-hidden")).toBe("true");
   fireEvent.click(requestsTab);
   expect(requestsTab.getAttribute("aria-pressed")).toBe("true");
   expect(all.getAttribute("aria-pressed")).toBe("false");
   expect(within(requestsTab).getByText("Requests")).toBeTruthy();
+  expect(within(all).getByText("All")).toBeTruthy();
   expect(screen.getByRole("link",{name:"Open conversation with Robin Lane"})).toBeTruthy();expect(screen.queryByRole("link",{name:"Open conversation with River Jones"})).toBeNull();
   fireEvent.click(archived);
   expect(screen.getByRole("link",{name:"Open conversation with Rowan Lee"})).toBeTruthy();expect(screen.queryByRole("link",{name:"Open conversation with Robin Lane"})).toBeNull();

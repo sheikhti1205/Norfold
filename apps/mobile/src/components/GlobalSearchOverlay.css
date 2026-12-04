@@ -112,6 +112,22 @@
 
 .fb-search-list { list-style: none; margin: 0; padding: 0; }
 
+/* Results are named groups, not one flat list: each kind carries its own small
+   overline heading, and a later group is separated from the one above it. */
+.fb-search-group-title {
+  margin: 0;
+  padding: 8px 10px 4px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--fb-on-surface-variant);
+}
+.fb-search-group + .fb-search-group {
+  margin-top: 6px;
+  border-top: 1px solid var(--fb-outline-variant);
+}
+
 /* The floating overlay owns its own row names (`fb-gsearch-*`). The `/search`
    toolbar also defines a `.fb-search-row` (SearchScreen.css) as a two-column
    grid, and because that sheet loads later in the app bundle it won the
