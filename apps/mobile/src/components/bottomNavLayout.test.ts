@@ -144,7 +144,7 @@ describe("bottom nav layout", () => {
       expandAll: true,
       measureText,
     });
-    // 84 + 116 + 88 + 102 = 390 > 320, so only Chats expands and the three
+    // 85 + 117 + 89 + 103 = 394 > 320, so only Chats expands and the three
     // quiet destinations split the leftover.
     expect(next.expanded).toBe(false);
     expect(next.widths).toEqual([77, 77, 89, 77]);
