@@ -678,11 +678,17 @@ function ChatDockPicker({ accountId, active, recent, identities, onSelect, onClo
   const ready = chat.accountId === accountId && chat.status === "ready";
   const term = query.trim();
   const tooLong = term.length > 80;
+  // The directory only matches exact usernames at one character. Saying
+  // "No people found" there reads as a failed search, so the picker uses the
+  // same rule as the People surface: explain the limit instead of denying the
+  // short query, and treat a bare "@" as an unfinished query, not a miss.
+  const shortQuery = term.length === 1 && term !== "@";
+  const bareAt = term === "@";
 
   useEffect(() => { field.current?.focus({ preventScroll: true }); }, []);
 
   useEffect(() => {
-    if (!term || tooLong) {
+    if (!term || tooLong || bareAt) {
       setResults([]);
       setLoaded(false);
       setSearching(false);
@@ -707,7 +713,7 @@ function ChatDockPicker({ accountId, active, recent, identities, onSelect, onClo
       });
     }, SEARCH_DEBOUNCE_MS);
     return () => { cancelled = true; controller.abort(); window.clearTimeout(timer); };
-  }, [term, tooLong, attempt]);
+  }, [term, tooLong, bareAt, attempt]);
 
   async function start(person: SearchedProfile) {
     if (pending.current || !alive.current || !live.current) return;
@@ -758,8 +764,15 @@ function ChatDockPicker({ accountId, active, recent, identities, onSelect, onClo
         {note && <p className="fb-chat-dock-note" role="status">{note}</p>}
         {tooLong ? (
           <p className="fb-chat-dock-note">Try a shorter name or username.</p>
+        ) : bareAt ? (
+          <p className="fb-chat-dock-note">Type a name or username to search people.</p>
         ) : term ? (
           <>
+            {shortQuery && (
+              <p className="fb-chat-dock-note">
+                Names need at least two characters to search everyone. Exact usernames still match.
+              </p>
+            )}
             {searching && <p className="fb-chat-dock-note" role="status">Searching people…</p>}
             {failed && (
               <div className="fb-chat-dock-notice">
@@ -769,7 +782,7 @@ function ChatDockPicker({ accountId, active, recent, identities, onSelect, onClo
                 </button>
               </div>
             )}
-            {loaded && !searching && !failed && results.length === 0 && (
+            {loaded && !searching && !failed && results.length === 0 && !shortQuery && (
               <p className="fb-chat-dock-note">No people found.</p>
             )}
             <ul className="fb-chat-dock-list" aria-label="People">

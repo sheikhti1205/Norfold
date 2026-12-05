@@ -1187,6 +1187,33 @@ describe("ChatDock picker", () => {
     expect(screen.getByTestId("path").textContent).toBe("/");
   });
 
+  it("explains the short-query rule instead of claiming no results", async () => {
+    mount("/");
+    compose();
+    fireEvent.change(screen.getByLabelText("Search people"), { target: { value: "L" } });
+    await waitFor(() => expect(screen.getByText(/at least two characters/i)).toBeTruthy());
+    expect(screen.queryByText("No people found.")).toBeNull();
+  });
+
+  it("keeps an exact one-character username beside that explanation", async () => {
+    people.results = [{ id: "p1", username: "l", displayName: null, avatarUrl: null }];
+    mount("/");
+    compose();
+    fireEvent.change(screen.getByLabelText("Search people"), { target: { value: "l" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Message l" })).toBeTruthy());
+    expect(screen.getByText(/at least two characters/i)).toBeTruthy();
+    expect(screen.queryByText("No people found.")).toBeNull();
+  });
+
+  it("treats a bare @ as an unfinished query, not a failed one", () => {
+    mount("/");
+    compose();
+    fireEvent.change(screen.getByLabelText("Search people"), { target: { value: "@" } });
+    expect(screen.getByText("Type a name or username to search people.")).toBeTruthy();
+    expect(screen.queryByText("No people found.")).toBeNull();
+    expect(people.search).not.toHaveBeenCalled();
+  });
+
   it("asks the runtime to open before offering a conversation, and sends nothing", async () => {
     chat.status = "offline";
     people.results = [{ id: "p9", username: "sam", displayName: "Sam", avatarUrl: null }];
