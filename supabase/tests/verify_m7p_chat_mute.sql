@@ -150,8 +150,20 @@ do $$ declare claim record; begin
  select d.wake_id,d.device_id,d.claim_token into claim from public.norfold_claim_chat_external_wakes(100) d
  join public.chat_external_wakes w on w.id=d.wake_id where w.message_id='00000000-0000-4000-9700-000000000102';
  assert claim.wake_id is not null,'connected wake still queued';
- assert public.norfold_chat_external_wake_delivery(claim.wake_id,claim.device_id,claim.claim_token)->>'kind'='CHAT_CONNECTED','mute preserves connected silent data wake';
- assert exists(select 1 from public.chat_mailbox m join public.chat_devices d on d.id=m.device_id where m.message_id='00000000-0000-4000-9700-000000000102' and d.device_id='00000000-0000-4000-9700-000000000021'),'connected mailbox delivery preserved';
+  assert public.norfold_chat_external_wake_delivery(claim.wake_id,claim.device_id,claim.claim_token) is null,'muted connected chat never reaches Android notification delivery';
+  assert exists(select 1 from public.chat_mailbox m join public.chat_devices d on d.id=m.device_id where m.message_id='00000000-0000-4000-9700-000000000102' and d.device_id='00000000-0000-4000-9700-000000000021'),'connected mailbox delivery preserved';
+  insert into public.web_push_subscriptions(user_id,endpoint,p256dh,auth)
+   values ('00000000-0000-4000-9700-000000000002','https://example.com/mute-probe','test-key','test-auth');
+  assert not exists(select 1 from public.norfold_web_push_wakes(200) w where w.wake_id=claim.wake_id),
+   'muted connected chat never reaches Web notification delivery';
+  update public.chat_member_state set muted=false
+   where conversation_id=current_setting('mute.conversation') and user_id='00000000-0000-4000-9700-000000000002';
+  assert public.norfold_chat_external_wake_delivery(claim.wake_id,claim.device_id,claim.claim_token)->>'kind'='CHAT_CONNECTED',
+   'unmute restores Android notification eligibility';
+  assert exists(select 1 from public.norfold_web_push_wakes(200) w where w.wake_id=claim.wake_id),
+   'unmute restores Web notification eligibility';
+  update public.chat_member_state set muted=true
+   where conversation_id=current_setting('mute.conversation') and user_id='00000000-0000-4000-9700-000000000002';
 end $$;
 -- Preference survives relationship changes; it is not relationship authority.
 set local role authenticated;

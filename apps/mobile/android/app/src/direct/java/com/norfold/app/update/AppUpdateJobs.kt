@@ -27,6 +27,10 @@ class AppUpdateJobs(private val root: File) {
     @Synchronized fun begin(spec: UpdateSpec, now: Long): UpdateJob {
         if (unreadable) throw UpdateRejected("storage")
         if (job?.kind in active) throw UpdateRejected("busy")
+        job?.let { previous ->
+            val file=apk(previous)
+            if (file.exists() && !file.delete()) throw UpdateRejected("storage")
+        }
         val next=UpdateJob(UUID.randomUUID().toString(),spec,now,"downloading")
         AppUpdatePolicy.jobDirectory(root,next.id).mkdirs()
         return save(next)
@@ -35,7 +39,8 @@ class AppUpdateJobs(private val root: File) {
         val old = requireJob(id)
         if (kind !in (transitions[old.kind] ?: emptySet())) throw UpdateRejected("state")
         if (received < 0 || received > old.spec.bytes) throw UpdateRejected("integrity")
-        return save(old.copy(kind=kind,received=received))
+        if (old.kind=="failed" && !canRetryInstall(old)) throw UpdateRejected("state")
+        return save(old.copy(kind=kind,received=received,code=""))
     }
     @Synchronized fun bindSession(id: String, sessionId: Int, nonce: String, now: Long): UpdateJob {
         val old=requireJob(id)
@@ -43,11 +48,16 @@ class AppUpdateJobs(private val root: File) {
             throw UpdateRejected("state")
         return save(old.copy(kind="installing",sessionId=sessionId,nonce=nonce))
     }
-    @Synchronized fun callback(id: String, sessionId: Int, nonce: String, kind: String): Boolean {
+    @Synchronized fun callback(id: String, sessionId: Int, nonce: String, kind: String, code: String = "installer"): Boolean {
         val old=job ?: return false
         if (old.id != id || old.sessionId != sessionId || old.nonce != nonce || nonce.isEmpty() ||
-            old.kind !in setOf("installing","needs-confirmation") || kind !in setOf("needs-confirmation","installing","failed")) return false
-        if (kind == "failed") settle(id,"failed","installer") else save(old.copy(kind=kind))
+            old.kind !in setOf("installing","needs-confirmation") ||
+            kind !in setOf("needs-confirmation","needs-permission","installing","failed")) return false
+        when (kind) {
+            "failed" -> settle(id,"failed",code)
+            "needs-permission" -> save(old.copy(kind=kind,sessionId=-1,nonce=""))
+            else -> save(old.copy(kind=kind))
+        }
         return true
     }
     @Synchronized fun settle(id: String, kind: String, code: String = ""): UpdateJob {
@@ -55,12 +65,17 @@ class AppUpdateJobs(private val root: File) {
         val old=requireJob(id)
         // Persist terminal truth before deleting bytes; an interrupted cleanup is
         // retried on reconciliation. Never recursively traverse this directory.
-        val next=save(old.copy(kind=kind,code=code,nonce=""))
-        apk(next).delete()
+        val next=save(old.copy(kind=kind,code=code,sessionId=-1,nonce=""))
+        if (!canRetryInstall(next)) apk(next).delete()
         return next
     }
     @Synchronized fun reconcile(installedVersion: Long, now: Long, sessionExists: (Int)->Boolean): UpdateJob? {
         val old=job ?: return null
+        if (canRetryInstall(old)) {
+            if (installedVersion >= old.spec.versionCode) return settle(old.id,"installed")
+            if (now-old.createdAt > AppUpdatePolicy.EXPIRES_MS) return settle(old.id,"failed","expired")
+            return old
+        }
         if (old.kind in setOf("installed","failed","cancelled")) { apk(old).delete(); return old }
         if (installedVersion >= old.spec.versionCode) return settle(old.id,"installed")
         if (old.kind in setOf("downloading","verifying")) return settle(old.id,"failed","interrupted")
@@ -69,6 +84,9 @@ class AppUpdateJobs(private val root: File) {
         if (old.kind in setOf("installing","needs-confirmation")) return save(old.copy(kind="ready",sessionId=-1,nonce=""))
         return old
     }
+    fun canRetryInstall(job: UpdateJob): Boolean =
+        job.kind=="failed" && job.code in setOf("install-aborted","install-storage","install-timeout") &&
+            apk(job).let { it.isFile && it.length()==job.spec.bytes }
     fun apk(job: UpdateJob): File = AppUpdatePolicy.ownedFile(root,job.id,"update.apk")
     @Synchronized private fun requireJob(id: String): UpdateJob = job?.takeIf { it.id == id } ?: throw UpdateRejected("stale")
     private fun save(next: UpdateJob): UpdateJob {
@@ -98,7 +116,7 @@ class AppUpdateJobs(private val root: File) {
     }
     companion object {
         val active=setOf("downloading","verifying","ready","installing","needs-permission","needs-confirmation")
-        private val transitions=mapOf("downloading" to setOf("downloading","verifying"),"verifying" to setOf("ready"),
+        private val transitions=mapOf("failed" to setOf("ready"),"downloading" to setOf("downloading","verifying"),"verifying" to setOf("ready"),
             "ready" to setOf("needs-permission","verifying"),"needs-permission" to setOf("ready","verifying"),
             "needs-confirmation" to setOf("ready","verifying"))
     }

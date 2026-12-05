@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { Link } from "react-router";
 import { AlertCircle, CheckCircle2, Download, Settings2, ShieldCheck, Smartphone, XCircle } from "lucide-react";
 import { Button } from "./Button";
 import { SettingIconTile, type SettingIconTone } from "./settings";
@@ -22,16 +23,23 @@ function outcome(state: AppUpdateState, downloadable: boolean): string {
     case "cancelled": return downloadable
       ? "Update cancelled. You can download it again when you're ready."
       : "Update cancelled. Check for updates again when you're ready.";
-    case "failed": return ["network","interrupted","expired"].includes(state.code)
-      ? "The connection dropped during the download. Try again."
-      : state.code === "storage" ? "There isn't enough free space for this update. Free some space and try again."
-        : ["permission","installer"].includes(state.code)
-          ? "Android needs permission to install updates from Norfold. Allow it, then try again."
-          : ["signature","identity","integrity","compatibility","version"].includes(state.code)
-            ? "This build can't be installed over the current app. Check for updates again."
-            : ["origin","metadata"].includes(state.code)
-              ? "This update couldn't be verified. Check for updates again."
-              : "The update couldn't finish. You can check again or retry the download.";
+    case "failed":
+      if (state.code === "install-aborted") return "Android stopped the installation before it finished.";
+      if (state.code === "install-storage") return "Android ran out of space to install the update. Free some space before retrying.";
+      if (state.code === "install-timeout") return "Android did not finish installing the update in time.";
+      if (state.code === "install-blocked") return "Android blocked the installation. Check any device restrictions before trying again.";
+      if (state.code === "network") return "The connection dropped during the download. Try again.";
+      if (state.code === "interrupted") return "The download was interrupted before it finished.";
+      if (state.code === "expired") return "This download expired. Get a fresh copy to continue.";
+      if (state.code === "storage") return "There isn't enough free space for this update. Free some space and try again.";
+      if (state.code === "permission") return "Android needs permission to install updates from Norfold. Allow it, then try again.";
+      if (state.code === "installer") return "Android couldn't install the update.";
+      if (state.code === "integrity") return "The downloaded file failed verification. Download a fresh copy.";
+      if (["signature","identity","compatibility","version"].includes(state.code))
+        return "This build can't be installed over the current app. Check for updates again.";
+      if (["origin","metadata"].includes(state.code))
+        return "This update couldn't be verified. Check for updates again.";
+      return "The update couldn't finish. You can check again or retry the download.";
   }
 }
 
@@ -101,7 +109,7 @@ type JobAction = { label: string; run: () => void; text?: boolean };
  */
 function jobActions(
   state: AppUpdateState,
-  handlers: { install: () => void; cancel: () => void; permission: () => void; retry: () => void },
+  handlers: { install: () => void; cancel: () => void; permission: () => void; retry: () => void; check: () => void },
   cancelledRetryLabel: string,
 ): JobAction[] {
   switch (state.kind) {
@@ -124,7 +132,19 @@ function jobActions(
     case "installing": return [{ label: "Cancel update", run: handlers.cancel, text: true }];
     case "installed": return [];
     case "cancelled": return [{ label: cancelledRetryLabel, run: handlers.retry }];
-    case "failed": return state.retryable ? [{ label: "Try again", run: handlers.retry }] : [];
+    case "failed": {
+      const actions: JobAction[] = [];
+      if (state.retryInstall) actions.push({ label: "Retry installation", run: handlers.install });
+      const downloadAgain = cancelledRetryLabel === "Download again";
+      const mustCheck = ["signature","identity","compatibility","version","origin","metadata","install-blocked"].includes(state.code);
+      actions.push({
+        label: mustCheck ? "Check again" : state.retryable && cancelledRetryLabel === "Download again" ? "Try again" : cancelledRetryLabel,
+        run: mustCheck ? handlers.check : handlers.retry,
+        text: state.retryInstall,
+      });
+      if (state.retryInstall) actions.push({ label: "Discard download", run: handlers.cancel, text: true });
+      return actions;
+    }
   }
 }
 
@@ -136,19 +156,21 @@ function jobActions(
  * phase. Verification is an indeterminate glyph, never a borrowed percentage;
  * the transfer bar exists only while bytes are actually moving.
  */
-export function UpdateJob({state,versionName,bytes,downloadable=false,onInstall,onCancel,onPermission,onRetry}: {
+export function UpdateJob({state,versionName,bytes,downloadable=false,onInstall,onCancel,onPermission,onRetry,onCheck,reportPath}: {
   state: AppUpdateState;
   versionName?: string;
   bytes?: number;
   /** Whether the catalogue still offers a matching artifact for the retry. */
   downloadable?: boolean;
+  reportPath?: string;
   onInstall:()=>void; onCancel:()=>void; onPermission:()=>void; onRetry:()=>void;
+  onCheck:()=>void;
 }) {
   const id = useId();
   if (state.kind === "idle") return null;
   const actions = jobActions(
     state,
-    { install: onInstall, cancel: onCancel, permission: onPermission, retry: onRetry },
+    { install: onInstall, cancel: onCancel, permission: onPermission, retry: onRetry, check: onCheck },
     // A stale artifact means the honest recovery is a fresh check, not a
     // download button that would do nothing.
     downloadable ? "Download again" : "Check again",
@@ -181,6 +203,9 @@ export function UpdateJob({state,versionName,bytes,downloadable=false,onInstall,
         className="fb-update-job-action"
         onClick={action.run}
       >{action.label}</Button>)}
+      {state.kind === "failed" && reportPath ? (
+        <Link className="fb-update-feature-link fb-update-job-action" to={reportPath}>Report a problem</Link>
+      ) : null}
     </span> : null}
   </div>;
 }

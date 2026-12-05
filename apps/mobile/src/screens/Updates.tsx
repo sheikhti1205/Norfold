@@ -176,7 +176,7 @@ export function Updates() {
   const mounted = useRef(true);
   // Google Play distributes this build, so Play alone installs its updates
   // (policy 9888379). Until the build facts arrive nothing is polled.
-  const play = distribution?.distribution === "play";
+  const play = import.meta.env.VITE_NORFOLD_PLAY_BUILD === true || distribution?.distribution === "play";
 
   useEffect(() => {
     let live = true;
@@ -469,6 +469,8 @@ export function Updates() {
               onCancel={() => void nativeUpdates.cancel()}
               onPermission={() => void nativeUpdates.openPermission()}
               onRetry={retryUpdate}
+              onCheck={onCheckNow}
+              reportPath="/settings/feedback"
             />
           ) : eligible !== null ? (
             <SettingsRow

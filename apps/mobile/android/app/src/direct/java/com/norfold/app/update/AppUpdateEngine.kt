@@ -42,6 +42,7 @@ class AppUpdateEngine private constructor(private val context: Context) {
         return JSObject().put("kind",job.kind).put("releaseId",job.spec.releaseId).put("revision",job.revision)
             .put("received",job.received).put("total",job.spec.bytes).put("code",job.code)
             .put("retryable",job.code in setOf("network","storage","interrupted","expired","installer","unavailable"))
+            .put("retryInstall",jobs.canRetryInstall(job))
     }
     @Suppress("DEPRECATION")
     fun identity(): InstalledApp {
@@ -161,7 +162,13 @@ class AppUpdateEngine private constructor(private val context: Context) {
     @Synchronized fun install(releaseId: String,activity: Activity,done: (JSObject)->Unit,failed: (String)->Unit) {
         requireForeground(activity)
         if(cancellation!=null)throw UpdateRejected("busy")
-        val job=requireRelease(releaseId)
+        val current=requireRelease(releaseId)
+        val job=if(jobs.canRetryInstall(current)) {
+            if(System.currentTimeMillis()-current.createdAt > AppUpdatePolicy.EXPIRES_MS) {
+                jobs.settle(current.id,"failed","expired");emit();done(state());return
+            }
+            jobs.transition(current.id,"ready")
+        } else current
         if(job.kind !in setOf("ready","needs-permission","needs-confirmation"))throw UpdateRejected("state")
         val pending=confirmation?.takeIf{it.first==job.id}?.second
         if(job.kind=="needs-confirmation" && pending!=null) {
@@ -221,7 +228,7 @@ class AppUpdateEngine private constructor(private val context: Context) {
     }
     @Synchronized fun cancel(releaseId: String): JSObject {
         val job=requireRelease(releaseId)
-        if(job.kind !in AppUpdateJobs.active)return state()
+        if(job.kind !in AppUpdateJobs.active && job.kind!="failed")return state()
         if(cancellation!=null){cancellation?.set(true);connection?.disconnect();return state()}
         if(job.sessionId>=0)installer.abandonSession(job.sessionId)
         confirmation=null;jobs.settle(job.id,"cancelled");emit();return state()
@@ -232,7 +239,7 @@ class AppUpdateEngine private constructor(private val context: Context) {
         if(intent.action!=CALLBACK_ACTION || intent.data!=callbackUri(job.id,job.nonce) || job.nonce.isEmpty())return
         val session=intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)
         if(session!=job.sessionId)return
-        when(intent.getIntExtra(PackageInstaller.EXTRA_STATUS,Int.MIN_VALUE)) {
+        when(val status=intent.getIntExtra(PackageInstaller.EXTRA_STATUS,Int.MIN_VALUE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION") val raw=if(Build.VERSION.SDK_INT>=33)intent.getParcelableExtra(Intent.EXTRA_INTENT,Intent::class.java) else intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if(raw==null)return
@@ -243,7 +250,24 @@ class AppUpdateEngine private constructor(private val context: Context) {
                 if(!jobs.callback(job.id,session,job.nonce,"installing"))return
                 jobs.reconcile(identity().versionCode,System.currentTimeMillis()){installer.getSessionInfo(it)!=null}
             }
-            in PackageInstaller.STATUS_FAILURE..PackageInstaller.STATUS_FAILURE_TIMEOUT -> jobs.callback(job.id,session,job.nonce,"failed")
+            in PackageInstaller.STATUS_FAILURE..PackageInstaller.STATUS_FAILURE_TIMEOUT -> {
+                if(status==PackageInstaller.STATUS_FAILURE_BLOCKED &&
+                    Build.VERSION.SDK_INT>=26 && !context.packageManager.canRequestPackageInstalls()) {
+                    if(jobs.callback(job.id,session,job.nonce,"needs-permission"))confirmation=null
+                    emit()
+                    return
+                }
+                val code=when(status) {
+                    PackageInstaller.STATUS_FAILURE_ABORTED -> "install-aborted"
+                    PackageInstaller.STATUS_FAILURE_STORAGE -> "install-storage"
+                    PackageInstaller.STATUS_FAILURE_TIMEOUT -> "install-timeout"
+                    PackageInstaller.STATUS_FAILURE_BLOCKED -> "install-blocked"
+                    PackageInstaller.STATUS_FAILURE_INVALID -> "integrity"
+                    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE, PackageInstaller.STATUS_FAILURE_CONFLICT -> "compatibility"
+                    else -> "installer"
+                }
+                if(jobs.callback(job.id,session,job.nonce,"failed",code))confirmation=null
+            }
             else -> return
         }
         emit()

@@ -44,17 +44,15 @@
  * by appearance.ts. theme.tsx alone resolves .light/.dark/.amoled, including
  * OS changes. No second CSS palette or competing OS-dark media-query path. */
 
-/* The top edge of every app surface. `env()` is the non-immersive inset
- * (the status bar the native window shows); immersive removes that band
- * entirely. --safe-area-inset-top is the legacy read-through used by the
- * editor and the chat dock. `applyAppearance` sets `data-immersive` on the
- * root only on an Android native build, so the web/PWA keeps `env()` and a
- * notched browser stays safe. */
+/* One inset for the top edge of every app surface. Native immersive mode
+ * replaces the status-bar inset with only the physical cutout, once measured. */
 :root {
   --fb-top-inset: env(safe-area-inset-top, 0px);
   --safe-area-inset-top: var(--fb-top-inset);
 }
-html[data-immersive="true"] { --fb-top-inset: 0px; }
+html[data-immersive="true"] {
+  --fb-top-inset: var(--fb-display-cutout-top, env(safe-area-inset-top, 0px));
+}
 
 html,
 body,
@@ -157,8 +155,8 @@ body,
  * below is already clear of it. A route edge takes exactly one of the two —
  * never both.
  *
- * The token is `--fb-top-inset`: `env()` normally, 0px while immersive mode
- * hides the bars, so both edges collapse together on the native build. */
+ * The token is `--fb-top-inset`: `env()` normally, the cutout while immersive mode
+ * hides the bars. Both edge owners use the same clearance. */
 .fb-route-scroller {
   padding-top: var(--fb-top-inset);
   /* The same edge, readable by a floating child of this scroller (the

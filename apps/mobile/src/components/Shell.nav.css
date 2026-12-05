@@ -717,7 +717,7 @@ html.fb-reduce-motion .fb-rail-anchor:has(> .fb-nav-rail) { transition: none; }
 /* The status bar is transparent and the page is edge-to-edge, so the in-flow
    rail starts under it. Its head is the one rail row that sits at the physical
    top, and it is not route chrome, so it pays the cutout itself; the
-   `--fb-top-inset` token is 0px while immersive mode hides the bars. Scoped
+   `--fb-top-inset` token retains only the cutout while the bars are hidden. Scoped
    through `.fb-rail-anchor` on purpose: the phone drawer render is
    `.fb-nav-drawer-panel > .fb-nav-rail` and keeps its own panel padding, so the
    two never stack on one surface. */

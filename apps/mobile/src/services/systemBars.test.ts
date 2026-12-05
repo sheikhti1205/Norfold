@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
     getPlatform?: () => string;
   },
   bridge: {
+    getDisplayCutout: vi.fn(),
     isImmersive: vi.fn(),
     setImmersive: vi.fn(),
     setBarAppearance: vi.fn(),
@@ -26,6 +27,7 @@ import {
   readImmersive,
   resetSystemBarsForTests,
   syncAppearance,
+  syncDisplayCutout,
   writeImmersive,
 } from "./systemBars";
 
@@ -37,6 +39,8 @@ beforeEach(() => {
   m.registerPlugin.mockReset();
   m.registerPlugin.mockReturnValue(m.bridge);
   m.bridge.isImmersive.mockReset();
+  m.bridge.getDisplayCutout.mockReset();
+  document.documentElement.style.removeProperty("--fb-display-cutout-top");
   m.bridge.setImmersive.mockReset();
   m.bridge.setBarAppearance.mockReset();
   resetSystemBarsForTests();
@@ -61,6 +65,29 @@ describe("system bars bridge", () => {
     expect(isImmersiveSupported()).toBe(true);
     await expect(readImmersive()).resolves.toBe(false);
     expect(m.registerPlugin).toHaveBeenCalledWith("NorfoldSystemBars");
+  });
+
+  it("uses only the native cutout depth and clears it on a display edge without a cutout", async () => {
+    m.native = true;
+    m.platform = "android";
+    const style = document.documentElement.style;
+    m.bridge.getDisplayCutout.mockResolvedValueOnce({ top: 43.3 }).mockResolvedValueOnce({ top: 0 });
+
+    await syncDisplayCutout();
+    expect(style.getPropertyValue("--fb-display-cutout-top")).toBe("43.3px");
+    await syncDisplayCutout();
+    expect(style.getPropertyValue("--fb-display-cutout-top")).toBe("0px");
+  });
+
+  it("lets CSS fall back to the browser inset if native cannot read the cutout", async () => {
+    m.native = true;
+    m.platform = "android";
+    const style = document.documentElement.style;
+    style.setProperty("--fb-display-cutout-top", "43.3px");
+    m.bridge.getDisplayCutout.mockResolvedValue({});
+
+    await syncDisplayCutout();
+    expect(style.getPropertyValue("--fb-display-cutout-top")).toBe("");
   });
 
   it("writes the requested boolean and returns what native applied", async () => {

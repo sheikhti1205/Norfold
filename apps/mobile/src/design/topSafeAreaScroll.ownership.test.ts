@@ -29,7 +29,7 @@ import { describe, expect, it } from "vitest";
  *
  * Every contract declaration reads the one `--fb-top-inset` token: `env()`
  * through `:root`, so a device with no cutout (and landscape, which reports 0)
- * stays inert, and `0px` while native immersive mode hides the status bar.
+ * stays inert, and the physical cutout while native immersive mode hides the status bar.
  * Declarations only: the rendered phone geometry remains a deployed-browser
  * acceptance item.
  */
@@ -228,8 +228,10 @@ describe("top cutout ownership", () => {
     );
     // The legacy read-through follows the same token for the editor and dock.
     expect(bodies(indexCss, ":root")).toMatch(/--safe-area-inset-top:\s*var\(--fb-top-inset\)/);
-    // Native immersive mode hides the bars, so the top band collapses to 0.
-    expect(bodies(indexCss, 'html[data-immersive="true"]')).toMatch(/--fb-top-inset:\s*0px/);
+    // Hidden status bars do not remove the display cutout.
+    expect(bodies(indexCss, 'html[data-immersive="true"]')).toMatch(
+      /--fb-top-inset:\s*var\(--fb-display-cutout-top,\s*env\(safe-area-inset-top,\s*0px\)\)/,
+    );
     // The capsule is inert on a scroller without the class, and reads the same
     // fallback when the scroller is the edge and the device reports no cutout.
     expect(bodies(indexCss, ".fb-refresh-pill")).toMatch(

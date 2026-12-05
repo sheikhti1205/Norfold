@@ -133,8 +133,7 @@ describe("Option B chat surfaces stay chat-scoped", () => {
   it("clears the status-bar band on the empty chat surface", () => {
     // On a wide split the empty detail is the route's top edge (the chat header
     // belongs to the list), so the surface itself pays the cutout through the
-    // shared token; it resolves to 0px in immersive mode, which keeps the
-    // original 2rem there.
+    // shared token; immersive adds only the cutout to the ordinary 2rem.
     const empty = bodiesFor(cssRules(chatCss), ".fb-chat-empty");
     expect(empty.some(body => declared(body, "padding", "calc\\(2rem \\+ var\\(--fb-top-inset\\)\\) 1\\.25rem 2rem"))).toBe(true);
   });

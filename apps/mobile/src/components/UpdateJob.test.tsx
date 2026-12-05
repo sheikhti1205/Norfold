@@ -7,7 +7,8 @@ afterEach(cleanup);
 function show(state: AppUpdateState, options: { versionName?: string; bytes?: number; downloadable?: boolean } = {}) {
   const actions={install:vi.fn(),cancel:vi.fn(),permission:vi.fn(),retry:vi.fn()};
   render(<UpdateJob state={state} versionName={options.versionName} bytes={options.bytes} downloadable={options.downloadable}
-    onInstall={actions.install} onCancel={actions.cancel} onPermission={actions.permission} onRetry={actions.retry}/>);
+    onInstall={actions.install} onCancel={actions.cancel} onPermission={actions.permission} onRetry={actions.retry}
+    onCheck={vi.fn()}/>);
   return actions;
 }
 describe("explicit Android update job controls",()=>{
@@ -73,9 +74,21 @@ describe("one row, one stable status, one transfer indicator", () => {
 
 describe("settled failures and cancellations offer a real next step", () => {
   it("offers one retry for a retryable transfer failure", () => {
-    const actions = show({kind:"failed",releaseId:"test",code:"network",retryable:true,revision:1});
+    const actions = show({kind:"failed",releaseId:"test",code:"network",retryable:true,revision:1}, { downloadable:true });
     fireEvent.click(screen.getByRole("button",{name:"Try again"}));
     expect(actions.retry).toHaveBeenCalledOnce();
+  });
+
+  it("offers install retry, a fresh download, and discard for a retained APK", () => {
+    const actions = show({
+      kind:"failed",releaseId:"test",code:"install-aborted",retryable:false,retryInstall:true,revision:1,
+    }, { downloadable:true });
+    fireEvent.click(screen.getByRole("button",{name:"Retry installation"}));
+    fireEvent.click(screen.getByRole("button",{name:"Download again"}));
+    fireEvent.click(screen.getByRole("button",{name:"Discard download"}));
+    expect(actions.install).toHaveBeenCalledOnce();
+    expect(actions.retry).toHaveBeenCalledOnce();
+    expect(actions.cancel).toHaveBeenCalledOnce();
   });
 
   it("does not promise a retry when the build cannot be installed over this app", () => {
@@ -126,16 +139,26 @@ describe("failed download copy names the cause from the native code",()=>{
     show({kind:"failed",releaseId:"test",code,retryable:false,revision:1});
     return screen.getByRole("status").textContent;
   }
-  it.each(["network","interrupted","expired"])("reports %s as a connection failure",code=>{
-    expect(copy(code)).toBe("The connection dropped during the download. Try again.");
+  it.each([
+    ["network", "The connection dropped during the download. Try again."],
+    ["interrupted", "The download was interrupted before it finished."],
+    ["expired", "This download expired. Get a fresh copy to continue."],
+  ])("reports the cause of a %s download failure", (code, expected) => {
+    expect(copy(code)).toBe(expected);
   });
   it("reports a shortage of free space",()=>{
     expect(copy("storage")).toBe("There isn't enough free space for this update. Free some space and try again.");
   });
-  it.each(["permission","installer"])("asks for Android's install permission on %s",code=>{
-    expect(copy(code)).toBe("Android needs permission to install updates from Norfold. Allow it, then try again.");
+  it.each([
+    ["permission", "Android needs permission to install updates from Norfold. Allow it, then try again."],
+    ["installer", "Android couldn't install the update."],
+  ])("distinguishes platform install failures: %s", (code, expected) => {
+    expect(copy(code)).toBe(expected);
   });
-  it.each(["signature","identity","integrity","compatibility","version"])("reports %s as not installable over this build",code=>{
+  it("prompts for fresh bytes after an invalid download",()=>{
+    expect(copy("integrity")).toBe("The downloaded file failed verification. Download a fresh copy.");
+  });
+  it.each(["signature","identity","compatibility","version"])("reports %s as not installable over this build",code=>{
     expect(copy(code)).toBe("This build can't be installed over the current app. Check for updates again.");
   });
   it.each(["origin","metadata"])("reports %s as unverified",code=>{

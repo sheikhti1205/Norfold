@@ -132,9 +132,8 @@ describe("sticky route header owns exactly one top inset", () => {
     for (const css of [taskCss, settingsCss, notificationsCss]) {
       expect(css).not.toContain("env(safe-area-inset-top");
     }
-    // The shared token keeps the `0px` fallback, and native immersive mode
-    // zeroes it so the status-bar band is removed instead of reserved.
+    // The shared token keeps the zero fallback; immersive reserves only the cutout.
     expect(indexCss).toMatch(/--fb-top-inset:\s*env\(safe-area-inset-top,\s*0px\)/);
-    expect(indexCss).toMatch(/html\[data-immersive="true"\]\s*\{\s*--fb-top-inset:\s*0px/);
+    expect(indexCss).toMatch(/html\[data-immersive="true"\]\s*\{\s*--fb-top-inset:\s*var\(--fb-display-cutout-top,/);
   });
 });

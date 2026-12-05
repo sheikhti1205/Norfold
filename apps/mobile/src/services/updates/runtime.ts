@@ -62,7 +62,7 @@ function text(value: unknown): string | undefined {
  * catalogue offer bytes this installation cannot verify or accept.
  */
 export async function readInstalledIdentity(): Promise<Installation | null> {
-  if (!Capacitor.isNativePlatform()) return null;
+  if (import.meta.env.VITE_NORFOLD_PLAY_BUILD === true || !Capacitor.isNativePlatform()) return null;
   let native: Awaited<ReturnType<NativeUpdateIdentityBridge["getIdentity"]>>;
   try {
     native = await nativeUpdateBridge().getIdentity() as Awaited<ReturnType<NativeUpdateIdentityBridge["getIdentity"]>>;
@@ -127,6 +127,7 @@ function getUpdateSnapshot(): UpdateSnapshot {
  * updates (policy 9888379), and the build has no installer to act on a result.
  */
 export async function checkForUpdates(force = false): Promise<UpdateSnapshot> {
+  if (import.meta.env.VITE_NORFOLD_PLAY_BUILD === true) return updateController().getSnapshot();
   const distribution = await readDistribution();
   if (distribution.distribution === "play") return updateController().getSnapshot();
   return updateController().check(force);

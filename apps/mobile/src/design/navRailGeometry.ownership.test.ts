@@ -275,8 +275,7 @@ describe("Option B navigation rail", () => {
   it("moves only the in-flow rail's head clear of the status bar", () => {
     // The page is edge-to-edge, so the in-flow rail's head starts under the
     // status bar; the route-edge contract does not cover it. The shared
-    // `--fb-top-inset` token is 0px in immersive mode, so the same declaration
-    // is the mode gate.
+    // `--fb-top-inset` token handles both system-bar and cutout-only clearance.
     expect(valueOf(railHeadInset, "margin-block-start")).toBe("var(--fb-top-inset)");
     // The drawer already carries the inset as panel padding; a head margin there
     // would spend the same band twice.

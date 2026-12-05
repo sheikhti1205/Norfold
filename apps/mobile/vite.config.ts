@@ -197,6 +197,7 @@ export default defineConfig(({ command, mode }) => {
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY = publishableKey;
   }
   const sourcemap = resolveSourcemapMode(process.env);
+  const playBuild = process.env.NORFOLD_PLAY_BUILD === "true";
   // Explicit local behavior (S3): say which mode we are in so a missing upload
   // token can never be mistaken for an upload — maps simply do not exist.
   console.info(
@@ -206,6 +207,14 @@ export default defineConfig(({ command, mode }) => {
   );
   return {
     plugins: [react(), tailwindcss()],
+    resolve: {
+      alias: playBuild ? [
+        {
+          find: /^(?:\.\.\/services\/updates\/|\.\/services\/updates\/|\.\/)nativeRuntime$/,
+          replacement: resolve(import.meta.dirname, "src/services/updates/nativeRuntime.play.ts"),
+        },
+      ] : [],
+    },
     // Vitest only (ignored by `vite build`). Full-suite worker load can push
     // the async photo/publish flows used by the CreateReport suites past
     // vitest's 5s default test timeout (the suite's own explicit gates already
@@ -254,6 +263,7 @@ export default defineConfig(({ command, mode }) => {
       "import.meta.env.VITE_NOMINATIM_SEARCH_URL": JSON.stringify(mapEnv.nominatimSearchUrl),
       "import.meta.env.VITE_GOOGLE_DRIVE_CLIENT_ID": JSON.stringify(driveClientId),
       "import.meta.env.VITE_GOOGLE_MAPS_API_KEY": JSON.stringify(mapEnv.googleMapsApiKey),
+      "import.meta.env.VITE_NORFOLD_PLAY_BUILD": JSON.stringify(playBuild),
       __SUPABASE_URL__: JSON.stringify(url),
       __SUPABASE_PUBLISHABLE_KEY__: JSON.stringify(publishableKey),
     },

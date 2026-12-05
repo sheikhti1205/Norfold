@@ -47,12 +47,33 @@ class AppUpdateJobsTest {
             assertEquals("interrupted",jobs.current()!!.code)
             val next=jobs.begin(spec(),3000)
             jobs.transition(next.id,"verifying"); jobs.transition(next.id,"ready")
+            jobs.apk(next).writeBytes(ByteArray(20))
             jobs.bindSession(next.id,8,"nonce",4000)
             assertTrue(jobs.callback(next.id,8,"nonce","installing"))
             jobs.reconcile(100,5000) { true }
             assertNotEquals("installed",jobs.current()!!.kind)
             jobs.reconcile(101,6000) { false }
             assertEquals("installed",jobs.current()!!.kind)
+            assertFalse(jobs.apk(next).exists())
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun abortedInstallKeepsItsArtifactUntilDiscarded() {
+        val root=Files.createTempDirectory("update-jobs").toFile()
+        try {
+            val jobs=AppUpdateJobs(root)
+            val job=jobs.begin(spec(),1000)
+            jobs.transition(job.id,"verifying")
+            jobs.transition(job.id,"ready")
+            jobs.apk(job).writeBytes(ByteArray(20))
+            jobs.bindSession(job.id,42,"nonce",2000)
+            assertTrue(jobs.callback(job.id,42,"nonce","failed","install-aborted"))
+            val reopened=AppUpdateJobs(root)
+            val failure=reopened.reconcile(100,3000){false}!!
+            assertTrue(reopened.canRetryInstall(failure))
+            assertEquals(-1,failure.sessionId)
+            assertFalse(reopened.callback(job.id,42,"nonce","installing"))
+            reopened.settle(job.id,"cancelled")
+            assertFalse(reopened.apk(job).exists())
         } finally { root.deleteRecursively() }
     }
     @Test fun duplicateStartAndUnsafeStateJumpAreRejected() {

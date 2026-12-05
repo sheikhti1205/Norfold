@@ -305,6 +305,8 @@ jobs:
         run: node supabase/tests/verify_20261130160000_web_wake_missing_preferences_opt_in.mjs
       - name: Unenrolled device list regression
         run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_device_list_unenrolled.sql
+      - name: Verify per-conversation notification mute
+        run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_m7p_chat_mute.sql
       - name: Scoped history authority and recipient-private suppression regression
         run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_norfold_history_authority.sql
       - name: Two-connection role-lock regression (queued caller re-authorized)

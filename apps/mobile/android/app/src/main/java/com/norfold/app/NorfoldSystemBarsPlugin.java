@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.os.Build;
+import android.view.DisplayCutout;
+import android.view.View;
+import android.view.WindowInsets;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -65,6 +69,29 @@ public class NorfoldSystemBarsPlugin extends Plugin {
 
     @PluginMethod public void isImmersive(PluginCall call) {
         call.resolve(result(readImmersive(getContext())));
+    }
+
+    @PluginMethod public void getDisplayCutout(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.resolve(new JSObject());
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            JSObject result = new JSObject();
+            if (Build.VERSION.SDK_INT >= 28) {
+                WindowInsets insets = activity.getWindow().getDecorView().getRootWindowInsets();
+                View webView = activity.findViewById(R.id.webview);
+                if (insets != null && webView != null && webView.isLaidOut()) {
+                    DisplayCutout cutout = insets.getDisplayCutout();
+                    int[] position = new int[2];
+                    webView.getLocationInWindow(position);
+                    int top = cutout == null ? 0 : Math.max(0, cutout.getSafeInsetTop() - position[1]);
+                    result.put("top", top / (double) webView.getResources().getDisplayMetrics().density);
+                }
+            }
+            call.resolve(result);
+        });
     }
 
     @PluginMethod public void setImmersive(PluginCall call) {

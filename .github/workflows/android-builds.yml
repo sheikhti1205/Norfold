@@ -15,7 +15,7 @@
 # The legacy value `publish` is still accepted but is treated as `build` with a
 # notice: it no longer publishes, because release.yml owns numbered releases.
 # A manual run may override the mode for that run alone. Its optional `aab`
-# input adds `:app:bundlePlayRelease` to the same signed Gradle invocation; every
+# input adds a separate signed `:app:bundlePlayRelease` build; every
 # automatic workflow_run is the direct APK set only. The Play-uploadable AAB is
 # always built from the `play` flavour and the installable APK set from the
 # `direct` flavour (see the distribution dimension in app/build.gradle).
@@ -219,7 +219,7 @@ jobs:
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_AAB" = "true" ]; then
             echo "BUILD_AAB=true" >> "$GITHUB_ENV"
-            echo "AAB requested: bundlePlayRelease runs in the same signed Gradle invocation."
+            echo "AAB requested: bundlePlayRelease uses web assets without the direct updater bridge."
           else
             echo "BUILD_AAB=false" >> "$GITHUB_ENV"
             echo "AAB not requested: APK-only build."
@@ -227,21 +227,21 @@ jobs:
       - name: Signed release build (direct per-ABI APKs; Play AAB when requested)
         # VERSION_CODE_OVERRIDE arrives via $GITHUB_ENV from the resolve step;
         # build.gradle reads it from the environment (System.getenv), never a
-        # -P property, so no explicit pass is needed here. BUILD_AAB is set only
-        # for a manual dispatch that asked for the AAB, so the default and every
-        # workflow_run build exactly as before: assembleDirectRelease alone.
+        # -P property, so no explicit pass is needed here. Build direct first:
+        # both flavours read the Capacitor assets staged in the main source set.
         run: |
           set -euo pipefail
-          cd apps/mobile/android
-          TASKS=":app:assembleDirectRelease"
+          (cd apps/mobile/android && ./gradlew --max-workers=2 :app:assembleDirectRelease)
           if [ "${BUILD_AAB:-false}" = "true" ]; then
-            # Both tasks in ONE invocation so splits/signing stay identical.
-            # The AAB is the Play artefact, so it comes from the play flavour;
-            # the installable APK set comes from the direct flavour.
-            TASKS="$TASKS :app:bundlePlayRelease"
+            export VITE_SENTRY_DIST="${VITE_SENTRY_DIST}-play"
+            NORFOLD_PLAY_BUILD=true SENTRY_UPLOAD_SOURCEMAPS=true npm run build -w @norfold/mobile
+            npx -y @sentry/cli@3.8.0 sourcemaps upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" --release "$VITE_SENTRY_RELEASE" --dist "$VITE_SENTRY_DIST" apps/mobile/dist
+            find apps/mobile/dist -name '*.map' -delete
+            npm run cap:sync -w @norfold/mobile
+            (cd apps/mobile/android && ./gradlew --max-workers=2 :app:bundlePlayRelease)
           fi
-          ./gradlew --max-workers=2 $TASKS
         env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/norfold-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -274,6 +274,14 @@ jobs:
         env:
           ANDROID_SIGNING_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
           EXPECTED_APP_ID: com.norfold.app
+
+      - name: Verify updater separation in signed artifacts
+        run: |
+          if [ "${BUILD_AAB:-false}" = "true" ]; then
+            python3 scripts/verify-android-updater.py --play
+          else
+            python3 scripts/verify-android-updater.py
+          fi
 
       - name: Audit 16 KiB alignment of 64-bit native libraries (informational)
         # Read-only evidence for Play's future 16 KiB page requirement: prints
@@ -441,7 +449,7 @@ jobs:
         if: needs.guard.outputs.decision == 'build'
         uses: actions/upload-artifact@v4
         with:
-          name: norfold-chat-candidate-${{ github.sha }}
+          name: norfold-chat-candidate-${{ env.BUILD_SHA }}
           path: |
             release-stage/Norfold-*.apk
             release-stage/Norfold-*.aab

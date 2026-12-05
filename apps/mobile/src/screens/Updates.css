@@ -234,6 +234,12 @@
   padding-inline: 10px;
 }
 
+.fb-update-job-action.fb-update-feature-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+}
+
 .fb-update-job-progress {
   display: block;
   width: 100%;

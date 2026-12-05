@@ -852,8 +852,17 @@ jobs:
         # which is where build.gradle reads it: System.getenv, never a -P property.
         # The installable APK set is the `direct` flavour (self-updating); the AAB
         # is the `play` flavour (Play installs its updates).
-        run: cd apps/mobile/android && ./gradlew :app:assembleDirectRelease :app:bundlePlayRelease
+        run: |
+          set -euo pipefail
+          (cd apps/mobile/android && ./gradlew :app:assembleDirectRelease)
+          export VITE_SENTRY_DIST="${VITE_SENTRY_DIST}-play"
+          NORFOLD_PLAY_BUILD=true SENTRY_UPLOAD_SOURCEMAPS=true npm run build -w @norfold/mobile
+          npx -y @sentry/cli@3.8.0 sourcemaps upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" --release "$VITE_SENTRY_RELEASE" --dist "$VITE_SENTRY_DIST" apps/mobile/dist
+          find apps/mobile/dist -name '*.map' -delete
+          npm run cap:sync -w @norfold/mobile
+          (cd apps/mobile/android && ./gradlew :app:bundlePlayRelease)
         env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/norfold-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -876,6 +885,8 @@ jobs:
         env:
           ANDROID_SIGNING_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
           EXPECTED_APP_ID: com.norfold.app
+      - name: Verify updater separation in signed artifacts
+        run: python3 scripts/verify-android-updater.py --play
       - name: Record artifact sizes (R8 still OFF)
         # Size-measurement hook only: minifyEnabled/shrinkResources stay false
         # (enabling R8 is a separate future change with its own before/after

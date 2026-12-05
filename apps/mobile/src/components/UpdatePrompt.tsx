@@ -55,7 +55,7 @@ export function UpdatePrompt() {
     if (snapshot.pending !== null) setShown(claimUpdatePrompt());
   }, [idle, shown, snapshot.pending, native]);
 
-  if (shown === null || !native || distribution?.distribution === "play") return null;
+  if (import.meta.env.VITE_NORFOLD_PLAY_BUILD === true || shown === null || !native || distribution?.distribution === "play") return null;
 
   const dismiss = () => {
     dismissUpdate(shown.id);

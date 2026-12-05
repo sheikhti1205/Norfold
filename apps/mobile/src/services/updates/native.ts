@@ -6,7 +6,7 @@ export type AppUpdateState = Readonly<(
   | { kind: "idle" }
   | { kind: "downloading"; releaseId: string; received: number; total: number }
   | { kind: "verifying" | "ready" | "installing" | "installed" | "needs-permission" | "needs-confirmation" | "cancelled"; releaseId: string }
-  | { kind: "failed"; releaseId: string; code: string; retryable: boolean }
+  | { kind: "failed"; releaseId: string; code: string; retryable: boolean; retryInstall?: boolean }
 ) & { revision: number }>;
 export interface NativeUpdatePort {
   getIdentity(): Promise<unknown>;
@@ -18,7 +18,7 @@ export interface NativeUpdatePort {
   addListener(event: "updateState", listener: (state: unknown)=>void): Promise<{remove(): Promise<void>}>;
 }
 const simple = new Set(["verifying","ready","installing","installed","needs-permission","needs-confirmation","cancelled"]);
-const codes = new Set(["origin","metadata","identity","version","compatibility","integrity","signature","storage","network","permission","installer","interrupted","expired","unavailable","cancelled"]);
+const codes = new Set(["origin","metadata","identity","version","compatibility","integrity","signature","storage","network","permission","installer","install-aborted","install-storage","install-timeout","install-blocked","interrupted","expired","unavailable","cancelled"]);
 export function parseUpdateState(raw: unknown): AppUpdateState | null {
   if (typeof raw !== "object" || raw === null) return null;
   const value=raw as Record<string,unknown>;
@@ -30,7 +30,8 @@ export function parseUpdateState(raw: unknown): AppUpdateState | null {
   if (typeof value.kind === "string" && simple.has(value.kind))
     return {kind:value.kind as "ready",releaseId,revision};
   if (value.kind === "failed") return {kind:"failed",releaseId,revision,
-    code:typeof value.code === "string" && codes.has(value.code) ? value.code : "unavailable",retryable:value.retryable === true};
+    code:typeof value.code === "string" && codes.has(value.code) ? value.code : "unavailable",
+    retryable:value.retryable === true, ...(value.retryInstall === true ? {retryInstall:true} : {})};
   if (value.kind === "downloading") {
     const {received,total}=value;
     if (typeof received !== "number" || typeof total !== "number" || !Number.isSafeInteger(received) || !Number.isSafeInteger(total) ||
@@ -65,9 +66,14 @@ export function createNativeUpdates({android,port,onBusy=()=>{}}: {android: bool
   }
   async function action(run:()=>Promise<unknown>,releaseId: string) {
     if (!android || command) return;
+    const revision=snapshot.revision;
     command=true;onBusy(true);
     try { receive(await run()); }
-    catch { receive({kind:"failed",releaseId,code:"unavailable",retryable:true,revision:snapshot.revision},false); }
+    catch {
+      if (snapshot.revision === revision) {
+        receive({kind:"failed",releaseId,code:"unavailable",retryable:true,revision},false);
+      }
+    }
     finally { command=false;onBusy(authoritativeBusy); }
   }
   return {
@@ -91,7 +97,9 @@ export function createNativeUpdates({android,port,onBusy=()=>{}}: {android: bool
       await action(()=>port.startDownload({releaseId:release.id,artifact,expectedVersionCode:release.versionCode,expectedVersionName:release.versionName}),release.id);
     },
     async install() {
-      if (!("releaseId" in snapshot) || !["ready","needs-permission","needs-confirmation"].includes(snapshot.kind)) return;
+      if (!("releaseId" in snapshot)) return;
+      if (!["ready","needs-permission","needs-confirmation"].includes(snapshot.kind)
+        && !(snapshot.kind === "failed" && snapshot.retryInstall)) return;
       const releaseId=snapshot.releaseId;
       await action(()=>port.requestInstall({releaseId}),releaseId);
     },
@@ -101,7 +109,7 @@ export function createNativeUpdates({android,port,onBusy=()=>{}}: {android: bool
       await action(()=>port.openPermissionSettings({releaseId}),releaseId);
     },
     async cancel() {
-      if (!("releaseId" in snapshot) || ["installed","cancelled","failed"].includes(snapshot.kind)) return;
+      if (!("releaseId" in snapshot) || ["installed","cancelled"].includes(snapshot.kind)) return;
       const releaseId=snapshot.releaseId;
       await action(()=>port.cancel({releaseId}),releaseId);
     },

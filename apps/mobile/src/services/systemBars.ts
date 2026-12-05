@@ -10,12 +10,14 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 
 interface NativeSystemBars {
+  getDisplayCutout(): Promise<{ top?: number }>;
   isImmersive(): Promise<{ enabled?: boolean }>;
   setImmersive(options: { enabled: boolean }): Promise<{ enabled?: boolean }>;
   setBarAppearance(options: { darkBackground: boolean }): Promise<{ darkBackground?: boolean }>;
 }
 
 let bridge: NativeSystemBars | null = null;
+let cutoutRequest = 0;
 
 function nativeBridge(): NativeSystemBars | null {
   // The probe itself throws when the bridge is absent or partially mocked.
@@ -30,6 +32,25 @@ function nativeBridge(): NativeSystemBars | null {
 /** True only on an Android build where the plugin can answer. */
 export function isImmersiveSupported(): boolean {
   return nativeBridge() !== null;
+}
+
+export async function syncDisplayCutout(): Promise<void> {
+  const native = nativeBridge();
+  if (!native) return;
+  const request = ++cutoutRequest;
+  let top: number | undefined;
+  try {
+    top = (await native.getDisplayCutout())?.top;
+  } catch {
+    // Older native bridges cannot measure the cutout for CSS.
+  }
+  if (request !== cutoutRequest) return;
+  const style = document.documentElement.style;
+  if (typeof top === "number" && Number.isFinite(top) && top >= 0) {
+    style.setProperty("--fb-display-cutout-top", `${top}px`);
+  } else {
+    style.removeProperty("--fb-display-cutout-top");
+  }
 }
 
 /** Native value, or `null` when unsupported or unavailable. Never throws. */
@@ -50,6 +71,7 @@ export async function writeImmersive(enabled: boolean): Promise<boolean | null> 
   if (!native) return null;
   try {
     const result = await native.setImmersive({ enabled });
+    if (result?.enabled === true) void syncDisplayCutout();
     return typeof result?.enabled === "boolean" ? result.enabled : null;
   } catch {
     return null;
@@ -76,4 +98,5 @@ export async function syncAppearance(darkBackground: boolean): Promise<boolean |
 /** Test-only reset so each suite starts from a clean bridge cache. */
 export function resetSystemBarsForTests(): void {
   bridge = null;
+  cutoutRequest += 1;
 }

@@ -103,7 +103,8 @@ test("the release pipeline ships the direct APK set and the Play AAB", () => {
   const runs = Object.values(release.jobs)
     .flatMap((job) => (job.steps ?? []).map((step) => step.run ?? ""))
     .join("\n");
-  assert.match(runs, /assembleDirectRelease :app:bundlePlayRelease/);
+  assert.match(runs, /assembleDirectRelease[\s\S]*NORFOLD_PLAY_BUILD=true[\s\S]*cap:sync[\s\S]*bundlePlayRelease/);
+  assert.match(runs, /verify-android-updater\.py --play/);
   assert.match(runs, /outputs\/apk\/direct\/release/);
   assert.match(runs, /outputs\/bundle\/playRelease\/app-play-release\.aab/);
   assert.match(runs, /app-direct-universal-release\.apk/);
