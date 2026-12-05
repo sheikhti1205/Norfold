@@ -11,6 +11,11 @@ import {
   TELEGRAM_BOT_URL,
   type TelegramAccount,
 } from "../services/telegram";
+import {
+  closeExternalWindow,
+  openExternalWindow,
+  reserveExternalWindow,
+} from "../utils/externalWindow";
 
 /**
  * Phone verification through Telegram.
@@ -165,20 +170,27 @@ export function TelegramPhoneVerification({
 
   async function connect() {
     if (busy) return;
+    // Reserve before the first await so the popup keeps the click's gesture.
+    const reserved = reserveExternalWindow();
     setBusy(true);
     setNotice(null);
     setError(null);
     try {
       const link = await createTelegramLink();
-      if (!alive.current) return;
+      if (!alive.current) {
+        closeExternalWindow(reserved);
+        return;
+      }
       if (Date.parse(link.expiresAt) <= Date.now()) {
+        closeExternalWindow(reserved);
         setError("This connection expired. Try again.");
         return;
       }
-      await Browser.open({ url: link.deepLink });
+      await openExternalWindow(reserved, link.deepLink, (url) => Browser.open({ url }));
       if (!alive.current) return;
       setState({ kind: "waiting", token: link.token, deadline: Date.parse(link.expiresAt) });
     } catch (err) {
+      closeExternalWindow(reserved);
       if (!alive.current) return;
       if (err instanceof Error && err.message === "verify your email first") {
         setError("Verify your email first, then connect Telegram.");

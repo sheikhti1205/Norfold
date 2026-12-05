@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Browser } from "@capacitor/browser";
-import { Capacitor } from "@capacitor/core";
 import { Check, Smartphone } from "lucide-react";
 import type { PublicUser } from "@norfold/shared";
 import { useAuth } from "../../auth";
@@ -13,6 +12,11 @@ import {
   unlinkTelegram,
 } from "../../services/telegram";
 import { useTelegramAccount } from "../../hooks/useTelegramAccount";
+import {
+  closeExternalWindow,
+  openExternalWindow,
+  reserveExternalWindow,
+} from "../../utils/externalWindow";
 
 /**
  * Telegram is the only phone-verification lane. This one row owns the whole
@@ -49,25 +53,6 @@ export function maskPhone(phone: string): string {
 function formatDuration(totalSeconds: number): string {
   const safe = Math.max(0, totalSeconds);
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
-}
-
-/**
- * Hold the external window open inside the click that asked for it.
- *
- * The token request is an await, and a window opened after it no longer carries
- * the user's gesture, so desktop Chrome blocks the popup and the row appears to
- * do nothing. Reserving the window here keeps the gesture, then the link is
- * pointed at the one-time deep link once the token arrives. Native opens the
- * in-app browser instead, which is not a popup.
- */
-function reserveLinkWindow(): Window | null {
-  if (typeof window === "undefined" || typeof window.open !== "function") return null;
-  if (Capacitor.isNativePlatform()) return null;
-  try {
-    return window.open("", "_blank");
-  } catch {
-    return null;
-  }
 }
 
 export function PhoneNumberRow() {
@@ -256,14 +241,7 @@ function PhoneNumberRowInner({ user }: { user: PublicUser }) {
   async function connect() {
     if (busy || linkCompleted) return;
     // Reserve before the first await so the popup keeps the click's gesture.
-    const reserved = reserveLinkWindow();
-    const closeReserved = () => {
-      try {
-        reserved?.close();
-      } catch {
-        // Already closed by the reader.
-      }
-    };
+    const reserved = reserveExternalWindow();
     setBusy(true);
     setMessage("");
     try {
@@ -271,31 +249,22 @@ function PhoneNumberRowInner({ user }: { user: PublicUser }) {
       // The keyed child unmounts on an account change; this also fences the one
       // paint between the change and that unmount.
       if (!mounted.current) {
-        closeReserved();
+        closeExternalWindow(reserved);
         return;
       }
       if (Date.parse(link.expiresAt) <= Date.now()) {
-        closeReserved();
+        closeExternalWindow(reserved);
         setMessage("This connection expired. Please try again.");
         return;
       }
-      let opened = false;
-      if (reserved) {
-        try {
-          reserved.location.replace(link.deepLink);
-          opened = true;
-        } catch {
-          // The reserved tab was closed while the token was in flight.
-        }
-      }
-      if (!opened) await Browser.open({ url: link.deepLink });
+      await openExternalWindow(reserved, link.deepLink, (url) => Browser.open({ url }));
       // Only the account that opened this link may enter the waiting state.
       if (!mounted.current) return;
       setNow(Date.now());
       setLinkCompleted(false);
       setWaiting({ token: link.token, deadline: Date.parse(link.expiresAt) });
     } catch (error) {
-      closeReserved();
+      closeExternalWindow(reserved);
       if (mounted.current) {
         setMessage(error instanceof Error && error.message === "verify your email first"
           ? "Verify your email address in account settings, then try connecting Telegram again."
