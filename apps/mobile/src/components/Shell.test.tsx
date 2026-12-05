@@ -241,6 +241,8 @@ describe("Shell floating primary navigation", () => {
   it.each([320, 360, 393, 420])("retains all four destinations and the More control at %ipx", (width) => {
     const previous = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    // The bar, not the Chats header: this test measures the four bar words.
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "bottom", navLayoutChosen: true, topNavInChats: false }));
     try {
       renderShell("/chats");
       const nav = screen.getByRole("navigation", { name: "Primary" });
@@ -342,9 +344,12 @@ describe("Shell floating primary navigation", () => {
 
 describe("Shell bottom bar more destinations", () => {
   function storeLayout(navLayout: "bottom" | "rail") {
+    // This suite owns the bar itself. Pin the Chats header off so a bar test
+    // that follows a Chats link keeps measuring the capsule, not the header the
+    // separate preference would put there.
     localStorage.setItem(
       APPEARANCE_STORAGE_KEY,
-      JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout, navLayoutChosen: true }),
+      JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout, navLayoutChosen: true, topNavInChats: false }),
     );
   }
 
@@ -1132,6 +1137,22 @@ describe("Shell adaptive navigation", () => {
     expect(
       nav.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("drops the Chats header in the same commit as the bar when the route leaves Chats", () => {
+    setWidth(800);
+    storeNavLayout("bottom");
+    renderShell("/my");
+    expect(navLayouts()).toEqual(["bottom"]);
+
+    fireEvent.click(screen.getByRole("link", { name: "Chats" }));
+    expect(navLayouts()).toEqual(["top"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(navLayouts()).toEqual(["bottom"]);
+    // An exiting header would leave two "My Reports" links in the tree and sit
+    // in the column container above <main>.
+    expect(document.querySelector(".fb-nav-top")).toBeNull();
   });
 
   it("keeps the rail mounted while the keyboard is open, and hides only the bar", () => {

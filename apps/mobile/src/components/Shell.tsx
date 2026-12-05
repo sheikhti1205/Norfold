@@ -554,7 +554,7 @@ export function Shell() {
             inline end. It is a sibling of <main> and stays put while the route
             scrolls, so the empty and active Chat workspaces share one header and
             the conversation keeps its own toolbar and composer underneath. */}
-        <AnimatePresence initial={false}>
+        <AnimatePresence key={`fb-top-boundary-${navLayout}`} initial={false}>
           {showNav && topNav && (
             <PrimaryNav
               key="fb-top-nav"
