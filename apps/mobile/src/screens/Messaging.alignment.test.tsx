@@ -100,16 +100,14 @@ describe("chat transcript own and received gutters", () => {
 
   it("keeps the cap on the row and the bubble content-sized", () => {
     expect(chatCss).toContain(".fb-chat-line > .fb-chat-line-row { max-width:70%; }");
-    // A media card is a message, not a page: it keeps the same 70% lane as
-    // prose, and the card scales down inside that slot instead of claiming the
-    // lane. The measured defect was a 367px card in a 392px viewport (94%).
-    const mediaRowSelector = ".fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview)";
+    // A media card is a message, not a page: the one base cap keeps it inside
+    // the same 70% lane as prose. The measured defect was a 367px card in a
+    // 392px viewport (94%), so the media row must not be released and must not
+    // repeat the percentage either.
     expect(declarations(bodies(".fb-chat-line > .fb-chat-line-row").join("\n")).get("max-width"))
       .toEqual(["70%"]);
-    const mediaRow = declarations(ruleBody(mediaRowSelector));
-    expect(mediaRow.get("max-width")).toEqual(["70%"]);
+    expect(chatCss).not.toContain(".fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview)");
     // The cap is not a stretch: the row still packs its content.
-    expect(mediaRow.has("width")).toBe(false);
     // A card that states its own width (a measured picture, or a framed poster)
     // hugs its bubble: the row keeps width auto.
     const ratioRowSelector = ".fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card.fb-linkp-ratio, .fb-yt-preview[data-frame])";

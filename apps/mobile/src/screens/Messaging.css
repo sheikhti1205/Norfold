@@ -250,12 +250,10 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
    transport needs. Every other bubble keeps the 70% measure. */
 .fb-chat-line > .fb-chat-line-row:has(.fb-chat-message-voice) { max-width:100%; }
 /* A row holding a picture card or a YouTube embed is still a message, not a
-   page: it keeps the same 70% lane measure as prose. A media card used to be
-   released to the full lane, which put a 367px card in a 392px viewport (94%).
-   The card states its own width from the height cap, so it hugs that width
-   inside the 70% slot and the picture scales down to fit instead of claiming
-   the screen. */
-.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview) { max-width:70%; }
+   page: the base row cap above already keeps it at 70%, so the percentage is
+   never repeated here. The card states its own width from the height cap, so
+   it hugs that width inside the 70% slot and the picture scales down to fit
+   instead of claiming the screen (the 94% defect measured on a 392px view). */
 /* The card states its own width from the height cap, so the bubble hugs it and
    no empty column is reserved beside a narrow tall picture. */
 .fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card.fb-linkp-ratio, .fb-yt-preview[data-frame]) { width:auto; }
