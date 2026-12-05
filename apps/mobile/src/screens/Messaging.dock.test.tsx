@@ -571,21 +571,20 @@ it("keeps the same rows and draft across a minimize, with no re-read or remount"
   expect(m.threadRead).toHaveBeenCalledTimes(1);
 });
 
-it("labels from the accepted presentation and never revives a cleared relationship", async () => {
+it("labels from the live rows and never revives a cleared relationship", async () => {
   m.messages = [storedMessage()];
-  m.chat.currentProjections = null;
+  m.chat.currentProjections = { chat: m.view };
   m.chat.displayProjections = { chat: m.view };
   const view = await openDock({ active: true });
   await screen.findByText("Hello from the dock");
   const transcript = screen.getByRole("list", { name: "Messages" });
   expect(screen.getAllByText("Friends").length).toBeGreaterThan(0);
 
-  // A routine pass clears authority but keeps the last accepted presentation.
+  // A routine pass republishes both sets under a new identity and keeps every
+  // action usable instead of greying the sheet out until the read returns.
   m.chat.displayProjections = { chat: { ...m.view, revision: 2 } };
   view.rerender(dockApp({ active: true }));
   expect(screen.getAllByText("Friends").length).toBeGreaterThan(0);
-  // The label may come from the accepted display set, but no action is derived
-  // from it: the mute switch renders and stays disabled without live authority.
   const trigger = screen.getByRole("button", { name: "Conversation options" });
   trigger.focus();
   fireEvent.click(trigger);
@@ -594,7 +593,7 @@ it("labels from the accepted presentation and never revives a cleared relationsh
   expect(popover).toBeInstanceOf(HTMLElement);
   expect(popover!.contains(info)).toBe(true);
   expect(trigger.getAttribute("aria-expanded")).toBe("true");
-  expect(within(info).getByRole("switch", { name: "Mute notifications" })).toHaveProperty("disabled", true);
+  expect(within(info).getByRole("switch", { name: "Mute notifications" })).toHaveProperty("disabled", false);
   // React Aria's Dialog inside a Popover listens for Escape at document level,
   // not at the trigger or document.body.
   fireEvent.keyDown(document, { key: "Escape" });
@@ -603,8 +602,9 @@ it("labels from the accepted presentation and never revives a cleared relationsh
   await waitFor(() => expect(document.activeElement).toBe(trigger));
   expect(screen.getByRole("list", { name: "Messages" })).toBe(transcript);
 
-  // An explicit null means no presentation fallback: the cached CONNECTED row
-  // must not resurrect a relationship label the account no longer holds.
+  // An explicit clear revokes both sets: the cached CONNECTED row must not
+  // resurrect a relationship the account no longer holds.
+  m.chat.currentProjections = null;
   m.chat.displayProjections = null;
   view.rerender(dockApp({ active: true }));
   expect(screen.queryByText("Friends")).toBeNull();

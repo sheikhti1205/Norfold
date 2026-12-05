@@ -2588,7 +2588,8 @@ describe("foreground fast path", () => {
       // and cannot be covered by the read still held under the old authority.
       deliveryGate.resolve(); deliveryGate = null;
       await parkedPass;
-      await waitForState((state) => state.currentProjections === null);
+      // Give the queued pass its turn; it runs into the same still-held read.
+      await new Promise((resolve) => setTimeout(resolve, 0));
       const next = runtime.refreshMessaging(A);
       let done = false;
       void next.then(() => { done = true; }, () => { done = true; });
@@ -3005,7 +3006,7 @@ describe("routine refresh presentation versus live authority", () => {
     return gate;
   }
 
-  it("carries the accepted display through a focus refresh while authority stays revoked", async () => {
+  it("keeps live rows through a focus refresh so chat actions stay usable", async () => {
     await readyWithDisplay();
     const accepted = displayOf();
     expect(accepted?.mode).toBe("CONNECTED");
@@ -3019,15 +3020,19 @@ describe("routine refresh presentation versus live authority", () => {
       await vi.waitFor(() => expect(requestLog).toContain(`GET:${id(202)}`), { timeout: 3000 });
       const mid = state();
       expect(mid.status).toBe("ready");
-      // Live authority is genuinely revoked for the pass...
-      expect(mid.currentProjections).toBeNull();
-      // ...while presentation keeps the exact last accepted view.
+      // The rows survive the pass as a fresh identity: the new object fences
+      // reads captured before it, while the conversation's own actions stay
+      // available instead of greying out until the whole pass returns.
+      expect(typeof mid.currentProjections?.[CONV]?.ownMuted).toBe("boolean");
+      expect(mid.currentProjections?.[CONV]).toEqual(accepted);
       expect(mid.displayProjections?.[CONV]).toBe(accepted);
-      // Presentation is not permission: the gated actions still refuse.
-      await expect(runtime.setMessagingMuted(A, CONV, true)).rejects.toThrow(/Sync this chat/);
-      await expect(runtime.fetchMessagingReceiptView(A, CONV, [id(102)], new AbortController().signal))
-        .rejects.toThrow("Receipt context unavailable");
-      expect(requestLog).not.toContain("MUTE");
+      // Stop observing presentation before the mute: a mutation is allowed to
+      // revoke it, and only a routine pass is under test here.
+      stop();
+      const mute = runtime.setMessagingMuted(A, CONV, true);
+      await vi.waitFor(() => expect(requestLog).toContain("MUTE"), { timeout: 3000 });
+      gate.resolve();
+      await expect(mute).resolves.toBeUndefined();
     } finally { stop(); gate.resolve(); }
     await waitForState((value) => value.status === "ready" && !!value.currentProjections);
     expect(published.every(Boolean)).toBe(true);
@@ -3048,11 +3053,11 @@ describe("routine refresh presentation versus live authority", () => {
       // coalesce into one follow-up instead of starting competing passes.
       document.dispatchEvent(new Event("visibilitychange"));
       window.dispatchEvent(new Event("online"));
-      expect(state().currentProjections).toBeNull();
+      expect(state().currentProjections?.[CONV]?.mode).toBe("CONNECTED");
       expect(state().displayProjections).not.toBeNull();
     } finally { stop(); gate.resolve(); }
-    // The superseded pass publishes no authority, so only the coalesced
-    // follow-up can restore it.
+    // The superseded pass publishes the last accepted rows rather than a blank
+    // frame, and the coalesced follow-up publishes the fresh authority.
     await waitForState((value) => value.status === "ready" && !!value.currentProjections);
     expect(blanks).toEqual([]);
     expect(displayOf()?.mode).toBe("CONNECTED");

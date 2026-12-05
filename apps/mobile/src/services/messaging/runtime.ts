@@ -593,18 +593,24 @@ async function reload(owner: Owner, shouldPublish: () => boolean = () => true, s
  *
  * Presentation is a separate question. An ordinary focus/visibility/online
  * refresh keeps the last accepted display snapshot, so dependent rows and
- * labels do not unmount for the length of a network pass. Every other
- * invalidation — mute/pin/relationship/clear/preference work, offline and
- * error — drops it immediately, because those are exactly the moments a stale
- * affordance would offer an action the account may no longer perform. A pass
- * that was already queued cannot bring it back: publication carries whatever is
- * published at that moment, never the caller's captured view.
+ * labels do not unmount for the length of a network pass. It also keeps the
+ * live rows themselves, as a fresh copy: the identity change still fences any
+ * read or receipt that was captured before the pass, while the conversation's
+ * own actions stay usable instead of greying out until the whole pass returns.
+ * Every other invalidation — mute/pin/relationship/clear/preference work,
+ * offline and error — drops both immediately, because those are exactly the
+ * moments a stale affordance would offer an action the account may no longer
+ * perform. A pass that was already queued cannot bring them back: publication
+ * carries whatever is published at that moment, never the caller's captured
+ * view.
  */
-function invalidateAuthority(owner: Owner, options?: { keepDisplay?: boolean }) {
+function invalidateAuthority(owner: Owner, options?: { keepDisplay?: boolean; keepLive?: boolean }) {
   owner.authorityVersion++;
   if (current === owner) {
     owner.threadGateVersion++;
-    publish({ ...snapshot, currentProjections: null,
+    publish({ ...snapshot,
+      currentProjections: options?.keepLive && snapshot.currentProjections
+        ? { ...snapshot.currentProjections } : null,
       ...(options?.keepDisplay ? {} : { displayProjections: null }),
       threadSync: owner.activeThread ? { ...owner.activeThread, mode: "checking", missing: null } : null });
   }
@@ -1260,9 +1266,10 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
   if (owner.retryTimer !== null) clearTimeout(owner.retryTimer);
   owner.retryTimer = null;
   // Full is the only mode that may drop live receipt authority; it refetches it.
-  // The accepted presentation survives that drop: a routine wake must not blank
-  // every dependent row just because the authority read is in flight.
-  if (mode === "full") invalidateAuthority(owner, { keepDisplay: true });
+  // A routine pass keeps the last accepted rows and display, as a new identity,
+  // so the conversation's actions stay usable while the read is in flight. Only
+  // an explicit mutation, offline or an account change revokes them outright.
+  if (mode === "full") invalidateAuthority(owner, { keepDisplay: true, keepLive: true });
   if (owner.refreshing) {
     // A send/wake can arrive after the running flush already exhausted its
     // outbox. Coalesce one follow-up instead of dropping that invalidation, and
@@ -1293,7 +1300,11 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
     let historyPublished = false;
     try {
       assertOwner(owner);
-      if (run === "full") publish({ ...snapshot, currentProjections: null });
+      // The pass never blanks the rows itself: `requestRefresh` has already
+      // moved the authority identity, and a mutation, offline or an account
+      // change has already revoked the snapshot outright. A routine full pass
+      // therefore keeps the last accepted rows usable while it reads, instead
+      // of greying out every conversation action until the pass returns.
       // Peer content is asked for only once the pass knows something is
       // missing. Looking on every wake cost a PENDING/DISCOVER round trip in
       // front of the paint even when this mailbox already carried the body
@@ -1520,8 +1531,11 @@ function requestRefresh(owner: Owner, mode: RefreshMode, conversationId?: string
       const projectionsNow = projections && authorityVersion === owner.authorityVersion
         ? Object.fromEntries(projections.map((projection) => [projection.conversationId, projection]))
         // An end/block/preference change or newer wake during a slow photo must
-        // not restore earlier receipt authority; the coalesced full pass refetches.
-        : run === "full" ? null : snapshot.currentProjections;
+        // not restore this pass's earlier authority; the coalesced full pass
+        // refetches. The live snapshot is what survives here: a mutation has
+        // already revoked it, while a routine pass keeps the last accepted rows
+        // so the conversation does not grey out for the length of the read.
+        : snapshot.currentProjections;
       publish({ ...snapshot, status: "ready", error: mediaFailed ? "Some photos could not sync. Try again."
         : sendFailed ? "Some messages could not send. Try again." : null,
         currentProjections: projectionsNow,

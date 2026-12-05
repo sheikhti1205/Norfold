@@ -2217,6 +2217,11 @@ export function ThreadSession({
   }
   const locationAllowed = !threadBlocked && chat.accountId === accountId && chat.status === "ready"
     && current?.mode === "CONNECTED" && !current.ownBlocked;
+  // The affordance follows the relationship, not the pass: a routine refresh
+  // must not grey the row out or close a composer the reader already opened.
+  // The send itself still requires the reconciled authority above.
+  const locationReady = chat.accountId === accountId && chat.status === "ready"
+    && current?.mode === "CONNECTED" && !current.ownBlocked;
   const locationAuthority = useRef("");
   locationAuthority.current = JSON.stringify([chat.accountId, chat.status, row?.peerId,
     current?.mode, current?.ownBlocked, current?.revision]);
@@ -4614,8 +4619,8 @@ export function ThreadSession({
     <button type="button" className="fb-chat-info-row" onClick={() => setSheet("search")}><Search size={20} aria-hidden="true" /><span>Search chat</span></button>
     <button type="button" className="fb-chat-info-row" onClick={() => setSheet("media")}><Images size={20} aria-hidden="true" /><span>Media</span></button>
     {presentationView?.mode === "CONNECTED" && !presentationView.ownBlocked && !presentationView.ownDeclined
-      && <button type="button" className="fb-chat-info-row" disabled={!locationAllowed}
-        onClick={() => { if (locationAllowed) setSheet("location"); }}><MapPin size={20} aria-hidden="true" /><span>Share location</span></button>}
+      && <button type="button" className="fb-chat-info-row" disabled={!locationReady}
+        onClick={() => { if (locationReady) setSheet("location"); }}><MapPin size={20} aria-hidden="true" /><span>Share location</span></button>}
     <hr className="fb-chat-info-divider" />
     {typeof presentationView?.ownMuted === "boolean" ? <PreferenceSwitchRow className="fb-chat-mute" title="Mute notifications" icon={BellOff}
       checked={presentationView.ownMuted} disabled={busy || chat.status !== "ready" || typeof current?.ownMuted !== "boolean"}
@@ -4895,7 +4900,7 @@ export function ThreadSession({
           </p>}
         </>} />
     </>}
-    {sheet === "location" && locationAllowed && <ChatLocationComposer key={locationAuthority.current}
+    {sheet === "location" && locationReady && <ChatLocationComposer key={locationAuthority.current}
       onClose={() => setSheet(null)} onSend={shareLocation} />}
     <CameraCapture open={cameraOpen} onClose={() => setCameraOpen(false)}
       onCapture={(file) => void stageLocalFiles([file])}

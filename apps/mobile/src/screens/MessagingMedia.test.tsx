@@ -2505,32 +2505,43 @@ it("separates an absent presentation field from an explicit authority clear", ()
   expect(presentationProjection({ accountId: "account", currentProjections: null, displayProjections: null }, "account", "chat", null)).toBeNull();
 });
 
-it("keeps the relationship visible but inert while a routine refresh is between sets", async () => {
+it("keeps chat actions usable while a routine refresh holds its rows", async () => {
   m.view.ownMuted = true;
-  m.chat.currentProjections = null as never;
+  // A routine pass republishes the same facts under a new identity; it never
+  // blanks the rows or turns their actions into waiting placeholders.
+  m.chat.currentProjections = { chat: { ...m.view } };
   m.chat.displayProjections = { chat: m.view };
   await open();
   // The header keeps naming the last accepted relationship instead of flicking
   // to "Saved chat" for one pass.
   expect(within(chatHeader()).getByText("Friends")).toBeTruthy();
   const sheet = optionsSheet();
-  // Presentation keeps the management rows in place; authority decides whether
-  // any of them may act.
+  // Every management row stays actionable while the pass is in flight.
   const share = within(sheet).getByRole("button", { name: "Share location" });
-  expect(share).toHaveProperty("disabled", true);
-  expect(within(sheet).getByRole("button", { name: "Archive" })).toHaveProperty("disabled", true);
-  expect(within(sheet).getByRole("button", { name: "Unfriend" })).toHaveProperty("disabled", true);
+  const archive = within(sheet).getByRole("button", { name: "Archive" });
   const mute = within(sheet).getByRole("switch", { name: "Mute notifications" });
+  expect(share).toHaveProperty("disabled", false);
+  expect(archive).toHaveProperty("disabled", false);
+  expect(within(sheet).getByRole("button", { name: "Unfriend" })).toHaveProperty("disabled", false);
   expect(mute.getAttribute("aria-checked")).toBe("true");
-  expect(mute).toHaveProperty("disabled", true);
+  expect(mute).toHaveProperty("disabled", false);
+  fireEvent.click(mute);
+  expect(m.mute).toHaveBeenCalledExactlyOnceWith("account", "chat", false);
+});
+
+it("keeps the location composer open across a routine thread reconciliation", async () => {
+  // The thread read has not reconciled yet, but the relationship is known.
+  m.chat.threadSync = { conversationId: "chat", mode: "checking", missing: null };
+  const rendered = await open();
+  const sheet = optionsSheet();
+  const share = within(sheet).getByRole("button", { name: "Share location" });
+  expect(share).toHaveProperty("disabled", false);
   fireEvent.click(share);
-  fireEvent.click(within(sheet).getByRole("button", { name: "Archive" }));
-  fireEvent.click(within(sheet).getByRole("button", { name: "Unfriend" }));
-  // No mutation, no location picker: a revoked authority is a truthful disabled
-  // state, never a queued action.
-  expect(m.location).not.toHaveBeenCalled();
-  expect(m.relationship).not.toHaveBeenCalled();
-  expect(m.mute).not.toHaveBeenCalled();
+  await screen.findByRole("dialog", { name: "Share a location" });
+  // The pass finishing is not a reset: the composer the reader opened stays.
+  m.chat.threadSync = { conversationId: "chat", mode: "ready", missing: 0 };
+  rendered.rerender(thread());
+  expect(screen.getByRole("dialog", { name: "Share a location" })).toBeTruthy();
 });
 
 it("does not revive a cached CONNECTED row after an explicit clear and follows a fresh set", async () => {
