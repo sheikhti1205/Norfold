@@ -30,6 +30,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.19.1",
+    about:
+      "This release tidies the Updates page on a phone: its heading now fits the header instead of trailing off.",
+    changes: [
+      "The Updates page uses a short name, so its heading is not cut short beside the header controls.",
+    ],
+    features: [],
+  },
+  {
     versionName: "0.19.0",
     about:
       "This release is about the shape of the app: chat, search and settings share one rounded surface, attachments sit inside the composer, the phone bar spans the screen, and links arrive already drawn.",

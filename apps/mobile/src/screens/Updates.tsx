@@ -350,7 +350,7 @@ export function Updates() {
     return (
       <div data-testid="updates-screen">
         <SettingsPage
-          title="Updates & version history"
+          title="Updates"
           description="Google Play installs updates for this build."
           backTo="/settings"
         >
@@ -388,7 +388,7 @@ export function Updates() {
     return (
       <div data-testid="updates-screen">
         <SettingsPage
-          title="Updates & version history"
+          title="Updates"
           description="What this build is, and what changed in each published release."
           backTo="/settings"
         >
@@ -439,7 +439,7 @@ export function Updates() {
   return (
     <div data-testid="updates-screen">
       <SettingsPage
-        title="Updates & version history"
+        title="Updates"
         description="What this build is, and what is newer."
         backTo="/settings"
       >

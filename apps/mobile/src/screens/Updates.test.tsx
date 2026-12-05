@@ -127,7 +127,7 @@ describe("updates screen", () => {
     });
     renderScreen();
     expect(screen.getByTestId("updates-installed").textContent).toBe("This build");
-    expect(screen.getByRole("heading", { name: "Updates & version history" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Updates" })).toBeTruthy();
     const items = screen.getAllByTestId("updates-history-item");
     expect(items).toHaveLength(RELEASE_NOTES.length);
     expect(items[0]!.textContent).toContain(RELEASE_NOTES[0]!.versionName);

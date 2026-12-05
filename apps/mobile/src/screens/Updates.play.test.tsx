@@ -95,7 +95,7 @@ afterEach(() => {
 describe("updates screen in a Play build", () => {
   it("shows the installed build and the Play listing instead of an update checker", async () => {
     renderScreen();
-    expect(screen.getByRole("heading", { name: "Updates & version history" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Updates" })).toBeTruthy();
     expect(screen.getByText("Google Play installs updates for this build.")).toBeTruthy();
     expect((await screen.findByTestId("updates-installed")).textContent).toContain("Android build 15001");
     expect(screen.getByText("Installed")).toBeTruthy();
