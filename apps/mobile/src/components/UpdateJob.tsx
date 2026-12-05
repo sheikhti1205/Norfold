@@ -135,7 +135,6 @@ function jobActions(
     case "failed": {
       const actions: JobAction[] = [];
       if (state.retryInstall) actions.push({ label: "Retry installation", run: handlers.install });
-      const downloadAgain = cancelledRetryLabel === "Download again";
       const mustCheck = ["signature","identity","compatibility","version","origin","metadata","install-blocked"].includes(state.code);
       actions.push({
         label: mustCheck ? "Check again" : state.retryable && cancelledRetryLabel === "Download again" ? "Try again" : cancelledRetryLabel,

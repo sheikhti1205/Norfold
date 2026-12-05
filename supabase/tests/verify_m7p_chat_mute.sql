@@ -68,7 +68,9 @@ select set_config('mute.conversation',public.norfold_chat_exchange(auth.uid()::t
 select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9700-000000000011','SEND',jsonb_build_object(
  'conversationId',current_setting('mute.conversation'),'recipientId','00000000-0000-4000-9700-000000000002',
  'messageId','00000000-0000-4000-9700-000000000101','body','A queued request remains deliverable','messageType','TEXT',
- 'expectedEpoch',pg_temp.mute_view('00000000-0000-4000-9700-000000000011')->>'epoch'));
+ 'expectedEpoch',pg_temp.mute_view('00000000-0000-4000-9700-000000000011')->>'epoch',
+ 'expectedHead',public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9700-000000000011','HEAD',
+  jsonb_build_object('conversationId',current_setting('mute.conversation')))));
 select set_config('mute.a_revision',pg_temp.mute_view('00000000-0000-4000-9700-000000000011')->>'revision',true);
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9700-000000000002',true);
 select pg_temp.mute_use('00000000-0000-4000-9700-000000000021');
@@ -144,7 +146,9 @@ select pg_temp.mute_use('00000000-0000-4000-9700-000000000011');
 select public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9700-000000000011','SEND',jsonb_build_object(
  'conversationId',current_setting('mute.conversation'),'recipientId','00000000-0000-4000-9700-000000000002',
  'messageId','00000000-0000-4000-9700-000000000102','body','Connected delivery still works','messageType','TEXT',
- 'expectedEpoch',pg_temp.mute_view('00000000-0000-4000-9700-000000000011')->>'epoch'));
+ 'expectedEpoch',pg_temp.mute_view('00000000-0000-4000-9700-000000000011')->>'epoch',
+ 'expectedHead',public.norfold_chat_exchange(auth.uid()::text,'00000000-0000-4000-9700-000000000011','HEAD',
+  jsonb_build_object('conversationId',current_setting('mute.conversation')))));
 reset role;
 do $$ declare claim record; begin
  select d.wake_id,d.device_id,d.claim_token into claim from public.norfold_claim_chat_external_wakes(100) d
