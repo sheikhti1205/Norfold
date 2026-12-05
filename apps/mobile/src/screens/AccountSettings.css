@@ -116,8 +116,11 @@
   column-gap: 0.5rem;
   row-gap: 0.35rem;
 }
+/* The row keeps room for a readable title beside its status badge; below that
+   the action wraps to its own line instead of squeezing the number into a
+   one-word-per-line column. */
 .fb-phone--inline-verify > .fb-settings-row {
-  flex: 1 1 10rem;
+  flex: 1 1 15rem;
   min-width: 0;
 }
 .fb-phone--inline-verify > .fb-phone-actions {

@@ -12,14 +12,15 @@ const flat = css.replace(/\s+/g, " ");
 describe("Phone number row trailing verification", () => {
   it("keeps the action beside the row and wraps it only when the pane cannot fit both", () => {
     expect(flat).toMatch(/\.fb-phone--inline-verify \{ display: flex; flex-direction: row; flex-wrap: wrap;/);
-    expect(flat).toMatch(/\.fb-phone--inline-verify > \.fb-settings-row \{ flex: 1 1 10rem; min-width: 0;/);
+    expect(flat).toMatch(/\.fb-phone--inline-verify > \.fb-settings-row \{ flex: 1 1 15rem; min-width: 0;/);
     expect(flat).toMatch(/\.fb-phone--inline-verify \.fb-phone-verify \{ flex: none; margin-inline-start: auto;/);
     expect(flat).toMatch(/\.fb-phone--inline-verify \.fb-phone-verify \{ [^}]*min-height: 48px;/);
     expect(flat).toMatch(/\.fb-phone--inline-verify > \.fb-phone-actions \{ flex-basis: 100%;/);
   });
 
-  it("does not drop the action at a viewport breakpoint", () => {
-    // A 430px viewport rule stacked it even on a 392px pane that holds both.
+  it("wraps from the container width, never from a viewport breakpoint", () => {
+    // The same page can sit in a wide window or a narrow overlay on a desktop,
+    // so the wrap decision belongs to the pane, not the screen.
     expect(flat).not.toMatch(/@media \(max-width: 430px\)/);
   });
 });
