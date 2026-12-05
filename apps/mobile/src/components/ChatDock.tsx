@@ -143,12 +143,7 @@ export function ChatDock({ hostOccluded, bottomNavVisible }: {
   const dock = useChatDock(user?.id ?? null);
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  // The navigation rail already carries Chats, so the floating dock is a
-  // redundant second entry that covers the bottom-right of the page whenever
-  // that layout is active. The resolver is route-aware, so Automatic in Chats
-  // (which now resolves to the app-level top header) never suppresses the dock
-  // on the strength of a rail that is not on screen; a chosen rail is still
-  // honoured on every route.
+  // The side rail already carries Chats, so it doesn't need the floating dock.
   const railLayout = useStoredNavLayout(pathname) === "rail";
   const { hoverLabel } = useHoverLabel();
   const viewport = useViewportSize();

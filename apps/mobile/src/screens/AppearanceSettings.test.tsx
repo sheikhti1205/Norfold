@@ -155,10 +155,19 @@ describe("AppearanceSettings", () => {
     expect((top as HTMLInputElement).checked).toBe(false);
     expect((bottom as HTMLInputElement).checked).toBe(false);
     expect((rail as HTMLInputElement).checked).toBe(false);
-    expect(screen.getByText(/automatic uses the top header in chats/i)).toBeTruthy();
-    expect(screen.getByText(/side rail when there is room elsewhere/i)).toBeTruthy();
-    expect(screen.getByText(/top, bottom and side keep your choice/i)).toBeTruthy();
     expect(screen.getByText(/opens as a temporary panel/i)).toBeTruthy();
+  });
+
+  it("keeps the Chats override separate from the saved Bottom choice", () => {
+    const view = renderScreen();
+    const toggle = () => screen.getByRole("switch", { name: /use top navigation in chats/i });
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+    act(() => { toggle().click(); });
+    act(() => { screen.getByRole("radio", { name: /^Bottom$/ }).click(); });
+    view.unmount();
+    renderScreen();
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    expect((screen.getByRole("radio", { name: /^Bottom$/ }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("persists the navigation choice immediately with no save step", () => {

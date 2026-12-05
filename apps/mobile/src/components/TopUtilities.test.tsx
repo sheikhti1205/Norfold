@@ -121,20 +121,12 @@ describe("notification utility quick view", () => {
     expect(screen.getByRole("button", { name: "Notifications" })).toBeTruthy();
   });
 
-  it("follows the actual route layout: Automatic Chats is top, not a rail Create", () => {
-    // The utility cluster must agree with the shell. Automatic in Chats resolves
-    // to the app-level header, so the rail-only Create would be a second entry
-    // beside a header that already offers one.
+  it("follows the actual route layout when Bottom moves to the top in Chats", () => {
     window.innerWidth = 1000;
-    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "auto" }));
-    const chats = render(tree("/chats"));
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "bottom", navLayoutChosen: true }));
+    render(tree("/chats"));
     expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Create report" })).toBeNull();
-    chats.unmount();
-    // The same preference on another route still resolves to the rail, where
-    // this cluster is the create action's only home.
-    render(tree("/my"));
-    expect(screen.getByRole("link", { name: "Create report" }).getAttribute("href")).toBe("/report");
   });
 
   it("orders the default app-bar utility set Search, create, bell", () => {

@@ -49,7 +49,7 @@ describe("first use device navigation choice", () => {
     expect(document.querySelectorAll('.fb-nav-preview[data-layout="auto"] .fb-nav-preview-side i')).toHaveLength(4);
     expect(document.querySelectorAll('.fb-nav-preview[data-layout="auto"] .fb-nav-preview-bar i')).toHaveLength(5);
     expect(prompt()?.textContent).toContain(
-      "Recommended: Automatic. Chats uses the top header; elsewhere the side rail appears when the screen has room, and the bottom bar stays on phones.",
+      "Recommended: Automatic. Use the side rail when there’s room and bottom navigation on smaller screens.",
     );
     expect(prompt()?.textContent).toContain("in Settings, under Personalization.");
   });

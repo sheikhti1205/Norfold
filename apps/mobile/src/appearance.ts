@@ -117,14 +117,8 @@ export const REDUCE_MOTION_OPTIONS: readonly {
 
 /**
  * Reader choice for the primary navigation:
- * `"auto"` uses the app-level top header in Chats (both the list and a wide
- * active thread), and the legacy responsive navigation elsewhere — the side
- * rail when the viewport has room and the bottom bar otherwise. `"top"` always
- * keeps the app-level header, `"bottom"` always keeps the bar (floating on a
- * wide canvas), and `"rail"` keeps the side rail on every screen — in flow
- * where it fits, as a temporary overlay drawer on a phone. The resolver lives in
- * `components/navLayout.ts`; a stored choice is never rewritten by a resize or
- * a route change.
+ * Automatic uses the side rail when it fits and Bottom otherwise. The
+ * separate Chats preference can move Bottom to the top on chat routes.
  */
 export type NavLayout = "auto" | "top" | "bottom" | "rail";
 
@@ -158,6 +152,7 @@ export interface AppearanceSettings {
   navLayout: NavLayout;
   /** Device-local acknowledgement, never an account preference. */
   navLayoutChosen: boolean;
+  topNavInChats: boolean;
   reactionAppearance: ReactionAppearance;
   /**
    * The wide navigation rail, pinned open as a labelled panel instead of the
@@ -209,6 +204,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   immersive: true,
   navLayout: "auto",
   navLayoutChosen: false,
+  topNavInChats: true,
   reactionAppearance: "adaptive",
   railPinned: false,
   railWidth: RAIL_WIDTH_DEFAULT,
@@ -272,6 +268,7 @@ export function migrateAppearance(value: unknown): AppearanceSettings {
     immersive: typeof parsed.immersive === "boolean" ? parsed.immersive : DEFAULT_APPEARANCE.immersive,
     navLayout,
     navLayoutChosen,
+    topNavInChats: typeof parsed.topNavInChats === "boolean" ? parsed.topNavInChats : DEFAULT_APPEARANCE.topNavInChats,
     // Absent means a pre-existing device, which has been seeing the colorful
     // row all along; only a fresh install starts on the adaptive default.
     reactionAppearance: isReactionAppearance(parsed.reactionAppearance) ? parsed.reactionAppearance

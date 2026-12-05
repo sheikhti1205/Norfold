@@ -175,11 +175,6 @@ export function Shell() {
     || pathname.startsWith("/connections") || pathname.startsWith("/chats")
     || pathname === "/my" || pathname === "/insights" || pathname === "/reactions"
     || pathname === "/recovered";
-  // The stored preference is the reader's navigation style. `auto` resolves
-  // route-aware: Chats uses the app-level top header, everything else keeps the
-  // legacy responsive answer. A chosen rail is honoured on a phone too, where
-  // `Shell` renders it as a temporary overlay drawer instead of a permanently
-  // open column.
   const navLayout = useNavLayout(pathname);
   const wideViewport = useWideViewport();
   const rail = navLayout === "rail";

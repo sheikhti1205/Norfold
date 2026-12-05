@@ -139,7 +139,7 @@ export const DESTINATIONS: readonly Destination[] = [
     route: "/settings/appearance",
     title: "Personalization",
     summary: "Theme, dark mode, true black and accent.",
-    keywords: ["theme", "dark", "amoled", "accent", "color", "personalization", "display", "appearance"],
+    keywords: ["theme", "dark", "amoled", "accent", "color", "personalization", "display", "appearance", "navigation", "chats", "top", "bottom", "side"],
     category: "preferences",
     auth: "signed-in",
     platforms: ["web", "android"],

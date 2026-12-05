@@ -61,7 +61,7 @@ export function NavigationSetup() {
       </div>
     </fieldset>
     <p className="fb-nav-setup-recommendation">
-      Recommended: Automatic. Chats uses the top header; elsewhere the side rail appears when the screen has room, and the bottom bar stays on phones.
+      Recommended: Automatic. Use the side rail when there’s room and bottom navigation on smaller screens.
     </p>
   </section>;
 }

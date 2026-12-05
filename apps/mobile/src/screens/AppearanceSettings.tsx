@@ -148,7 +148,7 @@ export function AppearanceSettings() {
 
       <SettingsGroup
         title="Navigation"
-        description="Automatic uses the top header in Chats and the side rail when there is room elsewhere, falling back to the bottom bar on phones. Top, Bottom and Side keep your choice; Side opens as a temporary panel on a phone."
+        description="Automatic uses Side when there’s room and Bottom on smaller screens. Side opens as a temporary panel on a phone."
       >
         <fieldset className="fb-choice-fieldset">
           {/* The group already announces "Navigation" from the section title;
@@ -166,6 +166,12 @@ export function AppearanceSettings() {
             ))}
           </div>
         </fieldset>
+        <PreferenceSwitchRow
+          title="Use top navigation in Chats"
+          description="Moves the bottom navigation to the top in Chats. Only applies when Bottom is in use."
+          checked={settings.topNavInChats}
+          onChange={(topNavInChats) => update({ topNavInChats })}
+        />
       </SettingsGroup>
 
       <SettingsGroup

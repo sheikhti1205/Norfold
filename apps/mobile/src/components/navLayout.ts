@@ -1,16 +1,8 @@
 /**
  * Primary-navigation layout.
  *
- * `auto` uses the app-level top header in Chats (the list, and a wide active
- * thread) and the legacy responsive navigation elsewhere: the rail where a side
- * column fits, the bottom bar otherwise. `top` always keeps the app-level
- * header; `bottom` always keeps the bar, floating over a wide canvas instead of
- * turning into a rail; `rail` is the reader's choice on every width: it renders
- * the in-flow column where there is room and a temporary overlay drawer on a
- * phone. It is no longer silently exchanged for the bottom bar — the navigation
- * style is the reader's decision, not one this module makes for them. The
- * stored preference is never rewritten by a resize or a route change; it only
- * decides what renders.
+ * Automatic uses the rail where a side column fits and Bottom otherwise.
+ * Chats can move Bottom to the top without changing the saved layout.
  *
  * The width gate is `useWideViewport` (the single owner of the rail breakpoint,
  * derived from `COMPACT_MAX_PX` in `responsive.ts`); this module only decides
@@ -19,14 +11,12 @@
  * the drawer; the resolver itself only names the chosen style.
  */
 import { createContext, createElement, useContext, useSyncExternalStore, type ReactNode } from "react";
-import { APPEARANCE_EVENT, APPEARANCE_STORAGE_KEY, loadAppearance, useAppearance, type NavLayout } from "../appearance";
+import { APPEARANCE_EVENT, APPEARANCE_STORAGE_KEY, DEFAULT_APPEARANCE, loadAppearance, useAppearance, type NavLayout } from "../appearance";
 import { useWideViewport } from "./responsive";
 
 /**
  * What the stored preference renders as at this viewport width, without route
- * context. Automatic is the legacy responsive answer: the rail where a side
- * column fits, the bottom bar on a phone. `Shell` uses the route-aware resolver
- * below, which gives Chats the app-level top header under Automatic.
+ * context. Automatic uses the rail where a side column fits and Bottom otherwise.
  */
 export function resolveNavLayout(
   preference: NavLayout,
@@ -36,7 +26,7 @@ export function resolveNavLayout(
   return preference;
 }
 
-/** The three route families Automatic treats differently. */
+/** The shell distinguishes a chat list from a conversation-only thread. */
 export type NavRoute = "chat-list" | "chat-thread" | "other";
 
 /**
@@ -54,37 +44,23 @@ export function navRouteFor(pathname: string): NavRoute {
   return "other";
 }
 
-/**
- * Route-aware Automatic: Chats uses the app-level top header — the list at
- * every width, an active thread once the workspace is wide enough for the
- * three panes. Every other route keeps Automatic's existing responsive
- * behaviour (rail where it fits, bottom bar on a phone). An explicit Top,
- * Bottom or Side choice is returned unchanged; a route or resize never rewrites
- * the stored preference.
- */
+/** Apply the optional Chats override only after computing the base layout. */
 export function resolveNavLayoutForRoute(
   preference: NavLayout,
   wideViewport: boolean,
   route: NavRoute,
+  topNavInChats = DEFAULT_APPEARANCE.topNavInChats,
 ): NavLayout {
-  if (preference !== "auto") return preference;
-  if (route === "chat-list") return "top";
-  if (route === "chat-thread" && wideViewport) return "top";
-  return wideViewport ? "rail" : "bottom";
+  const layout = resolveNavLayout(preference, wideViewport);
+  return topNavInChats && layout === "bottom" && route !== "other" ? "top" : layout;
 }
 
-/**
- * The layout the shell should render right now.
- *
- * With a pathname the resolver is route-aware (Automatic becomes Top in Chats);
- * without one it keeps the legacy responsive answer, which is what the
- * settings setup preview and the visual fixture read.
- */
+/** The layout the shell should render right now. */
 export function useNavLayout(pathname?: string): NavLayout {
   const { settings } = useAppearance();
   const wideViewport = useWideViewport();
-  if (pathname === undefined) return resolveNavLayout(settings.navLayout, wideViewport);
-  return resolveNavLayoutForRoute(settings.navLayout, wideViewport, navRouteFor(pathname));
+  const route = pathname === undefined ? "other" : navRouteFor(pathname);
+  return resolveNavLayoutForRoute(settings.navLayout, wideViewport, route, settings.topNavInChats);
 }
 
 /**
@@ -108,18 +84,16 @@ function subscribeToStoredLayout(onChange: () => void): () => void {
 }
 
 export function useStoredNavLayout(pathname?: string): NavLayout {
-  const preference = useSyncExternalStore(
+  const wideViewport = useWideViewport();
+  const route = pathname === undefined ? "other" : navRouteFor(pathname);
+  return useSyncExternalStore(
     subscribeToStoredLayout,
-    () => loadAppearance().navLayout,
+    () => {
+      const { navLayout, topNavInChats } = loadAppearance();
+      return resolveNavLayoutForRoute(navLayout, wideViewport, route, topNavInChats);
+    },
     () => "bottom" as NavLayout,
   );
-  const wideViewport = useWideViewport();
-  // Route chrome (TopUtilities, the chat dock) must agree with the layout the
-  // shell actually paints: with a pathname, Automatic in Chats is the top
-  // header, not the rail this hook used to report. Without one it keeps the
-  // legacy answer for callers that have no route (setup previews, fixture).
-  if (pathname === undefined) return resolveNavLayout(preference, wideViewport);
-  return resolveNavLayoutForRoute(preference, wideViewport, navRouteFor(pathname));
 }
 
 /**

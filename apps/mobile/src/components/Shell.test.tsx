@@ -643,7 +643,7 @@ describe("Shell P1 viewport (screenshots 08/11/12)", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1200 });
     localStorage.setItem(
       APPEARANCE_STORAGE_KEY,
-      JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "bottom", navLayoutChosen: true }),
+      JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "bottom", navLayoutChosen: true, topNavInChats: false }),
     );
     try {
       renderShellAt("/chats/c1");
@@ -1040,20 +1040,18 @@ describe("Shell adaptive navigation", () => {
     expect(links[1]?.getAttribute("aria-current")).toBe("page");
   });
 
-  it("gives Automatic the top header in Chats and the legacy answer elsewhere", () => {
+  it("keeps Automatic on the side rail in wide Chats and elsewhere", () => {
     setWidth(1200);
     storeNavLayout("auto");
     stubMatchMedia(true);
 
-    // The chat list and a wide active thread share the app-level header.
     const chats = renderShell("/chats");
-    expect(navLayouts()).toEqual(["top"]);
+    expect(navLayouts()).toEqual(["rail"]);
     chats.unmount();
     const thread = renderShell("/chats/c1");
-    expect(navLayouts()).toEqual(["top"]);
+    expect(navLayouts()).toEqual(["rail"]);
     thread.unmount();
 
-    // Every other route keeps the legacy responsive answer.
     const other = renderShell("/my");
     expect(navLayouts()).toEqual(["rail"]);
     other.unmount();
