@@ -305,10 +305,16 @@ android {
             // APK: splits enable only when the Gradle invocation targets a
             // release task. No density or language splits (no matrices) — keep
             // the artifact set small and auditable.
-            // Size reduction happens in R8, not here: the release buildType
-            // turns on minification and resource shrinking, so each split is
-            // smaller on top of the per-device configuration delivery.
-            enable gradle.startParameter.taskNames.any { it.toLowerCase().contains("release") }
+            // Splits are APK-only. With resource shrinking on, R8 writes one
+            // shrunk resource set per split, and a bundle task invoked in the
+            // same build refuses to choose between them ("Multiple
+            // shrunk-resources files found"). A bundle invocation therefore
+            // disables splits, which is why the release pipeline builds the
+            // APKs and the AAB in separate Gradle invocations.
+            def tasks = gradle.startParameter.taskNames.collect { it.toLowerCase() }
+            def buildingBundle = tasks.any { it.contains("bundle") }
+            def buildingReleaseApks = tasks.any { it.contains("assemble") && it.contains("release") }
+            enable buildingReleaseApks && !buildingBundle
             reset()
             include "armeabi-v7a", "arm64-v8a", "x86_64"
             universalApk true
