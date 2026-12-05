@@ -30,6 +30,32 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.19.0",
+    about:
+      "This release is about the shape of the app: chat, search and settings share one rounded surface, attachments sit inside the composer, the phone bar spans the screen, and links arrive already drawn.",
+    changes: [
+      "Several photos sent together now all arrive, instead of the first one holding back the rest.",
+      "A photo that is still on its way says it is loading instead of claiming it is unavailable.",
+      "Documents you pick wait in the composer as a named chip, each with one remove control, and are uploaded only when you send.",
+      "Messages, link cards and media never take more than 70% of the conversation width, and each keeps its own proportions.",
+      "A link arrives with its preview already drawn, and scrolling back no longer opens an empty card while the detail loads.",
+      "Chat lists, conversation info, settings and search results use the same rounded surface, with real spacing and inset dividers instead of full-width lines.",
+      "Changing mute in a conversation happens in the background: the conversation stays readable and its other actions stay available.",
+      "The phone bottom bar spans the whole width, and names every destination only when all four names fit.",
+      "Chats can use a top bar, a floating bottom bar or a side rail, chosen in Appearance and kept across sessions.",
+      "Profile edits save in place, the camera control opens the photo picker directly, and phone verification opens beside the number.",
+      "Reports and feedback accept PDF and plain-text documents, and the attachment row names the file and the size it may take.",
+      "An Android update now downloads and installs with its progress shown in place, instead of failing as soon as it starts.",
+    ],
+    features: [
+      { summary: "Send several photos at once and watch each one arrive." },
+      { summary: "Attach PDF or text documents to a report, a chat message or a feedback note." },
+      { summary: "Choose automatic, top, bottom or side navigation in Appearance.", destinationId: "appearance" },
+      { summary: "Find people and past conversations with one shared search that keeps each screen's own scope.", destinationId: "search" },
+      { summary: "Receive Android updates inside the app and see the download and install progress where you started it." },
+    ],
+  },
+  {
     versionName: "0.18.1",
     about:
       "This release is a small fix you can see: photos inside posts and comments load the first time you open the app.",
