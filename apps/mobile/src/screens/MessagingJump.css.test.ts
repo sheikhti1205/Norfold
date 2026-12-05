@@ -64,7 +64,7 @@ it("gives the day divider a full-row 48px chooser target", () => {
   expect(button).toContain("width:100%;");
   expect(button).toContain("min-height:48px;");
   expect(button).toContain("background:transparent;");
-  expect(ruleBody(".fb-chat-day-chip")).toContain("border-radius:.75rem;");
+  expect(ruleBody(".fb-chat-day-chip")).toContain("border-radius:var(--fb-shape-md);");
 });
 
 it("paints the jump cue once, on the bubble, and leaves the row as a focus hook", () => {
