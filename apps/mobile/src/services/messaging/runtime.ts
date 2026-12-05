@@ -38,8 +38,18 @@ export interface MessagingRuntimeSnapshot {
   accountId: string | null;
   status: "closed" | "opening" | "ready" | "offline" | "error";
   conversations: ConversationSummary[];
-  /** Last fully fetched projection set in this live account lifetime. Cleared
-   * when offline/refreshing; cached local projections are kept separately. */
+  /** The projection set a chat action may act under. A routine focus/visibility/
+   * online refresh keeps the last accepted rows and publishes them as a new
+   * record (same row objects) for the length of its network read, so a row,
+   * label or action does not grey out until the pass returns; the pass's
+   * terminal frame then replaces them with the freshly read set. Explicit
+   * mutation (mute/pin/relationship/clear/preference), offline, error and
+   * account change revoke them (`null`) outright because those are exactly the
+   * moments an old affordance must not be offered. Retained rows are not
+   * freshness: a read, receipt, send or media decision captures the record it
+   * saw and is fenced by that identity plus `authorityVersion`, so work captured
+   * before a routine pass throws "context changed" instead of acting on rows
+   * that pass has already superseded. Cached local projections are separate. */
   currentProjections: Readonly<Record<string, ConversationProjection>> | null;
   /** Last accepted projection set, retained only to keep presentation stable:
    * a routine focus/visibility/online refresh can then leave a row, label or

@@ -86,6 +86,28 @@ async function waitForState(predicate: (state: ReturnType<typeof runtime.getMess
   });
 }
 
+/** Wait for one refresh pass to publish the terminal frame that ends it.
+ *
+ * A routine pass keeps the last accepted rows while it reads and replaces them
+ * with the freshly fetched set when it ends, so the named conversation keeps the
+ * same projection object until that frame lands. `previous` is the row captured
+ * before the pass was requested; the keep-live copy a pass publishes at its
+ * start reuses the row objects, so only the terminal publication moves this
+ * identity. Callers let an earlier pass retire first, so the pass observed here
+ * is the one they mean to measure and nothing is queued behind it. */
+async function waitForRefreshSettle(previous: unknown) {
+  await waitForState((state) => state.status === "ready"
+    && state.currentProjections !== null
+    && state.currentProjections[CONV] !== undefined
+    && state.currentProjections[CONV] !== previous);
+}
+
+/** Let a pass whose terminal frame was just observed run its exit sequence, which
+ * clears the in-flight marker and starts anything it coalesced. */
+async function letPassRetire() {
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
+
 type ChatHintEmitter = { emitChatInvalidate(payload: Record<string, unknown>): void };
 /** Deliver one `chat:invalidate` hint, exactly as the private inbox topic would. */
 async function emitChatHint(payload: Record<string, unknown>) {
@@ -1508,8 +1530,17 @@ describe("foreground fast path", () => {
   it("issues SEND on a frozen clock while a full refresh waits on VIEWS", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    // Let the mount pass retire first, so the watch below starts its own pass
+    // instead of queueing a follow-up behind one that is still unwinding.
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
-    await waitForState((state) => state.threadSync?.mode === "ready" && !!state.currentProjections);
+    await waitForState((state) => state.threadSync?.mode === "ready");
+    // That pass still owes its mailbox, media and reload work. Its terminal frame
+    // is the one that republishes the summaries, so only after it may the refresh
+    // below be the sole pass on the wire when the request log is read.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     const checkpoint = await boundary.handles[0]!.history.getConversationCheckpoint(CONV);
     expect(checkpoint).not.toBeNull();
 
@@ -1875,14 +1906,15 @@ describe("foreground fast path", () => {
   it("settles a targeted wake in one exchange", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    // The watched pass is still doing its own mailbox and media work; wait for
-    // its media sweep, then for the terminal frame that follows it, so the hint
-    // meets a settled owner instead of interleaving with that pass's tail.
-    await vi.waitFor(() => expect(requestLog).toContain("delivery"), { timeout: 3000 });
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // That pass still owes its own mailbox read and media sweep; wait for the
+    // terminal frame that follows them, so the hint meets a settled owner
+    // instead of interleaving with that pass's tail.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     const history = boundary.handles.at(-1)!.history;
     expect(await history.getConversationCheckpoint(CONV)).not.toBeNull();
     requestLog.length = 0;
@@ -1944,13 +1976,14 @@ describe("foreground fast path", () => {
   it("paints a hinted thread's reconciled rows before the peer repair is awaited", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
     // That pass still owes its own mailbox read and media sweep; wait for its
-    // final frame so the hint meets a settled owner with published projections.
-    await vi.waitFor(() => expect(requestLog).toContain("delivery"), { timeout: 3000 });
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // terminal frame so the hint meets a settled owner with published projections.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     // The wake carries position 2. Position 1 is a body this mailbox does not
     // carry, so the reconcile records it as unavailable and the open thread's
     // peer repair has a real position to ask about.
@@ -2044,11 +2077,13 @@ describe("foreground fast path", () => {
   it("re-reads the summaries when the peer look was engaged, though the receive already published", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
     // Retire the full pass the watch started so only the hinted pass is measured.
-    await runtime.refreshMessaging(A);
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     headPosition = 2; headRevision = 2;
     rangeMail.set(2, prefixBody(2, "Carried by the mailbox"));
     const history = boundary.handles.at(-1)!.history;
@@ -2253,12 +2288,14 @@ describe("foreground fast path", () => {
   it("publishes a hinted row's frame before the pass's single inbox scan", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    // Retire the full pass the watch started (and anything it queued) so the only
-    // pass under measurement is the one the hint starts below.
-    await runtime.refreshMessaging(A);
+    // Retire the full pass the watch started so the only pass under measurement
+    // is the one the hint starts below.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     headPosition = 1; headRevision = 2;
     rangeMail.set(1, prefixBody(2, "Frame before the scan"));
     const history = boundary.handles.at(-1)!.history;
@@ -2303,12 +2340,14 @@ describe("foreground fast path", () => {
   it("paints the next hinted turn while the previous summary scan is outstanding", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    // Retire the watch's pass (and anything it queued) so the hinted turns below
-    // are the only reads the request log can attribute to the lane.
-    await runtime.refreshMessaging(A);
+    // Retire the watch's pass so the hinted turns below are the only reads the
+    // request log can attribute to the lane.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     const history = boundary.handles.at(-1)!.history;
     const scanEntered = deferred(), releaseScan = deferred();
     const list = history.listConversations.bind(history);
@@ -2361,10 +2400,14 @@ describe("foreground fast path", () => {
   it("refuses a summary scan that a newer frame superseded", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await runtime.refreshMessaging(A);
+    // Retire the watch's pass so the hinted read below is the only turn that can
+    // move the revision this test measures.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     const history = boundary.handles.at(-1)!.history;
     const scanEntered = deferred(), releaseScan = deferred();
     const list = history.listConversations.bind(history);
@@ -2423,10 +2466,13 @@ describe("foreground fast path", () => {
   it("replaces the parked summary instead of paying a scan per painted turn", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await runtime.refreshMessaging(A);
+    // Retire the watch's pass so the parked scan below is the hinted lane's own.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     const history = boundary.handles.at(-1)!.history;
     const scanEntered = deferred(), releaseScan = deferred();
     const list = history.listConversations.bind(history);
