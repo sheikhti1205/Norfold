@@ -16,7 +16,7 @@
    must keep its width and sit at the row's end. The shared 18px chevron column
    used to clip it. */
 .fb-settings-root .fb-switch-track { grid-column:3; grid-row:1 / span 2; justify-self:end; }
-.fb-settings-root .fb-settings-row[aria-current="page"] { background:var(--fb-surface-container); border-radius:14px; box-shadow:inset 0 0 0 1px var(--fb-outline-variant); }
+.fb-settings-root .fb-settings-row[aria-current="page"] { background:var(--fb-surface-container); border-radius:var(--fb-shape-md); box-shadow:inset 0 0 0 1px var(--fb-outline-variant); }
 .fb-settings-placeholder { padding:2rem; color:var(--fb-on-surface-variant); }
 .fb-settings-placeholder h2 { font-size:1.125rem; font-weight:600; color:var(--fb-on-surface); }
 .fb-settings-placeholder p { margin-top:.5rem; font-size:.875rem; }

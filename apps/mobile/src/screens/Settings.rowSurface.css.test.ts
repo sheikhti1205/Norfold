@@ -45,8 +45,8 @@ function declaration(source: string, property: string): string | null {
 }
 
 describe("settings navigator row surface", () => {
-  it("gives the base row one 14px rounded geometry", () => {
-    expect(declaration(body(sharedCss, ".fb-settings-row"), "border-radius")).toBe("14px");
+  it("gives the base row the shared squircle geometry", () => {
+    expect(declaration(body(sharedCss, ".fb-settings-row"), "border-radius")).toBe("var(--fb-shape-md)");
   });
 
   it("fades hover and selection at 160ms without animating the radius", () => {
@@ -58,25 +58,25 @@ describe("settings navigator row surface", () => {
     expect(declaration(row, "transition")).not.toMatch(/border-radius|transform/);
   });
 
-  it("keeps hover and focus-visible at the same 14px", () => {
+  it("keeps hover and focus-visible at the same shared radius", () => {
     expect(
       declaration(
         body(sharedCss, "a.fb-settings-row:hover, button.fb-settings-row:hover:not(:disabled)"),
         "border-radius",
       ),
-    ).toBe("14px");
+    ).toBe("var(--fb-shape-md)");
     expect(
       declaration(
         body(sharedCss, "a.fb-settings-row:focus-visible, button.fb-settings-row:focus-visible"),
         "border-radius",
       ),
-    ).toBe("14px");
+    ).toBe("var(--fb-shape-md)");
   });
 
   it("paints the selected row on the container surface with an inset ring", () => {
     const selected = body(rootCss, '.fb-settings-root .fb-settings-row[aria-current="page"]');
     expect(declaration(selected, "background")).toBe("var(--fb-surface-container)");
-    expect(declaration(selected, "border-radius")).toBe("14px");
+    expect(declaration(selected, "border-radius")).toBe("var(--fb-shape-md)");
     expect(declaration(selected, "box-shadow")).toBe("inset 0 0 0 1px var(--fb-outline-variant)");
   });
 
