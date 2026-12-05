@@ -165,17 +165,19 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
    line, staged photo strip, composer), so none of those can cover it. */
 .fb-chat-viewport { position:relative; display:flex; flex-direction:column; flex:1; min-height:0; }
 .fb-chat-list ul, .fb-chat-transcript { margin:0; padding:0; list-style:none; }
+/* Conversation rows are inset chips inside the list card, with a small gap
+   between neighbours instead of a full-bleed hairline. The list keeps its
+   scroll box; the inner padding is what makes each row's squircle read as a
+   shape rather than a clipped rectangle against the card edge. */
+.fb-chat-list > ul { display:flex; flex-direction:column; gap:2px; padding:.15rem .375rem .5rem; }
 /* A row is a surface, not a table cell: it carries the hover, the selection
-   tint and one separating hairline, full-bleed across the list. It has no card
-   margin, and its highlight uses the shared squircle step so a hovered row is
-   the same shape as the photo beside it; the stretched link stays transparent
-   and never paints over the name. */
+   tint and its own rounded shape. It sits inside the list's inset track with a
+   gap to its neighbours, so the highlight reads as one squircle chip per
+   conversation instead of a square painted edge to edge. The stretched link
+   stays transparent and never paints over the name. */
 .fb-chat-row { position:relative; display:flex; align-items:center; gap:.75rem; padding:.7rem .75rem;
   min-height:68px; border-radius:var(--fb-shape-md);
   transition:background-color .16s cubic-bezier(.2,0,0,1); }
-/* One hairline between neighbours only: nothing above the first row and
-   nothing below the last. */
-.fb-chat-list li + li > .fb-chat-row { border-top:1px solid var(--fb-outline-variant); }
 .fb-chat-row-avatar { pointer-events:none; }
 .fb-chat-row:has(.fb-chat-row-open[aria-current="page"]) { background:var(--fb-surface-container-high, var(--fb-surface-container)); }
 .fb-chat-row:has(.fb-chat-row-open:focus-visible) { outline:2px solid var(--fb-focus); outline-offset:-2px; }
@@ -546,11 +548,12 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
 .fb-chat-composer { display:flex; align-items:flex-end; gap:.4rem; flex:none; padding:8px 12px; background:var(--fb-surface); padding-bottom:max(8px, env(safe-area-inset-bottom)); }
 .fb-chat-composer textarea { flex:1; min-width:0; min-height:48px; max-height:9rem; resize:vertical; border:1px solid var(--fb-control-outline); border-radius:1.25rem; padding:.6rem .9rem; background:var(--fb-surface-container); color:var(--fb-on-surface); font-size:1rem; }
 .fb-chat-error { font-size:.875rem; color:var(--fb-error); padding:.5rem 1rem; }
-.fb-chat-sheet { display:flex; flex-direction:column; gap:0; }
+.fb-chat-sheet { display:flex; flex-direction:column; gap:2px; }
 .fb-chat-info-scroll { scrollbar-width:thin; scrollbar-color:var(--fb-outline) transparent; overflow-y:auto; overscroll-behavior:contain; }
 .fb-chat-review-copy { white-space:pre-wrap; overflow-wrap:anywhere; padding:.55rem .7rem; border-radius:.6rem; background:var(--fb-surface-container); }
-.fb-chat-sheet > :is(button,a) { text-align:start; min-height:48px; padding:.5rem .25rem; font-size:.875rem; }
-.fb-chat-info-row, .fb-chat-info-block { display:flex; align-items:center; gap:.75rem; width:100%; min-width:0; }
+.fb-chat-sheet > :is(button,a) { text-align:start; min-height:48px; padding:.5rem .55rem; border-radius:var(--fb-shape-md); font-size:.875rem; }
+.fb-chat-info-row, .fb-chat-info-block { display:flex; align-items:center; gap:.75rem; width:100%; min-width:0; border-radius:var(--fb-shape-md); }
+.fb-chat-info-row { padding-inline:.55rem; }
 .fb-chat-info-row svg, .fb-chat-info-block > svg { flex:none; color:var(--fb-on-surface-variant); }
 .fb-chat-info-row > span { min-width:0; overflow-wrap:anywhere; }
 .fb-chat-info-row:hover { background:var(--fb-surface-container); }
@@ -587,16 +590,16 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
 .fb-chat-sheet > .fb-chat-mute { gap:.75rem; }
 .fb-chat-mute .fb-setting-icon { width:20px; height:20px; border-radius:0; background:none; color:var(--fb-on-surface-variant); }
 .fb-chat-mute .fb-settings-row-title { font-size:.875rem; font-weight:400; }
-.fb-chat-info-divider { border:0; border-top:1px solid var(--fb-outline-variant); margin:.4rem 0; }
-.fb-chat-info-block { padding-inline:.25rem; }
+.fb-chat-info-divider { border:0; border-top:1px solid var(--fb-outline-variant); margin:.35rem .55rem; }
+.fb-chat-info-block { padding-inline:.55rem; }
 .fb-chat-info-block > div { flex:1; }
-.fb-chat-info-block > div > button { width:100%; min-height:48px; padding:.5rem 0; border:0; border-radius:0; text-align:start; justify-content:flex-start; font-size:.875rem; font-weight:400; }
+.fb-chat-info-block > div > button { width:100%; min-height:48px; padding:.5rem 0; border:0; border-radius:var(--fb-shape-md); text-align:start; justify-content:flex-start; font-size:.875rem; font-weight:400; }
 .fb-chat-sheet :is(button,a):focus-visible, .fb-chat-search-results button:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
 /* Inside the compact info panel only: the same 48px rows and 20px icons, with a
    tighter gutter and divider so a short menu does not read as empty space. The
    wide details pane keeps the base density. */
 .fb-compact-panel .fb-chat-info-row, .fb-compact-panel .fb-chat-info-block { gap:.65rem; }
-.fb-compact-panel .fb-chat-info-divider { margin:.3rem 0; }
+.fb-compact-panel .fb-chat-info-divider { margin:.3rem .55rem; }
 /* Dock surface: the conversation-options control opens as a compact popover
    pinned a few pixels from its own trigger instead of the modal sheet. The
    width cap lives in the stylesheet; the height cap rides the layered-popover

@@ -809,7 +809,12 @@ describe("production messaging mute owner", () => {
     const work = runtime.setMessagingMuted(A, CONV, true);
     const rejected = expect(work).rejects.toThrow();
     await mutationEntered.promise;
-    expect(runtime.getMessagingRuntimeSnapshot().currentProjections).toBeNull();
+    // A mute is an in-place preference, not a revocation: the pane keeps its
+    // last accepted projection (as a fresh copy, so reads captured before the
+    // request stay fenced) while the server answers. Only the account
+    // replacement below clears it.
+    expect(runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV]?.ownMuted).toBe(false);
+    expect(runtime.getMessagingRuntimeSnapshot().displayProjections?.[CONV]).toBeTruthy();
     account = B; runtime.setMessagingAccount(B); mutationGate.resolve();
     await rejected;
     await waitForState(s => s.accountId === B && s.status === "ready");

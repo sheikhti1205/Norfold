@@ -1069,6 +1069,20 @@ it("sets mute explicitly without replacing the draft or optimistically claiming 
   expect(screen.getByRole("textbox",{name:"Message"})).toHaveProperty("value","Keep this draft");
   expect(screen.getByLabelText("Notifications muted")).toBeTruthy();
 });
+it("keeps the conversation info live while a mute change is in flight", async () => {
+  let finish:()=>void=()=>{};m.mute.mockImplementation(()=>new Promise<void>(resolve=>{finish=resolve;}));
+  await open();fireEvent.click(screen.getByRole("button",{name:"Conversation options"}));
+  const dialog=screen.getByRole("dialog",{name:"Conversation info"});
+  const control=within(dialog).getByRole("switch",{name:"Mute notifications"});
+  fireEvent.click(control);
+  // Only the switch that was pressed waits for the server; the rest of the
+  // pane keeps painting and stays interactive, and the old placeholder
+  // sentence never replaces the row.
+  expect(control).toHaveProperty("disabled",true);
+  expect(within(dialog).getByRole("button",{name:"Search chat"})).toHaveProperty("disabled",false);
+  expect(within(dialog).queryByText(/can change once this chat loads/i)).toBeNull();
+  await act(async()=>{finish();});
+});
 it("keeps mute failure in conversation info without showing a saved state",async()=>{
   m.mute.mockRejectedValue(new Error("refused"));await open();fireEvent.click(screen.getByRole("button",{name:"Conversation options"}));
   const dialog=screen.getByRole("dialog",{name:"Conversation info"});fireEvent.click(within(dialog).getByRole("switch",{name:"Mute notifications"}));

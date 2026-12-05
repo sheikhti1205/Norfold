@@ -92,9 +92,9 @@ describe("bottom bar surface", () => {
     expect(declaration(pill, "padding")).toBe("0 3px");
     expect(declaration(pill, "align-items")).toBe("center");
     expect(declaration(pill, "justify-content")).toBe("space-between");
-    // The capsule hugs its destinations instead of stretching the row: no
-    // distributed dead gaps between four buttons.
-    expect(declaration(pill, "flex")).toBe("0 1 auto");
+    // The capsule spans the row instead of hugging four fixed targets, so the
+    // bar never floats as a narrow island with dead bands beside it.
+    expect(declaration(pill, "flex")).toBe("1 1 auto");
     expect(declaration(pill, "width")).toBe("max-content");
     expect(declaration(pill, "max-width")).toBe("calc(100% - 60px)");
     expect(declaration(pill, "border-radius")).toBe("999px");

@@ -607,12 +607,13 @@ async function reload(owner: Owner, shouldPublish: () => boolean = () => true, s
  * live rows themselves, as a fresh copy: the identity change still fences any
  * read or receipt that was captured before the pass, while the conversation's
  * own actions stay usable instead of greying out until the whole pass returns.
- * Every other invalidation — mute/pin/relationship/clear/preference work,
- * offline and error — drops both immediately, because those are exactly the
- * moments a stale affordance would offer an action the account may no longer
- * perform. A pass that was already queued cannot bring them back: publication
- * carries whatever is published at that moment, never the caller's captured
- * view.
+ * Every other invalidation — pin/relationship/clear/preference work, offline
+ * and error — drops both immediately, because those are exactly the moments a
+ * stale affordance would offer an action the account may no longer perform. A
+ * mute toggle is the exception: it is an in-place preference, so it keeps both
+ * like a refresh and only its own switch waits for the server. A pass that was
+ * already queued cannot bring them back: publication carries whatever is
+ * published at that moment, never the caller's captured view.
  */
 function invalidateAuthority(owner: Owner, options?: { keepDisplay?: boolean; keepLive?: boolean }) {
   owner.authorityVersion++;
@@ -2098,7 +2099,11 @@ export async function setMessagingMuted(accountId: string, conversationId: strin
   if (snapshot.status !== "ready" || typeof snapshot.currentProjections?.[id]?.ownMuted !== "boolean") {
     throw new Error("Sync this chat before changing notifications");
   }
-  invalidateAuthority(owner);
+  // A mute toggle is an ordinary in-place change, not a revocation of the
+  // conversation: the pane keeps painting the last accepted projection while
+  // the request runs, exactly like a focus refresh, so the switch and its
+  // neighbours never blank out into "can change once this chat loads".
+  invalidateAuthority(owner, { keepDisplay: true, keepLive: true });
   try {
     await owner.session.setMuted(id, muted);
     assertOwner(owner);

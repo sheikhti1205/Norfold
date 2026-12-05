@@ -26,21 +26,22 @@ function sum(widths: readonly number[]): number {
 }
 
 describe("bottom nav layout", () => {
-  it("sizes the selected word and spaces the four fixed targets at 390", () => {
+  it("sizes the selected word and spreads the row across the four targets at 390", () => {
     // A 390px bar gives the capsule roughly this content box; the helper takes
     // whatever the pill measured.
     const next = layout(292, 2);
-    expect(next.widths[0]).toBe(BOTTOM_NAV_TARGET);
-    expect(next.widths[1]).toBe(BOTTOM_NAV_TARGET);
-    expect(next.widths[3]).toBe(BOTTOM_NAV_TARGET);
+    // The selected word keeps its own box; the three quiet destinations share
+    // the spare width so the capsule spans the row.
+    expect(next.widths).toEqual([68, 68, 89, 67]);
+    expect(sum(next.widths)).toBe(292);
     // ceil(38.8) + 24 icon + 6 gap + 20 padding = 89.
     expect(next.activeWidth).toBe(89);
     expect(next.widths[2]).toBe(89);
     // The indicator is the selected box inset 4 px each side.
     expect(next.indicatorWidth).toBe(81);
-    // The capsule hugs its destinations: Home + My Reports then the 3 px pill
-    // padding + the 4 px thumb inset, with no distributed gap between them.
-    expect(next.indicatorLeft).toBeCloseTo(3 + BOTTOM_NAV_TARGET + BOTTOM_NAV_TARGET + 4, 6);
+    // Home and My Reports keep their shared boxes before the 3 px pill padding
+    // and the 4 px thumb inset.
+    expect(next.indicatorLeft).toBeCloseTo(3 + 68 + 68 + 4, 6);
   });
 
   it("clamps My Reports at 320 so the three 48 px targets stay whole", () => {
@@ -60,6 +61,11 @@ describe("bottom nav layout", () => {
     // Wide: ceil(52.8) + 24 + 6 + 20 = 103; Tight: ceil(52.8) + 24 + 4 + 16 = 97.
     expect(wide.activeWidth).toBe(103);
     expect(tight.activeWidth).toBe(97);
+    // The quiet destinations take the leftover so both rows still span 292.
+    expect(wide.widths).toEqual([63, 63, 63, 103]);
+    expect(tight.widths).toEqual([65, 65, 65, 97]);
+    expect(sum(wide.widths)).toBe(292);
+    expect(sum(tight.widths)).toBe(292);
   });
 
   it("never returns an indicator wider than its destination or under 8 px", () => {
@@ -84,10 +90,12 @@ describe("bottom nav layout", () => {
     expect(next.activeWidth).toBe(24 + 6 + BOTTOM_NAV_LABEL_CAP + 20);
   });
 
-  it("keeps four equal targets when no destination is selected in the compact bar", () => {
+  it("spreads four equal targets across the row when no destination is selected", () => {
     const next = layout(292, -1);
     expect(next.expanded).toBe(false);
-    expect(next.widths).toEqual([48, 48, 48, 48]);
+    // No word is open, so the four quiet destinations share the whole row.
+    expect(next.widths).toEqual([73, 73, 73, 73]);
+    expect(sum(next.widths)).toBe(292);
     expect(next.activeWidth).toBe(BOTTOM_NAV_TARGET);
     // The indicator is hidden by the renderer; its geometry never claims a
     // destination's full width.
@@ -104,13 +112,14 @@ describe("bottom nav layout", () => {
       measureText,
     });
     expect(next.expanded).toBe(true);
-    // Each box is 24 icon + 6 gap + measured word + 20 padding, floored at 48.
-    expect(next.widths).toEqual([85, 117, 89, 103]);
-    expect(sum(next.widths)).toBeLessThanOrEqual(400);
-    expect(next.activeWidth).toBe(85);
+    // Each box is 24 icon + 6 gap + measured word + 20 padding, floored at 48;
+    // the six spare pixels are shared by the four named boxes.
+    expect(next.widths).toEqual([87, 119, 90, 104]);
+    expect(sum(next.widths)).toBe(400);
+    expect(next.activeWidth).toBe(87);
     // The indicator hugs the selected Home box, inset 4 px.
     expect(next.indicatorLeft).toBe(3 + 4);
-    expect(next.indicatorWidth).toBe(85 - 8);
+    expect(next.indicatorWidth).toBe(87 - 8);
   });
 
   it("names all four even without a selection, for a secondary route", () => {
@@ -123,7 +132,7 @@ describe("bottom nav layout", () => {
       measureText,
     });
     expect(next.expanded).toBe(true);
-    expect(next.widths).toEqual([85, 117, 89, 103]);
+    expect(next.widths).toEqual([87, 119, 90, 104]);
   });
 
   it("falls back to the compact bar when the four expanded labels do not fit", () => {
@@ -135,12 +144,11 @@ describe("bottom nav layout", () => {
       expandAll: true,
       measureText,
     });
-    // 84 + 116 + 88 + 102 = 390 > 320, so only Chats expands.
+    // 84 + 116 + 88 + 102 = 390 > 320, so only Chats expands and the three
+    // quiet destinations split the leftover.
     expect(next.expanded).toBe(false);
-    expect(next.widths[0]).toBe(BOTTOM_NAV_TARGET);
-    expect(next.widths[1]).toBe(BOTTOM_NAV_TARGET);
-    expect(next.widths[3]).toBe(BOTTOM_NAV_TARGET);
-    expect(next.widths[2]).toBe(89);
+    expect(next.widths).toEqual([77, 77, 89, 77]);
+    expect(sum(next.widths)).toBe(320);
   });
 
   it("falls back when a text scale grows the same words past the budget", () => {
@@ -153,5 +161,15 @@ describe("bottom nav layout", () => {
       measureText: (text) => (textWidths[text] ?? 0) + 40,
     });
     expect(next.expanded).toBe(false);
+  });
+
+  it("spends the whole row whenever the four 48 px floors fit", () => {
+    for (const container of [192, 222, 292, 360, 400]) {
+      for (const activeIndex of [0, 1, 2, 3, -1]) {
+        const next = layout(container, activeIndex, container <= 222);
+        expect(sum(next.widths), `${container}/${activeIndex}`).toBe(container);
+        expect(Math.min(...next.widths)).toBeGreaterThanOrEqual(BOTTOM_NAV_TARGET);
+      }
+    }
   });
 });

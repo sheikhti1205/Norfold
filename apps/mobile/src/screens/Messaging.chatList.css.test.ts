@@ -13,8 +13,9 @@ import { describe, expect, it } from "vitest";
  * 260/160/140/180 ms transitions. The component measures the container and
  * writes the widths; these assertions read the shipped declarations only.
  *
- * Rows stay full-bleed list lines: no margin, no corner radius, one hairline
- * between neighbours.
+ * Rows are inset chips: the list's own track carries the inset and the gap, a
+ * row has no margin and keeps the shared squircle radius, and neighbours are
+ * separated by space rather than a full-bleed hairline.
  */
 const css = readFileSync(new URL("./Messaging.css", import.meta.url), "utf8");
 
@@ -172,22 +173,25 @@ describe("chat list filter", () => {
 });
 
 describe("conversation rows", () => {
-  it("is a full-bleed line with no card margin, shaped by the shared token", () => {
+  it("is a chip with no margin of its own, shaped by the shared token", () => {
     const row = body(".fb-chat-row");
+    // The inset belongs to the list's track, not to each row, so the stretched
+    // link still covers the full rounded chip.
     expect(declaration(row, "margin")).toBeNull();
-    // The row stays full-bleed, but its hover/selection surface is a squircle
-    // from the one shape scale rather than a square painted across the list.
     expect(declaration(row, "border-radius")).toBe("var(--fb-shape-md)");
     expect(declaration(row, "padding")).toBe(".7rem .75rem");
     expect(declaration(row, "min-height")).toBe("68px");
   });
 
-  it("separates neighbours with one hairline and none at the list's edges", () => {
-    expect(declaration(body(".fb-chat-list li + li > .fb-chat-row"), "border-top")).toBe(
-      "1px solid var(--fb-outline-variant)",
-    );
-    // The row itself carries no edge line of its own, so the first and last
-    // row cannot paint one.
+  it("insets the row track and separates neighbours with space, not a hairline", () => {
+    const track = body(".fb-chat-list > ul");
+    expect(declaration(track, "display")).toBe("flex");
+    expect(declaration(track, "flex-direction")).toBe("column");
+    expect(declaration(track, "gap")).toBe("2px");
+    expect(declaration(track, "padding")).toBe(".15rem .375rem .5rem");
+    // No row paints an edge line of its own and no neighbour rule reintroduces
+    // one: the 2px gap is the only separation.
+    expect(css).not.toContain(".fb-chat-list li + li > .fb-chat-row");
     expect(declaration(body(".fb-chat-row"), "border-top")).toBeNull();
     expect(declaration(body(".fb-chat-row"), "border-bottom")).toBeNull();
   });

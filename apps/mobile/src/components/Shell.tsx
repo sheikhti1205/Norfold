@@ -994,11 +994,11 @@ export function PrimaryNav({
     }
     const apply = (animate: boolean) => {
       const row = pill.parentElement;
-      // The capsule hugs its content, so its own width cannot be the budget:
-      // that would freeze the selected word at whatever the previous selection
-      // needed. The budget is the row minus the More control, its gap and the
-      // capsule's inline padding. The fallback keeps a host without layout
-      // (jsdom) on the old pill measurement.
+      // The capsule spans the row, so its own width cannot be the budget for
+      // its children: that would freeze the selected word at whatever the
+      // previous selection needed. The budget is the row minus the More control,
+      // its gap and the capsule's inline padding. The fallback keeps a host
+      // without layout (jsdom) on the old pill measurement.
       const more = row?.querySelector<HTMLElement>(".fb-nav-more");
       // `|| 52`, not `??`: a control that has not been laid out yet reports 0,
       // and a zero would credit the row with room the More control occupies.
@@ -1056,11 +1056,11 @@ export function PrimaryNav({
         const left = (viewportWidth - width) / 2;
         return left >= 12 && left + width <= rightLimit;
       };
-      // Name every destination only when the four boxes fit the row and the
-      // resulting pair still clears the launcher. The helper checks the row
-      // budget; this second check owns the corner, text scale and safe area.
-      let next = build(viewportWidth > 0);
-      if (next.expanded && !clearsLauncher(next.widths)) next = build(false);
+      // Name every destination whenever the row can hold all four words. The
+      // capsule spans the row, so the floating launcher no longer decides the
+      // wide tier: when the pair reaches the launcher's corner the dock stacks
+      // above the bar through `data-clear`; it never shrinks the bar.
+      const next = build(viewportWidth > 0);
       setBarLayout(next);
       setBottomClear(clearsLauncher(next.widths));
       barHasLayout.current = true;

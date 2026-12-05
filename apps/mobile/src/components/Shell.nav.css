@@ -39,9 +39,9 @@
   display: flex; align-items: center; justify-content: center; gap: 8px;
   width: 100%; min-width: 0;
   container-type: inline-size;
-  /* The pair stays centred at every width; the row is only the measuring
-     container and the centring frame, never a full-width track. On a wide
-     canvas this keeps the compact bar from stretching across a tablet. Below
+  /* The pair fills the row up to its cap; the row is the measuring container
+     and the centring frame, and the capsule itself carries the full width. On
+     a wide canvas this keeps the bar from stretching across a tablet. Below
      this width (every phone, portrait and landscape) nothing changes. */
   max-width: 44rem; margin-inline: auto;
 }
@@ -60,11 +60,12 @@
 }
 .fb-nav-pill {
   position: relative;
-  /* The capsule hugs its four destinations and the selected word; it is never
-     stretched to the row's width. `max-width` only takes over on the narrowest
-     phone, where the selected one absorbs the remaining room instead of the row
-     overflowing. */
-  display: flex; flex: 0 1 auto; width: max-content;
+  /* The capsule spans the row: the measured destinations share every pixel the
+     row offers between the slot gutters and the More control, so the bar never
+     floats as a narrow island with dead bands beside it. `max-width` only
+     takes over on the narrowest phone, where the selected one absorbs the
+     remaining room instead of the row overflowing. */
+  display: flex; flex: 1 1 auto; width: max-content;
   max-width: calc(100% - 60px);
   min-width: 0; height: 56px;
   align-items: center; justify-content: space-between;
@@ -147,10 +148,9 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
 .fb-nav-slot[data-layout="bottom"] .fb-nav-link-active .fb-nav-label {
   max-width: 130px; opacity: 1; margin-left: 6px;
 }
-/* The wide tier names every destination at once. The caller sets this only
-   after the centred row clears the floating chat launcher and the helper has
-   proved that the four icon-plus-word boxes fit the real budget, so a text
-   scale that outgrows the row falls back to the compact single word. */
+/* The wide tier names every destination at once. The helper sets this only
+   after proving that the four icon-plus-word boxes fit the real budget, so a
+   text scale that outgrows the row falls back to the compact single word. */
 .fb-nav-slot[data-layout="bottom"] .fb-nav-pill[data-expanded="true"] .fb-nav-label {
   max-width: 130px; opacity: 1; margin-left: 6px;
 }

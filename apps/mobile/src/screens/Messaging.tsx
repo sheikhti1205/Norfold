@@ -460,8 +460,10 @@ function downloadableAttachment(attachment: MediaAttachment | undefined): MediaA
  * - when the field is absent (fixtures and older snapshots), the previous
  *   behaviour, `current ?? cached`;
  * - when the field is explicitly `null` (offline, error, account switch, and
- *   every relationship or preference mutation), nothing is shown from a stale
- *   set: a cached CONNECTED projection is NOT a fallback.
+ *   every relationship or non-mute preference mutation), nothing is shown from
+ *   a stale set: a cached CONNECTED projection is NOT a fallback;
+ * - a mute toggle is in-place, so it keeps both accepted sets like a routine
+ *   refresh and the pane stays live while the server answers.
  */
 export function presentationProjection(chat: {
   accountId: string | null;
@@ -2567,6 +2569,10 @@ export function ThreadSession({
   const photoInput = useRef<HTMLInputElement>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  // A mute toggle is an in-place preference: only its own switch waits for the
+  // server. It never raises the page-wide `busy`, so the conversation info does
+  // not grey out and re-paint while the request runs (owner 2026-12-05).
+  const [muting, setMuting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sendStatus, setSendStatus] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"actions" | "search" | "media" | "location" | "end" | "delete" | "unsend" | "clear" | "review" | "forward" | null>(null);
@@ -3526,12 +3532,12 @@ export function ThreadSession({
   }, [accountId, conversationId, chat.accountId, chat.status, chat.currentProjections, current, receiptAuthority, loaded, messages, receiptsActive, sheet, reportTarget, viewer, threadBlocked]);
 
   async function setMuted(muted: boolean) {
-    if (busy || chat.status !== "ready" || typeof current?.ownMuted !== "boolean") return;
-    setBusy(true); setError(null);
+    if (muting || chat.status !== "ready" || typeof current?.ownMuted !== "boolean") return;
+    setMuting(true); setError(null);
     try {
       await setMessagingMuted(accountId, conversationId, muted);
     } catch { if (alive.current) setError("Your notifications change could not be saved. Try again."); }
-    finally { if (alive.current) setBusy(false); }
+    finally { if (alive.current) setMuting(false); }
   }
   /** Pins are conversation-wide; the server owns the three-item limit. */
   async function setPinned(message: StoredHumanMessage, pinned: boolean) {
@@ -4727,8 +4733,9 @@ export function ThreadSession({
         onClick={() => { if (locationReady) setSheet("location"); }}><MapPin size={20} aria-hidden="true" /><span>Share location</span></button>}
     <hr className="fb-chat-info-divider" />
     {typeof presentationView?.ownMuted === "boolean" ? <PreferenceSwitchRow className="fb-chat-mute" title="Mute notifications" icon={BellOff}
-      checked={presentationView.ownMuted} disabled={busy || chat.status !== "ready" || typeof current?.ownMuted !== "boolean"}
-      onChange={muted => void setMuted(muted)} /> : <p className="fb-chat-secondary">Chat notifications can change once this chat loads.</p>}
+      checked={presentationView.ownMuted} disabled={muting || chat.status !== "ready" || typeof current?.ownMuted !== "boolean"}
+      onChange={muted => void setMuted(muted)} /> : <PreferenceSwitchRow className="fb-chat-mute" title="Mute notifications" icon={BellOff}
+      description="Available once this chat loads." checked={false} disabled onChange={() => undefined} />}
     <RetrySync accountId={accountId} labelled />
     <Link className="fb-chat-info-row" to="/settings/privacy/messages"><Settings2 size={20} aria-hidden="true" /><span>Message settings</span></Link>
     <hr className="fb-chat-info-divider" />
