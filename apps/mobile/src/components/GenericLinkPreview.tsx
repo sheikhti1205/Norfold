@@ -362,6 +362,14 @@ export function GenericLinkPreview({ href }: { href: string }) {
     let nearby = false;
     const controller = new AbortController();
     const id = ++requestId.current;
+    const transcript = element.closest(".fb-chat-messages");
+    const isVisible = () => {
+      if (!element.isConnected || document.visibilityState === "hidden") return false;
+      const card = element.getBoundingClientRect();
+      const viewport = transcript?.getBoundingClientRect();
+      return card.bottom > Math.max(0, viewport?.top ?? 0)
+        && card.top < Math.min(window.innerHeight, viewport?.bottom ?? window.innerHeight);
+    };
 
     let observer: IntersectionObserver | null = null;
     const stopObserving = () => {
@@ -379,7 +387,7 @@ export function GenericLinkPreview({ href }: { href: string }) {
           ? previous
           : { kind: "loading", url: requestUrl }
       ));
-      void fetchLinkPreview(requestUrl, { signal: controller.signal }).then((preview) => {
+      void fetchLinkPreview(requestUrl, { signal: controller.signal, isVisible }).then((preview) => {
         if (disposed || requestId.current !== id) return;
         setState(preview
           ? { kind: "ready", url: requestUrl, preview }

@@ -133,6 +133,8 @@ export interface LinkPreview {
 export interface FetchLinkPreviewOptions {
   /** Consumer cancellation. One consumer never cancels another's request. */
   signal?: AbortSignal;
+  /** Rechecked when a network slot opens, so scrolling can reorder queued work. */
+  isVisible?: () => boolean;
   /**
    * Explicit refresh: ignore both cache layers, still join a flight. The chat
    * card has no retry control; this survives for a caller-driven refresh.
@@ -144,7 +146,7 @@ interface InFlightRequest {
   key: string;
   generation: number;
   controller: AbortController;
-  consumers: number;
+  consumers: Set<() => boolean>;
   promise: Promise<LinkPreview | null>;
 }
 
@@ -485,7 +487,7 @@ function parsePreviewPayload(payload: unknown, target: string): LinkPreview | nu
 /* Request pacing                                                            */
 /* ------------------------------------------------------------------------- */
 
-const startQueue: Array<(granted: boolean) => void> = [];
+const startQueue: Array<{ resolve: (granted: boolean) => void; request: InFlightRequest }> = [];
 let activeFlights = 0;
 let lastStartAt = 0;
 let startTimer: ReturnType<typeof setTimeout> | null = null;
@@ -505,11 +507,17 @@ function pumpStartQueue(): void {
     }, wait);
     return;
   }
-  const next = startQueue.shift();
+  const visible = startQueue.findIndex(({ request }) => {
+    for (const isVisible of request.consumers) {
+      if (isVisible()) return true;
+    }
+    return false;
+  });
+  const [next] = startQueue.splice(Math.max(0, visible), 1);
   if (!next) return;
   activeFlights += 1;
   lastStartAt = Date.now();
-  next(true);
+  next.resolve(true);
   pumpStartQueue();
 }
 
@@ -517,9 +525,9 @@ function pumpStartQueue(): void {
  * Resolves `false` when an account fence cancelled the wait: the request was
  * never granted a slot, so its `finally` must not release someone else's.
  */
-function acquireStartSlot(): Promise<boolean> {
+function acquireStartSlot(request: InFlightRequest): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
-    startQueue.push(resolve);
+    startQueue.push({ resolve, request });
     pumpStartQueue();
   });
 }
@@ -539,7 +547,7 @@ function resetStartScheduler(): void {
   lastStartAt = 0;
   pacingGeneration += 1;
   const waiting = startQueue.splice(0, startQueue.length);
-  for (const resolve of waiting) resolve(false);
+  for (const { resolve } of waiting) resolve(false);
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -696,25 +704,32 @@ async function requestPreview(
  * consumer; the request is aborted when the last one leaves. Cache fill is
  * fenced by the account and generation captured when the request started.
  */
-function consume(request: InFlightRequest, signal?: AbortSignal): Promise<LinkPreview | null> {
+function consume(request: InFlightRequest, { signal, isVisible }: FetchLinkPreviewOptions): Promise<LinkPreview | null> {
   if (signal?.aborted) return Promise.resolve(null);
-  request.consumers += 1;
+  const consumerIsVisible = () => {
+    try {
+      return isVisible?.() ?? true;
+    } catch {
+      return false;
+    }
+  };
+  request.consumers.add(consumerIsVisible);
   return new Promise((resolve) => {
     let settled = false;
     const finish = (value: LinkPreview | null) => {
       if (settled) return;
       settled = true;
+      request.consumers.delete(consumerIsVisible);
       signal?.removeEventListener("abort", onAbort);
       resolve(value);
     };
     const onAbort = () => {
       if (settled) return;
-      request.consumers -= 1;
-      if (request.consumers <= 0) {
+      finish(null);
+      if (request.consumers.size === 0) {
         if (inFlight.get(request.key) === request) inFlight.delete(request.key);
         request.controller.abort();
       }
-      finish(null);
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     request.promise.then(finish, () => finish(null));
@@ -727,7 +742,7 @@ async function startRequest(
   token: string,
   generation: number,
   target: string,
-  signal?: AbortSignal,
+  options: FetchLinkPreviewOptions,
 ): Promise<LinkPreview | null> {
   const key = `${owner}\u0000${target}`;
   const controller = new AbortController();
@@ -735,16 +750,17 @@ async function startRequest(
     key,
     generation,
     controller,
-    consumers: 0,
+    consumers: new Set(),
     promise: Promise.resolve(null),
   };
   inFlight.set(key, request);
 
-  request.promise = (async () => {
+  request.promise = Promise.resolve().then(async () => {
     let acquired = false;
     const acquiredGeneration = pacingGeneration;
     try {
-      acquired = await acquireStartSlot();
+      if (controller.signal.aborted) return null;
+      acquired = await acquireStartSlot(request);
       // An account fence cancelled the wait; never release a slot we did not get.
       if (!acquired) return null;
       // Every consumer may have left while this flight waited for a slot.
@@ -774,9 +790,9 @@ async function startRequest(
       // for the same key (for example after an account switch and a new request).
       if (inFlight.get(key) === request) inFlight.delete(key);
     }
-  })();
+  });
 
-  return consume(request, signal);
+  return consume(request, options);
 }
 
 /**
@@ -818,7 +834,7 @@ export async function fetchLinkPreview(
   }
 
   const shared = inFlight.get(key);
-  if (shared && shared.generation === authGeneration) return consume(shared, signal);
+  if (shared && shared.generation === authGeneration) return consume(shared, options);
 
-  return startRequest(sdk, started.id, started.token, generation, target, signal);
+  return startRequest(sdk, started.id, started.token, generation, target, options);
 }

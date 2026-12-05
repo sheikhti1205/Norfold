@@ -680,6 +680,34 @@ describe("fetchLinkPreview", () => {
     await expect(third).resolves.toMatchObject({ title: "C" });
   });
 
+  it("starts the preview scrolled into view before an older offscreen preview", async () => {
+    const { mock, calls } = pendingFetch();
+    vi.stubGlobal("fetch", mock);
+    const urls = ["first", "second", "offscreen", "visible"].map(
+      (name) => `https://priority.example.com/${name}`,
+    );
+    const first = fetchLinkPreview(urls[0]!);
+    const second = fetchLinkPreview(urls[1]!);
+    await vi.waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
+
+    let visible = false;
+    const background = fetchLinkPreview(urls[2]!, { isVisible: () => false });
+    const foreground = fetchLinkPreview(urls[3]!, { isVisible: () => visible });
+    await flushMicrotasks();
+    visible = true;
+    calls[0]!.resolve(jsonResponse({ url: urls[0], kind: "article", title: "First" }));
+    await vi.waitFor(() => expect(mock).toHaveBeenCalledTimes(3));
+    const startedThird = JSON.parse(String(calls[2]!.init?.body)).url;
+    calls[1]!.resolve(jsonResponse({ url: urls[1], kind: "article", title: "Second" }));
+    calls[2]!.resolve(jsonResponse({ url: startedThird, kind: "article", title: "Third" }));
+    await vi.waitFor(() => expect(mock).toHaveBeenCalledTimes(4));
+    const startedFourth = JSON.parse(String(calls[3]!.init?.body)).url;
+    calls[3]!.resolve(jsonResponse({ url: startedFourth, kind: "article", title: "Fourth" }));
+    await Promise.all([first, second, background, foreground]);
+
+    expect([startedThird, startedFourth]).toEqual([urls[3], urls[2]]);
+  });
+
   it("a consumer abort does not cancel another consumer's request", async () => {
     const { mock, calls } = pendingFetch();
     vi.stubGlobal("fetch", mock);
