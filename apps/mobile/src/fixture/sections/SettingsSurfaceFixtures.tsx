@@ -9,6 +9,7 @@ import { feedLayoutSummary } from "../../screens/FeedLayoutSettings";
 import { resolveFeedLayout, useViewportWidth } from "../../components/responsive";
 import { APP_VERSION } from "../../services/appCapabilities";
 import { FixtureFrame, FixtureSection, type FixtureVariant } from "../FixtureSection";
+import type { NavLayout } from "../../appearance";
 import "../../screens/Settings.css";
 import "../../screens/AppearanceSettings.css";
 import "../../components/AccountMenu.css";
@@ -72,13 +73,13 @@ function SettingsIndex() {
   </SettingsPage>;
 }
 
-function Choices({ variant, theme, layout }: { variant: FixtureVariant; theme: "system" | "light" | "dark"; layout: "bottom" | "rail" }) {
+function Choices({ variant, theme, layout }: { variant: FixtureVariant; theme: "system" | "light" | "dark"; layout: NavLayout }) {
   return <SettingsPage title="Personalization" backTo="/settings" autoFocus={false}>
     <SettingsGroup title="Theme"><fieldset className="fb-choice-fieldset"><legend className="sr-only">Theme</legend><div className="fb-preview-grid fb-preview-grid-theme">
       {(["system", "light", "dark"] as const).map(value => <ThemeCard key={value} name={`theme-${variant}`} value={value} checked={theme === value} onChange={() => {}} />)}
     </div></fieldset></SettingsGroup>
     <SettingsGroup title="Navigation"><fieldset className="fb-choice-fieldset"><legend className="sr-only">Layout</legend><div className="fb-preview-grid fb-preview-grid-nav fb-appearance-nav-grid">
-      {(["auto", "bottom", "rail"] as const).map(value => <NavLayoutCard key={value} name={`nav-${variant}`} value={value} checked={layout === value} onChange={() => {}} />)}
+      {(["auto", "top", "bottom", "rail"] as const).map(value => <NavLayoutCard key={value} name={`nav-${variant}`} value={value} checked={layout === value} onChange={() => {}} />)}
     </div></fieldset></SettingsGroup>
   </SettingsPage>;
 }

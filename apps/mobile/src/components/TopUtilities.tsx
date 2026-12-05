@@ -32,8 +32,11 @@ export function TopUtilities({ liveBadge = true, ...props }: TopUtilitiesProps) 
 
 function AccountTopUtilities({ showSearch = true, showCreate = true, liveBadge, unreadCount, account, allowPreview }: TopUtilitiesProps & { allowPreview: boolean }) {
   const width = useViewportWidth();
-  const rail = useStoredNavLayout() === "rail";
   const location = useLocation();
+  // Route-aware, so an Automatic Chats workspace (top header) never adds the
+  // rail-only Create action beside a header that already carries one, and a
+  // chosen rail is still honoured on every other route.
+  const rail = useStoredNavLayout(location.pathname) === "rail";
   const searchOpen = useGlobalSearchOpen();
   const [unread, setUnread] = useState<number | null>(null);
   useEffect(() => {

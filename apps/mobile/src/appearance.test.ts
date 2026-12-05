@@ -135,9 +135,11 @@ describe("appearance settings module (AI-011 Quick Appearance)", () => {
     expect(loaded.reactionAppearance).toBe("adaptive");
   });
 
-  it("persists the chosen navigation layout and falls back on unknown values", () => {
-    saveAppearance({ ...DEFAULT_APPEARANCE, navLayout: "rail" });
-    expect(loadAppearance().navLayout).toBe("rail");
+  it("persists every navigation layout, including the app-level top header", () => {
+    for (const navLayout of ["auto", "top", "bottom", "rail"] as const) {
+      saveAppearance({ ...DEFAULT_APPEARANCE, navLayout });
+      expect(loadAppearance().navLayout).toBe(navLayout);
+    }
 
     localStorage.setItem(
       APPEARANCE_STORAGE_KEY,

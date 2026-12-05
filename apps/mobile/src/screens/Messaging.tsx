@@ -16,7 +16,7 @@ import { ChatIdentity } from "../components/ChatIdentity";
 import { PostLink } from "../components/PostNavigation";
 import { formatChatDay, timeAgo } from "../utils/dates";
 import { openDirectionsInMaps, openInMaps } from "../utils/location";
-import { klipyPreviewLabel, messagePreview } from "../utils/messagePreview";
+import { klipyPreviewLabel, messagePreview, searchMessageSnippet } from "../utils/messagePreview";
 import { haptic } from "../utils/haptics";
 import { convertEmoticons, isEmojiOnly } from "../utils/emoji";
 import { isStandalonePreviewBody } from "../utils/chatPreviewBody";
@@ -30,6 +30,7 @@ import { ChatFile, isDocumentChatFile } from "../components/ChatFile";
 import { ChatMessageText } from "../components/ChatMessageText";
 import { ChatReportPreview } from "../components/ChatReportPreview";
 import { isBareKlipyMediaBody, isChatFileMarkerBody, messageCopyActions } from "../utils/messageCopy";
+import { messageMatchesSearch, searchNeedle } from "../services/messaging/searchMatch";
 import { SplitView, type SplitPaneState } from "../components/SplitView";
 import { CHAT_PANE, type PaneBounds } from "../components/panePreference";
 import { registerBackInterceptor } from "../components/backNavigation";
@@ -4459,9 +4460,12 @@ export function ThreadSession({
   const reviewIds = useMemo(() => new Set(outbox.filter((entry) => entry.status === "NEEDS_REVIEW")
     .map((entry) => entry.messageId)), [outbox]);
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
-  const searchTerm = messageQuery.trim().toLowerCase();
+  const searchTerm = searchNeedle(messageQuery);
+  // The loaded transcript is the scope: a file message matches on its decoded
+  // display filename too, exactly as the shared search does, so filename-only
+  // matches are reachable without widening the search beyond this thread.
   const searchMatches = useMemo(() => searchTerm
-    ? messages.filter(message => message.unsentAt === undefined && message.body.toLowerCase().includes(searchTerm))
+    ? messages.filter(message => message.unsentAt === undefined && messageMatchesSearch(message.body, searchTerm))
     : [], [messages, searchTerm]);
   const gallery = useMemo(() => photoAllowed
     ? messages.filter(message => message.messageType === "MEDIA" && message.unsentAt === undefined)
@@ -4936,7 +4940,7 @@ export function ThreadSession({
         <p role="status" className="fb-chat-secondary">{!searchTerm ? "Search this conversation." : `${searchMatches.length} ${searchMatches.length === 1 ? "message" : "messages"} found${searchMatches.length > 100 ? ". Showing the first 100." : ""}`}</p>
         {chatDayRange && <button type="button" className="fb-chat-search-jump" onClick={() => openDateJump()}>Jump to date</button>}
         <ul className="fb-chat-search-results">{searchMatches.slice(0, 100).map(message => <li key={message.id}>
-          <button type="button" onClick={() => { transcript.suspend(); setJumpTo(message.id); setSheet(null); }}><span className="fb-chat-secondary">{message.authorId === accountId ? "You" : name || "Member"}</span><span dir="auto">{messagePreview(message)}</span></button>
+          <button type="button" onClick={() => { transcript.suspend(); setJumpTo(message.id); setSheet(null); }}><span className="fb-chat-secondary">{message.authorId === accountId ? "You" : name || "Member"}</span><span dir="auto">{searchMessageSnippet(message)}</span></button>
         </li>)}</ul>
       </div> : sheet === "media" ? !photoAllowed ? <p>Photos are available when you're friends.</p> : gallery.length === 0 ? <p>No photos in this conversation yet.</p> : <ul className="fb-chat-gallery" aria-label="Conversation photos">
         {gallery.map(attachment => <li key={attachment.id}><ChatPhoto accountId={accountId} conversationId={conversationId} attachment={attachment} onOpen={openPhoto} onReady={ignorePhotoReadiness} /></li>)}

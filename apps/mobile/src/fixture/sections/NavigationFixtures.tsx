@@ -48,6 +48,7 @@ function LiveNavigationDemo({ variant }: { variant: FixtureVariant }) {
     variant === "small-width" ? false : wideViewport,
   );
   const rail = layout === "rail";
+  const top = layout === "top";
 
   return (
     <div
@@ -58,10 +59,11 @@ function LiveNavigationDemo({ variant }: { variant: FixtureVariant }) {
       <TabTapProvider>
         <div className={`flex min-h-[220px] w-full ${rail ? "flex-row" : "flex-col"}`}>
           {rail && <PrimaryNav layout="rail" activePath={rail ? railActivePath : "/"} layoutScope={variant} />}
+          {top && <PrimaryNav layout="top" activePath={railActivePath} layoutScope={variant} />}
           <p className="min-h-[96px] flex-1 p-4 text-sm text-on-surface-variant">
             Route content (placeholder)
           </p>
-          {!rail && <PrimaryNav layout="bottom" activePath={rail ? railActivePath : "/"} layoutScope={variant} floating={false} />}
+          {!rail && !top && <PrimaryNav layout="bottom" activePath={rail ? railActivePath : "/"} layoutScope={variant} floating={false} />}
         </div>
       </TabTapProvider>
     </div>
@@ -116,7 +118,7 @@ export function NavigationFixtures() {
     <FixtureSection
       id="navigation"
       title="Navigation"
-      description="The production primary navigation as a bottom bar or a side rail. Stored choice comes from Appearance; the rail sits in flow where it fits and opens as a temporary drawer on a phone, so the compact frame previews the rail that drawer carries. Resize the viewport to review the breakpoint. Add ?chooser=frames or ?chooser=page to this route to mount the first-use chooser."
+      description="The production primary navigation as an app-level top header, a bottom bar or a side rail. Stored choice comes from Appearance; the rail sits in flow where it fits and opens as a temporary drawer on a phone, so the compact frame previews the rail that drawer carries. Resize the viewport to review the top/bottom/rail breakpoints. Add ?chooser=frames or ?chooser=page to this route to mount the first-use chooser."
     >
       <div className="flex flex-col gap-4">
         {NAV_VARIANTS.map((variant) => (

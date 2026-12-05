@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostItem, SearchedProfile } from "@norfold/shared";
 import type { StoredHumanMessage } from "../services/messaging/history";
+import { encodeChatFileMarker } from "../services/messaging/files";
 
 const io = vi.hoisted(() => ({
   fetchFeed: vi.fn(),
@@ -23,6 +24,16 @@ const io = vi.hoisted(() => ({
     peerId: string;
     cachedProjection?: { mode: "REQUEST" | "CONNECTED" } | null;
   }[],
+  /** The messaging runtime's own opening state for the signed-in account. */
+  status: "ready" as "closed" | "opening" | "ready" | "offline" | "error",
+  /** Live projections keyed by conversation id, when the runtime has them. */
+  projections: null as Record<string, {
+    conversationId: string;
+    peerId: string;
+    mode: "REQUEST" | "CONNECTED";
+    request?: "INCOMING" | "OUTGOING" | "NONE";
+    ownBlocked?: boolean;
+  }> | null,
   identities: new Map<string, { id: string; username: string; displayName: string | null; avatarUrl: string | null }>(),
   user: { id: "searcher" } as { id: string } | null,
   /** The auth session id the surface keys its answers on. */
@@ -56,7 +67,7 @@ vi.mock("../services/connections", async (importOriginal) => {
 vi.mock("../services/messaging/useMessaging", () => ({
   // The snapshot belongs to the signed-in account, exactly as the real hook's
   // account fence guarantees. A signed-out reader gets no directory.
-  useMessaging: () => ({ accountId: io.user?.id ?? null, status: "ready", conversations: io.conversations, currentProjections: null }),
+  useMessaging: () => ({ accountId: io.user?.id ?? null, status: io.status, conversations: io.conversations, currentProjections: io.projections }),
 }));
 // The chat scope reads its own history and labels. Only the new search entry
 // point is replaced; the rest of the runtime stays real so the transitively
@@ -321,6 +332,8 @@ beforeEach(() => {
   io.fetchIdentities.mockImplementation(async () => io.identities);
   io.listMyRecoveries.mockResolvedValue([]);
   io.conversations = [];
+  io.status = "ready";
+  io.projections = null;
   io.identities = new Map();
   io.fetchProfile.mockResolvedValue(publicProfile);
   io.fetchConnections.mockResolvedValue(null);
@@ -1086,6 +1099,27 @@ describe("app-wide search", () => {
     expect(within(overlay).getByRole("button", { name: "Close search" })).toBeTruthy();
   });
 
+  it("names a matched file message by its display name, never the stored marker", async () => {
+    io.conversations = [chatConversation];
+    io.identities = new Map([["peer-1", peerIdentity]]);
+    io.fetchIdentities.mockResolvedValue(io.identities);
+    const marker = encodeChatFileMarker({
+      key: "files/searcher/conversation-1/lease", name: "lease agreement.pdf", mime: "application/pdf", byteSize: 12, kind: "pdf",
+    });
+    io.searchMessagingHistory.mockResolvedValue([
+      { ...chatMessage, id: "message-file", body: `${marker}\nRenewal copy` },
+    ]);
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search chats" }), { target: { value: "lease" } });
+
+    // The row names the real file and carries its readable caption; the encoded
+    // marker that is actually stored is never painted.
+    expect(await within(overlay).findByText("lease agreement.pdf · Renewal copy")).toBeTruthy();
+    expect(within(overlay).queryByText(/norfold-file/)).toBeNull();
+  });
+
   it("keeps one mode's results at a time and preserves the query across the switch", async () => {
     io.conversations = [chatConversation, { conversationId: "conversation-2", peerId: "peer-2" }];
     io.identities = new Map([
@@ -1159,6 +1193,71 @@ describe("app-wide search", () => {
     expect(overlay.querySelectorAll(".fb-search-group")).toHaveLength(1);
   });
 
+  it("waits for chat labels before claiming no chat people match", async () => {
+    io.conversations = [chatConversation];
+    io.identities = new Map();
+    const labels = deferred<Map<string, typeof peerIdentity>>();
+    io.fetchIdentities.mockReturnValue(labels.promise);
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search chats" }), { target: { value: "amira" } });
+    fireEvent.click(within(overlay).getByRole("button", { name: "People" }));
+
+    // The peer set is known and connected, but its labels are still out: that is
+    // loading, not "no one matched".
+    expect(await within(overlay).findByText("Searching…")).toBeTruthy();
+    expect(within(overlay).queryByText("No people found")).toBeNull();
+
+    await act(async () => { labels.resolve(new Map([["peer-1", peerIdentity]])); });
+    expect(await within(overlay).findByRole("link", { name: /Amira Saleh/ })).toBeTruthy();
+    expect(within(overlay).queryByText("No people found")).toBeNull();
+  });
+
+  it("reports a chat label failure, keeps cached matches, and retries", async () => {
+    io.conversations = [chatConversation];
+    io.identities = new Map([["peer-1", peerIdentity]]);
+    io.fetchIdentities
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(new Map([["peer-1", peerIdentity]]));
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search chats" }), { target: { value: "amira" } });
+    fireEvent.click(within(overlay).getByRole("button", { name: "People" }));
+
+    // Cached names still match; the read failure is reported instead of the
+    // peer set looking empty.
+    expect(await within(overlay).findByRole("link", { name: /Amira Saleh/ })).toBeTruthy();
+    expect(await within(overlay).findByText("Couldn't load chat names. Check your connection and try again.")).toBeTruthy();
+    expect(within(overlay).queryByText("No people found")).toBeNull();
+
+    fireEvent.click(within(overlay).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(
+      within(overlay).queryByText("Couldn't load chat names. Check your connection and try again."),
+    ).toBeNull());
+    expect(within(overlay).getByRole("link", { name: /Amira Saleh/ })).toBeTruthy();
+  });
+
+  it("keeps Chat People loading while the same account's runtime is still opening", async () => {
+    // Same account, runtime still reading its local index: conversations are
+    // empty and every known label resolved, but that is not proof nobody
+    // matched, so the People result must wait instead of claiming none.
+    io.status = "opening";
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search chats" }), { target: { value: "amira" } });
+    fireEvent.click(within(overlay).getByRole("button", { name: "People" }));
+
+    expect(await within(overlay).findByText("Searching…")).toBeTruthy();
+    expect(within(overlay).queryByText("No people found")).toBeNull();
+
+    // Messages body search is not gated on the runtime open: an empty loaded
+    // history is its own honest empty state.
+    fireEvent.click(within(overlay).getByRole("button", { name: "Messages" }));
+    expect(await within(overlay).findByText("No messages found")).toBeTruthy();
+  });
+
   it("finds only connected conversation partners in chat, never the global directory", async () => {
     // peer-1 is connected (no cached projection); peer-request has an explicit
     // REQUEST projection; the directory would also return a stranger.
@@ -1187,6 +1286,120 @@ describe("app-wide search", () => {
     expect(within(overlay).queryByText("Amira Global")).toBeNull();
     // The global people directory is never consulted inside chat.
     expect(io.searchPeople).not.toHaveBeenCalled();
+  });
+
+  it("keeps a one-character People match and adds only people already visible", async () => {
+    // The RPC can answer an exact username at one character. Name and
+    // username-prefix matches need two, so the short answer is completed only
+    // from people the viewer can already see, and the surface says why.
+    const exact = { id: "exact-1", username: "r", displayName: "Rae", avatarUrl: null } as SearchedProfile;
+    io.searchPeople.mockResolvedValue({ items: [exact], nextCursor: null });
+    io.conversations = [{ conversationId: "conversation-peer", peerId: "peer-2" }];
+    io.identities = new Map([["peer-2", { id: "peer-2", username: "river", displayName: "River Lee", avatarUrl: null }]]);
+    io.fetchIdentities.mockResolvedValue(io.identities);
+    render(<Harness />);
+    const { overlay } = await openSearch();
+
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search reports" }), { target: { value: "r" } });
+    fireEvent.click(within(overlay).getByRole("button", { name: "People" }));
+
+    expect(await within(overlay).findByRole("link", { name: /Rae/ })).toBeTruthy();
+    expect(await within(overlay).findByRole("link", { name: /River Lee/ })).toBeTruthy();
+    expect(io.searchPeople).toHaveBeenCalledWith("r", expect.objectContaining({ limit: 8 }));
+    expect(within(overlay).getByTestId("search-people-short-hint").textContent)
+      .toMatch(/at least two characters/i);
+  });
+
+  it("does not claim no people found for a short query with only a partial dataset", async () => {
+    io.searchPeople.mockResolvedValue({ items: [], nextCursor: null });
+    render(<Harness />);
+    const { overlay } = await openSearch();
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search reports" }), { target: { value: "r" } });
+    fireEvent.click(within(overlay).getByRole("button", { name: "People" }));
+
+    expect(await within(overlay).findByText(/No exact username matched/)).toBeTruthy();
+    expect(within(overlay).queryByText("No people found")).toBeNull();
+    expect(within(overlay).queryByText(/No people found in your chats and recent reports/)).toBeNull();
+  });
+
+  it("surfaces a short-query suggestion failure instead of a false no-match", async () => {
+    io.searchPeople.mockResolvedValue({ items: [], nextCursor: null });
+    io.fetchFeed.mockRejectedValue(new Error("offline"));
+    render(<Harness />);
+    const { overlay } = await openSearch();
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search reports" }), { target: { value: "r" } });
+    fireEvent.click(within(overlay).getByRole("button", { name: "People" }));
+
+    expect(await within(overlay).findByText("Couldn't load people from your chats and recent reports.")).toBeTruthy();
+    expect(within(overlay).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(within(overlay).queryByText("No people found")).toBeNull();
+  });
+
+  it("shows People input guidance for a bare @ in chat too", async () => {
+    io.conversations = [chatConversation];
+    io.identities = new Map([["peer-1", peerIdentity]]);
+    io.fetchIdentities.mockResolvedValue(io.identities);
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search chats" }), { target: { value: "@" } });
+    fireEvent.click(within(overlay).getByRole("button", { name: "People" }));
+
+    expect(await within(overlay).findByText("Type a name or username to search people.")).toBeTruthy();
+    expect(within(overlay).queryByText("No people found")).toBeNull();
+  });
+
+  it("does not stash or navigate on Enter for an incomplete People query", async () => {
+    render(<Harness />);
+    const { overlay } = await openSearch();
+    const field = within(overlay).getByRole("searchbox", { name: "Search reports" });
+    fireEvent.change(field, { target: { value: "@" } });
+    fireEvent.click(within(overlay).getByRole("button", { name: "People" }));
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(screen.getByTestId("route").textContent).toBe("/");
+    expect(screen.getByRole("search")).toBeTruthy();
+    expect(localStorage.getItem("norfold-search-recent:searcher")).toBeNull();
+  });
+
+  it("treats a bare @ as an unfinished People query, not a no-match", async () => {
+    render(<Harness />);
+    const { overlay } = await openSearch();
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search reports" }), { target: { value: "@" } });
+    fireEvent.click(within(overlay).getByRole("button", { name: "People" }));
+
+    expect(await within(overlay).findByText("Type a name or username to search people.")).toBeTruthy();
+    expect(within(overlay).queryByText("No people found")).toBeNull();
+    expect(io.searchPeople).not.toHaveBeenCalled();
+  });
+
+  it("matches chat people through an @username exactly like the directory", async () => {
+    io.conversations = [chatConversation];
+    io.identities = new Map([["peer-1", peerIdentity]]);
+    io.fetchIdentities.mockResolvedValue(io.identities);
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search chats" }), { target: { value: "@amira" } });
+    fireEvent.click(within(overlay).getByRole("button", { name: "People" }));
+    const row = await within(overlay).findByRole("link", { name: /Amira Saleh/ });
+    expect(row.getAttribute("href")).toBe("/u/amira");
+  });
+
+  it("keeps a peer whose cached REQUEST was superseded by the live projection", async () => {
+    io.conversations = [{ conversationId: "conversation-req", peerId: "peer-req", cachedProjection: { mode: "REQUEST" } }];
+    io.projections = {
+      "conversation-req": { conversationId: "conversation-req", peerId: "peer-req", mode: "CONNECTED", request: "NONE", ownBlocked: false },
+    };
+    io.identities = new Map([["peer-req", { id: "peer-req", username: "req", displayName: "Now Connected", avatarUrl: null }]]);
+    io.fetchIdentities.mockResolvedValue(io.identities);
+    render(<Harness initialPath="/chats" />);
+    const { overlay } = await openSearch();
+
+    fireEvent.change(within(overlay).getByRole("searchbox", { name: "Search chats" }), { target: { value: "connected" } });
+    fireEvent.click(within(overlay).getByRole("button", { name: "People" }));
+
+    const row = await within(overlay).findByRole("link", { name: /Now Connected/ });
+    expect(row.getAttribute("href")).toBe("/u/req");
   });
 
   it("says no messages or no people match, depending on the selected mode", async () => {

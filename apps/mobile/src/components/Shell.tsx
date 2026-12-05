@@ -7,7 +7,7 @@ import { Focusable, Tooltip, TooltipTrigger } from "react-aria-components";
 import { TabTapProvider, useTabTap } from "./TabTap";
 import { LiveRegion } from "./LiveRegion";
 import { MEDIUM_MAX_PX, READABLE_COLUMN_CLASS, useRootFontPx, useViewportWidth, useWideViewport, WIDE_CANVAS_CLASS, widthBand } from "./responsive";
-import { InlineRailProvider, useNavLayout } from "./navLayout";
+import { InlineRailProvider, navRouteFor, useNavLayout } from "./navLayout";
 import { clampRailWidth, loadAppearance, RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RAIL_WIDTH_STEP, saveAppearance, type NavLayout } from "../appearance";
 import { RouteTransition } from "./RouteTransition";
 import { RouteLoading } from "./RouteLoading";
@@ -149,13 +149,20 @@ const WIDE_CANVAS = ["/", "/search", "/chats", "/connections", "/my", "/insights
 export function Shell() {
   const { pathname, search, state: locationState } = useLocation();
   const width = useViewportWidth();
-  const chatThread = pathname.startsWith("/chats/") || pathname.startsWith("/connections/");
-  const showNav = chatThread ? width >= MEDIUM_MAX_PX : !HIDE_NAV.some((p) => pathname.startsWith(p));
+  // One classifier for the whole shell: the resolver decides where Automatic
+  // puts navigation, and the same answer decides whether the workspace keeps
+  // its chrome. A trailing-slash `/chats/` is the list, not a thread, so it now
+  // keeps the header instead of falling into the thread band.
+  const navRoute = navRouteFor(pathname);
+  const chatThread = navRoute === "chat-thread";
+  const showNav = navRoute === "chat-list"
+    ? true
+    : chatThread ? width >= MEDIUM_MAX_PX : !HIDE_NAV.some((p) => pathname.startsWith(p));
   // Both profile surfaces are laid out as two panes on a wide viewport
   // (`profileWide.css`). `/u/:username` cannot join the exact-path set, so it
   // is a prefix like a chat thread; `/profile/edit` keeps the readable column.
   const profileRoute = pathname === "/profile" || pathname.startsWith("/u/");
-  const wideCanvas = WIDE_CANVAS.includes(pathname) || chatThread || profileRoute;
+  const wideCanvas = WIDE_CANVAS.includes(pathname) || navRoute === "chat-list" || chatThread || profileRoute;
   // Routes that own a bounded scroll surface inside <main>. /insights,
   // /reactions and /recovered render their own full-height scroller; /my keeps
   // a static app bar above its pull-to-refresh list (which shrinks as a flex
@@ -168,13 +175,15 @@ export function Shell() {
     || pathname.startsWith("/connections") || pathname.startsWith("/chats")
     || pathname === "/my" || pathname === "/insights" || pathname === "/reactions"
     || pathname === "/recovered";
-  // The stored preference is the reader's navigation style.
-  // `auto` turns into the rail only where a side column fits. A chosen rail is
-  // honoured on a phone too, where `Shell` renders it as a temporary overlay
-  // drawer instead of a permanently open column.
-  const navLayout = useNavLayout();
+  // The stored preference is the reader's navigation style. `auto` resolves
+  // route-aware: Chats uses the app-level top header, everything else keeps the
+  // legacy responsive answer. A chosen rail is honoured on a phone too, where
+  // `Shell` renders it as a temporary overlay drawer instead of a permanently
+  // open column.
+  const navLayout = useNavLayout(pathname);
   const wideViewport = useWideViewport();
   const rail = navLayout === "rail";
+  const topNav = navLayout === "top";
   const railDrawer = rail && !wideViewport;
   const inlineRail = rail && !railDrawer;
   const [railOpen, setRailOpen] = useState(false);
@@ -344,17 +353,28 @@ export function Shell() {
   // What the chat window must sit behind. The dock decides its own route
   // eligibility; the shell reports only the surfaces it owns.
   const dockOccluded = settingsWindow !== null || searchOpen || railOpen || fullscreen;
-  // The same condition that paints the bar (`showNav && !rail`), published once
-  // so the dock's launcher and panel share one inset with the real navigation.
-  const bottomNavVisible = showNav && !rail;
+  // The same condition that paints the bar (`showNav` with the bottom layout),
+  // published once so the dock's launcher and panel share one inset with the
+  // real navigation. The top header is not the bottom bar, so it reserves no
+  // bottom inset.
+  const bottomNavVisible = showNav && navLayout === "bottom";
   // The bottom bar floats over the page instead of painting a band beneath it.
   // The viewport marker gives the route scrollers their own end clearance, so
   // content travels behind the transparent bar but never rests under it. A chat
-  // thread is the exception: its composer owns the bottom edge, so there the bar
-  // keeps flow space instead of covering the field the reader is typing in.
+  // thread used to keep the bar in flow because its composer owns the bottom
+  // edge; the wide-thread requirement now removes that full-width strip by
+  // floating the bar and reserving its clearance inside the conversation page
+  // instead (Shell.nav.css + index.css), so the canvas reaches the viewport foot.
   // The bar also unmounts for the keyboard (owned inside PrimaryNav); leaving
   // the clearance in place there is harmless and avoids a second keyboard probe.
-  const floatingBar = bottomNavVisible && !fullscreen && !chatThread;
+  const floatingBar = bottomNavVisible && !fullscreen;
+  // The shell publishes the stacked dock inset while the bar is visible: the
+  // launcher rests above the 56px capsule, clear of the bar's own foot padding.
+  // When the measured pair clears the launcher's corner (`data-clear`),
+  // ChatDock moves the rail onto the bar's row and derives that same-row inset
+  // from the shared settled CSS geometry (14px foot + 28px half-capsule - 24px
+  // half-launcher = 18px, plus the safe inset) instead of caching a capsule
+  // rectangle that may still be mid-entrance-transition.
   const dockBottom = bottomNavVisible
     ? "calc(66px + env(safe-area-inset-bottom) + 8px)"
     : "max(12px, env(safe-area-inset-bottom))";
@@ -499,7 +519,10 @@ export function Shell() {
         data-global-search={searchOpen ? "true" : undefined}
         data-settings-open={compactSettings ? "true" : undefined}
         data-bottom-nav={floatingBar ? "true" : undefined}
-        style={{ "--fb-chat-dock-bottom": dockBottom } as CSSProperties}
+        data-nav-top={showNav && topNav && !fullscreen ? "true" : undefined}
+        style={{
+          "--fb-chat-dock-bottom": dockBottom,
+        } as CSSProperties}
         className={`fb-app-viewport flex w-full ${
           inlineRail && showNav ? "bg-surface-container" : "bg-surface"
         } text-on-surface ${
@@ -531,6 +554,21 @@ export function Shell() {
             {showNav && inlineRail && <PrimaryNav key="fb-rail-nav" layout="rail" onOpenSettings={openSettingsWindow} fullscreen={fullscreen} />}
           </AnimatePresence>
         </div>
+        {/* The app-level top header: one full-width row above the workspace,
+            with the primary destinations centred and the More disclosure at the
+            inline end. It is a sibling of <main> and stays put while the route
+            scrolls, so the empty and active Chat workspaces share one header and
+            the conversation keeps its own toolbar and composer underneath. */}
+        <AnimatePresence initial={false}>
+          {showNav && topNav && (
+            <PrimaryNav
+              key="fb-top-nav"
+              layout="top"
+              onOpenSettings={openSettingsWindow}
+              fullscreen={fullscreen}
+            />
+          )}
+        </AnimatePresence>
         <main
           ref={mainRef}
           data-canvas={wideCanvas ? "wide" : "readable"}
@@ -623,7 +661,7 @@ export function Shell() {
           </>
         )}
         <AnimatePresence key={`fb-bottom-boundary-${navLayout}`} initial={false}>
-          {showNav && !rail && (
+          {showNav && !rail && !topNav && (
             <PrimaryNav
               key="fb-bottom-nav"
               layout="bottom"
@@ -694,9 +732,10 @@ function measureNavigationText(
 }
 
 /**
- * The one primary navigation, rendered as a bottom bar or a side rail.
+ * The one primary navigation, rendered as an app-level top header, a bottom bar
+ * or a side rail.
  *
- * Both layouts share destinations and selection. The rail no longer carries the
+ * All layouts share destinations and selection. The rail no longer carries the
  * large create button: it moved beside the bell in TopUtilities, so the phone
  * bar keeps its floating + and the rail head is the app mark that pins the
  * column. Search and notification controls belong to TopUtilities, never this
@@ -738,8 +777,9 @@ export function PrimaryNav({
   fullscreen?: boolean;
   /**
    * The bottom bar floats over the route instead of taking flow space. The
-   * shell turns it off where a surface owns the bottom edge (a chat thread's
-   * composer), so the bar keeps its old in-flow band there.
+   * shell turns it off only when the bar is not the chosen layout or the app is
+   * fullscreen; a chat thread floats it too and reserves the capsule's band
+   * inside the conversation page.
    */
   floating?: boolean;
 }) {
@@ -839,6 +879,7 @@ export function PrimaryNav({
   }, []);
 
   const rail = layout === "rail";
+  const top = layout === "top";
   // The bottom bar sits where the keyboard appears, so it yields that space.
   // The rail is a column beside the content: the keyboard cannot cover it, and
   // hiding it would widen <main> by 6.5rem and pull it back, so it stays.
@@ -865,7 +906,7 @@ export function PrimaryNav({
   // Closing because the reader chose a destination is navigation, not a
   // dismissal: focus must not jump back to the bar control afterwards.
   const restoreMoreFocus = useRef(true);
-  const morePanelId = `fb-nav-more-panel-${layoutScope}`;
+  const morePanelId = `fb-nav-more-panel-${layoutScope}-${layout}`;
   const closeMore = useCallback((restoreFocus = true) => {
     restoreMoreFocus.current = restoreFocus;
     setMoreOpen(false);
@@ -907,10 +948,10 @@ export function PrimaryNav({
   // The bar unmounts for the keyboard and fullscreen; never restore an open
   // panel when it returns.
   useEffect(() => {
-    if (!fullscreen && !(keyboardOpen && !rail)) return;
+    if (!fullscreen && !(keyboardOpen && layout === "bottom")) return;
     restoreMoreFocus.current = false;
     setMoreOpen(false);
-  }, [fullscreen, keyboardOpen, rail]);
+  }, [fullscreen, keyboardOpen, layout]);
 
   const belongsTo = (root: string) => pathname === root || pathname.startsWith(`${root}/`);
   // People is a Search scope, so the selection cannot be read from the
@@ -930,6 +971,11 @@ export function PrimaryNav({
   const pillRef = useRef<HTMLDivElement>(null);
   const [barLayout, setBarLayout] = useState<ReturnType<typeof computeBottomNavLayout> | null>(null);
   const [barInstant, setBarInstant] = useState(true);
+  // Whether the measured pair still clears the floating launcher's corner. The
+  // dock owns the same-row alignment only when this is true; otherwise it stacks
+  // above the bar. Text scale and the safe-area inset therefore cannot push the
+  // navigation pair under the launcher.
+  const [bottomClear, setBottomClear] = useState(false);
   const applyBarLayout = useRef<((animate: boolean) => void) | null>(null);
   const barFirstLayout = useRef(true);
   const barHasLayout = useRef(false);
@@ -943,7 +989,14 @@ export function PrimaryNav({
 
   useLayoutEffect(() => {
     const pill = pillRef.current;
-    if (!pill) { barHasLayout.current = false; setBarLayout(null); return; }
+    if (!pill) {
+      barHasLayout.current = false;
+      setBarLayout(null);
+      // A bar with no box (unmounted, or not yet laid out) has no measured pair,
+      // so the dock must fall back to stacking above it.
+      setBottomClear(false);
+      return;
+    }
     const apply = (animate: boolean) => {
       const row = pill.parentElement;
       // The capsule hugs its content, so its own width cannot be the budget:
@@ -952,11 +1005,14 @@ export function PrimaryNav({
       // capsule's inline padding. The fallback keeps a host without layout
       // (jsdom) on the old pill measurement.
       const more = row?.querySelector<HTMLElement>(".fb-nav-more");
-      const budget = (row?.clientWidth ?? 0) - (more?.offsetWidth ?? 52) - 8 - 6;
+      // `|| 52`, not `??`: a control that has not been laid out yet reports 0,
+      // and a zero would credit the row with room the More control occupies.
+      const budget = (row?.clientWidth ?? 0) - (more?.offsetWidth || 52) - 8 - 6;
       const inner = budget > 0 ? budget : pill.clientWidth - 6;
-      if (!(inner > 0) || barState.current.activeIndex < 0) {
+      if (!(inner > 0)) {
         barHasLayout.current = false;
         setBarLayout(null);
+        setBottomClear(false);
         setBarInstant(false);
         return;
       }
@@ -967,20 +1023,51 @@ export function PrimaryNav({
       const painted = paintedLabel ? getComputedStyle(paintedLabel) : null;
       const weight = painted ? Number(painted.fontWeight) || 650 : 650;
       const spacing = painted && painted.letterSpacing !== "normal" ? painted.letterSpacing : "-0.01em";
-      setBarLayout(computeBottomNavLayout({
+      const measure = (text: string, fallbackSize: string) => measureNavigationText(
+        text,
+        painted?.fontSize || fallbackSize,
+        weight,
+        spacing,
+        painted?.fontFamily,
+      );
+      const build = (expandAll: boolean) => computeBottomNavLayout({
         container: inner,
         activeIndex: barState.current.activeIndex,
         labels: barLabels,
         tight,
-        measureText: (text, fallbackSize) =>
-          measureNavigationText(
-            text,
-            painted?.fontSize || fallbackSize,
-            weight,
-            spacing,
-            painted?.fontFamily,
-          ),
-      }));
+        expandAll,
+        measureText: measure,
+      });
+      // The launcher owns the bottom-right corner, so the centred pair has to
+      // keep 12px clear of it. Read its real box, which already includes the
+      // safe-area right inset; with no launcher mounted only the viewport's own
+      // 12px gutter applies.
+      const viewportWidth = typeof window === "undefined" ? 0 : window.innerWidth;
+      const dockRail = typeof document === "undefined"
+        ? null
+        : document.querySelector<HTMLElement>(".fb-chat-dock-rail");
+      const dockRect = dockRail && typeof dockRail.getBoundingClientRect === "function"
+        ? dockRail.getBoundingClientRect()
+        : null;
+      const rightLimit = dockRect && dockRect.width > 0
+        ? dockRect.left - 12
+        : viewportWidth - 12;
+      const moreWidth = more?.offsetWidth || 52;
+      const pairWidth = (widths: readonly number[]) =>
+        6 + widths.reduce((total, width) => total + width, 0) + 8 + moreWidth;
+      const clearsLauncher = (widths: readonly number[]) => {
+        if (viewportWidth <= 0) return false;
+        const width = pairWidth(widths);
+        const left = (viewportWidth - width) / 2;
+        return left >= 12 && left + width <= rightLimit;
+      };
+      // Name every destination only when the four boxes fit the row and the
+      // resulting pair still clears the launcher. The helper checks the row
+      // budget; this second check owns the corner, text scale and safe area.
+      let next = build(viewportWidth > 0);
+      if (next.expanded && !clearsLauncher(next.widths)) next = build(false);
+      setBarLayout(next);
+      setBottomClear(clearsLauncher(next.widths));
       barHasLayout.current = true;
       // The effective preference, not the OS media query alone: an explicit
       // "full" override must keep the motion even when the OS asks to reduce.
@@ -994,12 +1081,42 @@ export function PrimaryNav({
       ? new ResizeObserver(() => apply(false))
       : null;
     observer?.observe(pill);
+    // The launcher is a different node from the own pill and it changes on its
+    // own: a route can mount or unmount it, and expanding or tucking a rail
+    // changes its box from 48px to the full 122px actions capsule. Its box is
+    // the corner the centred pair must clear, so a stale read would keep the
+    // wide labels on a row that now intersects it. Watch the node itself and
+    // rebind when a route swaps it.
+    let railObserver: ResizeObserver | null = null;
+    let observedRail: HTMLElement | null = null;
+    const bindRail = () => {
+      const nextRail = typeof document === "undefined"
+        ? null
+        : document.querySelector<HTMLElement>(".fb-chat-dock-rail");
+      if (nextRail === observedRail) return;
+      railObserver?.disconnect();
+      railObserver = null;
+      observedRail = nextRail;
+      if (nextRail && typeof ResizeObserver === "function") {
+        railObserver = new ResizeObserver(() => apply(false));
+        railObserver.observe(nextRail);
+      }
+      apply(false);
+    };
+    bindRail();
+    const railHost = pill.closest(".fb-app-viewport") ?? document.body;
+    const railWatcher = typeof MutationObserver === "function"
+      ? new MutationObserver(bindRail)
+      : null;
+    railWatcher?.observe(railHost, { childList: true, subtree: true });
     return () => {
       window.removeEventListener("resize", onResize);
       observer?.disconnect();
+      railObserver?.disconnect();
+      railWatcher?.disconnect();
       applyBarLayout.current = null;
     };
-  }, [barLabels, rail, fullscreen, keyboardOpen, rootFontPx]);
+  }, [barLabels, rail, layout, fullscreen, keyboardOpen, rootFontPx]);
 
   // A selection change travels from the visible state. The first paint, a
   // resize and a bar that had no box yet (a secondary route) commit with
@@ -1045,12 +1162,12 @@ export function PrimaryNav({
   useEffect(() => {
     if (railPinned || hoverExpanded) dismissHoverLabel();
   }, [railPinned, hoverExpanded, dismissHoverLabel]);
-  if (fullscreen || (keyboardOpen && !rail)) return null;
+  if (fullscreen || (keyboardOpen && layout === "bottom")) return null;
   const renderDestination = (destination: NavRow, index: number) => {
     const { label, icon: Icon, to } = destination;
     const selected = selectedPath === to;
     const body = <>
-      {rail && selected && (
+      {(rail || top) && selected && (
         <motion.span
           // One layout id per layout and mounted nav: a rail and a bar briefly
           // coexist at the breakpoint, and fixtures would share the pill.
@@ -1070,6 +1187,11 @@ export function PrimaryNav({
         railPinned
           ? <span className="fb-nav-label">{label}</span>
           : <span className="fb-nav-label sr-only">{label}</span>
+      ) : top ? (
+        // The app-level header names every destination. It is a header, not a
+        // toolbar, so there is no collapsing word and no tooltip: the label is
+        // the control.
+        <span className="fb-nav-label">{label}</span>
       ) : (
         // Every bottom word stays mounted and collapses to zero width, so the
         // bar expands it toward the measured selection instead of popping a
@@ -1093,13 +1215,14 @@ export function PrimaryNav({
         whileTap={pressFeedback.iconButton}
         transition={{ duration: motionDurations.instant }}
         className={`fb-nav-link ${selected ? `fb-nav-link-active${layout === "bottom" ? "" : " text-on-primary-container"}` : "text-on-surface-variant"}`}
-        style={!rail && barLayout ? { width: `${barLayout.widths[index]}px` } : undefined}
+        style={layout === "bottom" && barLayout ? { width: `${barLayout.widths[index]}px` } : undefined}
       >
         {body}
       </MotionLink>
     );
-    // The rail names its destinations itself, so only the bar keeps a tooltip.
-    if (rail) return trigger;
+    // The rail and the top header name their destinations themselves, so only
+    // the bar keeps a tooltip.
+    if (rail || top) return trigger;
     return <TooltipTrigger key={label} delay={350}>
       <Focusable>{trigger}</Focusable><Tooltip placement="top" className="fb-nav-tooltip">{label}</Tooltip>
     </TooltipTrigger>;
@@ -1143,6 +1266,70 @@ export function PrimaryNav({
       })}
     />
   );
+
+  // The disclosure card shared by the bottom bar and the app-level top header:
+  // one panel, one set of destinations, one close affordance. It is not built
+  // into the rail's in-flow list, which names its destinations directly.
+  const moreDisclosure = <>
+    {/* Both stay mounted so closed geometry is stable; `data-open` owns the
+        paint, and the closed state is inert and non-interactive. */}
+    <div
+      className="fb-nav-scrim"
+      aria-hidden="true"
+      data-open={moreOpen ? "true" : "false"}
+      onClick={() => closeMore()}
+    />
+    {/* A closed panel must not claim `role="dialog"`: the shell's typing guard
+        and HoverLabel treat any mounted dialog as an open layer. */}
+    <div
+      ref={morePanelRef}
+      id={morePanelId}
+      className="fb-nav-panel"
+      role={moreOpen ? "dialog" : undefined}
+      aria-label="More destinations"
+      aria-hidden={!moreOpen || undefined}
+      inert={!moreOpen || undefined}
+      data-open={moreOpen ? "true" : "false"}
+    >
+      {/* The panel follows the compact tool-grid treatment: square tiles
+          over their labels, four to a row, with Create report as the leading
+          action tile. There is no heading and no in-panel close control: the
+          More control itself is the X, so the panel holds only destinations. */}
+      <div className="fb-nav-panel-grid">
+        <Link
+          ref={moreFirstRef}
+          to="/report"
+          className="fb-nav-panel-cell fb-nav-panel-cell-create"
+          style={{ "--i": 0 } as CSSProperties}
+          onClick={() => closeMore(false)}
+        >
+          <span className="fb-nav-panel-tile">
+            <Plus size={22} aria-hidden="true" />
+          </span>
+          <span className="fb-nav-panel-cell-label">Create report</span>
+        </Link>
+        {PANEL_NAV.map((destination, index) => {
+          const { to, label, icon: Icon } = destination;
+          const selected = selectedPath === to;
+          return (
+            <Link
+              key={to}
+              to={to}
+              aria-current={selected ? "page" : undefined}
+              className={`fb-nav-panel-cell ${selected ? "fb-nav-panel-cell-current" : ""}`}
+              style={{ "--i": index + 1 } as CSSProperties}
+              onClick={() => closeMore(false)}
+            >
+              <span className="fb-nav-panel-tile">
+                <Icon size={22} aria-hidden="true" />
+              </span>
+              <span className="fb-nav-panel-cell-label">{label}</span>
+            </Link>
+          );
+        })}
+      </div>
+    </div>
+  </>;
 
   if (rail) {
     return (
@@ -1224,11 +1411,50 @@ export function PrimaryNav({
     );
   }
 
+  if (top) {
+    return (
+      <motion.nav
+        aria-label="Primary"
+        data-layout="top"
+        className="fb-nav-top shrink-0"
+        variants={fadeUpVariants}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
+        transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
+      >
+        <div className="fb-nav-top-inner">
+          <div className="fb-nav-top-links">{barItems}</div>
+          <motion.button
+            ref={moreButtonRef}
+            type="button"
+            className="fb-nav-top-more"
+            aria-label={moreOpen ? "Close destinations" : "More destinations"}
+            aria-expanded={moreOpen}
+            aria-controls={morePanelId}
+            data-open={moreOpen ? "true" : "false"}
+            onClick={() => setMoreOpen((open) => !open)}
+            whileTap={pressFeedback.iconButton}
+            transition={{ duration: motionDurations.instant }}
+          >
+            <Plus size={20} className="fb-nav-top-more-icon" aria-hidden="true" />
+            <span className="fb-nav-top-more-label">More</span>
+          </motion.button>
+        </div>
+        {moreDisclosure}
+      </motion.nav>
+    );
+  }
+
+  // `data-clear` is the measured answer to "does the pair clear the launcher?".
+  // The dock's stylesheet reads it to choose same-row instead of guessing from
+  // width, so text scale and the safe-area inset are honoured.
   return (
     <motion.nav
       aria-label="Primary"
       data-layout="bottom"
       data-floating={floating ? "true" : "false"}
+      data-clear={bottomClear ? "true" : undefined}
       className="fb-nav-slot shrink-0"
       variants={fadeUpVariants}
       initial="hidden"
@@ -1236,69 +1462,12 @@ export function PrimaryNav({
       exit="exit"
       transition={{ duration: motionDurations.fast, ease: motionEasings.out }}
     >
-      {/* Both stay mounted so closed geometry is stable; `data-open` owns the
-          paint, and the closed state is inert and non-interactive. */}
-      <div
-        className="fb-nav-scrim"
-        aria-hidden="true"
-        data-open={moreOpen ? "true" : "false"}
-        onClick={() => closeMore()}
-      />
-      {/* A closed panel must not claim `role="dialog"`: the shell's typing guard
-          and HoverLabel treat any mounted dialog as an open layer. */}
-      <div
-        ref={morePanelRef}
-        id={morePanelId}
-        className="fb-nav-panel"
-        role={moreOpen ? "dialog" : undefined}
-        aria-label="More destinations"
-        aria-hidden={!moreOpen || undefined}
-        inert={!moreOpen || undefined}
-        data-open={moreOpen ? "true" : "false"}
-      >
-        {/* The panel follows the compact tool-grid treatment: square tiles
-            over their labels, four to a row, with Create report as the leading
-            action tile. There is no heading and no in-panel close control: the
-            More control itself is the X (`fb-nav-more`), so the panel holds
-            only destinations. */}
-        <div className="fb-nav-panel-grid">
-          <Link
-            ref={moreFirstRef}
-            to="/report"
-            className="fb-nav-panel-cell fb-nav-panel-cell-create"
-            style={{ "--i": 0 } as CSSProperties}
-            onClick={() => closeMore(false)}
-          >
-            <span className="fb-nav-panel-tile">
-              <Plus size={22} aria-hidden="true" />
-            </span>
-            <span className="fb-nav-panel-cell-label">Create report</span>
-          </Link>
-          {PANEL_NAV.map((destination, index) => {
-            const { to, label, icon: Icon } = destination;
-            const selected = selectedPath === to;
-            return (
-              <Link
-                key={to}
-                to={to}
-                aria-current={selected ? "page" : undefined}
-                className={`fb-nav-panel-cell ${selected ? "fb-nav-panel-cell-current" : ""}`}
-                style={{ "--i": index + 1 } as CSSProperties}
-                onClick={() => closeMore(false)}
-              >
-                <span className="fb-nav-panel-tile">
-                  <Icon size={22} aria-hidden="true" />
-                </span>
-                <span className="fb-nav-panel-cell-label">{label}</span>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
+      {moreDisclosure}
       <div className="fb-nav-row">
         <div
           ref={pillRef}
           className={`fb-nav-pill${barLayout ? " measured" : ""}${barInstant ? " instant" : ""}`}
+          data-expanded={barLayout?.expanded ? "true" : undefined}
         >
           {/* One indicator for the capsule, not one per selected link. Its
               left/width come from the measured layout and slide on the demo's

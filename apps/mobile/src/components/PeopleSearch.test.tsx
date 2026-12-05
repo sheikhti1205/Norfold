@@ -18,7 +18,7 @@ vi.mock("../services/messaging/useMessaging", () => ({ useMessaging: () => ({
 vi.mock("../services/people",async original=>({...await original<typeof import("../services/people")>(),searchPeople:(...args:unknown[])=>state.search(...args)}));
 vi.mock("../services/posts", () => ({ fetchFeed: (...args:unknown[]) => suggestions.feed(...args) }));
 vi.mock("../services/accountLabels", () => ({ fetchAccountIdentities: (...args:unknown[]) => suggestions.identities(...args) }));
-import { PeopleSearch } from "./PeopleSearch";
+import { PeopleSearch, useSuggestedPeople } from "./PeopleSearch";
 const river={id:"peer",username:"river",displayName:"River Lee",avatarUrl:null};
 const cursor={query:"river",rank:1,username:"river",id:"peer"};
 const view=(query:string)=><MemoryRouter><PeopleSearch query={query}/></MemoryRouter>;
@@ -43,6 +43,46 @@ it("does not search empty input and debounces before showing public-profile rows
   // opens it here as well.
   expect(screen.getByRole("link",{name:/River Lee @river/}).closest(".fb-profile-preview-trigger")).toBeTruthy();
   expect(screen.queryByRole("button",{name:"Connect"})).toBeNull();
+});
+it("keeps a one-character RPC exact match and adds only people already visible",async()=>{
+  const exact={id:"exact",username:"r",displayName:"Rae",avatarUrl:null};
+  // The RPC can return an exact username at one character; the same person may
+  // also be a visible suggestion, and must appear once.
+  state.search.mockResolvedValue({items:[exact,river],nextCursor:null});
+  state.projections={chat:{conversationId:"c1",peerId:"peer",mode:"CONNECTED",request:"NONE",ownBlocked:false}};
+  suggestions.identities.mockResolvedValue(new Map([["peer",river]]));
+  render(view("r"));await tick();await flushed();
+  expect(state.search).toHaveBeenCalledWith("r",expect.objectContaining({cursor:null}));
+  expect(screen.getByText("Rae")).toBeTruthy();
+  expect(screen.getAllByText("@river")).toHaveLength(1);
+  expect(screen.getByText("2 people shown")).toBeTruthy();
+  expect(screen.getByText(/at least two characters/i)).toBeTruthy();
+});
+it("never merges a blocked or self suggestion into a short query",async()=>{
+  state.search.mockResolvedValue({items:[],nextCursor:null});
+  state.projections={
+    chat:{conversationId:"c1",peerId:"peer",mode:"CONNECTED",request:"NONE",ownBlocked:false},
+    blocked:{conversationId:"c2",peerId:"blocked",mode:"CONNECTED",request:"NONE",ownBlocked:true},
+  };
+  suggestions.identities.mockResolvedValue(new Map([
+    ["peer",river],
+    ["blocked",{id:"blocked",username:"river_blocked",displayName:"River Blocked",avatarUrl:null}],
+  ]));
+  render(view("r"));await tick();await flushed();
+  expect(screen.getByText("@river")).toBeTruthy();
+  expect(screen.queryByText("@river_blocked")).toBeNull();
+  expect(screen.queryByText("@viewer")).toBeNull();
+});
+it("drops short-query suggestions as soon as the query moves on",async()=>{
+  state.search.mockResolvedValue({items:[],nextCursor:null});
+  state.projections={chat:{conversationId:"c1",peerId:"peer",mode:"CONNECTED",request:"NONE",ownBlocked:false}};
+  suggestions.identities.mockResolvedValue(new Map([["peer",river]]));
+  const mount=render(view("r"));await tick();await flushed();
+  expect(screen.getByText("@river")).toBeTruthy();
+  mount.rerender(view("zz"));
+  // The previous query's visible people must not stay on screen while the new
+  // directory request is still out.
+  expect(screen.queryByText("@river")).toBeNull();
 });
 it("aborts stale queries and never paints a response that ignores abort",async()=>{
   let resolve!:(page:PeopleSearchPage)=>void;
@@ -141,4 +181,58 @@ it("keeps loaded suggestions when the chat identity read fails",async()=>{
   render(view(""));await flushed();
   expect(screen.getByText("@sam_r")).toBeTruthy();
   expect(screen.queryByText("Couldn't load suggestions.")).toBeNull();
+});
+it("reports a failed chat identity read as a retryable source failure",async()=>{
+  // No report author to carry the rows: the identity read is the only source,
+  // so its failure must surface instead of reading as a complete empty set.
+  state.projections={chat:{conversationId:"c1",peerId:"peer",mode:"CONNECTED",request:"NONE",ownBlocked:false}};
+  suggestions.identities.mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(new Map([["peer",river]]));
+  render(view(""));await flushed();
+  expect(screen.getByText("Couldn't load suggestions.")).toBeTruthy();
+  expect(screen.queryByText("@river")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Try again"}));
+  await flushed();
+  expect(screen.getByText("@river")).toBeTruthy();
+  expect(screen.queryByText("Couldn't load suggestions.")).toBeNull();
+});
+function SuggestionsProbe({ account }: { account: string }) {
+  const { rows, loading } = useSuggestedPeople(account);
+  return <ul data-testid="suggestions">
+    {rows.map((row) => <li key={row.person.id}>{row.person.username}:{row.relationship ?? ""}</li>)}
+    <li data-testid="loading">{loading ? "loading" : "ready"}</li>
+  </ul>;
+}
+it("never paints the previous account's suggestions while the next reads are out",async()=>{
+  state.account="alpha";state.chatAccount="alpha";
+  state.projections={a:{conversationId:"c1",peerId:"peerA",mode:"CONNECTED",request:"NONE",ownBlocked:false}};
+  suggestions.identities.mockResolvedValue(new Map([["peerA",{id:"peerA",username:"alpha_peer",displayName:"Alpha Peer",avatarUrl:null}]]));
+  suggestions.feed.mockResolvedValue({items:[reportBy({id:"authorA",username:"author_a",displayName:"Author A"})],nextCursor:null,total:1});
+  const mount=render(<SuggestionsProbe account="alpha"/>);await flushed();
+  expect(screen.getByText(/alpha_peer/)).toBeTruthy();
+  expect(screen.getByText(/author_a/)).toBeTruthy();
+  // Switch account with the next reads held open: the same mounted hook must
+  // reject alpha's rows synchronously, not after an effect reset.
+  state.chatAccount="beta";
+  state.projections={b:{conversationId:"c2",peerId:"peerB",mode:"CONNECTED",request:"NONE",ownBlocked:false}};
+  suggestions.identities.mockReturnValue(new Promise(()=>{}));
+  suggestions.feed.mockReturnValue(new Promise(()=>{}));
+  mount.rerender(<SuggestionsProbe account="beta"/>);
+  expect(screen.queryByText(/alpha_peer/)).toBeNull();
+  expect(screen.queryByText(/author_a/)).toBeNull();
+});
+it("never re-adds a peer blocked by live or cached projection from older report authorship",async()=>{
+  state.account="viewer";state.chatAccount="viewer";
+  state.projections={live:{conversationId:"c1",peerId:"live_blocked",mode:"CONNECTED",request:"NONE",ownBlocked:true}};
+  state.conversations=[{peerId:"cached_blocked",cachedProjection:{conversationId:"c2",peerId:"cached_blocked",mode:"CONNECTED",request:"NONE",ownBlocked:true}}];
+  suggestions.identities.mockResolvedValue(new Map());
+  suggestions.feed.mockResolvedValue({items:[
+    reportBy({id:"live_blocked",username:"live_blocked_user",displayName:"Live Blocked"}),
+    reportBy({id:"cached_blocked",username:"cached_blocked_user",displayName:"Cached Blocked"}),
+    reportBy({id:"friend",username:"friend_user",displayName:"Friend User"}),
+  ],nextCursor:null,total:3});
+  render(<SuggestionsProbe account="viewer"/>);await flushed();
+  expect(screen.queryByText(/live_blocked_user/)).toBeNull();
+  expect(screen.queryByText(/cached_blocked_user/)).toBeNull();
+  expect(screen.getByText(/friend_user/)).toBeTruthy();
 });

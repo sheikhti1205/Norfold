@@ -466,7 +466,8 @@ describe("Shell bottom bar more destinations", () => {
     expect(screen.queryByRole("dialog", { name: "More destinations" })).toBeNull();
     expect(document.activeElement).toBe(more);
 
-    // The scrim dims the page, is not a tab stop and closes on press.
+    // The outside-press layer paints nothing (the page stays at normal
+    // brightness), is not a tab stop and closes on press.
     fireEvent.click(more);
     const scrim = document.querySelector(".fb-nav-scrim")!;
     expect(scrim.getAttribute("aria-hidden")).toBe("true");
@@ -634,9 +635,10 @@ describe("Shell P1 viewport (screenshots 08/11/12)", () => {
     expect(viewport?.getAttribute("data-bottom-nav")).toBe("true");
   });
 
-  it("keeps the bar in flow on a chat thread, where the composer owns the edge", () => {
-    // Wide enough that a thread keeps the bar; the field is the reason it must
-    // not float over it.
+  it("floats the bar over a wide chat thread instead of an in-flow strip", () => {
+    // Wide enough that a thread keeps the bar. The bar floats and the page
+    // reserves the capsule's band inside its own box (index.css), so the
+    // composer and panes stay reachable without a full-width footer under them.
     const previousWidth = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1200 });
     localStorage.setItem(
@@ -646,8 +648,8 @@ describe("Shell P1 viewport (screenshots 08/11/12)", () => {
     try {
       renderShellAt("/chats/c1");
       const nav = screen.getByRole("navigation", { name: "Primary" });
-      expect(nav.getAttribute("data-floating")).toBe("false");
-      expect(document.querySelector(".fb-app-viewport")?.getAttribute("data-bottom-nav")).toBeNull();
+      expect(nav.getAttribute("data-floating")).toBe("true");
+      expect(document.querySelector(".fb-app-viewport")?.getAttribute("data-bottom-nav")).toBe("true");
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: previousWidth });
     }
@@ -728,7 +730,7 @@ describe("Shell nav hide/show with focusability (Wave A)", () => {
 describe("Shell adaptive navigation", () => {
   const initialWidth = window.innerWidth;
 
-  function storeNavLayout(navLayout: "auto" | "bottom" | "rail") {
+  function storeNavLayout(navLayout: "auto" | "top" | "bottom" | "rail") {
     localStorage.setItem(
       APPEARANCE_STORAGE_KEY,
       JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout, navLayoutChosen: true }),
@@ -856,7 +858,7 @@ describe("Shell adaptive navigation", () => {
   it("first wide navigation choice closes setup, updates the one nav and preserves keyboard focus", async () => {
     localStorage.clear(); setWidth(1200); stubMatchMedia(true);
     renderShell("/");
-    const choice = screen.getByRole("radio", { name: "Side rail" });
+    const choice = screen.getByRole("radio", { name: "Side" });
     choice.focus(); fireEvent.click(choice);
     expect(screen.queryByRole("dialog", { name: "Choose your navigation" })).toBeNull();
     const nav = screen.getByRole("navigation", { name: "Primary" });
@@ -1016,6 +1018,73 @@ describe("Shell adaptive navigation", () => {
     storeNavLayout("bottom");
     renderShell("/");
     expect(navLayouts()).toEqual(["bottom"]);
+  });
+
+  it("renders the stored top header above <main> with its words visible", () => {
+    setWidth(800);
+    storeNavLayout("top");
+    renderShell("/my");
+    expect(navLayouts()).toEqual(["top"]);
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    // One canonical nav, not a second tree beside the route header.
+    expect(screen.getAllByRole("navigation", { name: "Primary" })).toHaveLength(1);
+    const main = screen.getByRole("main");
+    expect(nav.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector(".fb-app-viewport")?.getAttribute("data-nav-top")).toBe("true");
+    // The header names every destination, so the current one is a word, not a
+    // tooltip and not a second hidden label.
+    const links = Array.from(nav.querySelectorAll<HTMLAnchorElement>(".fb-nav-top-links a"));
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/", "/my", "/chats", "/settings"]);
+    expect(links.map((link) => link.textContent)).toEqual(["Home", "My Reports", "Chats", "Settings"]);
+    expect(links[2]?.getAttribute("aria-current")).toBeNull();
+    expect(links[1]?.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("gives Automatic the top header in Chats and the legacy answer elsewhere", () => {
+    setWidth(1200);
+    storeNavLayout("auto");
+    stubMatchMedia(true);
+
+    // The chat list and a wide active thread share the app-level header.
+    const chats = renderShell("/chats");
+    expect(navLayouts()).toEqual(["top"]);
+    chats.unmount();
+    const thread = renderShell("/chats/c1");
+    expect(navLayouts()).toEqual(["top"]);
+    thread.unmount();
+
+    // Every other route keeps the legacy responsive answer.
+    const other = renderShell("/my");
+    expect(navLayouts()).toEqual(["rail"]);
+    other.unmount();
+  });
+
+  it("keeps a compact active thread conversation-only under Automatic", () => {
+    setWidth(800);
+    storeNavLayout("auto");
+    stubMatchMedia(false);
+    // The thread is below the medium breakpoint, where the page owns all of the
+    // conversation chrome and the app-level header would be a second one.
+    const thread = renderShell("/chats/c1");
+    expect(navLayouts()).toEqual([]);
+    expect(document.querySelector(".fb-app-viewport")?.getAttribute("data-nav-top")).toBeNull();
+    thread.unmount();
+    // The chat list still gets Automatic's top header at the same width.
+    const chats = renderShell("/chats");
+    expect(navLayouts()).toEqual(["top"]);
+    chats.unmount();
+  });
+
+  it("classifies the trailing-slash chat list as the list, so its header stays", () => {
+    // The shell and the nav resolver share one classifier. A trailing slash is
+    // still the chat list, never a thread: below the medium breakpoint it must
+    // keep the app-level header instead of falling into the thread band.
+    setWidth(800);
+    storeNavLayout("auto");
+    stubMatchMedia(false);
+    renderShell("/chats/");
+    expect(navLayouts()).toEqual(["top"]);
+    expect(document.querySelector(".fb-app-viewport")?.getAttribute("data-nav-top")).toBe("true");
   });
 
   it("follows a width change without a reload", async () => {
@@ -1651,7 +1720,7 @@ describe("Shell chat dock host (R19 T3)", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
   }
 
-  function storeNavLayout(navLayout: "auto" | "bottom" | "rail") {
+  function storeNavLayout(navLayout: "auto" | "top" | "bottom" | "rail") {
     localStorage.setItem(
       APPEARANCE_STORAGE_KEY,
       JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout, navLayoutChosen: true }),

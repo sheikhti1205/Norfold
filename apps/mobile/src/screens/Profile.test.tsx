@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PublicUser } from "@norfold/shared";
 
@@ -21,6 +21,9 @@ vi.mock("../auth", () => ({
 }));
 vi.mock("../services/accountProviders", () => ({ readLinkedProviders: mockReadProviders }));
 vi.mock("../services/profile", () => ({ updateMyProfile: mockUpdateProfile }));
+vi.mock("../components/ProfileAvatarEditor", () => ({
+  ProfileAvatarEditor: () => <div data-testid="avatar-editor" />,
+}));
 vi.mock("./AccountSettings", () => ({
   AccountSecuritySections: () => <section data-testid="account-security" aria-label="Account security">Log out and delete account</section>,
   SignInPasswordRow: () => (
@@ -73,7 +76,10 @@ beforeEach(() => {
   ]);
   mockUser.value = { ...baseUser };
   mockReadProviders.mockResolvedValue(new Set(["email"]));
-  mockUpdateProfile.mockResolvedValue({ ...baseUser, displayName: "New Name" });
+  // The self-only RPC returns the reloaded profile, so echo the submitted
+  // fields the way the backend would; a test that saves a field can then assert
+  // the published snapshot carries it.
+  mockUpdateProfile.mockImplementation(async (patch: Partial<PublicUser>) => ({ ...baseUser, ...patch }));
 });
 
 function renderProfile() {
@@ -86,41 +92,156 @@ function renderProfile() {
   );
 }
 
+function renderProfileAtEdit() {
+  return render(
+    <MemoryRouter initialEntries={["/profile/edit"]}>
+      <ThemeProvider>
+        <Profile startEditing />
+      </ThemeProvider>
+    </MemoryRouter>,
+  );
+}
+
+function openEditor() {
+  fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+}
+
 describe("Profile landing", () => {
-  it("renders the identity hero with the large avatar, editable name and copyable handle", () => {
+  it("renders the identity hero with the portrait editor, name and copyable handle", () => {
     renderProfile();
     expect(screen.getByRole("heading", { level: 1, name: "Profile" })).toBeTruthy();
     expect(screen.getByText("Tester Name")).toBeTruthy();
     expect(screen.getByText("@tester")).toBeTruthy();
-    expect(screen.getByText("TE")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Edit name" })).toBeTruthy();
+    expect(screen.getByTestId("avatar-editor")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit profile" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy username @tester" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Change profile photo" }).getAttribute("href")).toBe(
-      "/profile/edit",
-    );
     // Verification is one row in Sign-in & verification, never a hero chip.
     expect(screen.getByTestId("phone-number")).toBeTruthy();
     expect(screen.queryByText("Email verified")).toBeNull();
     expect(screen.queryByRole("button", { name: "Verify mobile" })).toBeNull();
   });
 
-  it("edits the name in place and keeps the other identity fields intact", async () => {
-    const view = renderProfile();
-    fireEvent.click(screen.getByRole("button", { name: "Edit name" }));
-    const input = screen.getByRole("textbox", { name: "Your name" }) as HTMLInputElement;
-    expect(input.value).toBe("Tester Name");
-    fireEvent.change(input, { target: { value: "New Name" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+  it("opens the inline editor with display name, bio and location", () => {
+    renderProfile();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    openEditor();
+    expect(screen.getByRole("textbox", { name: /display name/i })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: /bio/i })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: /location/i })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: /username/i })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /email/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Save profile" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  it("saves display name, bio and location through the self-only RPC", async () => {
+    renderProfile();
+    openEditor();
+    fireEvent.change(screen.getByRole("textbox", { name: /display name/i }), {
+      target: { value: "  New Name  " },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: /bio/i }), { target: { value: "hi" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /location/i }), {
+      target: { value: "Dhaka" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
     await waitFor(() =>
       expect(mockUpdateProfile).toHaveBeenCalledWith({
         displayName: "New Name",
-        bio: "",
-        locationLabel: "",
+        bio: "hi",
+        locationLabel: "Dhaka",
       }),
     );
     await waitFor(() =>
-      expect(mockSetUser).toHaveBeenCalledWith(expect.objectContaining({ displayName: "New Name" })),
+      expect(mockSetUser).toHaveBeenCalledWith(
+        expect.objectContaining({ displayName: "New Name", locationLabel: "Dhaka" }),
+      ),
     );
+    expect(await screen.findByText("Profile saved.")).toBeTruthy();
+  });
+
+  it("shows a live bio character count against the 280 limit", () => {
+    renderProfile();
+    openEditor();
+    expect(screen.getByText("0/280")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: /bio/i }), { target: { value: "hello" } });
+    expect(screen.getByText("5/280")).toBeTruthy();
+  });
+
+  it("keeps the identity save disabled until something changes", () => {
+    renderProfile();
+    openEditor();
+    const save = screen.getByRole("button", { name: "Save profile" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox", { name: /display name/i }), {
+      target: { value: "Changed" },
+    });
+    expect(save.disabled).toBe(false);
+  });
+
+  it("cancels the draft and closes the editor", () => {
+    renderProfile();
+    openEditor();
+    fireEvent.change(screen.getByRole("textbox", { name: /display name/i }), {
+      target: { value: "Changed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByText("Tester Name")).toBeTruthy();
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the pencil after Cancel", () => {
+    renderProfile();
+    openEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit profile" }));
+  });
+
+  it("returns the legacy editor to /profile when cancelled", () => {
+    render(
+      <MemoryRouter initialEntries={["/profile/edit"]}>
+        <ThemeProvider>
+          <Routes>
+            <Route path="/profile/edit" element={<Profile startEditing />} />
+            <Route path="/profile" element={<p>Profile landed</p>} />
+          </Routes>
+        </ThemeProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Profile landed")).toBeTruthy();
+  });
+
+  it("refuses a blank display name without calling the backend", async () => {
+    renderProfile();
+    openEditor();
+    fireEvent.change(screen.getByRole("textbox", { name: /display name/i }), {
+      target: { value: "   " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    expect(await screen.findByText(/enter a display name/i)).toBeTruthy();
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
+  });
+
+  it("surfaces identity save failures as human copy, never raw errors", async () => {
+    mockUpdateProfile.mockRejectedValueOnce(new Error("Network request failed"));
+    renderProfile();
+    openEditor();
+    fireEvent.change(screen.getByRole("textbox", { name: /display name/i }), {
+      target: { value: "Changed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/could not save/i);
+    expect(alert.textContent).not.toContain("Network request failed");
+  });
+
+  it("closes the editor when the signed-in account changes", () => {
+    const view = renderProfile();
+    openEditor();
+    expect(screen.getByRole("textbox", { name: /display name/i })).toBeTruthy();
+    mockUser.value = { ...baseUser, id: "u2", displayName: "Second account" };
     view.rerender(
       <MemoryRouter>
         <ThemeProvider>
@@ -128,7 +249,58 @@ describe("Profile landing", () => {
         </ThemeProvider>
       </MemoryRouter>,
     );
-    expect(screen.getByRole("button", { name: "Edit name" })).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByText("Second account")).toBeTruthy();
+  });
+
+  it("ignores an earlier save when the account changes", async () => {
+    let resolveSave!: (value: PublicUser) => void;
+    mockUpdateProfile.mockReturnValueOnce(
+      new Promise<PublicUser>((resolve) => { resolveSave = resolve; }),
+    );
+    const view = renderProfile();
+    openEditor();
+    fireEvent.change(screen.getByRole("textbox", { name: /display name/i }), {
+      target: { value: "Old draft" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    // The write must be in flight before the account switch, otherwise the
+    // editor fences it before it ever reaches the backend and the test proves
+    // nothing about a late answer.
+    await waitFor(() => expect(mockUpdateProfile).toHaveBeenCalledTimes(1));
+
+    mockUser.value = { ...baseUser, id: "u2", displayName: "Second account" };
+    view.rerender(
+      <MemoryRouter>
+        <ThemeProvider>
+          <Profile />
+        </ThemeProvider>
+      </MemoryRouter>,
+    );
+    await act(async () => {
+      resolveSave({ ...baseUser, displayName: "Old draft" });
+    });
+    expect(mockSetUser).not.toHaveBeenCalled();
+  });
+
+  it("opens the same inline editor from the legacy /profile/edit route", () => {
+    renderProfileAtEdit();
+    expect(screen.getByRole("heading", { level: 1, name: "Edit profile" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Back to Profile" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: /display name/i })).toBeTruthy();
+    expect(screen.getByText("@tester")).toBeTruthy();
+    expect(screen.getByText("tester@example.com")).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: /username/i })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /email/i })).toBeNull();
+  });
+
+  it("opens the editor in the identity pane, not the account pane", () => {
+    renderProfile();
+    openEditor();
+    const panes = document.querySelectorAll(".fb-profile-wide-pane");
+    expect(panes).toHaveLength(2);
+    expect(panes[0]!.contains(screen.getByRole("region", { name: "Edit profile" }))).toBe(true);
+    expect(panes[1]!.contains(screen.getByRole("region", { name: "Edit profile" }))).toBe(false);
   });
 
   it("copies the handle on press, with the clipboard as the single write", async () => {
@@ -274,5 +446,11 @@ describe("Profile landing", () => {
     expect(panes[1]!.contains(screen.getByRole("region", { name: "Sign-in & verification" }))).toBe(true);
     expect(panes[1]!.contains(screen.getByTestId("account-security"))).toBe(true);
     expect(panes[1]!.contains(screen.getByRole("navigation", { name: "Profile actions" }))).toBe(true);
+  });
+
+  it("renders nothing when there is no signed-in user", () => {
+    mockUser.value = null;
+    const { container } = renderProfile();
+    expect(container.textContent).toBe("");
   });
 });

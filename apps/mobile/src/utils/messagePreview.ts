@@ -1,5 +1,5 @@
 import type { MessageType } from "../services/messaging/history";
-import { chatFilePreview } from "../services/messaging/files";
+import { chatFileCaption, chatFilePreview, parseChatFileMarker } from "../services/messaging/files";
 import { klipyMessageKind, type KlipyMessageKind } from "../services/klipy";
 import { isBareKlipyMediaBody, isChatFileMarkerBody } from "./messageCopy";
 
@@ -46,4 +46,36 @@ export function messagePreview(message: MessagePreviewSource): string {
   if (message.messageType === "VOICE") return "Voice message";
   if (message.messageType === "LOCATION") return "Location shared";
   return "Message";
+}
+
+/**
+ * The one-line snippet a chat SEARCH result shows.
+ *
+ * A genuine file message is named by its decoded display name, plus the
+ * readable caption when one was written; the serialized marker is never the
+ * snippet, and a marker-family body that does not parse reads as "File" rather
+ * than leaking its payload. Everything else keeps the preview's own semantics
+ * collapsed to one line: visible text, else the message type.
+ */
+export function searchMessageSnippet(message: MessagePreviewSource): string {
+  if (message.unsentAt !== undefined) return "Message unsent";
+  const text = message.body.trim();
+  const file = parseChatFileMarker(text);
+  if (file) {
+    const caption = chatFileCaption(text).replace(/\s+/g, " ").trim();
+    return caption ? `${file.name} · ${caption}` : file.name;
+  }
+  // A marker-family body that does not parse stays opaque, never its payload.
+  if (isChatFileMarkerBody(text)) return "File";
+  // A sticker/GIF body is a URL: name its proven kind exactly as the preview
+  // does, rather than painting the raw media link in a result row.
+  if (isBareKlipyMediaBody(text)) return klipyPreviewLabel(klipyMessageKind(text));
+  const body = text.replace(/\s+/g, " ");
+  if (body) return body;
+  switch (message.messageType) {
+    case "MEDIA": return "Photo";
+    case "VOICE": return "Voice message";
+    case "LOCATION": return "Location shared";
+    default: return "Message";
+  }
 }

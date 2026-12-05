@@ -53,12 +53,19 @@
   justify-content: center;
   width: 32px;
   height: 32px;
+  padding: 0;
   border-radius: 999px;
   border: 1px solid var(--fb-outline-variant);
   background: var(--fb-surface);
   color: var(--fb-on-surface);
   box-shadow: 0 2px 8px #0000001f;
   text-decoration: none;
+  cursor: pointer;
+}
+
+.fb-profile-portrait-edit:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 /* The 32px visual stays; the hit area is a full 48x48 box centred on it. */
@@ -76,6 +83,69 @@
 .fb-profile-portrait-edit:focus-visible {
   outline: 2px solid var(--fb-focus);
   outline-offset: 2px;
+}
+
+/* The portrait editor keeps its preview, progress, error and removal directly
+   under the portrait, so a photo change never moves the reader to another
+   panel. */
+.fb-profile-portrait-editor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fb-profile-portrait-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  max-width: 18rem;
+}
+
+.fb-profile-portrait-note,
+.fb-profile-portrait-error {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.fb-profile-portrait-note {
+  color: var(--fb-on-surface-variant);
+}
+
+.fb-profile-portrait-error {
+  color: var(--fb-error);
+}
+
+.fb-profile-portrait-remove {
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fb-on-surface-variant);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fb-profile-portrait-remove:hover {
+  background: var(--fb-surface-container);
+  color: var(--fb-on-surface);
+}
+
+.fb-profile-portrait-remove:focus-visible {
+  outline: 2px solid var(--fb-focus);
+  outline-offset: 2px;
+}
+
+.fb-profile-portrait-remove:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .fb-profile-name-row {
@@ -124,91 +194,55 @@
 }
 
 .fb-profile-name-edit:focus-visible,
-.fb-profile-name-save:focus-visible,
-.fb-profile-name-cancel:focus-visible,
 .fb-profile-handle:focus-visible {
   outline: 2px solid var(--fb-focus);
   outline-offset: 2px;
 }
 
-.fb-profile-name-form {
+/* ── Inline identity editor ────────────────────────────────────────────── */
+/* The editor is a settings group on the Profile surface, so its fields keep
+   the shared field/row rhythm instead of becoming a second form style. */
+.fb-profile-identity-form {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 0.3rem;
-  width: min(20rem, 100%);
+  gap: 1rem;
+  padding: 0.75rem 0.25rem 0.25rem;
 }
 
-.fb-profile-name-field {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  width: 100%;
-}
-
-.fb-profile-name-field input {
-  flex: 1;
-  min-width: 0;
-  min-height: 48px;
-  padding: 0.35rem 0.75rem;
-  border: 1px solid var(--fb-outline-variant);
-  border-radius: 0.75rem;
-  background: var(--fb-surface);
-  color: var(--fb-on-surface);
-  font-size: 1.125rem;
-  font-weight: 650;
-  text-align: center;
-}
-
-.fb-profile-name-field input:focus-visible {
-  outline: 2px solid var(--fb-focus);
-  outline-offset: 1px;
-}
-
-.fb-profile-name-save,
-.fb-profile-name-cancel {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  flex: none;
-  border: 0;
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-/* The 36px buttons keep their size. The 12px field gap lets each hit area grow
-   6px per side to 48x48 without touching the input or the other button. */
-.fb-profile-name-save::after,
-.fb-profile-name-cancel::after {
-  content: "";
-  position: absolute;
-  inset: -6px -6px;
-  border-radius: inherit;
-}
-
-.fb-profile-name-save {
-  background: var(--fb-primary);
-  color: var(--fb-on-primary);
-}
-
-.fb-profile-name-cancel {
-  background: var(--fb-surface-container);
-  color: var(--fb-on-surface);
-}
-
-.fb-profile-name-save:disabled,
-.fb-profile-name-cancel:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.fb-profile-name-error {
-  margin: 0;
+.fb-profile-identity-count {
+  margin: 0.25rem 0 0;
   font-size: 0.75rem;
+  color: var(--fb-on-surface-variant);
+  text-align: end;
+}
+
+.fb-profile-identity-count.is-over {
   color: var(--fb-error);
+}
+
+.fb-profile-identity-error,
+.fb-profile-identity-status {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.fb-profile-identity-error {
+  border: 1px solid var(--fb-error);
+  color: var(--fb-error);
+}
+
+.fb-profile-identity-status {
+  border: 1px solid var(--fb-outline-variant);
+  color: var(--fb-on-surface);
+}
+
+.fb-profile-identity-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 /* The handle is a copy control, not a label: pressing it copies, and the

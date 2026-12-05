@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Link, useLocation, useNavigate } from "react-router";
 import {
@@ -22,11 +22,13 @@ import { useAuth } from "../auth";
 import { fetchFeed, fetchMyReactions } from "../services/posts";
 import { useMediaUrl } from "../services/media/privateMedia";
 import type { StoredHumanMessage } from "../services/messaging/history";
-import type { ConversationSummary } from "../services/messaging/conversationIndex";
+import type { ConversationProjection, ConversationSummary } from "../services/messaging/conversationIndex";
+import { normalizePeopleQuery } from "../services/people";
 import { searchMessagingHistory } from "../services/messaging/runtime";
 import { useMessaging } from "../services/messaging/useMessaging";
 import { fetchAccountIdentities, readCachedAccountIdentities } from "../services/accountLabels";
 import { friendlyError } from "../utils/friendlyErrors";
+import { searchMessageSnippet } from "../utils/messagePreview";
 import { asNlExtractOutcome, nlExtractLive } from "../services/liveNarrowTasks";
 import { modalLayerCount } from "../hooks/modalLayers";
 import { CATEGORY_OPTIONS } from "./CategoryField";
@@ -37,7 +39,14 @@ import { ReportDatePicker } from "./ReportDatePicker";
 import { ReportPhotoPreview } from "./ReportPhotoPreview";
 import { SearchField } from "./SearchField";
 import { closeGlobalSearch, takeGlobalSearchSeed, useGlobalSearchOpen } from "./globalSearch";
-import { PersonRow, usePeopleSearch, relationshipLabel } from "./PeopleSearch";
+import {
+  PersonRow,
+  mergePeopleById,
+  personMatchesQuery,
+  relationshipLabel,
+  usePeopleSearch,
+  useSuggestedPeople,
+} from "./PeopleSearch";
 import {
   filterAndOrderReports,
   loadRecoveredCollection,
@@ -186,53 +195,92 @@ function identityName(identity: ChatIdentity | undefined): string | null {
 }
 
 /**
- * One line of a message for a result row: its collapsed body, or the type it
- * carries when the body is empty (a photo or voice note has no text).
+ * One line of a message for a result row. A file message reads as its decoded
+ * display filename (plus a readable caption) so the encoded marker is never
+ * painted; otherwise the collapsed body, or the type an empty body carries.
  */
 function messageSnippet(message: StoredHumanMessage): string {
-  const body = message.body.trim().replace(/\s+/g, " ");
-  if (body) return body;
-  switch (message.messageType) {
-    case "MEDIA": return "Photo";
-    case "VOICE": return "Voice message";
-    case "LOCATION": return "Location";
-    default: return "Message";
-  }
+  return searchMessageSnippet(message);
 }
 
 /**
  * Public account labels for the chat result rows, read the same way the chats
  * list does: cached names first, then one fetch for the ids that are missing.
  * A missing label never becomes a raw id; the row falls back to "Chat".
+ *
+ * The read is scoped to the account, auth session and peer set it belongs to.
+ * Only the current owner's state is returned, and a lookup that is still out is
+ * reported as `pending` rather than pretending the peer set is empty. A failed
+ * lookup keeps the cached names and exposes a retry, so a temporary identity
+ * read failure is never shown as "no one matched".
  */
-function useChatLabels(accountId: string | null, peerIds: string[]) {
+function useChatLabels(accountId: string | null, sessionId: string | null, peerIds: string[]) {
   const key = [...new Set(peerIds)].sort().join(",");
-  // The account and peer set the map belongs to. Only the map for the current
-  // owner is returned, so an account or peer change can never render the
-  // previous account's names while the next read is in flight.
-  const ownerKey = `${accountId ?? ""}\u0000${key}`;
-  const [state, setState] = useState(() => ({
-    key: ownerKey,
-    labels: accountId
-      ? readCachedAccountIdentities(accountId, peerIds)
-      : new Map<string, ChatIdentity>(),
-  }));
+  // The account, auth session and peer set the map belongs to.
+  const ownerKey = `${accountId ?? ""}\u0000${sessionId ?? ""}\u0000${key}`;
+  const ids = useMemo(() => (key ? key.split(",") : []), [key]);
+  type LabelState = {
+    key: string;
+    labels: Map<string, ChatIdentity>;
+    pending: boolean;
+    failed: boolean;
+  };
+  // The state a fresh owner starts from: its own cached names, and pending only
+  // while a needed name is missing. A fully cached set is already usable, so it
+  // must not show "Searching…" just because the refresh is still out.
+  const snapshot = useCallback((): LabelState => {
+    const labels = accountId
+      ? readCachedAccountIdentities(accountId, ids)
+      : new Map<string, ChatIdentity>();
+    return {
+      key: ownerKey,
+      labels,
+      pending: accountId !== null && labels.size < ids.length,
+      failed: false,
+    };
+  }, [accountId, ids, ownerKey]);
+  const [state, setState] = useState<LabelState>(snapshot);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     if (!accountId) {
-      setState({ key: ownerKey, labels: new Map<string, ChatIdentity>() });
+      setState({ key: ownerKey, labels: new Map<string, ChatIdentity>(), pending: false, failed: false });
       return;
     }
     let cancelled = false;
-    const ids = key ? key.split(",") : [];
-    setState({ key: ownerKey, labels: readCachedAccountIdentities(accountId, ids) });
+    const cached = readCachedAccountIdentities(accountId, ids);
+    setState({
+      key: ownerKey,
+      labels: cached,
+      pending: cached.size < ids.length,
+      failed: false,
+    });
     if (ids.length > 0) {
       void fetchAccountIdentities(accountId, ids).then((next) => {
-        if (!cancelled) setState({ key: ownerKey, labels: next });
-      }).catch(() => undefined); // A missing label never implies a deleted account.
+        if (!cancelled) setState({ key: ownerKey, labels: next, pending: false, failed: false });
+      }).catch(() => {
+        if (cancelled) return;
+        // Cached names are still real; a failed lookup is not a deletion.
+        // Keep them so message rows and any already-matched peer keep their
+        // names, and let the caller offer a retry.
+        setState((previous) => ({
+          key: ownerKey,
+          labels: previous.key === ownerKey ? previous.labels : cached,
+          pending: false,
+          failed: true,
+        }));
+      });
     }
     return () => { cancelled = true; };
-  }, [accountId, key, ownerKey]);
-  return state.key === ownerKey ? state.labels : new Map<string, ChatIdentity>();
+  }, [accountId, sessionId, ownerKey, ids, attempt]);
+
+  // The current owner's state only. A peer-set or account change reads the new
+  // owner's cache synchronously and stays pending until its fetch answers, so
+  // the previous set is never painted and an empty map is never mistaken for a
+  // completed read.
+  const active = state.key === ownerKey ? state : snapshot();
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  return { labels: active.labels, pending: active.pending, failed: active.failed, retry };
 }
 
 /**
@@ -310,20 +358,27 @@ function useRecoveredCollection(accountId: string | null, sessionId: string | nu
 
 /**
  * The People results inside chat: only the account's own conversation partners,
- * matched on their public display name or username. A peer whose cached
- * projection is an explicit REQUEST is left out (not connected yet); a peer
- * whose projection is null or unknown is kept, because a conversation existing
- * is proof the person is in the account's chat list, and excluding it would
- * empty the group whenever projections have not loaded. A peer with no loaded
- * label renders nothing rather than a raw id, and the list is capped at five so
- * the group never outgrows the panel.
+ * matched on their public display name or username. The query is normalized
+ * exactly like the directory's (`@` and case are part of the format the field
+ * recommends, not part of the name).
+ *
+ * A peer whose projection is an explicit REQUEST is left out (not connected
+ * yet); connected and unknown projections are kept, because a conversation
+ * existing is proof the person is in the account's chat list, and excluding an
+ * unknown projection would empty the group whenever projections have not
+ * loaded. The effective projection is the live one when it exists, then the
+ * persisted cache: a peer who connected after the cache was written is a normal
+ * conversation now and must not stay excluded by the stale REQUEST. A peer
+ * with no loaded label renders nothing rather than a raw id, and the list is
+ * capped at five so the group never outgrows the panel.
  */
 function matchedConversationPeople(
   conversations: readonly ConversationSummary[],
   labels: Map<string, ChatIdentity>,
   query: string,
+  liveProjections: Readonly<Record<string, ConversationProjection>> | null,
 ): SearchedProfile[] {
-  const needle = query.trim().toLowerCase();
+  const needle = normalizePeopleQuery(query);
   if (!needle) return [];
   const seen = new Set<string>();
   const matches: SearchedProfile[] = [];
@@ -331,7 +386,9 @@ function matchedConversationPeople(
     const peerId = conversation.peerId;
     if (seen.has(peerId)) continue;
     // Connected-or-unknown in, explicit REQUEST out (see the comment above).
-    if (conversation.cachedProjection?.mode === "REQUEST") continue;
+    const live = liveProjections?.[conversation.conversationId];
+    const projection = live ?? conversation.cachedProjection;
+    if (projection?.mode === "REQUEST") continue;
     const identity = labels.get(peerId);
     if (!identity) continue;
     const username = identity.username.trim();
@@ -621,6 +678,10 @@ function SearchSurface() {
   // this surface's Conversations read, labels or People list.
   const chatsOwned = accountId !== null && messaging.accountId === accountId;
   const conversations = chatsOwned ? messaging.conversations ?? [] : [];
+  // The same account's runtime is still reading its local index. Its empty
+  // conversation list is not proof that no peer matches, so Chat People must
+  // stay in a loading state until it opens even when every known label resolved.
+  const chatRuntimeOpening = chatsOwned && messaging.status === "opening";
   const conversationPeers = new Map(
     conversations.map((conversation) => [conversation.conversationId, conversation.peerId] as const),
   );
@@ -629,7 +690,11 @@ function SearchSurface() {
   const chatPeerIds = chatsOwned && chatScope
     ? [...new Set(conversations.map((conversation) => conversation.peerId))]
     : [];
-  const chatLabels = useChatLabels(chatsOwned && chatScope ? accountId : null, chatPeerIds);
+  const chatLabels = useChatLabels(
+    chatsOwned && chatScope ? accountId : null,
+    chatsOwned && chatScope ? authSessionId : null,
+    chatPeerIds,
+  );
   // The Recovered collection is read once per open and filtered on the device.
   const recoveredCollection = useRecoveredCollection(accountId, authSessionId, recoveredScope && !surfaceStale);
   // Relationship labels for Home's People mode, when the live projection set
@@ -692,7 +757,7 @@ function SearchSurface() {
   // discovery hook as the directory itself, so an unconnected person can appear
   // there without ever appearing in Chats.
   const chatPeople = !surfaceStale && chatScope && peopleMode
-    ? matchedConversationPeople(conversations, chatLabels, trimmed)
+    ? matchedConversationPeople(conversations, chatLabels.labels, trimmed, messaging.currentProjections)
     : [];
   // One discovery hook, the same one the People directory uses. It is asked
   // only while Home or the directory is showing People, so a report search
@@ -702,8 +767,37 @@ function SearchSurface() {
     accountId,
     { limit: 8 },
   );
-  const peopleItems = chatScope && peopleMode ? chatPeople : directory.items;
-  const messageGroups = groupMessagesByPeer(messages, conversationPeers, chatLabels);
+  // The server allows an exact username match at any length, but name and
+  // username-prefix matches need two characters. A one-character query keeps
+  // the RPC answer and adds only people the viewer can already see (chats and
+  // recent report authors), deduplicated by id — never a widened directory.
+  // A bare "@" normalizes away: it is an incomplete query, not a search that
+  // found nobody.
+  const directoryQuery = normalizePeopleQuery(trimmed);
+  const directoryShortQuery = peopleMode && !chatScope && directoryQuery.length === 1;
+  const directorySuggestions = useSuggestedPeople(
+    peopleMode && directoryScope && !surfaceStale ? accountId : null,
+    !surfaceStale && directoryShortQuery,
+    authSessionId ?? "",
+  );
+  const directorySuggestionRows = directoryShortQuery
+    ? directorySuggestions.rows
+      .map((row) => row.person)
+      .filter((person) => personMatchesQuery(person, directoryQuery))
+    : [];
+  const directoryOwnIds = new Set(directory.items.map((person) => person.id));
+  // True only when a suggestion actually added a row the RPC did not return.
+  // The short-query hint uses it so an RPC exact match is never described as a
+  // chat/report suggestion.
+  const shortSuggestionAdded = directorySuggestionRows.some((person) => !directoryOwnIds.has(person.id));
+  const shortHint = shortSuggestionAdded
+    ? (directoryOwnIds.size > 0
+      ? "Showing exact matches plus people from your chats and recent reports."
+      : "Showing people from your chats and recent reports.")
+    : "Showing exact username matches.";
+  const directoryItems = mergePeopleById(directory.items, directorySuggestionRows);
+  const peopleItems = chatScope && peopleMode ? chatPeople : directoryItems;
+  const messageGroups = groupMessagesByPeer(messages, conversationPeers, chatLabels.labels);
   // Recovered results are a report collection filtered on the device: the same
   // type/category/status/date/sort pills apply as in a report search. The query
   // narrows the collection already read, so typing never re-reads membership.
@@ -717,19 +811,28 @@ function SearchSurface() {
   // not look like "no people found". A query that normalizes away ("@") or
   // exceeds the service's limit never starts a request, so it must not leave
   // "Searching…" on screen either.
-  const directoryQuery = trimmed.replace(/^@/, "").trim();
+  const peopleIncomplete = peopleMode && trimmed !== "" && directoryQuery === "";
   const peopleQueryTooLong = peopleMode && !chatScope && directoryQuery.length > 80;
   const directoryRequested = directoryQuery.length > 0 && directoryQuery.length <= 80;
   const directoryPending = peopleMode && !chatScope && accountId !== null && directoryRequested &&
     !directory.loaded && !directory.failed;
   const recoveredPending = recoveredScope && shouldSearch && !recoveredCollection.loaded;
   const activeLoading = peopleMode
-    ? (chatScope ? false : directory.busy || directoryPending)
+    ? (peopleIncomplete
+      ? false
+      : chatScope
+        ? chatLabels.pending || chatRuntimeOpening
+        : directory.busy || directoryPending ||
+          (directoryShortQuery && directorySuggestions.loading && directory.items.length === 0))
     : recoveredScope
       ? recoveredPending
       : loading || (shouldSearch && !resultsFresh);
   const activeError = peopleMode
-    ? (chatScope || !directory.failed ? null : "Couldn't search people. Check your connection and try again.")
+    ? (peopleIncomplete
+      ? null
+      : chatScope
+        ? (chatLabels.failed ? "Couldn't load chat names. Check your connection and try again." : null)
+        : (!directory.failed ? null : "Couldn't search people. Check your connection and try again."))
     : recoveredScope
       ? (shouldSearch && recoveredCollection.failed ? recoveredCollection.error : null)
       : resultsFresh ? error : null;
@@ -1012,6 +1115,10 @@ function SearchSurface() {
    *    result, so the query is never dropped and a fixed scope is never widened.
    */
   function submit() {
+    // An unfinished People query ("@" or punctuation the normalizer drops) is
+    // not a search: keep it in the field instead of stashing a bare marker in
+    // recents or navigating to an empty directory.
+    if (peopleMode && trimmed !== "" && normalizePeopleQuery(trimmed) === "") return;
     if (trimmed) remember(trimmed);
     if (reportsMode) {
       const params = searchParamsFor(trimmed, filters);
@@ -1054,8 +1161,16 @@ function SearchSurface() {
           : reports.length;
   // Liked / Disliked searches the account's own reaction collection, so it
   // offers the same recent/empty treatment as every other scope.
+  // A short People query is answered by the RPC plus a PARTIAL suggestion set,
+  // so a zero result is not a definitive "no one matched" — it must never
+  // borrow the full-scope empty state.
+  const shortNoMatch = directoryShortQuery && shouldSearch && !activeLoading && !activeError && resultCount === 0;
+  // The partial suggestion read can fail on its own, with or without an RPC
+  // exact match, so it gets its own failure/retry instead of being folded into
+  // the directory's error or a no-match claim.
+  const shortSuggestionsFailed = directoryShortQuery && !directory.failed && directorySuggestions.failed;
   const showRecent = !shouldSearch;
-  const showEmpty = Boolean(accountId) && shouldSearch &&
+  const showEmpty = Boolean(accountId) && shouldSearch && !peopleIncomplete && !directoryShortQuery &&
     !activeLoading && !activeError && resultCount === 0;
   const emptyTitle = messagesMode ? "No messages found"
     : peopleMode ? "No people found"
@@ -1063,9 +1178,10 @@ function SearchSurface() {
         : reactionsScope ? "No liked or disliked reports found"
           : "No reports found";
   const emptyHint = peopleQueryTooLong ? "Try a shorter name or username."
-    : messagesMode || recoveredScope ? "Try another word."
-      : peopleMode ? "Try another name or @username."
-        : "Try another search.";
+    : directoryShortQuery ? "Names need at least two characters. Try a longer name or @username."
+      : messagesMode || recoveredScope ? "Try another word."
+        : peopleMode ? "Try another name or @username."
+          : "Try another search.";
   const signedOutCopy = chatScope ? "Sign in to search chats and people."
     : peopleMode ? "Sign in to search people."
       : recoveredScope ? "Sign in to search recovered items."
@@ -1298,10 +1414,30 @@ function SearchSurface() {
           {activeError && <div className="fb-search-note" role="alert">
             <p>{activeError}</p>
             <button type="button" className="fb-search-reset" onClick={() => {
-              if (peopleMode && !chatScope) directory.retry();
+              if (peopleMode && chatScope) chatLabels.retry();
+              else if (peopleMode) directory.retry();
               else if (recoveredScope) recoveredCollection.retry();
               else setAttempt((value) => value + 1);
             }}>Try again</button>
+          </div>}
+          {/* A bare "@" is an unfinished query, not a search that failed — in
+              the directory and in Chat People alike — so say what to type
+              instead of claiming nobody matched. */}
+          {peopleIncomplete && <p className="fb-search-note">Type a name or username to search people.</p>}
+          {directoryShortQuery && resultCount > 0 && <p className="fb-search-note" data-testid="search-people-short-hint">
+            Names need at least two characters to search everyone. {shortHint}
+          </p>}
+          {/* A zero-result short query has only a partial dataset behind it: say
+              what the directory needs (or that the partial read failed), never
+              "No people found". */}
+          {shortNoMatch && !shortSuggestionsFailed && <p className="fb-search-note">
+            Names need at least two characters to search everyone. No exact username matched; try a longer name or @username.
+          </p>}
+          {shortSuggestionsFailed && <div className="fb-search-note" role="alert">
+            <p>{resultCount > 0
+              ? "Some people from your chats and recent reports couldn't be loaded."
+              : "Couldn't load people from your chats and recent reports."}</p>
+            <button type="button" className="fb-search-reset" onClick={() => directorySuggestions.retry()}>Try again</button>
           </div>}
           {resultCount > 0 && <div className="fb-search-groups" id={resultsId} role="group" aria-label="Search results">
             {reportsMode && reports.length > 0 && <section className="fb-search-group" aria-labelledby={reportsHeadingId}>
@@ -1348,7 +1484,7 @@ function SearchSurface() {
                         avatarUrl={group.avatarUrl}
                         senderName={message.authorId === accountId
                           ? "You"
-                          : identityName(chatLabels.get(message.authorId)) ?? group.name}
+                          : identityName(chatLabels.labels.get(message.authorId)) ?? group.name}
                         onPick={pickResult}
                         compact
                       />

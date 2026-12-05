@@ -18,6 +18,7 @@ import { assertReadFact, mergeReadFacts } from "./readFacts";
 import { copyConversationHead, copyConversationProgress, copyConversationUnavailable, validateCheckpointCommit, type ConversationHead, type ConversationProgress, type ConversationUnavailable } from "./conversationHead";
 import { erasureMatches, exportPortable, mergePortable, type PortableConversation, type PortableErasure,
   type PortableMessage, type PortableView } from "./indexedDbBackup";
+import { messageMatchesSearch, searchNeedle } from "./searchMatch";
 
 // v8 isolates range suppression from the account-wide state replay cursor.
 // v9 adds the local hidden unsent hold. It is never part of a portable snapshot.
@@ -495,11 +496,13 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
    * One read transaction over the whole account's message store. Visibility
    * reuses `visibleMessages`, so a deleted, cleared or erased row cannot match;
    * read facts come from the same conversation store and peer floors as
-   * `listMessages`.
+   * `listMessages`. An ordinary message is matched on its stored body; a chat
+   * file message is matched on its decoded display filename and readable
+   * caption, never on the marker's encoded line.
    */
   async function searchMessages(query: string, limit?: number): Promise<StoredHumanMessage[]> {
     assertOpen();
-    const needle = query.trim().toLocaleLowerCase();
+    const needle = searchNeedle(query);
     if (!needle) return [];
     const bounded = searchLimit(limit);
     return transaction("readonly", (tx, result, guard) => {
@@ -510,7 +513,7 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
         const messages = (request.result as StoredHumanMessage[])
           .filter((message) => message.server !== undefined || message.unsentAt === undefined);
         visibleMessages(tx, guard, messages, (visible) => {
-          const matches = visible.filter((message) => message.body.toLocaleLowerCase().includes(needle));
+          const matches = visible.filter((message) => messageMatchesSearch(message.body, needle));
           matches.sort(searchOrder);
           const page = matches.slice(0, bounded);
           if (page.length === 0) { result([]); return; }

@@ -33,3 +33,24 @@ describe("Profile connected-account row layout", () => {
     expect(phone).toMatch(/\.fb-settings-row-title \{ white-space: nowrap;/);
   });
 });
+
+describe("Profile inline editor and portrait controls", () => {
+  it("styles the identity editor as a settings group with save/cancel actions", () => {
+    expect(flat).toMatch(/\.fb-profile-identity-form \{ display: flex; flex-direction: column;/);
+    expect(flat).toMatch(/\.fb-profile-identity-actions \{ display: flex; flex-wrap: wrap;/);
+    expect(flat).toMatch(/\.fb-profile-identity-count \{/);
+  });
+
+  it("keeps preview, progress, error and removal beside the portrait", () => {
+    expect(flat).toMatch(/\.fb-profile-portrait-editor \{ display: flex; flex-direction: column;/);
+    expect(flat).toMatch(/\.fb-profile-portrait-status \{/);
+    expect(flat).toMatch(/\.fb-profile-portrait-remove \{/);
+    expect(flat).toMatch(/\.fb-profile-portrait-error \{/);
+  });
+
+  it("keeps the camera button's 48px hit area while it is a real button", () => {
+    expect(flat).toMatch(/\.fb-profile-portrait-edit \{ position: absolute;/);
+    expect(flat).toMatch(/\.fb-profile-portrait-edit \{ [^}]*padding: 0;/);
+    expect(flat).toMatch(/\.fb-profile-portrait-edit::after \{ content: ""; position: absolute; inset: -8px;/);
+  });
+});

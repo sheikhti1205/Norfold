@@ -117,7 +117,7 @@ describe("AppearanceSettings", () => {
 
   it("an explicit Navigation setting acknowledges this device choice", () => {
     renderScreen();
-    act(() => screen.getByRole("radio", { name: /Side rail/ }).click());
+    act(() => screen.getByRole("radio", { name: /^Side$/ }).click());
     expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY)!)).toMatchObject({ navLayout: "rail", navLayoutChosen: true });
   });
 
@@ -145,26 +145,33 @@ describe("AppearanceSettings", () => {
     expect(rule).not.toContain("--fb-primary-container");
   });
 
-  it("offers Automatic, Bottom bar and Side rail, with Automatic checked by default", () => {
+  it("offers Automatic, Top, Bottom and Side, with Automatic checked by default", () => {
     renderScreen();
     const auto = screen.getByRole("radio", { name: /^Automatic/ });
-    const bottom = screen.getByRole("radio", { name: /^Bottom bar/ });
-    const rail = screen.getByRole("radio", { name: /^Side rail/ });
+    const top = screen.getByRole("radio", { name: /^Top$/ });
+    const bottom = screen.getByRole("radio", { name: /^Bottom$/ });
+    const rail = screen.getByRole("radio", { name: /^Side$/ });
     expect((auto as HTMLInputElement).checked).toBe(true);
+    expect((top as HTMLInputElement).checked).toBe(false);
     expect((bottom as HTMLInputElement).checked).toBe(false);
     expect((rail as HTMLInputElement).checked).toBe(false);
-    expect(screen.getByText(/automatic uses the side rail when there is room/i)).toBeTruthy();
-    expect(screen.getByText(/side rail keeps your choice on every screen/i)).toBeTruthy();
-    expect(screen.getByText(/on a phone it opens as a temporary panel/i)).toBeTruthy();
+    expect(screen.getByText(/automatic uses the top header in chats/i)).toBeTruthy();
+    expect(screen.getByText(/side rail when there is room elsewhere/i)).toBeTruthy();
+    expect(screen.getByText(/top, bottom and side keep your choice/i)).toBeTruthy();
+    expect(screen.getByText(/opens as a temporary panel/i)).toBeTruthy();
   });
 
   it("persists the navigation choice immediately with no save step", () => {
     renderScreen();
-    act(() => { screen.getByRole("radio", { name: /^Side rail/ }).click(); });
-    expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}").navLayout).toBe("rail");
-    expect((screen.getByRole("radio", { name: /^Side rail/ }) as HTMLInputElement).checked).toBe(true);
+    act(() => { screen.getByRole("radio", { name: /^Top$/ }).click(); });
+    expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}").navLayout).toBe("top");
+    expect((screen.getByRole("radio", { name: /^Top$/ }) as HTMLInputElement).checked).toBe(true);
 
-    act(() => { screen.getByRole("radio", { name: /^Bottom bar/ }).click(); });
+    act(() => { screen.getByRole("radio", { name: /^Side$/ }).click(); });
+    expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}").navLayout).toBe("rail");
+    expect((screen.getByRole("radio", { name: /^Side$/ }) as HTMLInputElement).checked).toBe(true);
+
+    act(() => { screen.getByRole("radio", { name: /^Bottom$/ }).click(); });
     expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}").navLayout).toBe("bottom");
 
     act(() => { screen.getByRole("radio", { name: /^Automatic/ }).click(); });
@@ -200,7 +207,7 @@ describe("AppearanceSettings", () => {
   it("shows a stored rail as selected", () => {
     localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ navLayout: "rail" }));
     renderScreen();
-    expect((screen.getByRole("radio", { name: /^Side rail/ }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("radio", { name: /^Side$/ }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("renders the immersive switch from the stored value and explains it", () => {

@@ -32,6 +32,9 @@ vi.mock("../auth", () => ({
 vi.mock("../services/auth", () => ({
   requestAccountDeletion: (...args: unknown[]) => mockRequestDeletion(...args),
   setAccountPassword: (password: string) => mockSetPassword(password),
+  // ProfileAvatarEditor's service imports this module; the avatar path is not
+  // exercised here, but the named import must resolve.
+  fetchMe: vi.fn(),
 }));
 
 vi.mock("../services/profile", () => ({
@@ -205,9 +208,11 @@ describe("AccountSettings", () => {
     const { container } = renderAccount();
     expect(screen.getByRole("button", { name: "Copy username @tester" })).toBeTruthy();
     expect(screen.getByText("tester@example.com")).toBeTruthy();
-    // No editable fields on this screen: information rows, not disabled inputs.
-    expect(container.querySelectorAll("input").length).toBe(0);
+    // No editable fields on this screen until the inline editor opens. The only
+    // input is the portrait's hidden file picker, which the camera owns.
+    expect(container.querySelectorAll('input:not([type="file"])').length).toBe(0);
     expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add profile photo" })).toBeTruthy();
   });
 
   it("shows a verified status for a verified email and no verify action", () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PeopleSearchPage } from "../services/people";
@@ -76,6 +76,11 @@ beforeAll(() => {
 function LocationProbe() {
   const loc = useLocation();
   return <div data-testid="location">{`${loc.pathname}${loc.search}`}</div>;
+}
+
+function PeopleRouteLink({ to }: { to: string }) {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate(to)}>go to people</button>;
 }
 
 function renderSearch(entry = "/search") {
@@ -1133,6 +1138,32 @@ describe("People directory route", () => {
     expect(screen.queryByRole("button", { name: "People" })).toBeNull();
   });
 
+  it("follows a same-route people navigation instead of a mount-only copy", async () => {
+    peopleSearchMock
+      .mockResolvedValueOnce({
+        items: [{ id: "p1", username: "amira", displayName: "Amira Haddad", avatarUrl: null }],
+        nextCursor: null,
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: "p2", username: "river", displayName: "River Lee", avatarUrl: null }],
+        nextCursor: null,
+      });
+    render(
+      <MemoryRouter initialEntries={["/search?scope=people&people=amira"]}>
+        <SearchScreen />
+        <PeopleRouteLink to="/search?scope=people&people=river" />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Amira Haddad")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "go to people" }));
+
+    // The query is read from the current URL, so the same-route navigation
+    // replaces the directory result set instead of keeping the mount copy.
+    expect(await screen.findByText("River Lee")).toBeTruthy();
+    expect(screen.queryByText("Amira Haddad")).toBeNull();
+  });
+
   it("keeps the suggested people state for an empty directory query", async () => {
     renderSearch("/search?scope=people");
 
@@ -1141,6 +1172,14 @@ describe("People directory route", () => {
     // An empty field asks no one: suggestions are the page's default state.
     expect(peopleSearchMock).not.toHaveBeenCalled();
     expect(screen.queryByRole("searchbox", { name: "Search posts" })).toBeNull();
+  });
+
+  it("shows input guidance for an unfinished people query instead of suggestions", async () => {
+    renderSearch("/search?scope=people&people=%40");
+
+    expect(await screen.findByText("Type a name or username to search people.")).toBeTruthy();
+    expect(peopleSearchMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Suggested people" })).toBeNull();
   });
 
   it("says no people were found without falling back to reports", async () => {

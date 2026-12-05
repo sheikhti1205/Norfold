@@ -32,36 +32,40 @@ describe("first use device navigation choice", () => {
     expect(loadAppearance().navLayoutChosen).toBe(false);
   });
 
-  it("offers all three layouts as picture tiles with Automatic recommended", () => {
+  it("offers all four layouts as picture tiles with Automatic recommended", () => {
     render(<Harness />);
     expect(prompt()).toBeTruthy();
-    for (const name of ["Automatic", "Side rail", "Bottom bar"]) {
+    for (const name of ["Automatic", "Top", "Bottom", "Side"]) {
       expect(screen.getByRole("radio", { name })).toBeTruthy();
     }
     // The tiles are the Appearance previews, so each one carries its own picture.
-    expect(document.querySelectorAll(".fb-nav-preview")).toHaveLength(3);
-    // Five destinations on the bar, four on the rail, and Automatic shows both.
+    expect(document.querySelectorAll(".fb-nav-preview")).toHaveLength(4);
+    // Five destinations on the bar, four on the rail and the top header, and
+    // Automatic shows both responsive edges.
     expect(document.querySelectorAll('.fb-nav-preview[data-layout="bottom"] .fb-nav-preview-bar i')).toHaveLength(5);
     expect(document.querySelectorAll('.fb-nav-preview[data-layout="rail"] .fb-nav-preview-bar i')).toHaveLength(4);
+    expect(document.querySelectorAll('.fb-nav-preview[data-layout="top"] .fb-nav-preview-top i')).toHaveLength(4);
+    expect(document.querySelectorAll('.fb-nav-preview[data-layout="top"] .fb-nav-preview-bar')).toHaveLength(0);
     expect(document.querySelectorAll('.fb-nav-preview[data-layout="auto"] .fb-nav-preview-side i')).toHaveLength(4);
     expect(document.querySelectorAll('.fb-nav-preview[data-layout="auto"] .fb-nav-preview-bar i')).toHaveLength(5);
     expect(prompt()?.textContent).toContain(
-      "Recommended: Automatic. The rail appears when the screen has room; the bottom bar stays on phones.",
+      "Recommended: Automatic. Chats uses the top header; elsewhere the side rail appears when the screen has room, and the bottom bar stays on phones.",
     );
     expect(prompt()?.textContent).toContain("in Settings, under Personalization.");
   });
 
   it("offers no separate control that picks for the reader", () => {
     render(<Harness />);
-    // `Use recommended` stays removed: three tiles, nothing else.
+    // `Use recommended` stays removed: four tiles, nothing else.
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getAllByRole("radio")).toHaveLength(3);
+    expect(screen.getAllByRole("radio")).toHaveLength(4);
   });
 
   it.each([
     ["Automatic", "auto", "rail"],
-    ["Side rail", "rail", "rail"],
-    ["Bottom bar", "bottom", "bottom"],
+    ["Top", "top", "top"],
+    ["Side", "rail", "rail"],
+    ["Bottom", "bottom", "bottom"],
   ] as const)("picking the %s tile records that layout and dismisses", (tile, expected, resolved) => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("radio", { name: tile }));
@@ -71,7 +75,7 @@ describe("first use device navigation choice", () => {
   });
 
   it("explicit bottom overrides the wide recommendation and persists across remounts", () => {
-    const first = render(<Harness />); fireEvent.click(screen.getByRole("radio", { name: "Bottom bar" }));
+    const first = render(<Harness />); fireEvent.click(screen.getByRole("radio", { name: "Bottom" }));
     first.unmount(); render(<Harness />);
     expect(prompt()).toBeNull();
     expect(screen.getByLabelText("Resolved navigation").textContent).toBe("bottom");
@@ -80,7 +84,7 @@ describe("first use device navigation choice", () => {
 
   it.each(["rail", "auto"] as const)("an explicit %s preference survives a phone resize and returns when wide", (preference) => {
     render(<Harness />);
-    fireEvent.click(screen.getByRole("radio", { name: preference === "rail" ? "Side rail" : "Automatic" }));
+    fireEvent.click(screen.getByRole("radio", { name: preference === "rail" ? "Side" : "Automatic" }));
     act(() => { width(393); window.dispatchEvent(new Event("resize")); });
     // A chosen rail stays chosen on a phone (as a drawer); only Automatic
     // falls back to the bar there.

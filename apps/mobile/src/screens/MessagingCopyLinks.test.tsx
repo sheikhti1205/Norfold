@@ -547,4 +547,17 @@ describe("R19 canonical previews", () => {
     fireEvent.change(input, { target: { value: "exactly" } });
     await waitFor(() => expect(document.querySelector(".fb-chat-search-results")?.textContent).toContain("Keep this exactly"));
   });
+
+  it("matches a file message by its display filename inside the loaded thread", async () => {
+    m.messages = [received(chatFileBody(fileMeta, "caption"), { id: "file", server: { eventId: "event-1", sequence: 1 } })];
+    render(searchThread());
+    const input = await screen.findByRole("searchbox", { name: "Search messages" });
+
+    // "report.pdf" cannot occur in the stored marker (base64url has no dot), so
+    // this only matches through the decoded display name.
+    fireEvent.change(input, { target: { value: "report.pdf" } });
+
+    await waitFor(() => expect(document.querySelector(".fb-chat-search-results")?.textContent).toContain("report.pdf"));
+    expect(document.querySelector(".fb-chat-search-results")?.textContent).not.toContain("norfold-file:");
+  });
 });

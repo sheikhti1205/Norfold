@@ -54,7 +54,11 @@ function AccountSearchScreen(props: SearchScreenProps) {
   const people = params.get("scope") === "people";
   // Opened from My reports, search is scoped to that owner's reports.
   const mine = params.get("scope") === "mine";
-  const [peopleQuery] = useUrlParam("people");
+  // The directory query is read from the CURRENT URL, not seeded into state
+  // once: the shared overlay's Enter writes `people` on this same route, and a
+  // mount-only copy would keep painting (and could write back) the old query.
+  // `?people=` direct links keep working because they are the same read.
+  const peopleQuery = params.get("people") ?? "";
   // People and Search are different places, not two tabs of one screen:
   // People is the directory, Search is the report search. Rendering
   // ReportSearch under the directory mounted a second, unreachable search
@@ -98,6 +102,10 @@ function ReportSearch(props: SearchScreenProps) {
   const setType = useCallback((next: TypeFilter) => setTypeParam(next === "ALL" ? "" : next), [setTypeParam]);
   const advanced = useAdvancedSearchFilters();
   const nearby = useSearchNearby();
+  // The word is URL-backed and seeded on mount, per the shared hook's
+  // documented contract. Report search itself has no magnifier, and entering
+  // from another route mounts this screen fresh, so the URL is authoritative
+  // where it is written.
   const [qParam, setQParam] = useUrlParam("q");
   const [query, setQuery] = useState(qParam);
   const [appliedQuery, setAppliedQuery] = useState(qParam.trim());

@@ -142,44 +142,29 @@ afterEach(() => {
 });
 
 describe("MyPosts (My Reports alignment)", () => {
-  it("filters loaded reports inline and returns focus on Escape", async () => {
+  it("uses the one shared app-bar magnifier instead of an inline report field", async () => {
     renderMyPosts();
     await screen.findByText("Report p1");
-    const trigger = screen.getByRole("button", { name: "Search" });
-    fireEvent.click(trigger);
-    const field = screen.getByRole("searchbox", { name: "Search your reports" });
-    expect(screen.getByTestId("app-bar").contains(field)).toBe(true);
-    expect(document.activeElement).toBe(field);
-    fireEvent.change(field, { target: { value: "p2" } });
-    await waitFor(() => expect(screen.queryByText("Report p1")).toBeNull());
-    expect(screen.getByText("Report p2")).toBeTruthy();
-    fireEvent.keyDown(field, { key: "Enter" });
-    expect(updatePostStatusMock).not.toHaveBeenCalled();
-    fireEvent.change(field, { target: { value: "no match" } });
-    expect(await screen.findByText("No matching loaded reports")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
-    expect(screen.getByText("Report p1")).toBeTruthy();
-    fireEvent.keyDown(field, { key: "Escape" });
+    const bar = screen.getByTestId("app-bar");
+    // The shared utility opens the same floating search every route uses.
+    expect(within(bar).getByRole("button", { name: "Search" })).toBeTruthy();
+    // No second, route-owned field survives.
     expect(screen.queryByRole("searchbox", { name: "Search your reports" })).toBeNull();
-    expect(document.activeElement).toBe(trigger);
+    expect(screen.queryByRole("searchbox")).toBeNull();
   });
 
-  it("matches report descriptions, categories and locations", async () => {
+  it("keeps the canonical filter sheet reachable from the app bar", async () => {
     renderMyPosts();
     await screen.findByText("Report p1");
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    const field = screen.getByRole("searchbox", { name: "Search your reports" });
-    for (const query of ["DESCRIPTION", "pets", "austin"]) {
-      fireEvent.change(field, { target: { value: query } });
-      expect(screen.getByText("Report p1")).toBeTruthy();
-      expect(screen.getByText("Report p2")).toBeTruthy();
-    }
+    const trigger = screen.getByRole("button", { name: "Filters" });
+    fireEvent.click(trigger);
+    expect(await screen.findByRole("dialog", { name: "Filters" })).toBeTruthy();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("keeps the utility controls in one order: Search, create, bell", async () => {
-    // This route filters the reports it has loaded, so its Search trigger is
-    // route-owned and deliberately not the shared utility. It must still sit
-    // where every other route puts Search: leading the utility cluster.
+    // The magnifier is the shared utility again, exactly where every other
+    // route puts Search: leading the utility cluster.
     localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout: "rail" }));
     try {
       renderMyPosts();

@@ -293,8 +293,12 @@ function PhoneNumberRowInner({ user }: { user: PublicUser }) {
   const showActions = linkCompleted
     || waiting != null
     || state.status === "unavailable"
-    || (state.status === "ready" && !linked && user.emailVerified)
     || linked;
+
+  // The initial "not linked, email verified" state keeps its one action on the
+  // row itself. Every later state (waiting, finishing, unavailable, linked)
+  // keeps the steps and management under the row.
+  const inlineVerify = !linkCompleted && !waiting && state.status === "ready" && !linked && user.emailVerified;
 
   const rowProps = {
     title: "Phone number",
@@ -304,10 +308,20 @@ function PhoneNumberRowInner({ user }: { user: PublicUser }) {
   };
 
   return (
-    <div className="fb-phone">
+    <div className={`fb-phone${inlineVerify ? " fb-phone--inline-verify" : ""}`}>
       {emailBlocked
         ? <SettingsRow {...rowProps} route="/verify" />
         : <SettingsRow {...rowProps} />}
+      {inlineVerify && (
+        <Button
+          variant="text"
+          className="fb-phone-verify"
+          loading={busy}
+          onClick={() => { void connect(); }}
+        >
+          Verify via Telegram
+        </Button>
+      )}
       {(showActions || message) && (
         <div className="fb-phone-actions">
           {linkCompleted ? (
@@ -318,10 +332,6 @@ function PhoneNumberRowInner({ user }: { user: PublicUser }) {
             <Button variant="text" onClick={cancelWaiting}>Cancel</Button>
           ) : state.status === "unavailable" ? (
             <Button variant="outline" onClick={refresh}>Retry</Button>
-          ) : state.status === "ready" && !linked && user.emailVerified ? (
-            <Button variant="outline" loading={busy} onClick={() => { void connect(); }}>
-              Verify via Telegram
-            </Button>
           ) : null}
           {!linkCompleted && !waiting && linked && !confirmUnlink && (
             <>

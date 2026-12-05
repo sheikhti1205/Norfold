@@ -557,7 +557,7 @@ describe("navigation preflight renders the production nav", () => {
     localStorage.clear();
   });
 
-  function storeNavLayout(navLayout: "auto" | "bottom" | "rail") {
+  function storeNavLayout(navLayout: "auto" | "top" | "bottom" | "rail") {
     localStorage.setItem(
       APPEARANCE_STORAGE_KEY,
       JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout, navLayoutChosen: true }),
@@ -631,5 +631,21 @@ describe("navigation preflight renders the production nav", () => {
     expect(
       screen.getByTestId("fixture-nav-demo-normal").getAttribute("data-nav-layout"),
     ).toBe("bottom");
+  });
+
+  it("renders the app-level top header when Top is chosen, at every frame width", () => {
+    storeNavLayout("top");
+    renderRoute();
+    for (const variant of NAV_VARIANTS) {
+      const demo = screen.getByTestId(`fixture-nav-demo-${variant}`);
+      expect(demo.getAttribute("data-nav-layout")).toBe("top");
+      const nav = within(demo).getByRole("navigation", { name: "Primary" });
+      expect(nav.getAttribute("data-layout")).toBe("top");
+      // The header names the four destinations directly and keeps secondary
+      // actions behind the one More disclosure.
+      expect(within(nav).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+        "/", "/my", "/chats", "/settings",
+      ]);
+    }
   });
 });

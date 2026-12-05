@@ -320,9 +320,12 @@ export interface MessagingHistory {
   getMessage(id: string): Promise<StoredHumanMessage | null>;
   listMessages(conversationId: string): Promise<StoredHumanMessage[]>;
   /**
-   * Bounded local search across this account's own visible message bodies.
-   * Case-insensitive substring match; newest first; never reads an unsent hold,
-   * an erased body or another account's row. `limit` defaults to 50, max 100.
+   * Bounded local search across this account's own visible messages. Matches an
+   * ordinary stored body, or a chat file message's decoded display filename and
+   * readable caption; a marker's encoded line is never searchable text.
+   * Case-insensitive literal substring; newest first; never reads an unsent
+   * hold, an erased body or another account's row. `limit` defaults to 50, max
+   * 100.
    */
   searchMessages(query: string, limit?: number): Promise<StoredHumanMessage[]>;
   /** Local inbox remains enumerable offline, including cached relationship rows. */

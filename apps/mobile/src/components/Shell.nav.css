@@ -2,8 +2,8 @@
    surface, so the band around them is the page itself, not a strip of shell
    chrome. `data-bottom-nav` on the viewport gives every scroller the matching
    end clearance, so content can travel behind the bar but never rest under it.
-   A surface that owns the bottom edge (a chat thread's composer) keeps the bar
-   in flow instead. */
+   A chat thread's composer keeps its own clearance inside its page (index.css)
+   instead of turning the bar back into an in-flow band. */
 .fb-nav-slot {
   /* The more-destinations action follows the accent-driven primary tokens
      (Tailwind-mapped --fb-*), so it tracks the Appearance accent. The selected
@@ -17,14 +17,24 @@
 }
 /* The floating variant is pinned to the physical bottom and pays the gesture
    inset itself, because fixed positioning ignores the viewport's padded box.
-   The shell leaves it in flow where a surface owns the bottom edge (a chat
-   thread's composer), so the bar can never cover a field being typed in. */
+   The bar floats over a wide chat thread too: the conversation page reserves
+   the capsule's band inside its own box, so the composer and the panes stay
+   reachable without a full-width footer under them. */
 .fb-nav-slot[data-floating="true"] {
   position: fixed;
   inset-inline: 0;
   bottom: 0;
   padding: 8px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  /* The floating band is transparent and is not a surface. `pointer-events`
+     inherits, so only the capsule, the More control and an open disclosure
+     layer re-enable their own boxes; the fixed slot can never swallow a tap on
+     the empty band across the viewport while the panel is closed. */
+  pointer-events: none;
 }
+.fb-nav-slot[data-floating="true"] .fb-nav-pill { pointer-events: auto; }
+.fb-nav-slot[data-floating="true"] .fb-nav-more { pointer-events: auto; }
+.fb-nav-slot[data-floating="true"] .fb-nav-scrim[data-open="true"] { pointer-events: auto; }
+.fb-nav-slot[data-floating="true"] .fb-nav-panel[data-open="true"] { pointer-events: auto; }
 .fb-nav-row {
   display: flex; align-items: center; justify-content: center; gap: 8px;
   width: 100%; min-width: 0;
@@ -36,9 +46,9 @@
   max-width: 44rem; margin-inline: auto;
 }
 /* A reader who keeps the bottom bar on a wide screen keeps the same capsule
-   controls, not a full-width slab. The strip still takes flow space, so it
-   never covers content; only the pill and the more-destinations action paint a
-   surface. */
+   controls, not a full-width slab. Only the pill and the more-destinations
+   action paint a surface; the band around them is the page, so the bar floats
+   over content instead of covering it with a full-width strip. */
 @media (min-width: 600px) {
   .fb-nav-slot[data-layout="bottom"] {
     padding-top: 10px;
@@ -137,6 +147,13 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
 .fb-nav-slot[data-layout="bottom"] .fb-nav-link-active .fb-nav-label {
   max-width: 130px; opacity: 1; margin-left: 6px;
 }
+/* The wide tier names every destination at once. The caller sets this only
+   after the centred row clears the floating chat launcher and the helper has
+   proved that the four icon-plus-word boxes fit the real budget, so a text
+   scale that outgrows the row falls back to the compact single word. */
+.fb-nav-slot[data-layout="bottom"] .fb-nav-pill[data-expanded="true"] .fb-nav-label {
+  max-width: 130px; opacity: 1; margin-left: 6px;
+}
 .fb-nav-slot[data-layout="bottom"] .fb-nav-active-bg {
   inset: 4px; border-radius: 999px; background: var(--fb-surface);
 }
@@ -145,7 +162,9 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
    measured layout and slide on the demo's curve, while each word expands in
    place. */
 .fb-nav-slot[data-layout="bottom"] .fb-nav-pill > .fb-nav-active-bg {
-  top: 4px; left: 0; right: auto; bottom: auto; width: 0; height: 40px;
+  /* The 40px thumb is centred in the 56px capsule: 8px above and below, on the
+     same axis as the icon and word it carries. */
+  top: 8px; left: 0; right: auto; bottom: auto; width: 0; height: 40px;
   pointer-events: none;
   transition: left 260ms cubic-bezier(.2,.9,.25,1.05),
     width 260ms cubic-bezier(.2,.9,.25,1.05), opacity 140ms ease;
@@ -182,7 +201,10 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
   display: inline-flex; flex: none; width: 52px; height: 52px;
   align-items: center; justify-content: center; padding: 0;
   border: 0; border-radius: 50%; cursor: pointer; font: inherit;
-  box-shadow: var(--shadow-md);
+  /* The gap between the capsule and the plus is part of the page. A wide,
+     dark drop shadow spilled into it; this keeps only a short contact shadow
+     so the control stays distinct without painting the gap. */
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.22);
 }
 /* The More control is the panel's own toggle: a plus at rest that turns into
    the close cross while the panel is open. One glyph rotating 135deg keeps both
@@ -196,9 +218,11 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
    the bar at every width (never stretched edge to edge on a tablet or desktop),
    with a four-column grid of tile-over-label actions following the owner's
    tool-grid reference. It is an opaque surface token with the existing shadow:
-   no glass, no blur, no translucency. The scrim covers only the page above the
-   bar (its bottom edge is the bar's top), so the bar's own controls stay live
-   and undimmed.
+   no glass, no blur, no translucency. The outside-press layer is transparent:
+   the page keeps its normal brightness behind the open panel, so no scrim tint
+   is painted; pressing outside, Escape, the More/X control and a destination
+   still close it. Its box covers only the page above the bar (its bottom edge
+   is the bar's top), so the bar's own controls stay live and undimmed.
 
    Open state paints from `data-open`, not from an entrance animation finishing:
    the open selector IS the resting value, so a cell whose transition is
@@ -209,7 +233,7 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
 .fb-nav-scrim {
   position: absolute; z-index: 63;
   inset-inline: 0; bottom: 100%; height: 100vh;
-  background: var(--scrim);
+  background: transparent;
   opacity: 0; pointer-events: none;
   transition: opacity 220ms ease;
 }
@@ -296,6 +320,7 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
   :root:not([data-reduce-motion-override="full"]) .fb-nav-pill .fb-nav-link,
   :root:not([data-reduce-motion-override="full"]) .fb-nav-pill .fb-nav-label,
   :root:not([data-reduce-motion-override="full"]) .fb-nav-more-icon { transition: none; }
+  :root:not([data-reduce-motion-override="full"]) .fb-nav-top-more-icon { transition: none; }
   :root:not([data-reduce-motion-override="full"]) .fb-nav-panel[data-open="true"] .fb-nav-panel-cell { transition-delay: 0s; }
 }
 html.fb-reduce-motion .fb-nav-scrim,
@@ -303,8 +328,89 @@ html.fb-reduce-motion .fb-nav-panel,
 html.fb-reduce-motion .fb-nav-panel-cell,
 html.fb-reduce-motion .fb-nav-pill > .fb-nav-active-bg,
 html.fb-reduce-motion .fb-nav-pill .fb-nav-link,
-html.fb-reduce-motion .fb-nav-pill .fb-nav-label { transition: none; }
+html.fb-reduce-motion .fb-nav-pill .fb-nav-label,
+html.fb-reduce-motion .fb-nav-top-more-icon { transition: none; }
 html.fb-reduce-motion .fb-nav-panel[data-open="true"] .fb-nav-panel-cell { transition-delay: 0s; }
+/* App-level top header (explicit Top, and Automatic in Chats). It is a shell
+   sibling above <main>, so it owns the status-bar inset: the route chrome
+   underneath gets that token zeroed and never pays it twice. One centred row
+   holds the four primary destinations and the More disclosure; the workspace
+   keeps its own chat title, conversation tools and composer below. */
+.fb-app-viewport[data-nav-top="true"] > main { --fb-top-inset: 0px; }
+.fb-nav-top {
+  position: relative;
+  /* Above the floating chat dock (62) so the disclosure is never covered by a
+     launcher, below the compact settings layer (90) which owns the whole box. */
+  z-index: 70;
+  flex: none;
+  padding: calc(6px + var(--fb-top-inset)) 16px 6px;
+  background: var(--fb-surface);
+  border-bottom: 1px solid var(--fb-outline-variant);
+}
+.fb-nav-top-inner {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; min-width: 0; max-width: 44rem; margin-inline: auto;
+  container-type: inline-size;
+}
+.fb-nav-top-links {
+  display: flex; align-items: center; justify-content: center;
+  gap: 4px; min-width: 0;
+}
+.fb-nav-top .fb-nav-link {
+  flex: 0 0 auto; width: auto; min-width: 48px;
+  height: 40px; min-height: 40px;
+  padding: 0 12px; gap: 8px; border-radius: 999px;
+}
+.fb-nav-top .fb-nav-link-active { flex: 0 0 auto; font-weight: 600; }
+.fb-nav-top .fb-nav-active-bg { inset: 0; border-radius: inherit; box-shadow: none; }
+.fb-nav-top .fb-nav-label {
+  font-size: 0.8125rem; font-weight: 600; letter-spacing: -0.01em;
+}
+.fb-nav-top .fb-nav-link-active .fb-nav-icon { transform: none; }
+.fb-nav-top-more {
+  display: inline-flex; flex: none; align-items: center; gap: 6px;
+  height: 40px; min-height: 40px; padding: 0 12px 0 10px;
+  border: 0; border-radius: 999px; cursor: pointer; font: inherit;
+  background: var(--fb-surface-container); color: var(--fb-on-surface);
+  font-size: 0.8125rem; font-weight: 600;
+}
+.fb-nav-top-more:hover { background: var(--fb-surface-container-high); }
+.fb-nav-top-more:focus-visible { outline: 3px solid var(--fb-focus); outline-offset: 2px; }
+.fb-nav-top-more-icon { transition: transform 220ms cubic-bezier(0.2, 0.9, 0.25, 1.05); }
+.fb-nav-top-more[data-open="true"] .fb-nav-top-more-icon { transform: rotate(135deg); }
+/* The header keeps a compact 40px visible pill, but a finger needs a 44px
+   target. A transparent ::after adds 2px above and below without widening the
+   control, so destinations never overlap (the row's horizontal gaps stay) and
+   the focus ring stays on the painted box. Every control is already at least
+   48px wide at the narrow tiers. */
+.fb-nav-top .fb-nav-link,
+.fb-nav-top-more { position: relative; }
+.fb-nav-top .fb-nav-link::after,
+.fb-nav-top-more::after {
+  content: ""; position: absolute; inset-block: -2px; inset-inline: 0;
+  border-radius: inherit;
+}
+/* The disclosure opens below the header; its outside-press layer covers the
+   workspace beneath instead of the band above it. */
+.fb-nav-top .fb-nav-scrim { top: 100%; bottom: auto; }
+.fb-nav-top .fb-nav-panel {
+  top: calc(100% + 8px); bottom: auto;
+  transform: translateY(-10px);
+}
+.fb-nav-top .fb-nav-panel[data-open="true"] { transform: none; }
+/* A phone cannot hold four words plus More. The active word stays so the
+   reader still sees where they are; every other destination is its icon. The
+   smallest tier drops the words entirely but keeps every 48px target. */
+@container (max-width: 34rem) {
+  .fb-nav-top .fb-nav-link { padding: 0 10px; gap: 6px; }
+  .fb-nav-top .fb-nav-link:not(.fb-nav-link-active) .fb-nav-label { display: none; }
+}
+@container (max-width: 21rem) {
+  .fb-nav-top .fb-nav-link { width: 48px; padding: 0; gap: 0; }
+  .fb-nav-top .fb-nav-label,
+  .fb-nav-top-more-label { display: none; }
+  .fb-nav-top-more { width: 48px; justify-content: center; padding: 0; }
+}
 /* Canonical rail geometry. `--fb-rail-head-center` is the vertical centre of
    the head's 48px brand row (8px rail padding plus half the row) and follows
    the same padding tiers as the rail itself. The wordmark lives inside the
@@ -340,7 +446,7 @@ html.fb-reduce-motion .fb-nav-panel[data-open="true"] .fb-nav-panel-cell { trans
   --fb-rail-cutout: env(safe-area-inset-left, 0px);
 }
 /* Adaptive navigation: at the compact breakpoint and up a
-   reader who picks "Side rail" gets a vertical column that takes layout space
+   reader who picks "Side" gets a vertical column that takes layout space
    as a flex sibling of <main>. Below the breakpoint the same choice renders as
    the temporary drawer at the end of this file, never an always-open column.
    The collapsed column is exactly wide enough for one 44px icon hit box beside
@@ -683,7 +789,7 @@ body:has(#report-editor-overlay) .fb-nav-slot,
 body:has(#report-editor-overlay) .fb-rail-anchor,
 body:has(#report-editor-overlay) .fb-nav-rail { display: none; }
 
-/* Phone rail: the reader who chose "Side rail"
+/* Phone rail: the reader who chose "Side"
    keeps that choice on a phone, where it is a temporary overlay drawer rather
    than a column that eats the screen. The bottom-left trigger occupies the
    place the bottom bar's pill would start from, so it never lands on top of a

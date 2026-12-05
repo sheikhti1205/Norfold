@@ -194,6 +194,30 @@ body,
 .fb-route-top-chrome {
   padding-top: var(--fb-top-inset);
 }
+/* A conversation page's composer owns the page foot. When the bar floats over a
+ * chat thread (explicit Bottom on a wide canvas), the page reserves the
+ * capsule's band inside its own box so the field and its actions rest above the
+ * bar, while the page surface still paints uninterrupted behind it. The dock's
+ * own thread is a floating window, not a route page, and keeps its own inset. */
+.fb-app-viewport[data-bottom-nav="true"] .fb-chat-page[aria-label="Conversation"]:not([data-surface="dock"]) {
+  padding-bottom: var(--fb-nav-clearance);
+}
+/* The page padding above is what lifts the last message clear; the generated end
+ * block inside the transcript would reserve the same band a second time. The
+ * dock's own thread is a floating window above the bar and inherits neither the
+ * page's padding nor that block. */
+.fb-app-viewport[data-bottom-nav="true"] .fb-chat-page[aria-label="Conversation"] .fb-chat-messages::after,
+.fb-app-viewport[data-bottom-nav="true"] .fb-chat-dock .fb-chat-messages::after,
+.fb-app-viewport[data-bottom-nav="true"] .fb-chat-dock .fb-chat-list::after {
+  height: 0;
+}
+/* The details pane is a sibling column of the route thread, outside that page's
+ * padding, and it scrolls all the way to the workspace foot: it needs its own
+ * end gap or its last row rests under the capsule. Scoped to the route
+ * workspace so a dock page (which never paints this column) cannot inherit it. */
+.fb-app-viewport[data-bottom-nav="true"] .fb-chat-workspace:has(> .fb-chat-page[aria-label="Conversation"]:not([data-surface="dock"])) > .fb-chat-details {
+  padding-block-end: calc(0.75rem + var(--fb-nav-clearance));
+}
 /* `appBar.css` carries the bar's `padding` shorthand and loads after this
  * sheet, so the contract is repeated on a compound selector instead of
  * depending on bundle order. Same token, one edge. */

@@ -34,9 +34,9 @@
   gap: 0.625rem;
 }
 
-/* Three layouts in one row, like the theme tiles above. The setup popover and
-   the account panel keep the auto-fit grid, which stacks when space is short. */
-.fb-appearance-nav-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Four layouts as a 2 by 2 grid: an even block of pictures reads better than a
+   row of three with a dangling fourth. */
+.fb-appearance-nav-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 /* The representative report: real card anatomy, not a pile of swatches. */
 .fb-appearance-report {

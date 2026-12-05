@@ -48,7 +48,10 @@ export function AppearanceSettings() {
   const trueBlackRelevant = theme !== "light";
   const previewLabel = trueBlackRelevant && trueBlackDark ? "True black" : THEME_LABELS[theme];
   const reactionLabel = REACTION_APPEARANCE_OPTIONS.find(option => option.value === settings.reactionAppearance)?.label ?? "Adaptive";
-  const navigationLabel = settings.navLayout === "auto" ? "Automatic" : settings.navLayout === "rail" ? "Side rail" : "Bottom bar";
+  const navigationLabel = settings.navLayout === "auto" ? "Automatic"
+    : settings.navLayout === "top" ? "Top"
+    : settings.navLayout === "rail" ? "Side"
+    : "Bottom";
 
   // Native set the window mode before the first frame, so its stored value is
   // authoritative at boot. Reconcile a stale localStorage copy to it; on the
@@ -145,14 +148,14 @@ export function AppearanceSettings() {
 
       <SettingsGroup
         title="Navigation"
-        description="Automatic uses the side rail when there is room and the bottom bar on phones. Side rail keeps your choice on every screen; on a phone it opens as a temporary panel over the page."
+        description="Automatic uses the top header in Chats and the side rail when there is room elsewhere, falling back to the bottom bar on phones. Top, Bottom and Side keep your choice; Side opens as a temporary panel on a phone."
       >
         <fieldset className="fb-choice-fieldset">
           {/* The group already announces "Navigation" from the section title;
               naming the fieldset "Layout" avoids announcing it twice. */}
           <legend className="sr-only">Layout</legend>
           <div className="fb-preview-grid fb-preview-grid-nav fb-appearance-nav-grid">
-            {(["auto", "bottom", "rail"] as const).map(value => (
+            {(["auto", "top", "bottom", "rail"] as const).map(value => (
               <NavLayoutCard
                 key={value}
                 name="appearance-nav-layout"

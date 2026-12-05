@@ -83,4 +83,75 @@ describe("bottom nav layout", () => {
     });
     expect(next.activeWidth).toBe(24 + 6 + BOTTOM_NAV_LABEL_CAP + 20);
   });
+
+  it("keeps four equal targets when no destination is selected in the compact bar", () => {
+    const next = layout(292, -1);
+    expect(next.expanded).toBe(false);
+    expect(next.widths).toEqual([48, 48, 48, 48]);
+    expect(next.activeWidth).toBe(BOTTOM_NAV_TARGET);
+    // The indicator is hidden by the renderer; its geometry never claims a
+    // destination's full width.
+    expect(next.indicatorWidth).toBe(8);
+  });
+
+  it("names all four destinations when the wide tier fits the budget", () => {
+    const next = computeBottomNavLayout({
+      container: 400,
+      activeIndex: 0,
+      labels,
+      tight: false,
+      expandAll: true,
+      measureText,
+    });
+    expect(next.expanded).toBe(true);
+    // Each box is 24 icon + 6 gap + measured word + 20 padding, floored at 48.
+    expect(next.widths).toEqual([85, 117, 89, 103]);
+    expect(sum(next.widths)).toBeLessThanOrEqual(400);
+    expect(next.activeWidth).toBe(85);
+    // The indicator hugs the selected Home box, inset 4 px.
+    expect(next.indicatorLeft).toBe(3 + 4);
+    expect(next.indicatorWidth).toBe(85 - 8);
+  });
+
+  it("names all four even without a selection, for a secondary route", () => {
+    const next = computeBottomNavLayout({
+      container: 400,
+      activeIndex: -1,
+      labels,
+      tight: false,
+      expandAll: true,
+      measureText,
+    });
+    expect(next.expanded).toBe(true);
+    expect(next.widths).toEqual([85, 117, 89, 103]);
+  });
+
+  it("falls back to the compact bar when the four expanded labels do not fit", () => {
+    const next = computeBottomNavLayout({
+      container: 320,
+      activeIndex: 2,
+      labels,
+      tight: false,
+      expandAll: true,
+      measureText,
+    });
+    // 84 + 116 + 88 + 102 = 390 > 320, so only Chats expands.
+    expect(next.expanded).toBe(false);
+    expect(next.widths[0]).toBe(BOTTOM_NAV_TARGET);
+    expect(next.widths[1]).toBe(BOTTOM_NAV_TARGET);
+    expect(next.widths[3]).toBe(BOTTOM_NAV_TARGET);
+    expect(next.widths[2]).toBe(89);
+  });
+
+  it("falls back when a text scale grows the same words past the budget", () => {
+    const next = computeBottomNavLayout({
+      container: 400,
+      activeIndex: 0,
+      labels,
+      tight: false,
+      expandAll: true,
+      measureText: (text) => (textWidths[text] ?? 0) + 40,
+    });
+    expect(next.expanded).toBe(false);
+  });
 });

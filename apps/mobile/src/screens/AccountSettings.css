@@ -95,13 +95,41 @@
 .fb-account-password input:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 1px; }
 .fb-account-hint { margin: 0; font-size: 0.75rem; color: var(--fb-on-surface-variant); overflow-wrap: anywhere; }
 
-/* The one Phone number row. Status and steps stay in the row; the action
-   stacks underneath so a narrow phone never squeezes the status pill. */
+/* The one Phone number row. Status and steps stay in the row; the initial
+   Verify action sits on the row line as a sibling of the display-only row, so
+   no interactive control is ever nested inside it. Every later Telegram state
+   keeps its steps and management under the row. */
 .fb-phone {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   padding: 0 0.15rem 0.35rem;
+}
+/* A trailing action, not a lower block: the row and its verify control share
+   one line while the pane has room, and the action wraps to its own trailing
+   line only when the container - not the viewport - is genuinely too narrow. */
+.fb-phone--inline-verify {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.5rem;
+  row-gap: 0.35rem;
+}
+.fb-phone--inline-verify > .fb-settings-row {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.fb-phone--inline-verify > .fb-phone-actions {
+  flex-basis: 100%;
+}
+.fb-phone--inline-verify .fb-phone-verify {
+  flex: none;
+  margin-inline-start: auto;
+  min-height: 48px;
+  padding-inline: 0.5rem;
+  font-weight: 600;
+  text-align: end;
 }
 .fb-phone-actions {
   display: flex;

@@ -145,10 +145,11 @@ export function ChatDock({ hostOccluded, bottomNavVisible }: {
   const navigate = useNavigate();
   // The navigation rail already carries Chats, so the floating dock is a
   // redundant second entry that covers the bottom-right of the page whenever
-  // that layout is active. `useStoredNavLayout` is the app's one resolver for
-  // which navigation is on screen (the same gate `TopUtilities` uses for its
-  // rail-only Plus button); this module never re-derives the breakpoint.
-  const railLayout = useStoredNavLayout() === "rail";
+  // that layout is active. The resolver is route-aware, so Automatic in Chats
+  // (which now resolves to the app-level top header) never suppresses the dock
+  // on the strength of a rail that is not on screen; a chosen rail is still
+  // honoured on every route.
+  const railLayout = useStoredNavLayout(pathname) === "rail";
   const { hoverLabel } = useHoverLabel();
   const viewport = useViewportSize();
   const windowWidthPx = useWindowWidthPx();

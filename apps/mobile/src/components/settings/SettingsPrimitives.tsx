@@ -243,25 +243,27 @@ function themeWindowStyle(mode: ColorMode): CSSProperties {
 /**
  * One navigation choice as a picture, never as a row with a tick.
  *
- * Two tiles sit side by side at 4 by 3, the bottom bar holding five destinations
- * and the rail holding four, so the two pictures differ in shape as well as
- * orientation. Selection is the shared ring state, and the label under the tile
- * is the tile's only text.
+ * Four tiles sit in a 2 by 2 block, so the shapes differ as well as their
+ * orientation: Top names a header across the top, Bottom a bar across the foot,
+ * Side a column at the trailing edge, and Automatic shows both responsive edges
+ * because it picks between them outside Chats. Selection is the shared ring
+ * state, and the label under the tile is the tile's only text.
  *
  * The content pane carries three bars rather than a flat block: a blank
  * rectangle read as an unfinished placeholder next to the theme tiles, which
  * already use bars.
  */
-const NAV_TILE_DOTS = { bottom: 5, rail: 4 } as const;
-const NAV_TILE_LABELS = { auto: "Automatic", bottom: "Bottom bar", rail: "Side rail" } as const;
+const NAV_TILE_DOTS = { bottom: 5, top: 4, rail: 4 } as const;
+const NAV_TILE_LABELS = { auto: "Automatic", top: "Top", bottom: "Bottom", rail: "Side" } as const;
 
 export function NavLayoutCard({ name, value, checked, onChange }: { name: string; value: NavLayout; checked: boolean; onChange: (value: NavLayout) => void }) {
   return <label className="fb-preview-choice" data-checked={checked}>
     <input className="fb-choice-input" type="radio" name={name} value={value} checked={checked} onChange={() => onChange(value)} />
     <span className="fb-preview-frame fb-nav-preview" data-layout={value} aria-hidden="true">
       {value === "auto" && <span className="fb-nav-preview-side">{Array.from({ length: NAV_TILE_DOTS.rail }, (_, index) => <i key={index} />)}</span>}
+      {value === "top" && <span className="fb-nav-preview-top">{Array.from({ length: NAV_TILE_DOTS.top }, (_, index) => <i key={index} />)}</span>}
       <span className="fb-nav-preview-content"><i /><i /><i /></span>
-      <span className="fb-nav-preview-bar">{Array.from({ length: value === "rail" ? NAV_TILE_DOTS.rail : NAV_TILE_DOTS.bottom }, (_, index) => <i key={index} />)}</span>
+      {value !== "top" && <span className="fb-nav-preview-bar">{Array.from({ length: value === "rail" ? NAV_TILE_DOTS.rail : NAV_TILE_DOTS.bottom }, (_, index) => <i key={index} />)}</span>}
     </span>
     <span className="fb-preview-label">{NAV_TILE_LABELS[value]}</span>
   </label>;

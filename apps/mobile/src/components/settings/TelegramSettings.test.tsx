@@ -99,6 +99,16 @@ describe("Phone number row", () => {
     expect(screen.getByRole("button", { name: "Verify via Telegram" })).toBeTruthy();
   });
 
+  it("keeps the verify action on the row as a sibling, never nested inside it", async () => {
+    renderRow();
+    await flush();
+    const row = screen.getByText("Phone number").closest(".fb-settings-row")!;
+    const verify = screen.getByRole("button", { name: "Verify via Telegram" });
+    expect(row.contains(verify)).toBe(false);
+    expect(verify.previousElementSibling).toBe(row);
+    expect(verify.closest(".fb-phone--inline-verify")).toBeTruthy();
+  });
+
   it("requires a verified email before opening Telegram", async () => {
     auth.emailVerified = false;
     renderRow();

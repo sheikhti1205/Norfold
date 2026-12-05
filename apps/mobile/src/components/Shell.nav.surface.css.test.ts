@@ -8,22 +8,25 @@ import { describe, expect, it } from "vitest";
  * The slot and the row paint nothing. The bottom bar's destinations sit on its
  * neutral control track (`--fb-surface-container`, the same family as the
  * filter row) and one measured capsule indicator paints the selection, per the
- * approved demo. That indicator is a child of the pill, inset 4px inside the
- * 40px band, with a dark/AMOLED override that mirrors the segmented control.
+ * approved demo. That indicator is a child of the pill, inset 4px horizontally
+ * and centred as a 40px thumb inside the 56px capsule, with a dark/AMOLED
+ * override that mirrors the segmented control.
  *
  * Every demo declaration is scoped to `data-layout="bottom"`. The shared
  * `.fb-nav-link` / `.fb-nav-link-active` / `.fb-nav-active-bg` /
  * `.fb-nav-label` rules belong to the rail and the temporary drawer, which keep
  * their own geometry, accent highlight and icon emphasis.
  *
- * The bar floats over the page (`data-floating="true"`); a surface that owns the
- * bottom edge, such as a chat thread's composer, keeps the in-flow arm. While
- * the compact settings window is open the scrim reaches the bottom of `<main>` -
- * which now runs behind the floating bar - and the nav lifts above that layer so
- * it stays live and bright. This is source inspection only: rendered geometry at
- * a phone width remains a deployed-device check and is not claimed here.
+ * The bar floats over the page (`data-floating="true"`), including a wide chat
+ * thread: the conversation page reserves the capsule's band inside its own box,
+ * so no surface keeps an in-flow full-width strip. While the compact settings
+ * window is open the scrim reaches the bottom of `<main>` - which now runs
+ * behind the floating bar - and the nav lifts above that layer so it stays live
+ * and bright. This is source inspection only: rendered geometry at a phone
+ * width remains a deployed-device check and is not claimed here.
  */
 const css = readFileSync(new URL("./Shell.nav.css", import.meta.url), "utf8");
+const indexCss = readFileSync(new URL("../index.css", import.meta.url), "utf8");
 
 /** Balanced-brace body of the rule opening at (or after) `index`. */
 function blockAt(index: number): string {
@@ -64,8 +67,8 @@ describe("bottom bar surface", () => {
   it("paints nothing on the slot and the control track on the pill", () => {
     expect(declaration(body(".fb-nav-slot"), "background")).toBe("transparent");
     expect(declaration(body(".fb-nav-slot"), "position")).toBe("relative");
-    // The floating arm is the shipped phone bar; the in-flow arm covers the chat
-    // thread, whose composer owns the bottom edge.
+    // The floating arm is the shipped phone bar, and a wide chat thread floats
+    // it too; the in-flow arm remains the non-floating fallback.
     expect(declaration(body('.fb-nav-slot[data-floating="true"]'), "position")).toBe("fixed");
     expect(declaration(body('.fb-nav-slot[data-floating="true"]'), "bottom")).toBe("0");
     expect(declaration(body(".fb-nav-row"), "background")).toBeNull();
@@ -86,6 +89,17 @@ describe("bottom bar surface", () => {
     expect(declaration(pill, "border-radius")).toBe("999px");
     // The capsule owns the measured indicator's containing block.
     expect(declaration(pill, "position")).toBe("relative");
+  });
+
+  it("keeps the transparent floating band from swallowing page presses", () => {
+    // The fixed slot spans the whole viewport width; only its controls may take
+    // a press, or the empty band above the capsule would eat taps on the page.
+    expect(declaration(body('.fb-nav-slot[data-floating="true"]'), "pointer-events")).toBe("none");
+    expect(declaration(body('.fb-nav-slot[data-floating="true"] .fb-nav-pill'), "pointer-events")).toBe("auto");
+    expect(declaration(body('.fb-nav-slot[data-floating="true"] .fb-nav-more'), "pointer-events")).toBe("auto");
+    // The open disclosure layer and its outside-press scrim stay interactive.
+    expect(declaration(body('.fb-nav-slot[data-floating="true"] .fb-nav-scrim[data-open="true"]'), "pointer-events")).toBe("auto");
+    expect(declaration(body('.fb-nav-slot[data-floating="true"] .fb-nav-panel[data-open="true"]'), "pointer-events")).toBe("auto");
   });
 
   it("keeps the bottom bar's painted highlight rule", () => {
@@ -182,7 +196,9 @@ describe("bottom bar surface", () => {
 
   it("keeps one measured indicator for the whole capsule", () => {
     const indicator = body('.fb-nav-slot[data-layout="bottom"] .fb-nav-pill > .fb-nav-active-bg');
-    expect(declaration(indicator, "top")).toBe("4px");
+    // The 40px thumb is centred in the 56px capsule: 8px above and below, on
+    // the same axis as the icon and word it carries.
+    expect(declaration(indicator, "top")).toBe("8px");
     expect(declaration(indicator, "height")).toBe("40px");
     expect(declaration(indicator, "left")).toBe("0");
     expect(declaration(indicator, "right")).toBe("auto");
@@ -198,6 +214,19 @@ describe("bottom bar surface", () => {
       .toBe("color 160ms");
     // The selected link no longer owns a thumb: the capsule does.
     expect(css).not.toContain(".fb-nav-link-active .fb-nav-active-bg {");
+  });
+
+  it("keeps the outside-press layer transparent and the More shadow tight", () => {
+    // The owner's screenshots show the page at normal brightness behind the
+    // open panel, so the layer that closes on an outside press paints nothing.
+    const scrim = body(".fb-nav-scrim");
+    expect(declaration(scrim, "background")).toBe("transparent");
+    expect(css).not.toContain("background: var(--scrim)");
+    // A short contact shadow instead of the wide raised shadow that spilled
+    // into the gap between the capsule and the plus.
+    expect(declaration(body(".fb-nav-more"), "box-shadow"))
+      .toBe("0 2px 6px rgb(0 0 0 / 0.22)");
+    expect(declaration(body(".fb-nav-more"), "box-shadow")).not.toContain("var(--shadow-md)");
   });
 
   it("commits measured geometry without transitions for one frame", () => {
@@ -299,6 +328,68 @@ describe("bottom bar disclosure paint", () => {
     expect(css).toContain("transition: none;");
     expect(css).toContain(
       'html.fb-reduce-motion .fb-nav-panel[data-open="true"] .fb-nav-panel-cell { transition-delay: 0s; }',
+    );
+  });
+});
+
+describe("app-level top header", () => {
+  it("owns the status-bar inset and clears it from the route inside <main>", () => {
+    expect(declaration(body(".fb-nav-top"), "padding"))
+      .toBe("calc(6px + var(--fb-top-inset)) 16px 6px");
+    // The header pays the cutout; the route chrome below inherits zero so no
+    // second strip is reserved under a header that already cleared it.
+    expect(declaration(body('.fb-app-viewport[data-nav-top="true"] > main'), "--fb-top-inset"))
+      .toBe("0px");
+    expect(body(".fb-nav-top-inner")).toContain("max-width: 44rem");
+  });
+
+  it("opens its disclosure below the header, not above the workspace", () => {
+    const panel = body(".fb-nav-top .fb-nav-panel");
+    expect(declaration(panel, "top")).toBe("calc(100% + 8px)");
+    expect(declaration(panel, "bottom")).toBe("auto");
+    const scrim = body(".fb-nav-top .fb-nav-scrim");
+    expect(declaration(scrim, "top")).toBe("100%");
+    expect(declaration(scrim, "bottom")).toBe("auto");
+  });
+
+  it("drops words at the narrow tiers but keeps a 48px-wide target", () => {
+    // The active word survives until the smallest tier, where the row becomes
+    // four 48px icon targets plus a 48px More control.
+    expect(css).toContain("@container (max-width: 34rem)");
+    expect(css).toContain("@container (max-width: 21rem)");
+    expect(body(".fb-nav-top .fb-nav-link")).toContain("min-width: 48px");
+  });
+
+  it("keeps the compact 40px paint but gives every control a 44px target", () => {
+    // Height stays 40px (the approved header shape); a transparent ::after
+    // grows the hit box 2px above and below without widening the control, so
+    // neighbours never overlap and the focus ring stays on the paint.
+    expect(declaration(body(".fb-nav-top .fb-nav-link"), "height")).toBe("40px");
+    expect(declaration(body(".fb-nav-top-more"), "height")).toBe("40px");
+    // The sheet is CRLF, so match the grouped selector with whitespace, not a
+    // bare newline.
+    expect(css).toMatch(/\.fb-nav-top \.fb-nav-link,\s*\.fb-nav-top-more \{ position: relative; \}/);
+    expect(css).toMatch(/\.fb-nav-top \.fb-nav-link::after,\s*\.fb-nav-top-more::after \{/);
+    expect(css).toContain("inset-block: -2px; inset-inline: 0;");
+  });
+});
+
+describe("floating bar clearance in the conversation", () => {
+  it("counts the page padding once and clears the details pane", () => {
+    // The route page already pads its foot, so the transcript's generated end
+    // block must not reserve the same band a second time.
+    expect(indexCss).toContain(
+      '.fb-chat-page[aria-label="Conversation"]:not([data-surface="dock"]) {',
+    );
+    expect(indexCss).toContain(
+      '.fb-chat-page[aria-label="Conversation"] .fb-chat-messages::after,',
+    );
+    // A floating dock window sits above the bar and inherits neither gap.
+    expect(indexCss).toContain(".fb-chat-dock .fb-chat-messages::after,");
+    expect(indexCss).toContain(".fb-chat-dock .fb-chat-list::after {");
+    // The details pane is outside the page's padding, so it owns an end gap.
+    expect(indexCss).toContain(
+      "padding-block-end: calc(0.75rem + var(--fb-nav-clearance));",
     );
   });
 });

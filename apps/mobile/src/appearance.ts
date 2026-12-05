@@ -117,13 +117,16 @@ export const REDUCE_MOTION_OPTIONS: readonly {
 
 /**
  * Reader choice for the primary navigation:
- * `"auto"` uses the side rail when the viewport has room and the bottom bar
- * otherwise, `"bottom"` always keeps the bar (floating on a wide canvas), and
- * `"rail"` keeps the side rail on every screen — in flow where it fits, as a
- * temporary overlay drawer on a phone. The resolver lives in
- * `components/navLayout.ts`; a stored choice is never rewritten by a resize.
+ * `"auto"` uses the app-level top header in Chats (both the list and a wide
+ * active thread), and the legacy responsive navigation elsewhere — the side
+ * rail when the viewport has room and the bottom bar otherwise. `"top"` always
+ * keeps the app-level header, `"bottom"` always keeps the bar (floating on a
+ * wide canvas), and `"rail"` keeps the side rail on every screen — in flow
+ * where it fits, as a temporary overlay drawer on a phone. The resolver lives in
+ * `components/navLayout.ts`; a stored choice is never rewritten by a resize or
+ * a route change.
  */
-export type NavLayout = "auto" | "bottom" | "rail";
+export type NavLayout = "auto" | "top" | "bottom" | "rail";
 
 /**
  * How reactions present their semantic color:
@@ -224,7 +227,7 @@ function isReduceMotionOverride(value: unknown): value is ReduceMotionOverride {
 }
 
 function isNavLayout(value: unknown): value is NavLayout {
-  return value === "auto" || value === "bottom" || value === "rail";
+  return value === "auto" || value === "top" || value === "bottom" || value === "rail";
 }
 
 function isReactionAppearance(value: unknown): value is ReactionAppearance {

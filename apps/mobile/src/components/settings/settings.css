@@ -240,7 +240,7 @@ a.fb-settings-row:focus-visible, button.fb-settings-row:focus-visible {
 .fb-choice-description { font-size: 0.8125rem; line-height: 1.35; color: var(--fb-on-surface-variant); }
 .fb-preview-grid { display: grid; gap: 0.75rem; }
 .fb-preview-grid-theme { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.fb-preview-grid-nav { grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); }
+.fb-preview-grid-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fb-preview-choice { position: relative; display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; min-height: 48px; text-align: center; cursor: pointer; }
 .fb-preview-frame { display: flex; overflow: hidden; min-height: 3.5rem; border: 1px solid var(--fb-outline-variant); border-radius: 0.75rem; background: var(--fb-surface); }
 .fb-preview-choice[data-checked="true"] .fb-preview-frame { border-color: transparent; box-shadow: 0 0 0 2px var(--fb-primary); }
@@ -271,6 +271,11 @@ a.fb-settings-row:focus-visible, button.fb-settings-row:focus-visible {
 .fb-nav-preview-bar i { width: 0.34rem; height: 0.34rem; border-radius: 50%; background: var(--fb-on-surface-variant); }
 /* The first destination is the active one, so the preview shows the bar in use. */
 .fb-nav-preview-bar i:first-child { background: var(--fb-primary); }
+/* Top is the same picture rotated to the other edge: a header strip above the
+   content, with the first destination carrying the accent. */
+.fb-nav-preview-top { display: flex; justify-content: space-around; align-items: center; gap: 0.2rem; padding: 0.3rem; background: var(--fb-surface); border-block-end: 1px solid var(--fb-outline-variant); border-radius: 0.2rem; }
+.fb-nav-preview-top i { width: 0.34rem; height: 0.34rem; border-radius: 50%; background: var(--fb-on-surface-variant); }
+.fb-nav-preview-top i:first-child { background: var(--fb-primary); }
 /* Automatic is the only tile that shows both edges: the rail appears when the
    screen has room, the bar stays underneath. */
 .fb-nav-preview[data-layout="auto"] {

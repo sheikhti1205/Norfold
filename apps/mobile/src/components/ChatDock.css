@@ -24,9 +24,30 @@
   --fb-dock-window-clearance: 142px;
   z-index: 62;
 }
+/* While the bottom bar is on screen the launcher stacks above it by default:
+   the shell's inset lifts it clear of the capsule. The rail shares the bar's
+   row only when the measured navigation pair clears the corner: Shell sets
+   `data-clear` from that measurement, so the text scale and the safe-area right
+   inset are already accounted for. The open window stack never shares the row:
+   only the rail's corner is measured, and a 24rem window beside the expanded
+   122px rail would reach under the centred capsule at 840-1100px.
+
+   On that row the 48px resting launcher is what aligns, not the whole column:
+   the wide bar's foot is 14px (padding) + the safe inset, its 56px capsule
+   centres 28px higher, and the 48px launcher centres 24px above its own foot,
+   so 14 + 28 - 24 = 18px + the safe inset puts the dot on the capsule's axis.
+   The expanded rail keeps that same bottom edge, so the column grows upward,
+   its bottom actions stay clear of the gesture inset, and the column is never
+   centred as a whole. This is the settled CSS geometry, not a rectangle read
+   from a box that may still be mid-transition. */
 .fb-chat-dock[data-nav="visible"],
 .fb-chat-dock-rail[data-nav="visible"] {
   --fb-dock-bottom: var(--fb-chat-dock-bottom, calc(66px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + 8px));
+}
+@media (min-width: 840px) {
+  .fb-app-viewport:has(.fb-nav-slot[data-clear="true"]) .fb-chat-dock-rail[data-nav="visible"] {
+    --fb-dock-bottom: calc(18px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  }
 }
 
 /* The `hidden` attribute is the only hiding mechanism: a mounted thread must

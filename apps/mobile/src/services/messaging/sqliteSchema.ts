@@ -451,20 +451,42 @@ export const MESSAGING_SQLITE_STATEMENTS = {
           where c.conversation_id = m.conversation_id), 0))
     order by (m.server_sequence is null), m.server_sequence, m.enqueue_order, m.id`,
   /**
-   * Bounded cross-conversation search over this account's own visible bodies.
-   * `instr` keeps `%` and `_` literal; the visibility predicates mirror
-   * `listMessages`. Newest first, then id so equal timestamps stay stable.
+   * Cross-conversation search in one statement, so ordinary body hits and
+   * chat-file candidates come from the same snapshot and share the
+   * `listMessages` visibility predicates. The ordinary branch is bounded in SQL
+   * and keeps `instr`, so `%` and `_` stay literal. A chat-file marker hit
+   * cannot be found this way: its display name lives in a base64url payload, so
+   * every visible marker row is a candidate for decoding in JS. `ltrim` uses the
+   * caller's ECMAScript trim set, so a padded marker is recognised here and can
+   * neither fill the bounded ordinary branch nor have its encoded line matched
+   * as text. `fileCandidate` tells the adapter which rows still need decoding.
+   * Newest first, then binary id while equal timestamps stay stable.
    */
-  searchMessages: `select ${MESSAGE_COLUMNS} from messages m
-    where m.body is not null
-      and instr(lower(m.body), ?) > 0
-      and not exists (select 1 from deleted_for_me d where d.message_id = m.id)
-      and not (m.unsent_at is not null and m.server_sequence is null)
-      and (m.server_sequence is null or m.server_sequence > coalesce(
-        (select c.through_sequence from conversation_cleared c
-          where c.conversation_id = m.conversation_id), 0))
-    order by m.created_at desc, m.id
-    limit ?`,
+  searchMessages: `select * from (
+    select ${MESSAGE_COLUMNS}, 0 as fileCandidate from messages m
+      where m.body is not null
+        and instr(lower(m.body), ?) > 0
+        and instr(ltrim(m.body, ?), ?) <> 1
+        and not exists (select 1 from deleted_for_me d where d.message_id = m.id)
+        and not (m.unsent_at is not null and m.server_sequence is null)
+        and (m.server_sequence is null or m.server_sequence > coalesce(
+          (select c.through_sequence from conversation_cleared c
+            where c.conversation_id = m.conversation_id), 0))
+      order by m.created_at desc, m.id
+      limit ?
+  )
+  union all
+  select * from (
+    select ${MESSAGE_COLUMNS}, 1 as fileCandidate from messages m
+      where m.body is not null
+        and instr(ltrim(m.body, ?), ?) = 1
+        and not exists (select 1 from deleted_for_me d where d.message_id = m.id)
+        and not (m.unsent_at is not null and m.server_sequence is null)
+        and (m.server_sequence is null or m.server_sequence > coalesce(
+          (select c.through_sequence from conversation_cleared c
+            where c.conversation_id = m.conversation_id), 0))
+  )
+  order by createdAt desc, id`,
   listInboxMessages: `select ${MESSAGE_COLUMNS} from messages m
     where not exists (select 1 from deleted_for_me d where d.message_id = m.id)
       and (m.server_sequence is null or m.server_sequence > coalesce(

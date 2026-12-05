@@ -24,8 +24,6 @@ import { RecoverySheet } from "../components/RecoverySheet";
 import { MatchActivity } from "../components/MatchActivity";
 import { ConfirmDialog } from "../components/AdaptiveTaskSurface";
 import { useViewportWidth } from "../components/responsive";
-import { Search } from "lucide-react";
-import { SearchField } from "../components/SearchField";
 import { AdvancedSearchFilters, FiltersIconButton, getActiveFilterCount, useAdvancedSearchFilters } from "./AdvancedSearchFilters";
 
 const MY_CACHE_BASE = "my:reports";
@@ -78,9 +76,8 @@ export function MyPosts() {
   const { tapCount } = useTabTap();
   const navigate = useNavigate();
   const scrollRef = useRef<PullToRefreshHandle>(null);
-  const searchTrigger = useRef<HTMLButtonElement>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  // Search is the app's one floating overlay, opened by the shared app-bar
+  // magnifier. This screen keeps only the canonical filter sheet it opens.
   const [filtersOpen, setFiltersOpen] = useState(false);
   const advanced = useAdvancedSearchFilters();
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -134,17 +131,10 @@ export function MyPosts() {
     ? items.filter((item) => item.status !== advanced.status).length
     : 0;
   const displayedTotal = Math.max(0, total - locallyFilteredOut);
-  const searchTerm = searchQuery.trim().toLocaleLowerCase();
-  const visibleItems = searchTerm
-    ? items.filter((item) => (!advanced.status || item.status === advanced.status) && [item.title, item.description, item.category, item.locationLabel]
-      .some((value) => value?.toLocaleLowerCase().includes(searchTerm)))
-    : items.filter((item) => !advanced.status || item.status === advanced.status);
-
-  function closeSearch() {
-    setSearchOpen(false);
-    setSearchQuery("");
-    searchTrigger.current?.focus();
-  }
+  // The feed already applies the status filter on the server; this only hides
+  // a row whose optimistic status just left the filter, and never filters by a
+  // local search word - the shared overlay searches the server-owned set.
+  const visibleItems = items.filter((item) => !advanced.status || item.status === advanced.status);
 
   // The sheet always reads the live row, not the snapshot taken when it
   // opened: a refetch can replace the same id with a different type/owner.
@@ -568,35 +558,14 @@ export function MyPosts() {
           the cutout inset belongs to the bar's own surface (the route-top-chrome
           contract in index.css), not to <main>. The list is a scroll item that
           shrinks to fit, so <main> never scrolls and must not hold the inset. */}
+      {/* One magnifier, the shared app-bar utility: it opens the same floating
+          overlay every other route uses, and that overlay is already scoped to
+          this account's own reports on `/my`. The canonical filter trigger sits
+          beside it instead of inside a duplicate inline field. */}
       <AppBar backTo="/profile" backLabel="Back to profile" title="My reports"
         className="fb-route-top-chrome"
         subtitle={`${displayedTotal} report${displayedTotal === 1 ? "" : "s"} · manage the status of items you have reported.`}
-        showUtilitySearch={false}
-        actions={<button ref={searchTrigger} type="button" className="fb-icon-control"
-          aria-label="Search" aria-expanded={searchOpen}
-          onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}>
-          <Search size={20} aria-hidden="true" />
-        </button>}
-        inlineSearch={searchOpen ? <SearchField
-          value={searchQuery}
-          onChange={setSearchQuery}
-          ariaLabel="Search your reports"
-          placeholder="Search your reports"
-          leading={<FiltersIconButton activeCount={getActiveFilterCount(advanced)} open={filtersOpen} onClick={() => setFiltersOpen(true)} />}
-          onClear={() => setSearchQuery("")}
-          inputProps={{
-            autoFocus: true,
-            onKeyDown: (event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                closeSearch();
-              } else if (event.key === "Enter") {
-                event.preventDefault();
-              }
-            },
-          }}
-        /> : undefined} />
+        actions={<FiltersIconButton activeCount={getActiveFilterCount(advanced)} open={filtersOpen} onClick={() => setFiltersOpen(true)} />} />
       <AdvancedSearchFilters filters={advanced} open={filtersOpen} onOpenChange={setFiltersOpen} hideTrigger />
 
       {actionError && (
@@ -654,27 +623,15 @@ export function MyPosts() {
             hasMore={hasMore}
             onLoadMore={loadMore}
             onRetry={refresh}
-            emptyTitle={searchTerm
-              ? "No matching loaded reports"
-              : getActiveFilterCount(advanced) > 0
-                ? "No reports match these filters"
-                : "You have no reports yet"}
-            emptySubtitle={searchTerm
-              ? (hasMore ? "Load more reports to continue searching." : "Try another search.")
-              : getActiveFilterCount(advanced) > 0
-                ? "Remove a filter to see your reports."
-                : "Tap Create report to post a lost or found item."}
+            emptyTitle={getActiveFilterCount(advanced) > 0
+              ? "No reports match these filters"
+              : "You have no reports yet"}
+            emptySubtitle={getActiveFilterCount(advanced) > 0
+              ? "Remove a filter to see your reports."
+              : "Tap Create report to post a lost or found item."}
             density="owner-feed"
             masonryColumns={ownerColumns}
           />
-          {searchTerm && visibleItems.length === 0 && hasMore && !loading && !error && (
-            <div className="flex justify-center">
-              <button type="button" className="min-h-[48px] px-3 text-sm font-semibold underline"
-                disabled={loadingMore} onClick={() => void loadMore()}>
-                {loadingMore ? "Loading more reports" : "Load more reports"}
-              </button>
-            </div>
-          )}
         </PullToRefresh>
       </OwnerReportActionsProvider>
 

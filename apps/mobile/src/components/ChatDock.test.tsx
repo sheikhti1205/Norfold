@@ -119,7 +119,7 @@ const host = vi.hoisted(() => ({ occluded: false, bottomNav: true }));
  * `rail` explicitly. Spread the real module so any other nav helper a
  * transitive import needs keeps working.
  */
-const nav = vi.hoisted(() => ({ layout: "bottom" as "auto" | "bottom" | "rail" }));
+const nav = vi.hoisted(() => ({ layout: "bottom" as "auto" | "top" | "bottom" | "rail" }));
 vi.mock("./navLayout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./navLayout")>()),
   useStoredNavLayout: () => nav.layout,
@@ -1323,6 +1323,28 @@ describe("ChatDock surface sizing", () => {
     // Only the picker body scrolls; the picker itself never clips a menu.
     const body = /\.fb-chat-dock-body\s*\{([^}]*)\}/.exec(clean)?.[1] ?? "";
     expect(body).toContain("overflow-y: auto");
+  });
+
+  it("shares the bar's row only with the measured rail, never the window stack", () => {
+    const clean = dockCss.replace(/\/\*[\s\S]*?\*\//g, " ");
+    // The stacked arm is the resting answer while the bar is visible; it reads
+    // the shell's published inset and keeps its own 66px + safe + 8px fallback
+    // for a harness outside the shell.
+    const visible = /\.fb-chat-dock\[data-nav="visible"\],\s*\.fb-chat-dock-rail\[data-nav="visible"\]\s*\{([^}]*)\}/.exec(clean)?.[1] ?? "";
+    expect(visible).toContain("var(--fb-chat-dock-bottom");
+    expect(visible).toContain("calc(66px");
+    // Only the 48px rail, whose corner Shell measures, moves onto the bar's
+    // row. The 24rem window stack stays lifted: at 840-1100px it would reach
+    // under the centred capsule beside the expanded 122px rail.
+    expect(clean).toContain('.fb-app-viewport:has(.fb-nav-slot[data-clear="true"]) .fb-chat-dock-rail[data-nav="visible"]');
+    expect(clean).not.toContain('.fb-app-viewport:has(.fb-nav-slot[data-clear="true"]) .fb-chat-dock[data-nav="visible"]');
+    expect(clean).toContain("@media (min-width: 840px)");
+    // The row inset is the shared settled CSS geometry (14px foot + 28px
+    // half-capsule - 24px half-launcher = 18px, plus the safe inset). That
+    // aligns the 48px resting launcher without centring the expanded column,
+    // and without caching a capsule rect that may be mid-entrance-transition.
+    expect(clean).not.toContain("--fb-chat-dock-row-bottom");
+    expect(clean).toContain("--fb-dock-bottom: calc(18px + var(--safe-area-inset-bottom");
   });
 
   it("paints the badge inside the circle's own rim, clear of the 22px glyph", () => {

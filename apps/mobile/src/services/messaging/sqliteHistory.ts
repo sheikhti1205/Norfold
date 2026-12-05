@@ -37,6 +37,8 @@ import {
 } from "./conversationIndex";
 import { copyStateEnvelope, statePeer, type StateChangeEnvelope, type StateCursor } from "./stateChanges";
 import { cachedMediaAllowed, copyOutgoingMessage, copyMediaAttachment, copyMediaMessage, copyReceivedMessage, compatibleMessageType, positiveSequence, uuid } from "./validation";
+import { CHAT_FILE_MARKER_PREFIX } from "./files";
+import { messageMatchesSearch, searchNeedle, SEARCH_TRIM_CHARS } from "./searchMatch";
 import {
   isMediaSha256, sameMediaIdentity, verifyMediaBytes, type MediaMetadata, type MediaUploadAttempt,
 } from "./media";
@@ -90,6 +92,11 @@ interface MessageRow {
   sequence: number | null;
   unsentAt: number | null;
   createdAt: number;
+}
+
+/** A search row: `fileCandidate` is 1 only for rows the adapter must decode. */
+interface SearchRow extends MessageRow {
+  fileCandidate: number;
 }
 
 interface OutboxRow {
@@ -818,16 +825,33 @@ export async function openSqliteMessagingHistory(
   }
 
   /**
-   * Bounded cross-conversation search over this account's own visible bodies.
-   * The statement reuses `MESSAGE_COLUMNS` and the `listMessages` visibility
-   * predicates, so deleted, cleared and erased rows never surface; `limit`
-   * reaches SQLite so the account-wide result is never materialised.
+   * Cross-conversation search over this account's own visible messages. One
+   * statement supplies bounded ordinary body matches plus every visible chat
+   * file candidate, so a delete or clear cannot slip between two snapshots.
+   * Ordinary bodies are matched and limited in SQL and are accepted as-is; only
+   * a `fileCandidate` row is decoded here and matched on its display name and
+   * readable caption, never on the marker's encoded line. That keeps SQL's
+   * accepted body hits free of a second, locale-sensitive filtering. The
+   * branches are disjoint, so the statement's newest-first, binary-id order can
+   * be sliced directly.
    */
   async function searchMessages(query: string, limit?: number): Promise<StoredHumanMessage[]> {
     await assertOpen();
-    const needle = query.trim().toLocaleLowerCase();
+    const needle = searchNeedle(query);
     if (!needle) return [];
-    return (await driver.all<MessageRow>(S.searchMessages, [needle, searchLimit(limit)])).map(toStored);
+    const bounded = searchLimit(limit);
+    const rows = await driver.all<SearchRow>(S.searchMessages, [
+      needle, SEARCH_TRIM_CHARS, CHAT_FILE_MARKER_PREFIX, bounded,
+      SEARCH_TRIM_CHARS, CHAT_FILE_MARKER_PREFIX,
+    ]);
+    const matches: SearchRow[] = [];
+    for (const row of rows) {
+      // Only a candidate row is decoded; an ordinary row is already accepted
+      // by SQL, so locale case folding cannot retract a body hit.
+      if (Number(row.fileCandidate) !== 1 || messageMatchesSearch(row.body ?? "", needle)) matches.push(row);
+      if (matches.length === bounded) break;
+    }
+    return matches.map(toStored);
   }
 
   async function listOutbox(): Promise<OutboxEntry[]> {
