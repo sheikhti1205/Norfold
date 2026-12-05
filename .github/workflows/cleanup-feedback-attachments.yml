@@ -61,8 +61,19 @@ jobs:
           [ "$BATCH" -lt 1 ] && BATCH=1
           [ "$BATCH" -gt "$MAX_BATCHES" ] && BATCH="$MAX_BATCHES"
           echo "sweeping up to ${BATCH} batch(es) (bounded)"
-          curl -fsS -X POST "https://${PROJECT_REF}.supabase.co/functions/v1/cleanup-feedback-attachments" \
+          # Keep the response body on a non-2xx. The function answers a failed
+          # claim with the reason in JSON, and `curl -f` discards exactly that
+          # context: the last outage surfaced only as `curl: (22) ... 502`.
+          RESPONSE="$RUNNER_TEMP/cleanup-feedback-attachments.json"
+          STATUS="$(curl -sS -o "$RESPONSE" -w '%{http_code}' \
+            -X POST "https://${PROJECT_REF}.supabase.co/functions/v1/cleanup-feedback-attachments" \
             -H "apikey: ${SUPABASE_SECRET_KEY}" \
             -H "content-type: application/json" \
             -d "{\"max_batches\": ${BATCH}}" \
-            --retry 2 --retry-all-errors --max-time 60
+            --retry 2 --retry-all-errors --max-time 60)"
+          echo "HTTP ${STATUS}"
+          if [ -s "$RESPONSE" ]; then cat "$RESPONSE"; echo; fi
+          case "$STATUS" in
+            2??) ;;
+            *) echo "::error::cleanup-feedback-attachments failed (HTTP ${STATUS})"; exit 1 ;;
+          esac
