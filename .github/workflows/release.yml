@@ -887,10 +887,10 @@ jobs:
           EXPECTED_APP_ID: com.norfold.app
       - name: Verify updater separation in signed artifacts
         run: python3 scripts/verify-android-updater.py --play
-      - name: Record artifact sizes (R8 still OFF)
-        # Size-measurement hook only: minifyEnabled/shrinkResources stay false
-        # (enabling R8 is a separate future change with its own before/after
-        # comparison). Sizes land in release-manifest.json `bytes` fields.
+      - name: Record artifact sizes
+        # Sizes land in release-manifest.json `bytes` fields. Release builds run
+        # R8 (minifyEnabled + shrinkResources), so these numbers are the
+        # post-shrink sizes that Play actually serves.
         run: |
           ls -l apps/mobile/android/app/build/outputs/apk/direct/release/*.apk \
                 apps/mobile/android/app/build/outputs/bundle/playRelease/*.aab

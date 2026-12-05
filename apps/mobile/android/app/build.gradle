@@ -305,9 +305,9 @@ android {
             // APK: splits enable only when the Gradle invocation targets a
             // release task. No density or language splits (no matrices) — keep
             // the artifact set small and auditable.
-            // NOTE: minifyEnabled/shrinkResources stay OFF (see release
-            // buildType below). Enabling R8 is a separate future change with
-            // its own size-measurement comparison, not a silent flip here.
+            // Size reduction happens in R8, not here: the release buildType
+            // turns on minification and resource shrinking, so each split is
+            // smaller on top of the per-device configuration delivery.
             enable gradle.startParameter.taskNames.any { it.toLowerCase().contains("release") }
             reset()
             include "armeabi-v7a", "arm64-v8a", "x86_64"
@@ -325,8 +325,15 @@ android {
             if (System.getenv("ANDROID_KEYSTORE_PASSWORD")) {
                 signingConfig signingConfigs.norfoldRelease
             }
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8 runs for release builds. `proguard-android-optimize.txt` is
+            // required: the non-optimize file carries `-dontoptimize`, which
+            // keeps Play's DEX optimization score at zero and is rejected by
+            // AGP 9. Resource shrinking only runs alongside minification.
+            // Keep rules that the R8 full-mode bridge and the JNI boundary
+            // depend on live in proguard-rules.pro.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         signeddev {
             // W0-D: device-bound dev installs. Debug behavior otherwise
@@ -352,8 +359,12 @@ android {
                 // an UNSIGNED apk, never a debug-signed one (FBX-025).
                 signingConfig = null
             }
+            // Dev installs stay unminified so a stack trace or a class name
+            // still reads normally on device. The optimizing rules file is
+            // still named here because AGP 9 rejects the non-optimize file
+            // outright; it changes nothing while minification is off.
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
     kotlinOptions {
