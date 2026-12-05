@@ -71,9 +71,13 @@ beforeEach(() => {
   mocks.state.mockResolvedValue({ state: "pending", phone: null });
   mocks.open.mockResolvedValue(undefined);
   mocks.unlink.mockResolvedValue(undefined);
+  // jsdom has no popup; every test starts on the in-app-browser path and the
+  // reservation test overrides this.
+  vi.spyOn(window, "open").mockReturnValue(null);
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -144,6 +148,35 @@ describe("Phone number row", () => {
     expect(screen.getByText(maskPhone(linked.phone))).toBeTruthy();
     expect(screen.getByText("Verified")).toBeTruthy();
     expect(screen.queryByText(/press Start/)).toBeNull();
+  });
+
+  it("reserves the Telegram window inside the click and points it at the deep link", async () => {
+    const replace = vi.fn();
+    const close = vi.fn();
+    const open = vi.spyOn(window, "open").mockReturnValue({
+      location: { replace },
+      close,
+    } as unknown as Window);
+    await start();
+    expect(open).toHaveBeenCalledWith("", "_blank");
+    expect(replace).toHaveBeenCalledWith(`https://t.me/Norfold_auth_bot?start=${token}`);
+    // The reserved tab replaced the popup the gesture would otherwise lose.
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByText(/press Start/)).toBeTruthy();
+  });
+
+  it("closes the reserved window when the token request fails", async () => {
+    const close = vi.fn();
+    vi.spyOn(window, "open").mockReturnValue({
+      location: { replace: vi.fn() },
+      close,
+    } as unknown as Window);
+    mocks.create.mockRejectedValueOnce(new Error("offline"));
+    await start();
+    expect(close).toHaveBeenCalled();
+    expect(screen.getByText("Could not open Telegram. Please try again.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Verify via Telegram" })).toBeTruthy();
   });
 
   it("retries the account read after the token links instead of expiring", async () => {
