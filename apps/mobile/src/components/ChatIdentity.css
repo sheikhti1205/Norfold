@@ -8,6 +8,12 @@
  * single-line ellipsis. The bar's own 6.4px block padding was what pushed the
  * row past the ceiling: the 48px controls set the height, so 2px of padding
  * gives 52px, inside the 56px bound, and every 48px target is untouched.
+ *
+ * That 2px is padding on top of the route's top edge, never instead of it. The
+ * compact rule used to replace `padding-top` outright, so on a cutout device
+ * the identity row sat under the camera (a 43.3px safe inset on the Civi 3)
+ * while the same row cleared it on every other surface. The inset is additive:
+ * it extends the bar's own surface and keeps the controls below the hardware.
  * The relationship line is `flex: 0 0 auto` here, so it is never ellipsised
  * and the name absorbs the width loss instead.
  *
@@ -20,7 +26,9 @@
  * heading can shrink.
  */
 @media (max-width: 900px) {
-  .fb-chat-page:not([data-surface="dock"]) .fb-chat-header:has(> .fb-chat-heading) { padding-block: .125rem; }
+  .fb-chat-page:not([data-surface="dock"]) .fb-chat-header:has(> .fb-chat-heading) {
+    padding-block: calc(.125rem + var(--fb-top-inset, 0px)) .125rem;
+  }
   .fb-chat-page:not([data-surface="dock"]) .fb-chat-heading {
     display: flex; align-items: center; gap: .4rem; min-width: 0;
   }

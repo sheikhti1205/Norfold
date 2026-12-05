@@ -113,4 +113,17 @@ describe("ChatIdentity compact header contract", () => {
     expect(outerRules.filter(rule => rule.selectors.some(selector => selector.endsWith(RELATIONSHIP)))).toHaveLength(0);
     expect(outerRules.filter(rule => rule.selectors.some(selector => selector.endsWith(NAMES)))).toHaveLength(0);
   });
+
+  it("keeps the route's cutout inset additive on the compact bar", () => {
+    // `padding-block: .125rem` used to replace the route's `padding-top`
+    // outright, so the identity row sat under the camera on a cutout device
+    // while every other surface cleared it. The compact bar may tighten its
+    // own block padding, never remove the safe inset it is given.
+    const matches = compactRules.filter(rule =>
+      rule.selectors.some(selector => selector.includes(".fb-chat-header:has(> .fb-chat-heading)")));
+    expect(matches).toHaveLength(1);
+    const [match] = matches;
+    if (!match) throw new Error("No compact header rule");
+    expect(declaration(match.body, "padding-block")).toBe("calc(.125rem + var(--fb-top-inset, 0px)) .125rem");
+  });
 });
