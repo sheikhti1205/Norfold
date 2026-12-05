@@ -141,10 +141,11 @@
   min-width: 0;
   min-height: 48px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: var(--fb-shape-md);
   color: var(--fb-on-surface);
   text-align: start;
   cursor: pointer;
+  transition: background-color .16s cubic-bezier(.2,0,0,1);
 }
 .fb-gsearch-row:hover { background: var(--fb-surface-container); }
 .fb-gsearch-row:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: 2px; }

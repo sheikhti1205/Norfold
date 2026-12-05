@@ -19,7 +19,7 @@
 .fb-chat-pins { display:flex; gap:.35rem; flex:none; padding:0 .6rem .3rem; overflow-x:auto; scrollbar-width:none; }
 .fb-chat-pins::-webkit-scrollbar { display:none; }
 .fb-chat-pin { display:flex; align-items:center; gap:.3rem; max-width:min(16rem,72vw); min-height:48px; padding:.2rem .6rem;
-  border:0; border-radius:.65rem; background:var(--fb-surface-container); color:var(--fb-on-surface);
+  border:0; border-radius:var(--fb-shape-md); background:var(--fb-surface-container); color:var(--fb-on-surface);
   font:inherit; font-size:.75rem; line-height:1.25; text-align:start; }
 .fb-chat-pin:hover { background:var(--fb-surface-container-high); }
 .fb-chat-pin:focus-visible { outline:2px solid var(--fb-on-surface); outline-offset:2px; }
@@ -170,7 +170,7 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
    margin or corner radius, so the stretched link stays transparent and never
    paints over the name. */
 .fb-chat-row { position:relative; display:flex; align-items:center; gap:.75rem; padding:.7rem .75rem;
-  min-height:68px;
+  min-height:68px; border-radius:var(--fb-shape-md);
   transition:background-color .16s cubic-bezier(.2,0,0,1); }
 /* One hairline between neighbours only: nothing above the first row and
    nothing below the last. */
@@ -248,11 +248,13 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
    longer paint as one line, so only a voice row gets the width its own
    transport needs. Every other bubble keeps the 70% measure. */
 .fb-chat-line > .fb-chat-line-row:has(.fb-chat-message-voice) { max-width:100%; }
-/* A row holding a picture card or a YouTube embed is a media surface, not
-   prose: it earns the lane's width the same way a voice row earns the width
-   its transport needs. A text bubble keeps the 70% measure above; only the
-   row holding such a card is released. */
-.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview) { max-width:100%; }
+/* A row holding a picture card or a YouTube embed is still a message, not a
+   page: it keeps the same 70% lane measure as prose. A media card used to be
+   released to the full lane, which put a 367px card in a 392px viewport (94%).
+   The card states its own width from the height cap, so it hugs that width
+   inside the 70% slot and the picture scales down to fit instead of claiming
+   the screen. */
+.fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview) { max-width:70%; }
 /* The card states its own width from the height cap, so the bubble hugs it and
    no empty column is reserved beside a narrow tall picture. */
 .fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card.fb-linkp-ratio, .fb-yt-preview[data-frame]) { width:auto; }
@@ -280,7 +282,7 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
 .fb-chat-message-options { position:absolute; inset-block-start:0; inset-inline-end:0;
   display:inline-flex; align-items:center; justify-content:center;
   width:48px; height:48px; min-width:0; min-height:0; padding:0; overflow:visible;
-  border-radius:.75rem; color:var(--fb-on-surface-variant); background:transparent;
+  border-radius:var(--fb-shape-md); color:var(--fb-on-surface-variant); background:transparent;
   opacity:0; pointer-events:none; transition:opacity .12s linear; z-index:1; }
 /* The glyph keeps a fixed 20px size whatever the press target is, so the bigger
    target never grows the symbol. */
@@ -330,7 +332,8 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
    inert: the row itself is the one checkbox, so a tap cannot open the viewer,
    start a voice note or reach the message menu. */
 .fb-chat-row-surface { display:contents; }
-.fb-chat-line-row-selecting { position:relative; border-radius:.9rem; }
+.fb-chat-line-row-selecting { position:relative; border-radius:var(--fb-shape-lg);
+  transition:background-color .16s cubic-bezier(.2,0,0,1); }
 .fb-chat-line-row-selecting[data-chat-selectable] { cursor:pointer; }
 /* The corner chevron is inert in this mode, so it is not painted as a control
    that appears to work. */
@@ -605,7 +608,7 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
 .fb-chat-info-popover {
   display: flex; flex-direction: column;
   width: min(20rem, calc(100vw - 16px));
-  padding: 8px; border-radius: 16px;
+  padding: 8px; border-radius: var(--fb-shape-lg);
   background: var(--fb-surface); border: 1px solid var(--fb-outline-variant);
   box-shadow: var(--shadow-md);
 }
@@ -768,7 +771,7 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
 .fb-chat-run > .fb-chat-line-row.fb-chat-run-more { position:relative; }
 .fb-chat-run-more-badge { position:absolute; inset-block-start:.4rem; inset-inline-start:.4rem; z-index:3;
   display:grid; place-items:center; min-width:1.6rem; height:1.6rem; padding:0 .35rem;
-  border-radius:.8rem; background:rgb(0 0 0 / .6); color:#fff; font-size:.8rem;
+  border-radius:var(--fb-shape-md); background:rgb(0 0 0 / .6); color:#fff; font-size:.8rem;
   font-weight:650; line-height:1; pointer-events:none; }
 /* The cell owns the box, so the shared photo control fills it instead of asking
    for the single-photo preference, which would overflow a half cell. Every cell
@@ -809,7 +812,7 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
    animation below is the same cue at a tighter radius, so a second tap restarts
    it without resetting a live class. */
 .fb-chat-flash-a, .fb-chat-flash-b {
-  border-radius:.85rem;
+  border-radius:var(--fb-shape-md);
   box-shadow:0 0 0 2px var(--fb-primary), 0 0 0 5px color-mix(in srgb, var(--fb-primary) 26%, transparent);
 }
 @keyframes fb-chat-flash-a {
@@ -824,37 +827,59 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
   .fb-chat-flash-a { animation:fb-chat-flash-a 1.6s ease-out both; }
   .fb-chat-flash-b { animation:fb-chat-flash-b 1.6s ease-out both; }
 }
-/* Staged photos: a real review tray, not a single "Photo ready" line. The
-   strip scrolls horizontally at phone widths, every thumbnail opens the shared
-   viewer, and each slot carries its own remove control. */
-.fb-chat-photo-draft { display:flex; flex-direction:column; gap:.35rem; padding:.45rem .8rem .25rem;
-  font-size:.875rem; }
-.fb-chat-photo-strip { display:flex; gap:.5rem; margin:0; padding:0 0 .15rem; list-style:none;
+/* Staged attachments sit inside the composer surface, Messenger-style: a
+   thumbnail tile for a photo, a document chip for a file or a clip, each
+   removable in place. The strip scrolls horizontally instead of growing the
+   composer taller, so adding a second or third item never moves the field. */
+.fb-chat-photo-draft { display:flex; flex-direction:column; gap:.25rem; padding:.1rem .1rem 0;
+  font-size:.8125rem; }
+.fb-chat-photo-strip { display:flex; align-items:center; gap:.4rem; margin:0; padding:0 0 .1rem; list-style:none;
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; }
 .fb-chat-photo-slot { position:relative; flex:none; }
-.fb-chat-photo-draft .fb-chat-photo-open { display:block; width:4.5rem; height:4.5rem; min-width:0; min-height:0; padding:0;
-  overflow:hidden; border:1px solid var(--fb-outline-variant); border-radius:.6rem;
-  background:var(--fb-surface-container); text-decoration:none; }
+.fb-chat-photo-draft .fb-chat-photo-open { display:block; width:3.5rem; height:3.5rem; min-width:0; min-height:0; padding:0;
+  overflow:hidden; border:0; border-radius:var(--fb-shape-lg);
+  background:var(--fb-surface-container-high); text-decoration:none; }
 .fb-chat-photo-open img { display:block; width:100%; height:100%; object-fit:cover; }
+/* A document or a clip is a chip, not a 56px square: the name is its only
+   identification, so it keeps one readable line beside the shared glyph. */
+.fb-chat-photo-draft .fb-chat-photo-slot[data-kind="file"] .fb-chat-photo-open,
+.fb-chat-photo-draft .fb-chat-photo-slot[data-kind="video"] .fb-chat-photo-open {
+  display:flex; align-items:center; gap:.5rem; width:auto; max-width:11.5rem; height:3.5rem; padding:0 .65rem;
+  border-radius:var(--fb-shape-md);
+}
+.fb-chat-photo-draft .fb-chat-photo-slot[data-kind="file"] .fb-chat-photo-open > svg,
+.fb-chat-photo-draft .fb-chat-photo-slot[data-kind="video"] .fb-chat-photo-open > svg { flex:none; }
 .fb-chat-photo-pending { display:grid; place-items:center; gap:.15rem; color:var(--fb-on-surface-variant); }
 /* A staged video has no fabricated poster: the slot names the file and shows
    the shared film glyph instead of an empty frame. */
-.fb-chat-photo-draft .fb-chat-photo-video { display:grid; place-items:center; gap:.1rem; padding:.2rem;
-  color:var(--fb-on-surface-variant); }
-.fb-chat-photo-video-name { width:100%; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-  text-align:center; font-size:.7rem; line-height:1.15; }
+.fb-chat-photo-draft .fb-chat-photo-video { display:flex; align-items:center; gap:.5rem; padding:0 .65rem;
+  color:var(--fb-on-surface); }
+.fb-chat-photo-video-name { min-width:0; max-width:8.5rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  text-align:start; font-size:.75rem; line-height:1.15; }
 .fb-chat-photo-spinner { width:1.1rem; height:1.1rem; border-radius:50%;
   border:2px solid var(--fb-outline-variant); border-top-color:var(--fb-primary); }
 @media (prefers-reduced-motion:no-preference) { .fb-chat-photo-spinner { animation:fb-chat-spin 1s linear infinite; } }
-.fb-chat-photo-draft .fb-chat-photo-remove { position:absolute; top:-.3rem; inset-inline-end:-.3rem; display:grid; place-items:center;
-  width:24px; height:24px; min-width:0; min-height:0; padding:0; border-radius:50%;
+/* The badge keeps its small visual size and sits on the tile's corner with a
+   2px ring in the composer's own colour, so it reads as attached to the chip
+   rather than floating between two chips. */
+.fb-chat-photo-draft .fb-chat-photo-remove { position:absolute; top:-5px; inset-inline-end:-5px; display:grid; place-items:center;
+  width:22px; height:22px; min-width:0; min-height:0; padding:0; border-radius:50%;
   background:var(--fb-inverse-surface, #1f1f23); color:var(--fb-inverse-on-surface, #f4f4f6);
+  box-shadow:0 0 0 2px var(--fb-surface-container);
   text-decoration:none; }
 /* The visual badge stays small; the hit area is the full house target so a
    thumb can remove one photo without removing two. */
-.fb-chat-photo-remove::after { content:""; position:absolute; inset:-12px; border-radius:50%; }
-.fb-chat-photo-options { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem .75rem; }
-.fb-chat-photo-options p { margin:0; flex:1 1 10rem; min-width:0; }
+.fb-chat-photo-remove::after { content:""; position:absolute; inset:-13px; border-radius:50%; }
+.fb-chat-photo-options { display:flex; align-items:center; flex-wrap:wrap; gap:.2rem .75rem; }
+.fb-chat-photo-options p { margin:0; flex:1 1 10rem; min-width:0; font-size:.75rem; line-height:1.3;
+  color:var(--fb-on-surface-variant); }
+@media (prefers-reduced-motion:no-preference) {
+  .fb-chat-photo-draft .fb-chat-photo-slot { animation:fb-chat-chip-in .16s cubic-bezier(.2,0,0,1); }
+}
+@keyframes fb-chat-chip-in {
+  from { opacity:0; transform:scale(.92); }
+  to { opacity:1; transform:scale(1); }
+}
 /* Shared voice-note geometry lives in components/voiceNote.css. */
 /* The recorder's ceiling is a fact, not an alarm: one quiet line under the
    strip, stated once, never repeated on every tick. */
@@ -863,14 +888,14 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
    the report id is a live reference, so an unreadable report degrades to plain
    text rather than a broken card. */
 .fb-chat-context { display:flex; flex-direction:column; gap:.1rem; margin-bottom:.4rem; padding:.4rem .55rem;
-  border-radius:.6rem; background:var(--fb-surface-container); text-decoration:none; font-size:.85rem; }
+  border-radius:var(--fb-shape-sm); background:var(--fb-surface-container); text-decoration:none; font-size:.85rem; }
 a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:underline; }
 .fb-chat-context span:last-child { font-weight:600; overflow-wrap:anywhere; }
 /* The shared-location panel is the control itself: one 48px target that opens
    the in-app pin, not a row of text beside a link. The fill comes from the
    current text colour so it reads on both own and received bubbles. */
 .fb-chat-location { display:grid; grid-template-columns:17px minmax(0,1fr); align-items:start; gap:.25rem .5rem;
-  width:100%; min-height:48px; margin:0 0 .35rem; padding:.3rem .4rem; border:0; border-radius:.6rem;
+  width:100%; min-height:48px; margin:0 0 .35rem; padding:.3rem .4rem; border:0; border-radius:var(--fb-shape-sm);
   background:transparent; color:inherit; font:inherit; text-align:start; cursor:pointer; }
 .fb-chat-location:hover { background:color-mix(in srgb, currentColor 8%, transparent); }
 .fb-chat-location:active { background:color-mix(in srgb, currentColor 12%, transparent); }
@@ -964,7 +989,7 @@ a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:under
    background behind the avatar and the unread dot it contains, so a selected
    or hovered tile never covers the photo. */
 .fb-chat-rail-row { position: relative; display: flex; align-items: center; justify-content: center;
-  min-width: 48px; min-height: 48px; border-radius: .75rem; }
+  min-width: 48px; min-height: 48px; border-radius: var(--fb-shape-md); }
 .fb-chat-rail-row[aria-current="page"], .fb-chat-rail-row:focus-visible { background: var(--fb-surface-container); }
 @media (hover:hover) and (pointer:fine) {
   .fb-chat-rail-row:hover { background: var(--fb-surface-container); }
@@ -1029,11 +1054,11 @@ a.fb-chat-context:hover, a.fb-chat-context:focus-visible { text-decoration:under
 @media (min-width: 600px) {
   .fb-split-list:has(> .fb-chat-page:not(.fb-chat-rail)) > .fb-chat-page:not(.fb-chat-rail),
   .fb-split-detail > .fb-chat-workspace > .fb-chat-page {
-    border-radius: 20px;
+    border-radius: var(--fb-shape-xl);
     overflow: hidden;
   }
   .fb-split-detail > .fb-chat-empty {
-    border-radius: 20px;
+    border-radius: var(--fb-shape-xl);
     overflow: hidden;
     background: var(--fb-surface);
     min-height: 100%;

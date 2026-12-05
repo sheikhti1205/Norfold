@@ -25,7 +25,7 @@
 .fb-peer-field {
   flex: 1; min-width: 0;
   border: 1px solid var(--fb-outline-variant);
-  border-radius: 20px;
+  border-radius: var(--fb-shape-xl);
   background: var(--fb-surface-container-low);
 }
 .fb-peer-field:focus-within { border-color: var(--fb-focus); }
@@ -78,7 +78,7 @@
   gap: 4px;
   padding: 6px;
   border: 1px solid var(--fb-outline-variant);
-  border-radius: 16px;
+  border-radius: var(--fb-shape-lg);
   background: var(--fb-surface);
   box-shadow: var(--shadow-lg, 0 12px 32px rgb(0 0 0 / 0.18));
 }

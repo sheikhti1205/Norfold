@@ -7,7 +7,7 @@
   max-width: 320px;
   padding: 10px 12px;
   border: 1px solid var(--fb-outline-variant);
-  border-radius: 14px;
+  border-radius: var(--fb-shape-lg);
   background: var(--fb-surface-container-low);
 }
 .fb-chat-file-icon {
@@ -17,7 +17,7 @@
   width: 36px;
   height: 36px;
   flex: none;
-  border-radius: 10px;
+  border-radius: var(--fb-shape-sm);
   background: var(--fb-surface-container-high);
   color: var(--fb-on-surface-variant);
 }
@@ -120,7 +120,7 @@
   min-width: 48px;
   min-height: 48px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--fb-shape-sm);
   background: transparent;
   font-size: 0.8125rem;
   font-weight: 600;
@@ -250,7 +250,7 @@
 .fb-chat-video-play svg { margin-left: 2px; }
 .fb-chat-video-launch:hover .fb-chat-video-play { filter: brightness(1.08); }
 .fb-chat-video-launch:disabled .fb-chat-video-play { opacity: 0.85; }
-.fb-chat-video-launch:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: -3px; border-radius: 14px; }
+.fb-chat-video-launch:focus-visible { outline: 2px solid var(--fb-focus); outline-offset: -3px; border-radius: var(--fb-shape-lg); }
 .fb-chat-video-copy {
   display: flex;
   flex: 1;
@@ -361,7 +361,7 @@
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--fb-outline-variant);
-  border-radius: 14px;
+  border-radius: var(--fb-shape-lg);
   background: var(--fb-surface-container-low);
 }
 .fb-chat-audio-el { display: none; }
@@ -499,7 +499,7 @@ html.fb-reduce-motion .fb-chat-video-spin { animation-duration: 2.4s; }
   aspect-ratio: var(--fb-chat-image-ratio);
   overflow: hidden;
   border: 1px solid var(--fb-outline-variant);
-  border-radius: 14px;
+  border-radius: var(--fb-shape-lg);
   background: var(--fb-surface-container-low);
   line-height: 0;
 }

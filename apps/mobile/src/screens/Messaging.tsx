@@ -4859,7 +4859,7 @@ export function ThreadSession({
       <ul className="fb-chat-photo-strip">
         {photos.map((item, index) => {
           const reviewIndex = reviewablePhotos.findIndex((entry) => entry.key === item.key);
-          return <li key={item.key} className="fb-chat-photo-slot">
+          return <li key={item.key} className="fb-chat-photo-slot" data-kind={item.kind}>
           {item.kind === "video" || item.kind === "file"
             ? <span className="fb-chat-photo-open fb-chat-photo-video">
                 {item.kind === "video" ? <Film size={20} aria-hidden="true" /> : <FileText size={20} aria-hidden="true" />}

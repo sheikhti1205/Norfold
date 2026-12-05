@@ -3,6 +3,9 @@
  * utilities; imported here because every feed, report and chat surface uses
  * it and it must paint before the first photo does. */
 @import "./components/mediaShape.css";
+/* One squircle scale for rows, cards and the composer. Imported with the media
+ * shape so the first highlight and the first photo paint from the same system. */
+@import "./design/shapeSystem.css";
 
 /* Soft Utility semantic tokens (Tailwind v4). Accent is never a status color. */
 @theme inline {

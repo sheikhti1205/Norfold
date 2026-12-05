@@ -145,7 +145,7 @@ main.fb-route-scroller:has(.fb-settings-sticky) {
   /* One rounded geometry for hover, focus and selection. The row stays
      full-bleed so the group's separator hairlines keep their edge. Only colour
      and the selected ring animate, so a row never wobbles as its state changes. */
-  border-radius: 14px;
+  border-radius: var(--fb-shape-md);
   transition: background-color 160ms cubic-bezier(.2, 0, 0, 1), box-shadow 160ms cubic-bezier(.2, 0, 0, 1);
 }
 /* Stacked-card corner resets apply only to a resting row: a row that is
@@ -156,12 +156,12 @@ main.fb-route-scroller:has(.fb-settings-sticky) {
    the list (defect 2026-11-13). Separators still carry the grouping. */
 a.fb-settings-row:hover, button.fb-settings-row:hover:not(:disabled) {
   background: var(--fb-surface-container-low);
-  border-radius: 14px;
+  border-radius: var(--fb-shape-md);
 }
 a.fb-settings-row:focus-visible, button.fb-settings-row:focus-visible {
   outline: 2px solid var(--fb-focus);
   outline-offset: -2px;
-  border-radius: 14px;
+  border-radius: var(--fb-shape-md);
 }
 /* A text value beside a title, a status badge and a chevron has no room on a
    phone at large text: the title would shrink to one character per line. Below

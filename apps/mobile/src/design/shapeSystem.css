@@ -1,0 +1,67 @@
+/*
+ * One squircle language for every interactive surface.
+ *
+ * The product already had four shape systems (media 18px, avatar 32%, settings
+ * 14px, chat rows none) and twenty-odd one-off radii. A highlight that is a
+ * rectangle beside a photo that is a squircle reads as two products. This file
+ * is the single source: a five-step radius scale plus the real superellipse
+ * where the engine has it (Chromium 139+). Each surface keeps its own rule so
+ * it can still choose a step, but it chooses from here.
+ *
+ * The steps follow the existing system rather than inventing a new one:
+ *   xs 6px  inline chips and 24px badges
+ *   sm 8px  icon tiles, small thumbs
+ *   md 12px list rows, info rows, menu rows (the Messenger highlight)
+ *   lg 16px file cards, media frames, grouped confirmations
+ *   xl 20px composer field and the enclosing composer surface
+ *
+ * `corner-shape` is declarative: it changes the arc of an existing radius and
+ * does nothing where the radius is a pill (a capsule is already fully round),
+ * so pills stay out of the list deliberately.
+ */
+:root {
+  --fb-shape-xs: .375rem;
+  --fb-shape-sm: .5rem;
+  --fb-shape-md: .75rem;
+  --fb-shape-lg: 1rem;
+  --fb-shape-xl: 1.25rem;
+  --fb-shape-2xl: 1.5rem;
+}
+
+@supports (corner-shape: squircle) {
+  :is(
+    .fb-chat-row,
+    .fb-gsearch-row,
+    .fb-chat-pin,
+    .fb-chat-rail-row,
+    .fb-chat-message-options,
+    .fb-chat-info-popover,
+    .fb-chat-actions button,
+    .fb-chat-day-chip,
+    .fb-attachment-menu-item,
+    .fb-attachment-menu-extra > button,
+    .fb-chat-info-row,
+    .fb-chat-info-block,
+    .fb-chat-sheet > :is(button, a),
+    .fb-chat-details .fb-chat-info-row,
+    .fb-chat-line-row-selecting,
+    .fb-chat-line-row-selected,
+    .fb-chat-file,
+    .fb-chat-file-icon,
+    .fb-linkp-link:focus-visible,
+    .fb-linkp-thumb,
+    .fb-conversation-shortcuts :is(a, button),
+    .fb-conversation-confirm,
+    .fb-settings-row,
+    .fb-peer-composer,
+    .fb-peer-field,
+    .fb-chat-photo-draft .fb-chat-photo-open,
+    .fb-chat-photo-draft .fb-chat-photo-remove,
+    .fb-media-shape,
+    .fb-chat-message-media,
+    .fb-chat-message-video,
+    .fb-avatar-squircle
+  ) {
+    corner-shape: squircle;
+  }
+}
