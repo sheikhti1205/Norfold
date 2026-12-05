@@ -102,9 +102,12 @@ export function resolveSentryEnvironment(
  * Closed Sentry `dist` map (SYNC-9).
  *
  * INVARIANT: the SDK `dist` below must match the `--dist` values the
- * CI/release/web sourcemap uploads use (`android-debug`,
- * `android-release`, `web-production`); the closed map additionally covers
- * `android-signeddev` (signed-dev APK lane). Unknown/empty input resolves to `undefined` (SDK
+ * CI/release/web sourcemap uploads use (`android-debug`, `android-release`,
+ * `android-release-play`, `web-production`); the closed map additionally
+ * covers `android-signeddev` (signed-dev APK lane). The Play AAB lane rebuilds
+ * its client with `android-release-play`, so it needs its own entry or the
+ * SDK would drop the dist while the upload still used it. Unknown/empty input
+ * resolves to `undefined` (SDK
  * default) — never a placeholder — so a misconfigured env cannot mint a
  * dist that can never match an upload.
  */
@@ -112,6 +115,7 @@ const SENTRY_DIST_VALUES = [
   "android-debug",
   "android-signeddev",
   "android-release",
+  "android-release-play",
   "web-production",
 ] as const;
 

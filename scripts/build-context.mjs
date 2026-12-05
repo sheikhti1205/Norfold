@@ -16,7 +16,10 @@
  *   `norfold-mobile` (default) or `norfold-web`. Mirrors
  *   apps/mobile/src/services/monitoring/release.ts (shape owned there).
  * - Sentry dist: exactly one of android-debug | android-signeddev |
- *   android-release | web-production.
+ *   android-release | android-release-play | web-production. The direct APK
+ *   lane reports android-release; the Play AAB lane rebuilds the client with
+ *   android-release-play so its symbols never collide with the self-updating
+ *   APK's.
  * - Trace rate: a number in [0, 1]. Empty means the code-conservative
  *   default 0.1 — never 1.0 in code; 1.0 arrives only via env/repo-variable
  *   (see docs/runbooks/production-config-matrix.md). NaN and out-of-range
@@ -44,6 +47,7 @@ export const SENTRY_DIST_VALUES = Object.freeze([
   "android-debug",
   "android-signeddev",
   "android-release",
+  "android-release-play",
   "web-production",
 ]);
 

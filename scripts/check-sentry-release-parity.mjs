@@ -132,7 +132,9 @@ export function checkParity(root = REPO_ROOT) {
     // Anchored to the `sourcemaps upload` invocation itself. A whole-file
     // `includes` was satisfied by ANY other step mentioning the same `--dist`
     // (for example a build-identity manifest), which would let the upload lose
-    // its dist while this check still reported CURRENT.
+    // its dist while this check still reported CURRENT. Each upload's dist is
+    // also asserted to be a canonical lane: a runtime-derived suffix (the Play
+    // AAB lane) must be written literally, so the lane cannot drift unnoticed.
     for (const [file, dist] of [
       [".github/workflows/ci.yml", "android-debug"],
       [".github/workflows/release.yml", "android-release"],
@@ -145,8 +147,12 @@ export function checkParity(root = REPO_ROOT) {
         fail(file, `no sourcemaps upload command found for --dist ${dist}`);
         continue;
       }
-      for (const line of uploads) {
-        if (!line.includes(`--dist ${dist}`)) fail(file, `upload --dist ${dist} missing`);
+      const dists = uploads.map((line) => /--dist\s+"?([A-Za-z0-9._-]+)"?/.exec(line)?.[1] ?? "");
+      if (!dists.includes(dist)) fail(file, `upload --dist ${dist} missing`);
+      for (const uploadDist of dists) {
+        if (!SENTRY_DIST_VALUES.includes(uploadDist)) {
+          fail(file, `upload --dist ${uploadDist || "(unset)"} outside canonical set`);
+        }
       }
     }
     // Every workflow that builds a shippable bundle must declare a dist the

@@ -32,6 +32,7 @@ describe("resolveSentryDist", () => {
     expect(resolveSentryDist("android-debug")).toBe("android-debug");
     expect(resolveSentryDist("android-signeddev")).toBe("android-signeddev");
     expect(resolveSentryDist("android-release")).toBe("android-release");
+    expect(resolveSentryDist("android-release-play")).toBe("android-release-play");
     expect(resolveSentryDist("web-production")).toBe("web-production");
     expect(resolveSentryDist("docker-reference")).toBeUndefined(); // retired reference lane
   });

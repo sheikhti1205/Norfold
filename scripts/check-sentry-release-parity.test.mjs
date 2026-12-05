@@ -74,6 +74,9 @@ test("fails closed on every tampered contract", () => {
       writeFileSync(join(d, ".github/workflows/web.yml"), `${tampered}\n      run: echo --dist web-production\n`);
     },
       /upload --dist web-production missing/],
+    ["upload dist outside canonical set", (d) => writeFileSync(join(d, ".github/workflows/release.yml"),
+      readFileSync(".github/workflows/release.yml", "utf8").replace("--dist android-release-play", "--dist android-play")),
+      /release\.yml.*upload --dist android-play outside canonical set/],
     ["token gains VITE_ prefix", (d) => writeFileSync(join(d, "apps/mobile/vite.config.ts"),
       `${readFileSync("apps/mobile/vite.config.ts", "utf8")}\n// VITE_SENTRY_AUTH_TOKEN must never exist\n`),
       /VITE_ prefix/],

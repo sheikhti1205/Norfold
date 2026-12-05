@@ -855,9 +855,9 @@ jobs:
         run: |
           set -euo pipefail
           (cd apps/mobile/android && ./gradlew :app:assembleDirectRelease)
-          export VITE_SENTRY_DIST="${VITE_SENTRY_DIST}-play"
+          export VITE_SENTRY_DIST="android-release-play"
           NORFOLD_PLAY_BUILD=true SENTRY_UPLOAD_SOURCEMAPS=true npm run build -w @norfold/mobile
-          npx -y @sentry/cli@3.8.0 sourcemaps upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" --release "$VITE_SENTRY_RELEASE" --dist "$VITE_SENTRY_DIST" apps/mobile/dist
+          npx -y @sentry/cli@3.8.0 sourcemaps upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" --release "$VITE_SENTRY_RELEASE" --dist android-release-play apps/mobile/dist
           find apps/mobile/dist -name '*.map' -delete
           npm run cap:sync -w @norfold/mobile
           (cd apps/mobile/android && ./gradlew :app:bundlePlayRelease)
