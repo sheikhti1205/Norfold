@@ -40,7 +40,7 @@ import {
   normalizePreviewUrl,
   safeLinkHref,
 } from "./linkPreview";
-import { PREVIEW_CACHE_MAX_ENTRIES, PREVIEW_THROTTLED_TTL_MS } from "./linkPreviewCache";
+import { PREVIEW_CACHE_MAX_ENTRIES, PREVIEW_POSITIVE_TTL_MS, PREVIEW_THROTTLED_TTL_MS } from "./linkPreviewCache";
 
 const session = (id: string, token = `token-${id}`) => ({
   data: { session: { user: { id }, access_token: token } },
@@ -564,7 +564,7 @@ describe("fetchLinkPreview", () => {
     }
   });
 
-  it("keeps a positive answer for a day and then refreshes it", async () => {
+  it("keeps a positive answer for half a year and then refreshes it", async () => {
     useFakeClock();
     try {
       const mock = vi.fn();
@@ -576,7 +576,7 @@ describe("fetchLinkPreview", () => {
       await expect(settlePreview(target)).resolves.toMatchObject({ title: "Fresh" });
       expect(mock).toHaveBeenCalledTimes(1);
 
-      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000 + 1);
+      await vi.advanceTimersByTimeAsync(PREVIEW_POSITIVE_TTL_MS + 1);
       mock.mockResolvedValueOnce(jsonResponse({ url: target, kind: "article", title: "Updated" }));
       await expect(settlePreview(target)).resolves.toMatchObject({ title: "Updated" });
       expect(mock).toHaveBeenCalledTimes(2);
@@ -974,6 +974,39 @@ describe("fetchLinkPreview", () => {
       expect(mock).toHaveBeenCalledTimes(2 + LINK_PREVIEW_MAX_RETRIES);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("warms a batch of durable entries into the synchronous layer", async () => {
+    const savedHandler = authHandler;
+    vi.resetModules();
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    try {
+      const first = await import("./linkPreview");
+      auth.getSession.mockResolvedValue(session("acct-a", "token-a"));
+      const one = "https://hydrate.example.com/one";
+      const two = "https://hydrate.example.com/two";
+      const mock = vi.fn()
+        .mockResolvedValueOnce(jsonResponse({ url: one, kind: "article", title: "One" }))
+        .mockResolvedValueOnce(jsonResponse({ url: two, kind: "article", title: "Two" }));
+      vi.stubGlobal("fetch", mock);
+      await expect(first.fetchLinkPreview(one)).resolves.toMatchObject({ title: "One" });
+      await expect(first.fetchLinkPreview(two)).resolves.toMatchObject({ title: "Two" });
+
+      // A reload keeps IndexedDB and drops the module-scope memory layer. The
+      // batch warm-up is the step that makes a whole old thread synchronous
+      // again without a single request.
+      vi.resetModules();
+      const cache = await import("./linkPreviewCache");
+      const now = Date.now();
+      expect(cache.readMemoryPreview("acct-a", one, now)).toBeNull();
+      await expect(cache.hydratePreviewCache("acct-a", [one, two])).resolves.toBe(2);
+      expect(cache.readMemoryPreview("acct-a", one, Date.now())?.preview)
+        .toMatchObject({ title: "One" });
+      expect(cache.readMemoryPreview("acct-a", two, Date.now())?.preview)
+        .toMatchObject({ title: "Two" });
+    } finally {
+      authHandler = savedHandler;
     }
   });
 

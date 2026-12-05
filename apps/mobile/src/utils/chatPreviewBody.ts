@@ -28,3 +28,19 @@ export function isStandalonePreviewBody(body: string): boolean {
   }
   return links > 0 && previewBearing;
 }
+
+/**
+ * The first ordinary destination in a body that the transcript will draw as a
+ * generic preview card. The composer uses it to resolve that card while the
+ * sender is still writing, so the message never goes out into an empty shell.
+ * Reports and YouTube links already own their own card and are skipped.
+ */
+export function firstPreviewableLink(body: string): string | null {
+  for (const segment of segmentChatTextLinks(body)) {
+    if (segment.kind === "text") continue;
+    if (segment.reportId !== undefined || segment.youtubeId !== undefined) continue;
+    const target = normalizePreviewUrl(segment.href);
+    if (target) return target;
+  }
+  return null;
+}

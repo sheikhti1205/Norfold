@@ -141,11 +141,12 @@ describe("GenericLinkPreview geometry", () => {
     expect(bodies(".fb-linkp-file-row")).not.toContain("background-image");
   });
 
-  it("keeps the pre-fetch chip a labelled, 44px-tall affordance", () => {
+  it("keeps the pre-fetch chip a labelled, 44px-tall link line, never an empty box", () => {
     const chip = bodies(".fb-linkp-chip-link");
     expect(chip).toContain("min-height: 44px");
-    expect(chip).toMatch(/(?:^|[;\s])border\s*:/);
+    expect(chip).not.toMatch(/(?:^|[;\s])border\s*:/);
     expect(chip).not.toContain("background: var");
+    expect(chip).toContain("text-decoration: underline");
   });
 
   it("lets the declared aspect ratio own the embed frame height", () => {

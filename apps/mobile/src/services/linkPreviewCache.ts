@@ -14,13 +14,21 @@ import type { LinkPreview } from "./linkPreview";
  * the in-memory layer; the preview itself is never failed because the cache
  * could not be reached.
  *
- * Capacity is the small end of the budget on purpose: 200 entries and 4 MB of
- * serialized payloads. Link previews carry up to ~350k characters of data URL,
- * so the byte ceiling usually binds first. Least-recently-used entries are
- * removed first, expired entries are removed when the store is opened.
+ * Capacity: 200 entries and 12 MB of serialized payloads. A metadata payload
+ * is small, but its optional 350k-character raster data URL is not, so the byte
+ * ceiling still decides how many picture cards survive. The old 4 MB budget
+ * held roughly a dozen pictures, which evicted exactly the old-thread cards a
+ * reader scrolls back to; 12 MB keeps a real conversation history resident.
+ * Least-recently-used entries are removed first, expired entries are removed
+ * when the store is opened.
+ *
+ * A positive answer lives for half a year. Link metadata is not a live feed:
+ * a title, an icon and a picture rarely change, so re-fetching a card the
+ * reader has already seen only re-opened the empty box while the server
+ * answered. Only a genuinely missing or negative answer is retried soon.
  */
 
-export const PREVIEW_POSITIVE_TTL_MS = 24 * 60 * 60 * 1000;
+export const PREVIEW_POSITIVE_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 export const PREVIEW_NEGATIVE_TTL_MS = 10 * 60 * 1000;
 /**
  * A bucket refusal is not "this URL has no preview". Keep it only long enough
@@ -28,7 +36,7 @@ export const PREVIEW_NEGATIVE_TTL_MS = 10 * 60 * 1000;
  */
 export const PREVIEW_THROTTLED_TTL_MS = 60 * 1000;
 export const PREVIEW_CACHE_MAX_ENTRIES = 200;
-export const PREVIEW_CACHE_MAX_BYTES = 4_000_000;
+export const PREVIEW_CACHE_MAX_BYTES = 12_000_000;
 
 /** Namespaced so it cannot collide with auth, drafts or other app storage. */
 const CACHE_PREFIX = "norfold:link-preview:v1:";
@@ -78,6 +86,32 @@ interface MemoryEntry extends CachedPreview {
 
 const memory = new Map<string, MemoryEntry>();
 let memoryBytes = 0;
+
+/**
+ * A card that mounted before its entry reached memory subscribes here and
+ * repaints from the cache the moment hydration or a finished request lands.
+ * The payload is never sent through the listener: it re-reads the memory layer
+ * so a late answer for a newer destination cannot paint over it.
+ */
+type PreviewCacheListener = (accountId: string, url: string) => void;
+const listeners = new Set<PreviewCacheListener>();
+
+export function subscribePreviewCache(listener: PreviewCacheListener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function notifyPreviewCache(accountId: string, url: string): void {
+  for (const listener of listeners) {
+    try {
+      listener(accountId, url);
+    } catch {
+      // One consumer's paint failure is not another consumer's cache failure.
+    }
+  }
+}
 
 let store: OpenStore | null = null;
 let opening: Promise<OpenStore | null> | null = null;
@@ -146,6 +180,7 @@ export function writeMemoryPreview(
   memory.set(key, { preview, expiresAt, size });
   memoryBytes += size;
   trimMemory(Date.now());
+  notifyPreviewCache(accountId, url);
 }
 
 export function clearMemoryPreviewCache(): void {
@@ -494,6 +529,49 @@ export function readDurablePreview(accountId: string, url: string, now: number):
     }
     opened.index.set(key, { key, expiresAt: record.expiresAt, stamp: now, size: record.size });
     return { preview, expiresAt: record.expiresAt };
+  });
+}
+
+/**
+ * Copy the device's already-known answers for a batch of thread links into the
+ * synchronous memory layer, in one durable read per link.
+ *
+ * This is what makes scrolling back into an old thread instant: the component
+ * asks the memory layer first, and a batch warm-up means every card that was
+ * ever resolved on this device paints without waiting for storage, let alone
+ * the network. It reads only the addresses the caller names, never the whole
+ * store, and it is fenced by the same account key as every other read. A miss,
+ * an expired entry and a storage failure are all silently "nothing to warm".
+ */
+export function hydratePreviewCache(accountId: string, urls: readonly string[]): Promise<number> {
+  const targets = [...new Set(urls)];
+  if (targets.length === 0) return Promise.resolve(0);
+  return serial(async () => {
+    const opened = await ensureStore();
+    if (!opened) return 0;
+    const now = Date.now();
+    let hydrated = 0;
+    await Promise.all(targets.map(async (url) => {
+      const key = keyFor(accountId, url);
+      let record: StoredRecord | null;
+      try {
+        record = await opened.backend.read(key);
+      } catch {
+        return;
+      }
+      if (!record || record.expiresAt <= now) return;
+      let preview: LinkPreview | null = null;
+      try {
+        const parsed = JSON.parse(record.data) as unknown;
+        if (parsed !== null && (typeof parsed !== "object" || Array.isArray(parsed))) return;
+        preview = parsed as LinkPreview | null;
+      } catch {
+        return;
+      }
+      writeMemoryPreview(accountId, url, preview, record.expiresAt);
+      hydrated += 1;
+    }));
+    return hydrated;
   });
 }
 

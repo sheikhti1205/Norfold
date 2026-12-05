@@ -337,6 +337,18 @@ export function isPreviewableLink(href: string): boolean {
   return normalizePreviewUrl(href) !== null;
 }
 
+/**
+ * The synchronous one-frame answer for a card that kept its address across a
+ * remount. The account is the one already adopted by this session; when no
+ * account has been adopted yet there is nothing to peek at and the async path
+ * takes over. This never triggers a request and never touches storage.
+ */
+export function readCachedLinkPreview(href: string): LinkPreview | null {
+  const target = normalizePreviewUrl(href);
+  if (!target || accountOwner === null) return null;
+  return readMemoryPreview(accountOwner, target, Date.now())?.preview ?? null;
+}
+
 function cleanText(value: unknown, maxLength: number): string | null {
   if (typeof value !== "string") return null;
   const text = value.replace(/\s+/g, " ").trim();

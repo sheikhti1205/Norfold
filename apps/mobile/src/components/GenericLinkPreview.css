@@ -424,6 +424,9 @@
   max-width: 100%;
 }
 
+/* The pre-fetch state is a plain link line, not a bordered empty box. Until
+   metadata arrives the only honest thing to show is the destination itself, so
+   it borrows the transcript's link treatment and reserves no card frame. */
 .fb-linkp-chip-link {
   display: inline-flex;
   flex-direction: row;
@@ -432,15 +435,18 @@
   width: auto;
   min-height: 44px;
   max-width: 100%;
-  padding: 0 .65rem;
-  border: 1px solid var(--fb-outline-variant);
-  border-radius: .75rem;
-  background: transparent;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--fb-link, inherit);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .fb-linkp-chip-link:hover,
 .fb-linkp-chip-link:focus-visible {
-  border-color: color-mix(in srgb, currentColor 42%, transparent);
+  text-decoration-thickness: 2px;
 }
 
 .fb-linkp-chip-label {

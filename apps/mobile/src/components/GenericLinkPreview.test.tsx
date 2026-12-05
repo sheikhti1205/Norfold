@@ -591,14 +591,14 @@ describe("GenericLinkPreview", () => {
   });
 
   describe("viewport gate", () => {
-    it("waits for intersection, uses a 200px margin, then disconnects", async () => {
+    it("waits for intersection, stages the request 1200px ahead, then disconnects", async () => {
       vi.stubGlobal("IntersectionObserver", FakeObserver);
       fetchPreviewMock.mockResolvedValue({ url: "https://gate.example.com/a", title: "Gated" });
       render(<GenericLinkPreview href="https://gate.example.com/a" />);
 
       expect(fetchPreviewMock).not.toHaveBeenCalled();
       expect(FakeObserver.instances).toHaveLength(1);
-      expect(FakeObserver.instances[0]!.options?.rootMargin).toBe("200px");
+      expect(FakeObserver.instances[0]!.options?.rootMargin).toBe("1200px");
       expect(FakeObserver.instances[0]!.disconnects).toBe(0);
 
       await intersect();

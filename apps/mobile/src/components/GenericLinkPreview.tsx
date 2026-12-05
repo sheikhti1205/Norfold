@@ -4,9 +4,11 @@ import {
   isAllowedPreviewIcon,
   isAllowedPreviewImage,
   normalizePreviewUrl,
+  readCachedLinkPreview,
   safeLinkHref,
   type LinkPreview,
 } from "../services/linkPreview";
+import { subscribePreviewCache } from "../services/linkPreviewCache";
 import "./GenericLinkPreview.css";
 
 /**
@@ -70,8 +72,13 @@ interface PreviewExtras {
 
 type RichPreview = LinkPreview & PreviewExtras;
 
-/** Ask slightly before the card is on screen so the row rarely reflows. */
-const VISIBILITY_MARGIN = "200px";
+/**
+ * Ask well before the card is on screen so a scroll into an old thread finds a
+ * finished card instead of an empty shell. The request queue still prioritises
+ * the cards actually inside the viewport, so a wide margin only decides when a
+ * card that is about to be read starts, never how many flights run at once.
+ */
+const VISIBILITY_MARGIN = "1200px";
 
 const PINTEREST_HOSTS = /^(?:[a-z0-9-]+\.)*pinterest\.(?:com|co\.[a-z]{2}|[a-z]{2,3})$/i;
 const PINIMG_HOST = /^(?:[a-z0-9-]+\.)*pinimg\.com$/i;
@@ -343,7 +350,12 @@ export function GenericLinkPreview({ href }: { href: string }) {
   const host = requestUrl ? hostnameOf(requestUrl) : "";
   const anchorRef = useRef<HTMLAnchorElement>(null);
   const requestId = useRef(0);
-  const [state, setState] = useState<PreviewState | null>(null);
+  // A remount on scroll paints from the device cache in the same frame instead
+  // of flashing the pre-fetch chip and asking again.
+  const [state, setState] = useState<PreviewState | null>(() => {
+    const cached = requestUrl ? readCachedLinkPreview(requestUrl) : null;
+    return requestUrl && cached ? { kind: "ready", url: requestUrl, preview: cached } : null;
+  });
   const [brokenMedia, setBrokenMedia] = useState<ReadonlySet<string>>(() => new Set());
   const [brokenIcon, setBrokenIcon] = useState<ReadonlySet<string>>(() => new Set());
   // The ratio read from the bitmap that actually loaded, tied to its source so
@@ -434,6 +446,24 @@ export function GenericLinkPreview({ href }: { href: string }) {
     setBrokenIcon(new Set());
     setEmbedOpen(false);
     embedWasOpen.current = false;
+  }, [requestUrl]);
+
+  // Batch hydration or a finished request can fill this address while the card
+  // is mounted (a thread scroll warms its links in one pass). Repaint from the
+  // memory layer; the listener carries no payload, so a late answer for another
+  // destination can never paint here.
+  useEffect(() => {
+    if (!requestUrl) return;
+    return subscribePreviewCache((_accountId, url) => {
+      if (url !== requestUrl) return;
+      const cached = readCachedLinkPreview(requestUrl);
+      if (!cached) return;
+      setState((previous) => (
+        previous && previous.url === requestUrl && previous.kind === "ready"
+          ? previous
+          : { kind: "ready", url: requestUrl, preview: cached }
+      ));
+    });
   }, [requestUrl]);
 
   // Focus enters the embed on activation and returns to the trigger on close.

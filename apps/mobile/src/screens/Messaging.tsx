@@ -8,6 +8,8 @@ import { Capacitor } from "@capacitor/core";
 import type { PostItem } from "@norfold/shared";
 import { copyStaticLocation, isUuid } from "../services/messaging/validation";
 import { clearConversationDraft, readConversationDraft, writeConversationDraft } from "../services/conversationDrafts";
+import { fetchLinkPreview } from "../services/linkPreview";
+import { hydratePreviewCache } from "../services/linkPreviewCache";
 import { subscribeSafetyChanged } from "../services/safetySignals";
 import { onRealtime } from "../services/realtime";
 import { useAuth } from "../auth";
@@ -19,7 +21,7 @@ import { openDirectionsInMaps, openInMaps } from "../utils/location";
 import { klipyPreviewLabel, messagePreview, searchMessageSnippet } from "../utils/messagePreview";
 import { haptic } from "../utils/haptics";
 import { convertEmoticons, isEmojiOnly } from "../utils/emoji";
-import { isStandalonePreviewBody } from "../utils/chatPreviewBody";
+import { isStandalonePreviewBody, firstPreviewableLink } from "../utils/chatPreviewBody";
 import { klipyMessageBody, klipyMessageKind, klipyMessageUrl } from "../services/klipy";
 import type { KlipyItem } from "../services/klipy";
 import {
@@ -2157,6 +2159,40 @@ export function ThreadSession({
   // State is too late to read from inside an async catch.
   const draftValue = useRef(draft);
   draftValue.current = draft;
+  // Resolve the link while the sender is still writing, so the card is already
+  // in the device cache the moment the message paints. The delay means a URL
+  // that is only passing through the field never starts a request; the send it
+  // belongs to is never blocked, because this is a background warm-up.
+  useEffect(() => {
+    const target = firstPreviewableLink(draft);
+    if (!target) return;
+    const timer = window.setTimeout(() => {
+      void fetchLinkPreview(target);
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [draft]);
+  // One local pass per opened thread: copy every link this device already knows
+  // into the synchronous cache layer, so scrolling back paints finished cards
+  // instead of waiting on storage and then on the service. No network, a bounded
+  // batch, and a miss leaves that one card to its own fetch. Older pages that
+  // arrive later hydrate as they come, and an account change starts a fresh set.
+  const hydratedLinks = useRef<{ account: string; urls: Set<string> }>({ account: accountId, urls: new Set() });
+  useEffect(() => {
+    if (!loaded) return;
+    if (hydratedLinks.current.account !== accountId) {
+      hydratedLinks.current = { account: accountId, urls: new Set() };
+    }
+    const seen = hydratedLinks.current;
+    const fresh: string[] = [];
+    for (const message of messages) {
+      const target = firstPreviewableLink(message.body);
+      if (!target || seen.urls.has(target)) continue;
+      seen.urls.add(target);
+      fresh.push(target);
+      if (fresh.length >= 60) break;
+    }
+    if (fresh.length > 0) void hydratePreviewCache(accountId, fresh);
+  }, [accountId, loaded, messages]);
   // One composer clear: the revision fence, the field and the stored draft move
   // together, so a remount never shows words the field already dropped.
   const clearDraft = () => {
