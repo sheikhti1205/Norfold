@@ -100,14 +100,15 @@ describe("chat transcript own and received gutters", () => {
 
   it("keeps the cap on the row and the bubble content-sized", () => {
     expect(chatCss).toContain(".fb-chat-line > .fb-chat-line-row { max-width:70%; }");
-    // A media card is the one non-voice exception: the row is released to the
-    // lane, while prose keeps exactly the 70% measure. Both rules must coexist.
+    // A media card is a message, not a page: it keeps the same 70% lane as
+    // prose, and the card scales down inside that slot instead of claiming the
+    // lane. The measured defect was a 367px card in a 392px viewport (94%).
     const mediaRowSelector = ".fb-chat-line > .fb-chat-line-row:has(.fb-linkp-media-card, .fb-yt-preview)";
     expect(declarations(bodies(".fb-chat-line > .fb-chat-line-row").join("\n")).get("max-width"))
       .toEqual(["70%"]);
     const mediaRow = declarations(ruleBody(mediaRowSelector));
-    expect(mediaRow.get("max-width")).toEqual(["100%"]);
-    // The cap release is not a stretch: the row still packs its content.
+    expect(mediaRow.get("max-width")).toEqual(["70%"]);
+    // The cap is not a stretch: the row still packs its content.
     expect(mediaRow.has("width")).toBe(false);
     // A card that states its own width (a measured picture, or a framed poster)
     // hugs its bubble: the row keeps width auto.

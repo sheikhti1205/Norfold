@@ -172,10 +172,12 @@ describe("chat list filter", () => {
 });
 
 describe("conversation rows", () => {
-  it("is a full-bleed line with no card margin or corner radius", () => {
+  it("is a full-bleed line with no card margin, shaped by the shared token", () => {
     const row = body(".fb-chat-row");
     expect(declaration(row, "margin")).toBeNull();
-    expect(declaration(row, "border-radius")).toBeNull();
+    // The row stays full-bleed, but its hover/selection surface is a squircle
+    // from the one shape scale rather than a square painted across the list.
+    expect(declaration(row, "border-radius")).toBe("var(--fb-shape-md)");
     expect(declaration(row, "padding")).toBe(".7rem .75rem");
     expect(declaration(row, "min-height")).toBe("68px");
   });
