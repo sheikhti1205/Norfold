@@ -30,6 +30,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.19.2",
+    about:
+      "This release trims the installed app: the build now leaves out code and resources nothing in Norfold uses, so it takes less space on your phone.",
+    changes: [
+      "The app ships without unused code and resources, so the installed size is smaller.",
+    ],
+    features: [],
+  },
+  {
     versionName: "0.19.1",
     about:
       "This release tidies the Updates page on a phone: its heading now fits the header instead of trailing off.",

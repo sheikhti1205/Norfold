@@ -213,9 +213,13 @@ describe("createCapacitorPushAdapter with the installed Capacitor runtime", () =
     expect(receive).toHaveBeenCalledExactlyOnceWith("device-token");
     off();
     await vi.waitFor(() => expect(listeners.has("registration")).toBe(false));
+    // @capacitor/core 8.6 stopped passing the listener callback back to
+    // `removeListener`: the wrapper promise's `remove` closure keeps it, and the
+    // callback id alone identifies the listener. The installed runtime is what
+    // this test characterises, so the call shape follows it.
     expect(nativeCallback).toHaveBeenLastCalledWith("PushNotifications", "removeListener", {
       eventName: "registration", callbackId: "callback:registration",
-    }, expect.any(Function));
+    }, undefined);
   });
 
   it("delivers registration errors with a safe fallback", async () => {
