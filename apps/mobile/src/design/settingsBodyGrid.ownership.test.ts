@@ -86,9 +86,11 @@ function toPx(value: string): number | null {
   return match[2] === "rem" ? amount * 16 : amount;
 }
 
-const settingsRules = cssRules(
-  readFileSync(new URL("../components/settings/settings.css", import.meta.url), "utf8"),
+const settingsCss = readFileSync(
+  new URL("../components/settings/settings.css", import.meta.url),
+  "utf8",
 );
+const settingsRules = cssRules(settingsCss);
 const screenRules = cssRules(
   readFileSync(new URL("../screens/Settings.css", import.meta.url), "utf8"),
 );
@@ -168,6 +170,23 @@ describe("settings body grid", () => {
         .filter((measure): measure is string => measure !== null),
     );
     expect(pageMeasures).toEqual(new Set(["44rem"]));
+  });
+
+  it("reserves the floating bar's band at the end of a main-scrolled page", () => {
+    // The Shell's generated end block sits after the full-height host, not
+    // after a page that overflows it, so it cannot clear the last action:
+    // /profile/edit's Cancel came to rest under the floating capsule. The page
+    // itself reserves the band, and only outside the window's own scroller.
+    const rule = settingsRules.find(entry =>
+      entry.selectors.some(selector =>
+        selector ===
+        '.fb-app-viewport[data-bottom-nav="true"] main.fb-route-scroller .fb-settings-page:not(.fb-settings-window-body *)',
+      ),
+    );
+    expect(rule).toBeTruthy();
+    expect(declaration(rule!.body, "padding-bottom")).toBe(
+      "calc(1.5rem + var(--fb-nav-clearance))",
+    );
   });
 
   it("adds no second inline inset inside the settings window", () => {

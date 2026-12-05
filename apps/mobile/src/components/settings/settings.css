@@ -22,6 +22,15 @@
   color: var(--fb-on-surface);
   background: var(--fb-surface);
 }
+/* Floating bottom bar over a main-scrolled settings page. The Shell's generated
+   end block is a sibling of the full-height host, so a page that overflows that
+   host runs past the block and the block is never reachable: the last action
+   (for example the Cancel button on /profile/edit) came to rest under the
+   capsule even at maximum scroll. Reserve the band on the page itself; only the
+   painted bar needs it, and the window's own scroller is a different context. */
+.fb-app-viewport[data-bottom-nav="true"] main.fb-route-scroller .fb-settings-page:not(.fb-settings-window-body *) {
+  padding-bottom: calc(1.5rem + var(--fb-nav-clearance));
+}
 /* C5: sticky/floating top bar. Hosted in the settings window it sticks to the
    window's own scroller, which already starts inside the window's top chrome.
    Mounted directly in the Shell's scroller (/about, /ai-connection, /profile)
