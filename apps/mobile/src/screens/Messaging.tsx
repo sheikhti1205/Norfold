@@ -4854,49 +4854,6 @@ export function ThreadSession({
     }} {...hoverLabel("Jump to latest")}><ChevronDown size={20} aria-hidden="true" /></button></div>}
     </div>
     {error && !sheet && !bulkConfirm && <p className="fb-chat-error" role="alert">{error}</p>}
-    {photos.length > 0 && <div className="fb-chat-photo-draft" role="group"
-      aria-label={`${photos.length} ${stagedAttachments ? "attachment" : "photo"}${photos.length === 1 ? "" : "s"} to send`}>
-      <ul className="fb-chat-photo-strip">
-        {photos.map((item, index) => {
-          const reviewIndex = reviewablePhotos.findIndex((entry) => entry.key === item.key);
-          return <li key={item.key} className="fb-chat-photo-slot" data-kind={item.kind}>
-          {item.kind === "video" || item.kind === "file"
-            ? <span className="fb-chat-photo-open fb-chat-photo-video">
-                {item.kind === "video" ? <Film size={20} aria-hidden="true" /> : <FileText size={20} aria-hidden="true" />}
-                <span className="fb-chat-photo-video-name">{item.name || (item.kind === "video" ? "Video" : "File")}</span>
-              </span>
-            : item.url && (item.prepared || item.file)
-            ? (photoAllowed
-                ? <button type="button" className="fb-chat-photo-open" aria-label={`Review photo ${reviewIndex + 1} of ${reviewablePhotos.length}`}
-                    onClick={() => { setViewer(null); setDraftViewer({ key: item.key }); }}>
-                    <img src={item.url} alt="" />
-                  </button>
-                : <span className="fb-chat-photo-open"><img src={item.url} alt="" /></span>)
-            : <span className="fb-chat-photo-open fb-chat-photo-pending" role="status">
-                {item.error ? <ImageOff size={20} aria-hidden="true" /> : <span className="fb-chat-photo-spinner" aria-hidden="true" />}
-                <span className="sr-only">{item.error ? "Could not prepare photo" : "Preparing photo"}</span>
-              </span>}
-          <button type="button" className="fb-chat-photo-remove" aria-label={`Remove ${stagedAttachments ? "attachment" : "photo"} ${index + 1}`}
-            disabled={photoSending} onClick={() => removeStaged(item.key)}
-            {...hoverLabel(stagedAttachments ? "Remove attachment" : "Remove photo")}><X size={14} aria-hidden="true" /></button>
-        </li>;
-        })}
-      </ul>
-      <div className="fb-chat-photo-options">
-        <p role="status" className="fb-chat-secondary">
-          {!photoAllowed ? `${stagedAttachments ? "Attachments" : "Photos"} are available when you're friends.`
-            : photoSending ? `Sending ${stagedAttachments ? "attachments" : "photos"}…`
-            : photos.some(item => item.preparing) ? "Preparing attachments…"
-            : photos.some(item => item.error) ? "Some attachments could not be prepared. Retry or remove them."
-            : `${photos.length} ${stagedAttachments ? "attachment" : "photo"}${photos.length === 1 ? "" : "s"} ready. ${reviewablePhotos.length === 0 ? "Tap Send to share."
-              : stagedVideos ? "Tap a photo to review." : "Tap one to review."}`}
-        </p>
-        {photoAllowed && photos.some(item => item.error) && <button type="button" disabled={photoSending}
-          onClick={() => { for (const item of photos) if (item.error) void retryStaged(item); }}>Retry</button>}
-        <button type="button" disabled={photoSending}
-          onClick={() => { for (const item of photos) removeStaged(item.key); }}>Remove all</button>
-      </div>
-    </div>}
     <VoiceDraft recorder={voice.recorder} status={voiceStatus} recording={voiceRecording} notice={voiceNotice}
       url={voiceUrl} snapshot={playbackSnapshot} sending={voiceSending} allowed={voiceAllowed}
       onStop={toggleVoiceCapture} onResume={resumeVoice} onDiscard={discardVoice} onSend={() => void sendVoice()}
@@ -4921,6 +4878,49 @@ export function ThreadSession({
         onFocusChange={setComposerFocused}
         onKeyboardIntentChange={setComposerIntent}
         context={<>
+          {photos.length > 0 && <div className="fb-chat-photo-draft" role="group"
+            aria-label={`${photos.length} ${stagedAttachments ? "attachment" : "photo"}${photos.length === 1 ? "" : "s"} to send`}>
+            <ul className="fb-chat-photo-strip">
+              {photos.map((item, index) => {
+                const reviewIndex = reviewablePhotos.findIndex((entry) => entry.key === item.key);
+                return <li key={item.key} className="fb-chat-photo-slot" data-kind={item.kind}>
+                {item.kind === "video" || item.kind === "file"
+                  ? <span className="fb-chat-photo-open fb-chat-photo-video">
+                      {item.kind === "video" ? <Film size={20} aria-hidden="true" /> : <FileText size={20} aria-hidden="true" />}
+                      <span className="fb-chat-photo-video-name">{item.name || (item.kind === "video" ? "Video" : "File")}</span>
+                    </span>
+                  : item.url && (item.prepared || item.file)
+                  ? (photoAllowed
+                      ? <button type="button" className="fb-chat-photo-open" aria-label={`Review photo ${reviewIndex + 1} of ${reviewablePhotos.length}`}
+                          onClick={() => { setViewer(null); setDraftViewer({ key: item.key }); }}>
+                          <img src={item.url} alt="" />
+                        </button>
+                      : <span className="fb-chat-photo-open"><img src={item.url} alt="" /></span>)
+                  : <span className="fb-chat-photo-open fb-chat-photo-pending" role="status">
+                      {item.error ? <ImageOff size={20} aria-hidden="true" /> : <span className="fb-chat-photo-spinner" aria-hidden="true" />}
+                      <span className="sr-only">{item.error ? "Could not prepare photo" : "Preparing photo"}</span>
+                    </span>}
+                <button type="button" className="fb-chat-photo-remove" aria-label={`Remove ${stagedAttachments ? "attachment" : "photo"} ${index + 1}`}
+                  disabled={photoSending} onClick={() => removeStaged(item.key)}
+                  {...hoverLabel(stagedAttachments ? "Remove attachment" : "Remove photo")}><X size={14} aria-hidden="true" /></button>
+              </li>;
+              })}
+            </ul>
+            <div className="fb-chat-photo-options">
+              <p role="status" className="fb-chat-secondary">
+                {!photoAllowed ? `${stagedAttachments ? "Attachments" : "Photos"} are available when you're friends.`
+                  : photoSending ? `Sending ${stagedAttachments ? "attachments" : "photos"}…`
+                  : photos.some(item => item.preparing) ? "Preparing attachments…"
+                  : photos.some(item => item.error) ? "Some attachments could not be prepared. Retry or remove them."
+                  : `${photos.length} ${stagedAttachments ? "attachment" : "photo"}${photos.length === 1 ? "" : "s"} ready. ${reviewablePhotos.length === 0 ? "Tap Send to share."
+                    : stagedVideos ? "Tap a photo to review." : "Tap one to review."}`}
+              </p>
+              {photoAllowed && photos.some(item => item.error) && <button type="button" disabled={photoSending}
+                onClick={() => { for (const item of photos) if (item.error) void retryStaged(item); }}>Retry</button>}
+              <button type="button" disabled={photoSending}
+                onClick={() => { for (const item of photos) removeStaged(item.key); }}>Remove all</button>
+            </div>
+          </div>}
           {replyTo && <div className="fb-chat-reply-chip" role="status" data-chat-reply-to={replyTo.id}>
             <span className="fb-chat-reply-copy">
               <span className="fb-chat-reply-author">{replyTo.label}</span>

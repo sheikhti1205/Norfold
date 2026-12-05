@@ -832,7 +832,7 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
    thumbnail tile for a photo, a document chip for a file or a clip, each
    removable in place. The strip scrolls horizontally instead of growing the
    composer taller, so adding a second or third item never moves the field. */
-.fb-chat-photo-draft { display:flex; flex-direction:column; gap:.25rem; padding:.1rem .1rem 0;
+.fb-chat-photo-draft { display:flex; flex-direction:column; gap:.25rem; padding:.15rem .25rem 0;
   font-size:.8125rem; }
 .fb-chat-photo-strip { display:flex; align-items:center; gap:.4rem; margin:0; padding:0 0 .1rem; list-style:none;
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; }

@@ -1229,6 +1229,9 @@ it("gives a pasted image the same reviewed tile as one picked from the file inpu
   await screen.findByRole("button", { name: /^Review photo 1 of 1$/ });
   const pasted = document.querySelector<HTMLElement>(".fb-chat-photo-draft .fb-chat-photo-open")!;
   expect(pasted.querySelector("img")).toBeTruthy();
+  // Attachments live inside the composer surface, Messenger-style, not in a
+  // separate strip floating above it.
+  expect(pasted.closest(".fb-peer-composer")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /remove photo 1/i }));
 
   // Pick next: the same tile from the same lane.
