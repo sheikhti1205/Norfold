@@ -116,12 +116,22 @@
   column-gap: 0.5rem;
   row-gap: 0.35rem;
 }
-/* The row keeps room for a readable title beside its status badge; below that
-   the action wraps to its own line instead of squeezing the number into a
-   one-word-per-line column. */
+/* The action keeps its place beside the number. The status badge gives way
+   instead: it wraps under the copy rather than shrinking the label to a
+   one-word column, so the trailing control never drops below the row at the
+   phone widths R19 targets. */
 .fb-phone--inline-verify > .fb-settings-row {
-  flex: 1 1 15rem;
+  flex: 1 1 10rem;
   min-width: 0;
+  flex-wrap: wrap;
+}
+.fb-phone--inline-verify > .fb-settings-row .fb-settings-row-copy {
+  /* A real basis is what makes the badge wrap; with `flex: 1` (basis 0) it
+     always fits beside the copy and squeezes the title instead. */
+  flex: 1 1 7rem;
+}
+.fb-phone--inline-verify > .fb-settings-row .fb-settings-row-badge {
+  margin-inline-start: auto;
 }
 .fb-phone--inline-verify > .fb-phone-actions {
   flex-basis: 100%;

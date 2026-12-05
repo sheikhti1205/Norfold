@@ -12,7 +12,9 @@ const flat = css.replace(/\s+/g, " ");
 describe("Phone number row trailing verification", () => {
   it("keeps the action beside the row and wraps it only when the pane cannot fit both", () => {
     expect(flat).toMatch(/\.fb-phone--inline-verify \{ display: flex; flex-direction: row; flex-wrap: wrap;/);
-    expect(flat).toMatch(/\.fb-phone--inline-verify > \.fb-settings-row \{ flex: 1 1 15rem; min-width: 0;/);
+    expect(flat).toMatch(/\.fb-phone--inline-verify > \.fb-settings-row \{ flex: 1 1 10rem; min-width: 0; flex-wrap: wrap;/);
+    expect(flat).toMatch(/\.fb-phone--inline-verify > \.fb-settings-row \.fb-settings-row-copy \{ flex: 1 1 7rem;/);
+    expect(flat).toMatch(/\.fb-phone--inline-verify > \.fb-settings-row \.fb-settings-row-badge \{ margin-inline-start: auto;/);
     expect(flat).toMatch(/\.fb-phone--inline-verify \.fb-phone-verify \{ flex: none; margin-inline-start: auto;/);
     expect(flat).toMatch(/\.fb-phone--inline-verify \.fb-phone-verify \{ [^}]*min-height: 48px;/);
     expect(flat).toMatch(/\.fb-phone--inline-verify > \.fb-phone-actions \{ flex-basis: 100%;/);
