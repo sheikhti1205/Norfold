@@ -167,8 +167,9 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
 .fb-chat-list ul, .fb-chat-transcript { margin:0; padding:0; list-style:none; }
 /* A row is a surface, not a table cell: it carries the hover, the selection
    tint and one separating hairline, full-bleed across the list. It has no card
-   margin or corner radius, so the stretched link stays transparent and never
-   paints over the name. */
+   margin, and its highlight uses the shared squircle step so a hovered row is
+   the same shape as the photo beside it; the stretched link stays transparent
+   and never paints over the name. */
 .fb-chat-row { position:relative; display:flex; align-items:center; gap:.75rem; padding:.7rem .75rem;
   min-height:68px; border-radius:var(--fb-shape-md);
   transition:background-color .16s cubic-bezier(.2,0,0,1); }
@@ -221,7 +222,7 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
 .fb-chat-day-button { display:flex; align-items:center; justify-content:center; width:100%;
   min-height:48px; padding:0; border:0; background:transparent; color:var(--fb-on-surface-variant);
   font:inherit; font-size:.75rem; font-weight:600; letter-spacing:.01em; cursor:pointer; }
-.fb-chat-day-chip { padding:.2rem .85rem; border-radius:.75rem;
+.fb-chat-day-chip { padding:.2rem .85rem; border-radius:var(--fb-shape-md);
   background:var(--fb-surface-container-high, var(--fb-surface)); box-shadow:0 1px 2px rgb(0 0 0 / .08); }
 .fb-chat-day-button:focus-visible { outline:2px solid var(--fb-focus); outline-offset:2px; }
 .fb-chat-line-own { flex-direction:row-reverse; }
