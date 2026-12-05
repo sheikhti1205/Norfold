@@ -217,12 +217,8 @@ function ProfileIdentityEditor({ onClose }: { onClose: () => void }) {
 
   function cancel() {
     if (busy.current) return;
-    setDisplayName(user.displayName ?? "");
-    setBio(user.bio ?? "");
-    setLocation(user.locationLabel ?? "");
-    setNameError(null);
-    setSaveError(null);
-    setSaved(false);
+    // Closing unmounts this editor (the legacy route also replaces the
+    // address), so its drafts and messages go with the component.
     onClose();
   }
 
