@@ -54,10 +54,58 @@ function findTranscriptRow(area: HTMLElement, match: (row: HTMLElement) => boole
  * The first row whose box still reaches into the viewport. A row that scrolled
  * fully past is no longer the reading point; one taller than the viewport
  * still is.
+ *
+ * Rows are laid out in document order, so the top-level children of the
+ * transcript are ordered by their bottom edge: a run's container reaches at
+ * least as far down as every row inside it. That makes the first overlapping
+ * child a binary search instead of a walk, and only the handful of rows inside
+ * that one child are measured. The previous walk read every row above the
+ * reader on every scroll frame, which is where a long thread's frame cost came
+ * from.
  */
+function firstVisibleRow(area: HTMLElement, top: number): HTMLElement | null {
+  const list = area.querySelector<HTMLElement>(".fb-chat-transcript");
+  if (!list) return null;
+  const children = list.children;
+  let low = 0;
+  let high = children.length - 1;
+  let candidate = children.length;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const child = children[middle];
+    if (!(child instanceof HTMLElement)) {
+      low = middle + 1;
+      continue;
+    }
+    if (child.getBoundingClientRect().bottom > top) {
+      candidate = middle;
+      high = middle - 1;
+    } else {
+      low = middle + 1;
+    }
+  }
+  // A day chip shares the list and carries no message, so the first overlapping
+  // child is not always a row: continue from there until a message is found.
+  for (let index = candidate; index < children.length; index += 1) {
+    const child = children[index];
+    if (!(child instanceof HTMLElement)) continue;
+    if (child.dataset.chatMessage) {
+      if (child.getBoundingClientRect().bottom > top) return child;
+      continue;
+    }
+    const members = child.children;
+    for (let member = 0; member < members.length; member += 1) {
+      const row = members[member];
+      if (row instanceof HTMLElement && row.dataset.chatMessage
+        && row.getBoundingClientRect().bottom > top) return row;
+    }
+  }
+  return null;
+}
+
 function captureTranscriptAnchor(area: HTMLElement, anchor: RefObject<TranscriptAnchorPoint | null>) {
   const top = area.getBoundingClientRect().top;
-  const first = findTranscriptRow(area, (row) => row.getBoundingClientRect().bottom > top);
+  const first = firstVisibleRow(area, top);
   const id = first?.dataset.chatMessage;
   anchor.current = first && id
     ? { id, offset: first.getBoundingClientRect().top - top }
