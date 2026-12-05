@@ -1840,16 +1840,15 @@ describe("foreground fast path", () => {
   it("paints a hinted open thread's new row before the rest of the pass", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    // A running full pass publishes no views while it works, and the receipt
-    // context below needs them. Wait for the watched pass's own terminal frame
-    // (it republishes the projections the reconcile frame left null), past the
-    // reconcile publish, so the hint meets a settled owner. The terminal reload
-    // deliberately does not bump the revision when the conversation set is
-    // unchanged, so the projection restore — not a revision move — is the signal.
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The receipt context below needs the projections this pass republishes, so
+    // wait for its terminal frame — past the reconcile publish — and let it
+    // retire, so the hint meets a settled owner with nothing queued behind it.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     requestLog.length = 0;
     headPosition = 1; headRevision = 2;
     rangeMail.set(1, prefixBody(2, "Peer reply"));
@@ -2034,11 +2033,14 @@ describe("foreground fast path", () => {
   it("publishes the body a peer repair yields through the pass that follows it", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    await vi.waitFor(() => expect(requestLog).toContain("delivery"), { timeout: 3000 });
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The watched pass still owes its own mailbox and media work; its terminal
+    // frame follows that work, so waiting for it also waits for the sweep.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     headPosition = 2; headRevision = 2;
     rangeMail.set(2, prefixBody(2, "Carried by the mailbox"));
     const history = boundary.handles.at(-1)!.history;
@@ -2108,13 +2110,17 @@ describe("foreground fast path", () => {
   it("paints a hinted conversation before the pass's outbox and media work when it is not the open thread", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
     // The follow starts from a position this installation already applied, so the
     // thread is opened once and closed again to commit that checkpoint. The hint
     // below still names a conversation that is not the open one.
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const warm = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The warm pass still owes its own media sweep. Wait for its terminal frame
+    // and let it retire, so the log cleared below carries only the hinted lane.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     warm();
     expect(await boundary.handles.at(-1)!.history.getConversationCheckpoint(CONV)).not.toBeNull();
     requestLog.length = 0;
@@ -2147,13 +2153,15 @@ describe("foreground fast path", () => {
   it("paints a hinted thread while the running pass is parked in media work", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
     // A follow starts from an applied position: open and close the thread once so
     // that checkpoint exists before the park, while the hinted conversation is
     // still not the open one.
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const warm = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     warm();
     expect(await boundary.handles.at(-1)!.history.getConversationCheckpoint(CONV)).not.toBeNull();
     // An inbound photo parks the next full pass in its download sweep. That pass
@@ -2210,10 +2218,14 @@ describe("foreground fast path", () => {
   it("publishes a mid-pass hint inside the same pass instead of after it", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Wait for the watched pass's terminal frame and let it retire, so the hinted
+    // reads below are the only ones the log can attribute to this lane.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     // Two published rows read one after another: the first hint's read is held,
     // and the second hint lands while it is still running.
     headPosition = 1; headRevision = 2;
@@ -2258,12 +2270,14 @@ describe("foreground fast path", () => {
   it("does not republish a frame for a revision move that wrote no row", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
     headPosition = 1; headRevision = 2;
     rangeMail.set(1, prefixBody(2, "Already read"));
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     expect(await boundary.handles.at(-1)!.history.getConversationCheckpoint(CONV)).not.toBeNull();
     const before = runtime.getMessagingRuntimeSnapshot();
     // Only the head's revision moves: the follow page carries no row.
@@ -2534,9 +2548,12 @@ describe("foreground fast path", () => {
   it("re-reads the summaries when media work wrote, though the receive already published", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     const history = boundary.handles.at(-1)!.history;
     const attachment = await mediaFixture(id(201), id(101));
     // The state a settled send leaves behind: the photo is admitted (its echo is
@@ -2599,10 +2616,12 @@ describe("foreground fast path", () => {
   it("answers a parked read when its account closes", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const first = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     // A pass parked in media leaves the hint lane as the only receive.
     const inbound = await mediaFixture(id(220), id(120), { direction: "IN", expiresAt: Date.now() + 60_000 });
     remote.set(id(220), inbound);
@@ -2658,14 +2677,14 @@ describe("foreground fast path", () => {
   it("does not publish a receive whose watched thread was replaced", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    // Wait for the watched pass's own terminal frame, so the hint meets an idle
-    // owner and the pass started below is the one that parks. The terminal
-    // reload need not move the revision when the conversation set is unchanged;
-    // the restored projections are the frame this pass publishes last.
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Wait for the watched pass's terminal frame and let it retire, so the hint
+    // meets an idle owner and the pass started below is the one that parks.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     const history = boundary.handles.at(-1)!.history;
     // A parked pass keeps the hint from starting a pass of its own, so only the
     // receive can publish between the detach and the release.
@@ -2712,12 +2731,14 @@ describe("foreground fast path", () => {
   it("gates a thread reopened while its receive was still reading", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const first = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    // The watched pass's terminal frame is the one that restores the
-    // projections its start cleared; the revision need not move for it.
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The watched pass's terminal frame is the one that republishes projections;
+    // letting it retire leaves the parked pass below as the only one running.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     // A parked pass keeps the hint on the receive lane; nothing else can
     // reconcile the reopened thread before the follow-up does.
     const inbound = await mediaFixture(id(218), id(118), { direction: "IN", expiresAt: Date.now() + 60_000 });
@@ -2761,12 +2782,14 @@ describe("foreground fast path", () => {
   it("covers a head that advanced while its receive was still reading", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    // The watched pass's terminal frame is the one that restores the
-    // projections its start cleared; the revision need not move for it.
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The watched pass's terminal frame is the one that republishes projections;
+    // letting it retire leaves the parked pass below as the only one running.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     const inbound = await mediaFixture(id(219), id(119), { direction: "IN", expiresAt: Date.now() + 60_000 });
     remote.set(id(219), inbound);
     await boundary.handles[0]!.history.persistInbound({ accountId: A, deviceId: DEVICE, mailboxId: id(419),
@@ -2810,12 +2833,14 @@ describe("foreground fast path", () => {
   it("keeps a ready gate a parked pass did not earn", async () => {
     runtime.setMessagingAccount(A);
     await waitForState((state) => state.status === "ready" && !!state.currentProjections);
+    await letPassRetire();
+    const watchedProjection = runtime.getMessagingRuntimeSnapshot().currentProjections?.[CONV];
     const detach = runtime.watchMessagingThread(A, CONV);
     await waitForState((state) => state.threadSync?.mode === "ready");
-    // The watched pass's terminal frame is the one that restores the
-    // projections its start cleared; the revision need not move for it.
-    await waitForState((state) => state.status === "ready" && !!state.currentProjections);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The watched pass's terminal frame is the one that republishes projections;
+    // letting it retire leaves the parked pass below as the only one running.
+    await waitForRefreshSettle(watchedProjection);
+    await letPassRetire();
     const inbound = await mediaFixture(id(220), id(120), { direction: "IN", expiresAt: Date.now() + 60_000 });
     remote.set(id(220), inbound);
     await boundary.handles[0]!.history.persistInbound({ accountId: A, deviceId: DEVICE, mailboxId: id(420),
