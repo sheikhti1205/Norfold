@@ -331,25 +331,53 @@ function ignorePhotoReadiness() {}
  * before its media has synced. Keep a short loading window for that race, then
  * say plainly that it did not arrive — an endless "loading…" on a two-hour-old
  * voice note reads as a broken app.
+ *
+ * The window lives in one object so a test can shrink it and watch it close
+ * without waiting two real minutes.
  */
-const ATTACHMENT_ARRIVAL_GRACE_MS = 2 * 60_000;
+export const attachmentArrivalWindow = { ms: 2 * 60_000 };
+
+/** Rows that keep a first-seen stamp; only a row without its attachment needs one. */
+const ATTACHMENT_SEEN_LIMIT = 512;
+/**
+ * When this device first showed an undelivered attachment row.
+ *
+ * `createdAt` says how long the sender's message has existed, not how long this
+ * device has had a chance to fetch its bytes. Reopening a chat after minutes
+ * away would otherwise call a photo unavailable while its download is already
+ * in flight. Held outside the component so a virtualized remount cannot restart
+ * the wait, and bounded so a long transcript cannot grow it without limit.
+ */
+const attachmentFirstSeen = new Map<string, number>();
+function firstSeenAt(message: StoredHumanMessage): number {
+  const key = `${message.id}:${message.createdAt}`;
+  const known = attachmentFirstSeen.get(key);
+  if (known !== undefined) return known;
+  const seen = Date.now();
+  if (attachmentFirstSeen.size >= ATTACHMENT_SEEN_LIMIT) {
+    const oldest = attachmentFirstSeen.keys().next().value;
+    if (oldest !== undefined) attachmentFirstSeen.delete(oldest);
+  }
+  attachmentFirstSeen.set(key, seen);
+  return seen;
+}
 
 /** When the loading window closes, or null when there is nothing to wait for:
  *  not an attachment row, or no creation time to measure from. */
 function attachmentGraceDue(message: StoredHumanMessage): number | null {
   if (message.messageType !== "MEDIA" && message.messageType !== "VOICE") return null;
   if (message.createdAt === undefined) return null;
-  return message.createdAt + ATTACHMENT_ARRIVAL_GRACE_MS;
+  return Math.max(message.createdAt, firstSeenAt(message)) + attachmentArrivalWindow.ms;
 }
 
 function missingAttachmentCopy(message: StoredHumanMessage, stale: boolean): string {
   if (message.messageType !== "MEDIA" && message.messageType !== "VOICE") return "Message unavailable";
   const voice = message.messageType === "VOICE";
   // `attachmentGraceDue` is the only evidence that the record is still on its
-  // way: a creation time inside the arrival window. There the frame is a
-  // loading state, so a photo that has merely not synced yet never reads as an
-  // absent one on its first paint. Past the window — or with no creation time
-  // to measure from — the wait is over and the row states only the fact.
+  // way: this device's arrival window has not closed yet. There the frame is a
+  // loading state, so a photo whose download is queued or in flight never reads
+  // as an absent one. Past the window — or with no creation time to measure
+  // from — the wait is over and the row states only the fact.
   const loading = !stale && attachmentGraceDue(message) !== null;
   if (voice) return stale ? "Voice message unavailable" : loading ? "Voice message loading…" : "Voice message not received yet";
   return stale ? "Photo unavailable" : loading ? "Photo loading…" : "Photo not received yet";

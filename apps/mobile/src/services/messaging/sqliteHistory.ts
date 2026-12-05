@@ -2007,7 +2007,11 @@ export async function openSqliteMessagingHistory(
       if (!row) return false;
       if (row.messageId !== messageId || row.sha256 !== input.sha256) throw new Error("Media attempt identity conflict");
       await mediaParent(row);
-      return (await driver.run(success ? S.completeMediaUpload : S.failMediaUpload, [id, token, attempt])) === 1;
+      // A refused claim is the newest access, not the oldest: the next claim
+      // sorts it behind the rows that have not had their turn yet, so one
+      // photo the server keeps refusing cannot starve the rest of the batch.
+      return (await driver.run(success ? S.completeMediaUpload : S.failMediaUpload,
+        success ? [id, token, attempt] : [positiveTimestamp(now()), id, token, attempt])) === 1;
     });
   }
 

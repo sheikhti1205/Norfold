@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { MessagingThread } from "./Messaging";
+import { MessagingThread, attachmentArrivalWindow } from "./Messaging";
 import { LiveRegion } from "../components/LiveRegion";
 import { MessagingRestoration } from "../components/MessagingRestoration";
 import { VideoPlayerProvider } from "../components/media/VideoPlayerProvider";
@@ -163,7 +163,7 @@ beforeEach(() => {
   m.markRead.mockReset().mockResolvedValue(undefined);
 });
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); attachmentArrivalWindow.ms = 2 * 60_000; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 async function open(lines = TOTAL) {
   const rendered = render(thread());
@@ -255,23 +255,36 @@ it("keeps the notification when a peer message arrived after the read commit", a
   rendered.unmount();
 });
 
-it("ends a missing attachment's wait on its own clock, with no new message object", async () => {
-  // Two minutes of grace measured from the message's own creation time: this
-  // row is due in under a second, so the window closes while the test watches.
-  const GRACE_MS = 2 * 60_000;
+it("starts a reopened chat's missing attachment on this device's own clock", async () => {
+  // The sender composed this an hour ago. This device only shows it now, so the
+  // row must read as loading - a reopen with a backlog is exactly when a photo
+  // whose bytes are already in flight used to be called unavailable.
   const missing = {
     id: "m-media", conversationId: "chat", authorId: "peer", recipientId: "account",
-    body: "", messageType: "MEDIA", createdAt: Date.now() - GRACE_MS + 1_500,
+    body: "", messageType: "MEDIA", createdAt: Date.now() - 60 * 60_000,
     server: { eventId: "event-media", sequence: TOTAL + 1 },
   };
   m.messages = [...m.messages, missing];
   await open(TOTAL + 1);
   expect(screen.getByText(/Photo loading/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+});
+
+it("ends that wait on the row's own timer, with no new message object", async () => {
+  // A short window stands in for the two-minute one: the same timer, the same
+  // transition, observed in milliseconds instead of minutes.
+  attachmentArrivalWindow.ms = 500;
+  const missing = {
+    id: "m-media-timed", conversationId: "chat", authorId: "peer", recipientId: "account",
+    body: "", messageType: "MEDIA", createdAt: Date.now() - 60 * 60_000,
+    server: { eventId: "event-media", sequence: TOTAL + 1 },
+  };
+  m.messages = [...m.messages, missing];
+  await open(TOTAL + 1);
   const before = paints.bodies.length;
   // No publish, no revision bump and the same message object: only the row's
   // own timer can move it from the loading state to an explicit retry.
-  await waitFor(() => expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy(), { timeout: 3_000 });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy(), { timeout: 5_000 });
   expect(screen.getByText(/Photo unavailable/)).toBeTruthy();
   expect(m.messages.at(-1)).toBe(missing);
   expect(paints.bodies.slice(before)).toEqual([]);

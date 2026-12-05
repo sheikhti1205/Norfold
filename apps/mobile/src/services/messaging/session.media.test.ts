@@ -38,12 +38,15 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
   let downloadStatus: number | null;
   let downloads: string[], uploads: string[], acks: string[], sends: Record<string, unknown>[], fetches: number;
   let remote: Map<string, { metadata: MediaMetadata; bytes: ArrayBuffer }>, acknowledged: Set<string>;
+  /** Refuses exactly the next POST once, to model one bad photo in a batch. */
+  let refuseNext: boolean, sequences: Map<string, number>;
 
   beforeEach(async () => {
     factory = new IDBFactory(); histories = []; sessions = []; mailbox = []; view = { ...projection };
     sendError = uploadError = lostUpload = lostAck = false; downloadStatus = null;
     downloads = []; uploads = []; acks = []; sends = []; fetches = 0;
     remote = new Map(); acknowledged = new Set();
+    refuseNext = false; sequences = new Map();
     directory = mkdtempSync(join(tmpdir(), "session-media-")); // recomputable per-command databases only
     bytes = await openMediaBytes({ indexedDB: factory, databaseName: "session-media" });
   });
@@ -102,7 +105,11 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
       sends.push(args); if (sendError) throw new Error("offline");
       const value = { id: args.messageId, conversationId: args.conversationId, authorId: A,
         recipientId: args.recipientId, body: args.body, messageType: args.messageType } as HumanMessage;
-      mailbox = [envelope(value, sends.length)]; return value.id;
+      // Position is the conversation sequence this SEND assigns; the mailbox
+      // accumulates so a second send never erases the echo the first one owes.
+      mailbox = [...mailbox, envelope(value, sends.length)];
+      sequences.set(value.id, sends.length);
+      return value.id;
     }
     if (action === "ACK_CONVERSATION") {
       const through = args.appliedThrough as number;
@@ -127,10 +134,11 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
         }
         uploads.push(key);
         // Mutating production to POST before durable echo fails here.
-        expect((await history.getMessage(headers["x-message-id"]!))?.server?.sequence).toBe(1);
+        expect((await history.getMessage(headers["x-message-id"]!))?.server?.sequence)
+          .toBe(sequences.get(headers["x-message-id"]!));
         const local = (await history.listMedia(CONV)).find((row) => row.id === key)!;
         expect(local.state).toBe("UPLOADING"); expect(body).toEqual(await bytes.get(A, key));
-        if (uploadError) return new Response(null, { status: 503 });
+        if (uploadError || refuseNext) { refuseNext = false; return new Response(null, { status: 503 }); }
         const metadata = { ...local, expiresAt: Date.now() + 60_000 };
         remote.set(key, { metadata, bytes: body!.slice(0) });
         if (lostUpload) return new Response(null, { status: 503 });
@@ -339,6 +347,34 @@ describe.each(["sqlite", "web"] as const)("%s canonical media session", (backend
     uploadError = false; await client.flushMedia(); await client.syncMedia();
     expect(uploads).toEqual([id(201), id(201)]);
     expect((await history.listMedia(CONV)).map((row) => row.state)).toEqual(["READY", "READY"]);
+  });
+
+  it("finishes the rest of a batch when one photo is refused", async () => {
+    const history = await open(), client = session(history);
+    const first = await mediaFixture(id(201), message(1).id);
+    const second = await mediaFixture(id(202), message(2).id);
+    await history.enqueueOutgoingWithMedia(message(1), first.metadata, first.bytes);
+    await client.flush();
+    await history.enqueueOutgoingWithMedia(message(2), second.metadata, second.bytes);
+    await client.flush();
+    // The queue's own order decides which photo is tried first; the refusal is
+    // aimed at that claim without the test assuming which one it is.
+    refuseNext = true;
+    await expect(client.flushMedia()).rejects.toThrow();
+    // The refused photo is re-sorted behind the untouched one, so both claims
+    // reached the server instead of the first failure ending the wake.
+    expect(uploads).toHaveLength(2);
+    expect(new Set(uploads)).toEqual(new Set([id(201), id(202)]));
+    const rows = await history.listMedia(CONV);
+    const failed = rows.filter((row) => row.state === "FAILED");
+    expect(failed).toHaveLength(1);
+    const refusedId = failed[0]!.id;
+    expect(rows.find((row) => row.id !== refusedId)?.state).toBe("AWAITING_ACK");
+    // The next wake retries only what was refused.
+    uploads.length = 0;
+    await expect(client.flushMedia()).resolves.toEqual({ wrote: true });
+    expect(uploads).toEqual([refusedId]);
+    expect((await history.listMedia(CONV)).every((row) => row.state === "AWAITING_ACK")).toBe(true);
   });
 
   it("recovers local AWAITING_ACK after remote ACK succeeded but its reply was lost", async () => {

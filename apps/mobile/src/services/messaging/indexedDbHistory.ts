@@ -1503,6 +1503,10 @@ export async function openWebMessagingHistory(identity: MessagingScope, options:
       if (row.state !== "UPLOADING" || row.token !== token || row.attempts !== attempt) return false;
       mediaParent(view, row);
       tx.objectStore("mediaAttachments").put(copyMediaAttachment({ ...row,
+        // A refused claim is the newest access, not the oldest: the next claim
+        // sorts it behind rows that have not had their turn yet, so one photo
+        // the server keeps refusing cannot starve the rest of the batch.
+        lastAccessAt: success ? row.lastAccessAt : Date.now(),
         state: success ? "AWAITING_ACK" : "FAILED", token: undefined, leaseUntil: undefined }));
       return true;
     });

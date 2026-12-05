@@ -11,12 +11,16 @@ import { openAndroidDeviceIdentity } from "./androidDeviceIdentity";
 import type { HistoryCandidate } from "./peerHistory";
 
 /** Shares the caller's lifetime; does not create another session or scheduler. */
-export function createSupabaseMediaTransport(scope: MessagingScope, signal: AbortSignal, prepare?: () => Promise<void>) {
+export function createSupabaseMediaTransport(scope: MessagingScope, signal: AbortSignal,
+  prepare?: (signal?: AbortSignal) => Promise<void>) {
   const accountId = uuid(scope.accountId);
   const transport = createMediaTransport(scope, signal, {
-    request: async (input) => { await prepare?.(); return fetchSupabaseFunction("chat-media", accountId, input); },
+    // Enrollment/admission is shared and idempotent, but this request's own wait
+    // for it is bounded: an unbounded wait would outlive the upload's deadline
+    // and leave its claim leased in `UPLOADING` with no request on the wire.
+    request: async (input) => { await prepare?.(input.signal); return fetchSupabaseFunction("chat-media", accountId, input); },
     rpc: async ({ name, args, signal: requestSignal }) => {
-      await prepare?.();
+      await prepare?.(requestSignal);
       const { data, error } = await getSupabase().rpc(name, args).abortSignal(requestSignal);
       if (error) throw new Error("Photo could not sync. Try again.");
       return data;
@@ -98,7 +102,7 @@ export function createSupabaseMessagingSession(identity: MessagingScope, history
     // never allowed to fail this send.
     if (action === "SEND" && typeof args.messageId === "string") kickChatWake(accountId, args.messageId);
     return data;
-  }, (mediaScope, signal) => createSupabaseMediaTransport(mediaScope, signal, () => session.prepare()), admission);
+  }, (mediaScope, signal) => createSupabaseMediaTransport(mediaScope, signal, (mediaSignal) => session.prepare(mediaSignal)), admission);
   const peerRpc = async (action: string, args: Record<string,unknown>, signal: AbortSignal) => {
     await session.prepare();signal.throwIfAborted();session.signal.throwIfAborted();
     const {data,error}=await getSupabase().rpc("norfold_history_peer",{p_action:action,p_args:args}).abortSignal(signal);

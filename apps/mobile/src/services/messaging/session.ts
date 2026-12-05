@@ -1104,14 +1104,25 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
       const context = mediaContext();
       // Failed work returns to its durable queue, but never spins on the same
       // failed claim in one wake. Existing runtime signals provide retries.
-      let wrote = false;
+      let wrote = false, refused: unknown;
+      // One refused photo must not starve the rest of the batch: a batch of
+      // several photos is claimed oldest-first, and the photo that just failed
+      // sorts behind the untouched ones, so every claim still gets its turn
+      // before this wake reports the failure.
+      const refusedIds = new Set<string>();
       for (let item = 0; item < 10; item++) {
         context.live();
         const attempt = await history.claimNextMediaUpload();
-        if (!attempt) return { wrote };
+        if (!attempt) break;
         // The claim itself is a write: the attachment now carries this wake's
         // lease, and its settle can change the message row the summaries read.
         wrote = true;
+        if (refusedIds.has(attempt.attachmentId)) {
+          // Only this refused row is claimable again: release the claim and end
+          // the wake instead of retrying the same failure ten times.
+          await history.failMediaUpload(attempt).catch(() => undefined);
+          break;
+        }
         try {
           context.live();
           const parent = await history.getMessage(attempt.messageId);
@@ -1128,10 +1139,12 @@ export function createMessagingSession(identity: MessagingScope, history: Messag
           await history.completeMediaUpload(attempt);
         } catch (error) {
           // A stale failure cannot overwrite a reconciled delivery or newer lease.
+          refusedIds.add(attempt.attachmentId);
+          refused ??= error;
           await history.failMediaUpload(attempt).catch(() => undefined);
-          throw error;
         }
       }
+      if (refused !== undefined) throw refused;
       return { wrote };
     };
     mediaFlushing = run().finally(() => { mediaFlushing = null; });

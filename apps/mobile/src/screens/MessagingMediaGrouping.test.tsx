@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { MessagingThread } from "./Messaging";
+import { MessagingThread, attachmentArrivalWindow } from "./Messaging";
 import { LiveRegion } from "../components/LiveRegion";
 import { MessagingRestoration } from "../components/MessagingRestoration";
 import { VideoPlayerProvider } from "../components/media/VideoPlayerProvider";
@@ -56,7 +56,7 @@ beforeEach(() => { vi.stubGlobal("URL", Object.assign(class extends URL {}, { cr
   m.report.mockReset().mockImplementation(async () => ({ reportId: "receipt" }));
   m.threadRead.mockReset().mockImplementation(async () => ({ messages: m.messages, outbox: m.outbox, media: m.media }));
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); attachmentArrivalWindow.ms = 2 * 60_000; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 /**
  * jsdom normalises an inline `aspect-ratio: 2` to the valid CSS form `2 / 1`.
@@ -114,16 +114,30 @@ it("reserves a fallback photo frame until attachment dimensions arrive", async (
   expect(within(row).getByRole("status").textContent).toContain("Photo loading");
 });
 
-it("offers a check for stale missing metadata and reports a failed retry", async () => {
+it("offers a check once this device's arrival window closes, and reports a failed retry", async () => {
+  // The sender composed this three minutes ago, but this device only renders it
+  // now: the row waits on its own clock instead of calling the photo gone.
+  attachmentArrivalWindow.ms = 500;
   const shot = photo("missing-photo", Date.now() - 180_000);
   m.messages = [shot.message];
   m.retryMedia.mockRejectedValue(new Error("offline"));
   await open();
   const row = document.querySelector<HTMLElement>('[data-chat-message="missing-photo"]')!;
+  await waitFor(() => expect(within(row).queryByRole("button", { name: "Check again" })).not.toBeNull(), { timeout: 5_000 });
   expect(within(row).getByRole("status").textContent).toContain("Photo unavailable");
   fireEvent.click(within(row).getByRole("button", { name: "Check again" }));
   expect(m.retryMedia).toHaveBeenCalledWith("account");
   expect((await screen.findByRole("alert")).textContent).toContain("Could not check for this attachment");
+});
+
+it("waits on this device's clock instead of the sender's for a photo it has not shown yet", async () => {
+  // Three minutes old by the sender's timestamp, brand new to this device.
+  const shot = photo("fresh-to-me", Date.now() - 180_000);
+  m.messages = [shot.message];
+  await open();
+  const row = document.querySelector<HTMLElement>('[data-chat-message="fresh-to-me"]')!;
+  expect(within(row).getByRole("status").textContent).toContain("Photo loading");
+  expect(within(row).queryByRole("button", { name: "Check again" })).toBeNull();
 });
 
 it("keeps two nearby photos as separate message rows", async () => {

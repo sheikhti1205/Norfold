@@ -862,7 +862,7 @@ export const MESSAGING_SQLITE_STATEMENTS = {
     where id = ?`,
   getMediaClaim: `select attempts from media_attachments where id = ?`,
   failMediaUpload: `update media_attachments
-    set state = 'FAILED', token = null, lease_until = null
+    set state = 'FAILED', token = null, lease_until = null, last_access_at = ?
     where id = ? and token = ? and attempts = ? and state = 'UPLOADING'`,
   completeMediaUpload: `update media_attachments
     set state = 'AWAITING_ACK', token = null, lease_until = null
