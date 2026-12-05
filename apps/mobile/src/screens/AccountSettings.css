@@ -125,9 +125,9 @@
   min-width: 0;
   flex-wrap: wrap;
 }
+/* A real basis is what makes the badge wrap; with `flex: 1` (basis 0) it
+   always fits beside the copy and squeezes the title instead. */
 .fb-phone--inline-verify > .fb-settings-row .fb-settings-row-copy {
-  /* A real basis is what makes the badge wrap; with `flex: 1` (basis 0) it
-     always fits beside the copy and squeezes the title instead. */
   flex: 1 1 7rem;
 }
 .fb-phone--inline-verify > .fb-settings-row .fb-settings-row-badge {
