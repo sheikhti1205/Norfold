@@ -30,6 +30,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.19.3",
+    about:
+      "This release fixes opening a report: tapping a report now keeps it open instead of returning you to the feed.",
+    changes: [
+      "A report opened from the feed, a notification, a chat or a shared link stays on screen.",
+      "On a phone a report opens as its own page, and Back returns you to the feed you left.",
+    ],
+    features: [],
+  },
+  {
     versionName: "0.19.2",
     about:
       "This release trims the installed app: the build now leaves out code and resources nothing in Norfold uses, so it takes less space on your phone.",
