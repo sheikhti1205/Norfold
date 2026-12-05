@@ -39,7 +39,7 @@ import { useAuth } from "./auth";
 import { SavedReportsProvider } from "./hooks/useSavedReports";
 import { Connections, LegacyChatsRedirect, MessagingThread } from "./screens/Messaging";
 import { MessagingLifecycle } from "./components/MessagingLifecycle";
-import { PostNavigationProvider, postBackgroundLocation } from "./components/PostNavigation";
+import { PostNavigationProvider, FrozenLocationProvider, REPORT_POPUP_MIN_WIDTH, postBackgroundLocation } from "./components/PostNavigation";
 import { VideoPlayerProvider } from "./components/media/VideoPlayerProvider";
 import { SignedOutEntry } from "./screens/RememberedAccounts";
 import { clearAuthReturnTo, getAuthReturnRoute, peekAuthReturnTo } from "./utils/authReturnTo";
@@ -235,7 +235,15 @@ function AppRouteTree() {
   const navigationType = useNavigationType();
   const priorPage = user && lastPage.current?.viewerId === user.id ? lastPage.current.location : null;
   const statedBackground = postBackgroundLocation(location, user?.id ?? null);
-  const background = reportPath ? statedBackground ?? priorPage ?? FEED_BACKGROUND : null;
+  // A report is a popup only where there is room for a page beside it. On a
+  // phone the reader moved to another screen, not into a popup, so the report
+  // is the page — the same rule the report viewer applies
+  // (useReportViewerBackground). Everything the popup floats over is a frozen
+  // location: its URL state is never written (FrozenLocationProvider), or it
+  // would replace the report address with the page behind it.
+  const background = reportPath && window.innerWidth >= REPORT_POPUP_MIN_WIDTH
+    ? statedBackground ?? priorPage ?? FEED_BACKGROUND
+    : null;
   // A history index survives reloads and does not identify the preceding route.
   // Back is safe only when this session observed a push from the background page.
   const historyIndex = (window.history.state as { idx?: unknown } | null)?.idx;
@@ -278,8 +286,12 @@ function AppRouteTree() {
              <PostNavigationProvider value={user?.id ?? null}>
             {/* Page screens suspend inside the Shell's outlet boundary. This one
                 covers the routes that render outside it (the public shared
-                report), so no lazy element can ever load without a boundary. */}
+                report), so no lazy element can ever load without a boundary.
+                At a background location the page is a frozen copy behind an
+                open report: URL state it owns stays in memory (see
+                FrozenLocationProvider). */}
             <Suspense fallback={<RouteLoading />}>
+            <FrozenLocationProvider value={background !== null}>
             <Routes location={background ?? location}>
               <Route path="/shared/:id" element={<SharedReport />} />
               <Route path="/privacy" element={<main className="nf-public-document"><PrivacyPolicy publicView /></main>} />
@@ -383,6 +395,7 @@ function AppRouteTree() {
             <Route path="/auth/callback" element={<Splash />} />
             <Route path="*" element={<Navigate to="/splash" replace />} />
            </Routes>
+            </FrozenLocationProvider>
             </Suspense>
             {/* The report popup is its own boundary: a lazily loaded PostModal
                 must not suspend the background page out of the tree, or the feed

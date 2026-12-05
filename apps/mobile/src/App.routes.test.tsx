@@ -512,6 +512,22 @@ describe("consumer route map", () => {
     expect(screen.getByText("Home screen")).toBeTruthy();
   });
 
+  it("opens a report as its own page on a phone instead of a popup over the feed", async () => {
+    const previous = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    signedIn();
+    try {
+      renderAt("/posts/p1");
+      expect(await screen.findByText("PostDetail screen")).toBeTruthy();
+      // A phone has no page beside the report: no popup, no frozen feed behind.
+      expect(screen.queryByRole("dialog", { name: "Report" })).toBeNull();
+      expect(screen.queryByText("Home screen")).toBeNull();
+      expect(window.location.pathname).toBe("/posts/p1");
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: previous });
+    }
+  });
+
   it("closes a reloaded report to Home even when history retains a positive index", async () => {
     signedIn();
     window.history.replaceState({ idx: 3 }, "", "/posts/p1");

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
+import { FrozenLocationProvider } from "../components/PostNavigation";
 import { useUrlParam } from "./useUrlParam";
 
 function Probe() {
@@ -64,5 +65,24 @@ describe("useUrlParam", () => {
     renderHarness("/?q=wallet");
     fireEvent.click(screen.getByText("set"));
     expect(screen.getByTestId("location").textContent).toBe("/?q=wallet&type=LOST");
+  });
+
+  it("keeps its value in memory while the page is a frozen background", () => {
+    // A report open over a page renders that page at the background location.
+    // Writing there would replace the report's address with the page behind it.
+    render(
+      <MemoryRouter initialEntries={["/?type=FOUND"]}>
+        <FrozenLocationProvider value>
+          <Harness storageKey="type" />
+        </FrozenLocationProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByText("set"));
+    expect(screen.getByTestId("value").textContent).toBe("LOST");
+    expect(screen.getByTestId("location").textContent).toBe("/?type=FOUND");
+
+    fireEvent.click(screen.getByText("clear"));
+    expect(screen.getByTestId("value").textContent).toBe("");
+    expect(screen.getByTestId("location").textContent).toBe("/?type=FOUND");
   });
 });

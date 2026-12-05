@@ -5,6 +5,29 @@ import { Link, useLocation, useNavigate, type LinkProps, type Location } from "r
 const PostNavigationContext = createContext<string | null>(null);
 export const PostNavigationProvider = PostNavigationContext.Provider;
 
+/**
+ * Marks a page rendered at a location that is not the live address.
+ *
+ * A report opens over the page it came from, so that page is rendered at the
+ * background location while the address bar holds the report. React Router
+ * gives that subtree its own `useLocation`, and a URL write started there
+ * resolves against the background and replaces the report address with it —
+ * closing the report. The background page therefore keeps its URL state in
+ * memory: filters and search still work, they just are not written.
+ */
+const FrozenLocationContext = createContext(false);
+export const FrozenLocationProvider = FrozenLocationContext.Provider;
+export function useFrozenLocation(): boolean {
+  return useContext(FrozenLocationContext);
+}
+
+/**
+ * The narrowest window that can show a page beside a report. Below it the
+ * report is the page. App and the link helpers must agree, or a phone would
+ * open a popup with no page under it.
+ */
+export const REPORT_POPUP_MIN_WIDTH = 768;
+
 function isBackgroundPath(path: string): boolean {
   return ["/", "/search", "/my", "/saved", "/notifications"].includes(path) || /^\/u\/[A-Za-z0-9_]+$/.test(path);
 }
@@ -49,7 +72,7 @@ export function useReportViewerBackground(location: Location, viewerId: string |
   }, [location, report]);
   const stated = postBackgroundLocation(location, viewerId);
   if (stated) return stated;
-  if (!viewerId || !report || window.innerWidth < 768) return null;
+  if (!viewerId || !report || window.innerWidth < REPORT_POPUP_MIN_WIDTH) return null;
   return lastPage.current;
 }
 
@@ -63,7 +86,7 @@ export function useReportNavigation(): (to: string) => void {
   const navigate = useNavigate();
   const viewerId = useContext(PostNavigationContext);
   return useCallback((to: string) => {
-    if (viewerId && window.innerWidth >= 768) {
+    if (viewerId && window.innerWidth >= REPORT_POPUP_MIN_WIDTH) {
       const background = postBackgroundLocation(location, viewerId) ?? (isBackgroundPath(location.pathname) ? location : null);
       if (background) {
         void navigate(to, { preventScrollReset: true,
@@ -82,7 +105,7 @@ export function useReportNavigation(): (to: string) => void {
   return <Link {...props} onClick={(event) => {
     onClick?.(event);
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
-      props.reloadDocument || props.download || (props.target && props.target !== "_self") || !viewerId || window.innerWidth < 768) return;
+      props.reloadDocument || props.download || (props.target && props.target !== "_self") || !viewerId || window.innerWidth < REPORT_POPUP_MIN_WIDTH) return;
     const background = postBackgroundLocation(location, viewerId) ?? (isBackgroundPath(location.pathname) ? location : null);
     if (!background) return;
     event.preventDefault();
