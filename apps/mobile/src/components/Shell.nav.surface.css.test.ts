@@ -43,10 +43,21 @@ function blockAt(index: number): string {
   return "";
 }
 
+function escapeSelector(selector: string): string {
+  return selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * The body of a rule whose selector starts a line, optionally indented inside a
+ * media or container block. Matching the selector start (not any occurrence)
+ * keeps a longer grouped selector that merely ends in the same text — such as
+ * the floating hit-target `.fb-nav-slot[data-floating="true"] .fb-nav-pill {
+ * ... }` — from standing in for the standalone `.fb-nav-pill` rule.
+ */
 function body(selector: string): string {
-  const start = css.indexOf(`${selector} {`);
-  expect(start, selector).toBeGreaterThanOrEqual(0);
-  return blockAt(start);
+  const match = new RegExp(`(?:^|\\n)[ \\t]*${escapeSelector(selector)} \\{`).exec(css);
+  expect(match, selector).not.toBeNull();
+  return blockAt((match as RegExpExecArray).index);
 }
 
 /**

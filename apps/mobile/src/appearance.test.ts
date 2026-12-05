@@ -135,10 +135,15 @@ describe("appearance settings module (AI-011 Quick Appearance)", () => {
     expect(loaded.reactionAppearance).toBe("adaptive");
   });
 
-  it("persists every navigation layout, including the app-level top header", () => {
+  it("persists every deliberately chosen navigation layout, including the app-level top header", () => {
     for (const navLayout of ["auto", "top", "bottom", "rail"] as const) {
-      saveAppearance({ ...DEFAULT_APPEARANCE, navLayout });
-      expect(loadAppearance().navLayout).toBe(navLayout);
+      // Both real writers (AppearanceSettings, NavigationSetup) record an
+      // explicit choice, and only that form round-trips: an unchosen Bottom is
+      // the legacy default, which the migration test below deliberately maps to
+      // Automatic. Writing the bare DEFAULT spread here would test the
+      // migration instead of persistence.
+      saveAppearance({ ...DEFAULT_APPEARANCE, navLayout, navLayoutChosen: true });
+      expect(loadAppearance()).toMatchObject({ navLayout, navLayoutChosen: true });
     }
 
     localStorage.setItem(
