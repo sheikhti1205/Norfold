@@ -1292,6 +1292,11 @@ it("sends a document without a bare YouTube caption and posts the link separatel
   await open();
   fireEvent.change(screen.getByLabelText("Message"), { target: { value: link } });
   fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["pdf"], "notes.pdf", { type: "application/pdf" })] } });
+  // The document joins the composer tray first; the link splits only when the
+  // reader deliberately sends the batch.
+  await screen.findByText("1 attachment ready. Tap Send to share.");
+  expect(m.text).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
   const fileBody = String(m.text.mock.calls[0]?.[3]);
   // The file message is the marker only; the link is the next message.
@@ -2002,6 +2007,11 @@ it("keeps a refused document and its stored object for a retry instead of droppi
   m.text.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce("saved");
   await open();
   fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["pdf"], "notes.pdf", { type: "application/pdf" })] } });
+  // Picking a document is local work: it stages in the composer and uploads
+  // only when the reader sends.
+  await screen.findByText("1 attachment ready. Tap Send to share.");
+  expect(m.upload).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await screen.findByText("That file was not sent. Tap Send to try again.");
   // The row and the stored object survive the refusal; nothing is deleted
   // before the retry the reader is offered.
@@ -2053,6 +2063,8 @@ it("releases a refused file's stored object when the screen is left", async () =
   m.text.mockRejectedValueOnce(new Error("offline"));
   const rendered = await open();
   fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["pdf"], "notes.pdf", { type: "application/pdf" })] } });
+  await screen.findByText("1 attachment ready. Tap Send to share.");
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await screen.findByText("That file was not sent. Tap Send to try again.");
   await screen.findByText("1 attachment ready. Tap Send to share.");
   // The object is kept only while this tray can retry it.
@@ -2070,6 +2082,8 @@ it("clears a retried document's caption when the draft ends in whitespace", asyn
   // the untrimmed draft, so the stored caption has to be that same string.
   fireEvent.change(field, { target: { value: "see the notes " } });
   fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["pdf"], "notes.pdf", { type: "application/pdf" })] } });
+  await screen.findByText("1 attachment ready. Tap Send to share.");
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await screen.findByText("That file was not sent. Tap Send to try again.");
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
@@ -2087,6 +2101,8 @@ it("stamps attachments added after a refused file with the new send instant", as
   m.text.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce("saved");
   await open();
   fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["pdf"], "notes.pdf", { type: "application/pdf" })] } });
+  await screen.findByText("1 attachment ready. Tap Send to share.");
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await screen.findByText("That file was not sent. Tap Send to try again.");
   const refusedAt = m.text.mock.calls[0]?.[8] as number;
   // Half an hour later the reader adds a photo and sends the tray.
@@ -2109,6 +2125,24 @@ it("does not stage a non-photo, non-video file chosen through the attachment pic
   expect(m.prepare).not.toHaveBeenCalled();
   expect(screen.queryByRole("group", { name: /to send/ })).toBeNull();
 });
+it("stages a document as a named chip inside the composer and removes it without uploading", async () => {
+  await open();
+  fireEvent.change(screen.getByLabelText("Choose documents or audio"), {
+    target: { files: [new File(["pdf"], "quarterly-notes.pdf", { type: "application/pdf" })] },
+  });
+  const name = await screen.findByText("quarterly-notes.pdf");
+  // A document is a named chip beside the shared glyph, not a photo tile, and
+  // it lives in the composer surface rather than a strip above it.
+  expect(name.closest(".fb-chat-photo-slot")?.getAttribute("data-kind")).toBe("file");
+  expect(name.closest(".fb-peer-composer")).toBeTruthy();
+  // Nothing is stored until the reader sends, so discarding the chip leaves no
+  // object behind.
+  expect(m.upload).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Remove attachment 1" }));
+  expect(screen.queryByText("quarterly-notes.pdf")).toBeNull();
+  expect(m.upload).not.toHaveBeenCalled();
+  expect(m.text).not.toHaveBeenCalled();
+});
 it("refuses a video chosen in a message request without staging or uploading it", async () => {
   m.view.mode = "REQUEST";
   await open();
@@ -2120,16 +2154,19 @@ it("refuses a video chosen in a message request without staging or uploading it"
   expect(screen.queryByRole("group", { name: /to send/ })).toBeNull();
   expect(m.upload).not.toHaveBeenCalled();
 });
-it("refuses a video that arrives while another file is still sending", async () => {
-  // The document send owns the composer when the already-open video picker
+it("refuses a late document pick while another attachment is still sending", async () => {
+  // The video send owns the composer when the already-open document picker
   // resolves; its late result must not enter the tray or upload.
   m.upload.mockReturnValue(new Promise(() => {}));
   await open();
-  fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["x"], "notes.pdf", { type: "application/pdf" })] } });
-  await waitFor(() => expect(m.upload).toHaveBeenCalledTimes(1));
   fireEvent.change(screen.getByLabelText("Choose photos or videos"), { target: { files: [new File(["v"], "clip.mp4", { type: "video/mp4" })] } });
+  await screen.findByText("1 attachment ready. Tap Send to share.");
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(m.upload).toHaveBeenCalledTimes(1));
+  fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["x"], "notes.pdf", { type: "application/pdf" })] } });
   await waitFor(() => expect(screen.getByText("Wait for the current send to finish before adding an attachment.")).toBeTruthy());
-  expect(screen.queryByRole("group", { name: /to send/ })).toBeNull();
+  // Only the clip that was already staged is in the tray.
+  expect(document.querySelectorAll(".fb-chat-photo-slot")).toHaveLength(1);
   expect(m.upload).toHaveBeenCalledTimes(1);
 });
 it("survives a projection refresh while a picked photo is still being prepared", async () => {

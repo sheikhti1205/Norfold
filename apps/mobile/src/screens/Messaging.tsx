@@ -3086,6 +3086,46 @@ export function ThreadSession({
     return true;
   }
   /**
+   * A document picked from the attach menu joins the same review tray as a
+   * photo, Messenger-style: the chip sits in the composer with its own name and
+   * remove badge, and nothing is uploaded until Send. An X therefore leaves no
+   * stored object behind, and a caption typed beside it rides the message it
+   * actually sends.
+   */
+  function stageDocuments(files: File[]) {
+    if (!runtimeOpen || !row) return;
+    if (view?.mode !== "CONNECTED" || view.ownBlocked) { setError("Files send once you're friends."); return; }
+    if (photoSending || filesSending || admissionFailed || requestAccepting || voiceSending) {
+      setError("Wait for the current send to finish before adding an attachment.");
+      return;
+    }
+    // The tray the reader sees, not a render-time snapshot: one cap covers a
+    // paste, a pick and a share arriving together.
+    const room = Math.max(0, MAX_STAGED_PHOTOS - photosRef.current.length);
+    if (room === 0) { setError(`You can send up to ${MAX_STAGED_PHOTOS} attachments at once.`); return; }
+    const accepted: File[] = [];
+    let refusal: string | null = null;
+    for (const file of files.slice(0, room)) {
+      // A refused file never takes a slot: the tray only holds items Send can
+      // actually carry.
+      const problem = validateChatFile(file);
+      if (problem) { refusal ??= problem; continue; }
+      accepted.push(file);
+    }
+    if (refusal) setError(refusal);
+    if (accepted.length === 0) {
+      if (files.length > 0 && !refusal) setError(`You can send up to ${MAX_STAGED_PHOTOS} attachments at once.`);
+      return;
+    }
+    setPhotos((list) => [...list, ...accepted.map((file) => ({
+      key: `staged-${crypto.randomUUID()}`,
+      // A clip keeps the film glyph; everything else is named as the document
+      // it is. Both travel the same private file lane.
+      kind: stagedKindOf(file) === "video" ? "video" as const : "file" as const,
+      file, name: file.name, preparing: false,
+    }))]);
+  }
+  /**
    * Web/browser pick: one selection may mix photos and videos. A still goes
    * through the canonical codec and its retry identity; a video skips decoding
    * and is staged with the same admission rules the tray already applies.
@@ -4870,7 +4910,7 @@ export function ThreadSession({
         canSend={runtimeOpen && !requestAccepting && (photos.length > 0 ? photoAllowed && photos.every(item => !!item.prepared || !!item.file) : !!draft.trim())}
         photoAllowed={view?.mode === "CONNECTED"}
         onCamera={() => void choosePhoto("camera")} onPhotos={() => void choosePhoto("photos")}
-        onFiles={(files, kind) => void (kind === "video" ? stageLocalFiles(files) : sendFiles(files))} fileSending={filesSending}
+        onFiles={(files, kind) => void (kind === "video" ? stageLocalFiles(files) : stageDocuments(files))} fileSending={filesSending}
         onLocation={locationAllowed ? () => setSheet("location") : undefined}
         voiceAvailable={voiceAllowed} onVoice={toggleVoiceCapture}
         onPickKlipy={sendKlipy} userId={accountId}
@@ -4878,6 +4918,19 @@ export function ThreadSession({
         onFocusChange={setComposerFocused}
         onKeyboardIntentChange={setComposerIntent}
         context={<>
+          {replyTo && <div className="fb-chat-reply-chip" role="status" data-chat-reply-to={replyTo.id}>
+            <span className="fb-chat-reply-copy">
+              <span className="fb-chat-reply-author">{replyTo.label}</span>
+              <span className="fb-chat-reply-preview" dir="auto">{replyTo.preview}</span>
+            </span>
+            <button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)} {...hoverLabel("Cancel reply")}>
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>}
+          {reportContext && <p className="fb-chat-context-banner" role="status">
+            Your next text message will show which report you’re asking about.
+            <button type="button" onClick={() => clearReportContext(reportContext)}>Don’t attach</button>
+          </p>}
           {photos.length > 0 && <div className="fb-chat-photo-draft" role="group"
             aria-label={`${photos.length} ${stagedAttachments ? "attachment" : "photo"}${photos.length === 1 ? "" : "s"} to send`}>
             <ul className="fb-chat-photo-strip">
@@ -4921,19 +4974,6 @@ export function ThreadSession({
                 onClick={() => { for (const item of photos) removeStaged(item.key); }}>Remove all</button>
             </div>
           </div>}
-          {replyTo && <div className="fb-chat-reply-chip" role="status" data-chat-reply-to={replyTo.id}>
-            <span className="fb-chat-reply-copy">
-              <span className="fb-chat-reply-author">{replyTo.label}</span>
-              <span className="fb-chat-reply-preview" dir="auto">{replyTo.preview}</span>
-            </span>
-            <button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)} {...hoverLabel("Cancel reply")}>
-              <X size={16} aria-hidden="true" />
-            </button>
-          </div>}
-          {reportContext && <p className="fb-chat-context-banner" role="status">
-            Your next text message will show which report you’re asking about.
-            <button type="button" onClick={() => clearReportContext(reportContext)}>Don’t attach</button>
-          </p>}
         </>} />
     </>}
     {sheet === "location" && locationReady && <ChatLocationComposer key={locationAuthority.current}

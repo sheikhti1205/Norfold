@@ -468,25 +468,29 @@ it("ignores a doubled sticker pick while a text admission owns the composer", as
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
 });
 
-it("ignores a document pick while a text admission still owns the composer", async () => {
+it("defers a document pick's upload until the composer is free", async () => {
   const admission = deferAdmission();
   await open();
   fireEvent.change(field(), { target: { value: "In flight" } });
   fireEvent.click(sendButton());
-  // A picker result that lands inside the same admission is not a second send.
+  // The pick is local work: it stages a chip but uploads nothing while the
+  // text admission still owns the composer, and a Send press in that window is
+  // ignored rather than queued.
   fireEvent.change(screen.getByLabelText("Choose documents or audio"), {
     target: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })] },
   });
   await act(async () => undefined);
   expect(m.upload).not.toHaveBeenCalled();
   expect(m.text).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText("That file was not sent. Try again.")).toBeNull();
+  expect(document.querySelectorAll(".fb-chat-photo-slot")).toHaveLength(1);
+  fireEvent.click(sendButton());
+  await act(async () => undefined);
+  expect(m.upload).not.toHaveBeenCalled();
+  expect(m.text).toHaveBeenCalledTimes(1);
 
   await act(async () => { admission.admitted()(); admission.finish("saved"); });
-  // After the admission settles the same pick is a deliberate new message.
-  fireEvent.change(screen.getByLabelText("Choose documents or audio"), {
-    target: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })] },
-  });
+  // After the admission settles the staged chip is a deliberate new send.
+  fireEvent.click(sendButton());
   await waitFor(() => expect(m.upload).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
   expect(m.text.mock.calls[1]?.[3]).toBe("norfold-file:mock");

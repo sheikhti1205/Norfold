@@ -859,12 +859,12 @@ html.fb-reduce-motion .fb-chat-filter-icon svg { transition:none; }
   border:2px solid var(--fb-outline-variant); border-top-color:var(--fb-primary); }
 @media (prefers-reduced-motion:no-preference) { .fb-chat-photo-spinner { animation:fb-chat-spin 1s linear infinite; } }
 /* The badge keeps its small visual size and sits on the tile's corner with a
-   2px ring in the composer's own colour, so it reads as attached to the chip
+   2px ring in the composer surface colour, so it reads as attached to the chip
    rather than floating between two chips. */
 .fb-chat-photo-draft .fb-chat-photo-remove { position:absolute; top:-5px; inset-inline-end:-5px; display:grid; place-items:center;
   width:22px; height:22px; min-width:0; min-height:0; padding:0; border-radius:50%;
   background:var(--fb-inverse-surface, #1f1f23); color:var(--fb-inverse-on-surface, #f4f4f6);
-  box-shadow:0 0 0 2px var(--fb-surface-container);
+  box-shadow:0 0 0 2px var(--fb-surface);
   text-decoration:none; }
 /* The visual badge stays small; the hit area is the full house target so a
    thumb can remove one photo without removing two. */
