@@ -2012,7 +2012,7 @@ it("keeps a refused document and its stored object for a retry instead of droppi
   await screen.findByText("1 attachment ready. Tap Send to share.");
   expect(m.upload).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  await screen.findByText("That file was not sent. Tap Send to try again.");
+  await screen.findByText("Those attachments could not all be saved. The unsent ones are still here.");
   // The row and the stored object survive the refusal; nothing is deleted
   // before the retry the reader is offered.
   expect(await screen.findByText("1 attachment ready. Tap Send to share.")).toBeTruthy();
@@ -2065,7 +2065,7 @@ it("releases a refused file's stored object when the screen is left", async () =
   fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["pdf"], "notes.pdf", { type: "application/pdf" })] } });
   await screen.findByText("1 attachment ready. Tap Send to share.");
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  await screen.findByText("That file was not sent. Tap Send to try again.");
+  await screen.findByText("Those attachments could not all be saved. The unsent ones are still here.");
   await screen.findByText("1 attachment ready. Tap Send to share.");
   // The object is kept only while this tray can retry it.
   expect(m.removeFile).not.toHaveBeenCalled();
@@ -2084,7 +2084,7 @@ it("clears a retried document's caption when the draft ends in whitespace", asyn
   fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["pdf"], "notes.pdf", { type: "application/pdf" })] } });
   await screen.findByText("1 attachment ready. Tap Send to share.");
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  await screen.findByText("That file was not sent. Tap Send to try again.");
+  await screen.findByText("Those attachments could not all be saved. The unsent ones are still here.");
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(m.text).toHaveBeenCalledTimes(2));
   // The retry carried its caption; nothing of it stays behind to be sent twice.
@@ -2093,7 +2093,7 @@ it("clears a retried document's caption when the draft ends in whitespace", asyn
   // One message: the retry reused the identity of the refused attempt.
   expect(m.text.mock.calls[1]?.[6]).toBe(m.text.mock.calls[0]?.[6]);
 });
-it("stamps attachments added after a refused file with the new send instant", async () => {
+it("stamps an attachment sent after a refused row with the new send instant", async () => {
   let now = Date.now();
   vi.spyOn(Date, "now").mockImplementation(() => now);
   m.prepare.mockResolvedValue({ bytes: new ArrayBuffer(1), sha256: "a".repeat(64), mime: "image/jpeg", byteSize: 1, width: 2, height: 1 });
@@ -2102,18 +2102,19 @@ it("stamps attachments added after a refused file with the new send instant", as
   await open();
   fireEvent.change(screen.getByLabelText("Choose documents or audio"), { target: { files: [new File(["pdf"], "notes.pdf", { type: "application/pdf" })] } });
   await screen.findByText("1 attachment ready. Tap Send to share.");
-  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  await screen.findByText("That file was not sent. Tap Send to try again.");
-  const refusedAt = m.text.mock.calls[0]?.[8] as number;
-  // Half an hour later the reader adds a photo and sends the tray.
-  now += 30 * 60_000;
+  // A photo joins the same batch before the first press, so it is still waiting
+  // when the document is refused.
   fireEvent.change(screen.getByLabelText("Photo file input"), { target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] } });
   await screen.findByRole("button", { name: /^Review photo 1 of 1$/ });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await screen.findByText("Those attachments could not all be saved. The unsent ones are still here.");
+  const refusedAt = m.text.mock.calls[0]?.[8] as number;
+  // Half an hour later the reader retries the tray: the refused row keeps its
+  // first instant, the photo it never reached is stamped with this press.
+  now += 30 * 60_000;
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(m.send).toHaveBeenCalledTimes(1));
   const photoAt = m.send.mock.calls[0]?.[7] as number;
-  // The new photo is stamped with this press, not with the refused row's time;
-  // the retry of that row keeps the instant it first left with.
   expect(photoAt).toBe(now);
   expect(photoAt).not.toBe(refusedAt);
   expect(m.text.mock.calls[1]?.[8]).toBe(refusedAt);
