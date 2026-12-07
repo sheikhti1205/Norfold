@@ -166,7 +166,17 @@ jobs:
       - name: Verify baked configuration and App Links association
         run: node scripts/check-mobile-build-config.mjs --assets apps/mobile/dist/assets && node scripts/check-drive-web-config.mjs --assets apps/mobile/dist/assets && node scripts/check-klipy-config.mjs --assets apps/mobile/dist/assets && node scripts/check-web-association.mjs apps/mobile/dist
         env:
+          # Upload certificate. Also the signer release.yml verifies, so it stays
+          # on this secret.
           ANDROID_SIGNING_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
+          # Play app-signing certificate. Google re-signs Play installs with this
+          # key, so it is the pin every Play device verifies against. It is a
+          # public fingerprint, so it is a repository variable rather than a
+          # secret. REQUIRE_PLAY_SIGNING_PIN makes an unset value fail here
+          # instead of shipping an association that only works for direct
+          # installs.
+          ANDROID_PLAY_SIGNING_CERT_SHA256: ${{ vars.ANDROID_PLAY_SIGNING_CERT_SHA256 }}
+          REQUIRE_PLAY_SIGNING_PIN: "1"
       # The deploy step runs ONLY after the sourcemap upload + strip steps above
       # succeed: any upload failure stops this job before Azure, so production-web
       # is never deployed without matching symbols in Sentry.

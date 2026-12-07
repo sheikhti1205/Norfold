@@ -34,11 +34,16 @@ Required GitHub repository variables:
 
 - `VITE_PUBLIC_SHARE_ORIGIN`, `VITE_SUPABASE_URL`, `VITE_SENTRY_DSN`.
 - `SUPABASE_PROJECT_REF` for server-secret synchronization.
+- `ANDROID_PLAY_SIGNING_CERT_SHA256` — the Play app-signing certificate
+  fingerprint. Google re-signs Play builds with this key, so it, not the upload
+  certificate, is what a Play device verifies App Links against. It is a public
+  fingerprint, which is why it is a variable and not a secret.
 
 Required GitHub secrets:
 
 - Web: `AZURE_STATIC_WEB_APPS_API_TOKEN`, `VITE_SUPABASE_PUBLISHABLE_KEY`,
-  `ANDROID_SIGNING_CERT_SHA256` (association verification).
+  `ANDROID_SIGNING_CERT_SHA256` (the upload certificate, used for the
+  association check and for APK signer verification in `release.yml`).
 - Android: `GOOGLE_SERVICES_JSON_B64` (public Firebase client configuration).
 - Server-secret sync only: `FIREBASE_SERVICE_ACCOUNT_JSON`, `SUPABASE_ACCESS_TOKEN`.
 - Push dispatch (optional): `PUSH_DISPATCH_SECRET` — a 32–128 character

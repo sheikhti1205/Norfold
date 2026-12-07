@@ -11,6 +11,13 @@
  *
  * Run: `node scripts/check-web-association.mjs <web-root>` (web.yml passes
  * ANDROID_SIGNING_CERT_SHA256, which must then match exactly).
+ *
+ * There are two signers, and App Links verify against whichever one the device
+ * actually has. The upload certificate signs direct installs; Google re-signs
+ * Play builds with the app-signing certificate. Checking only the upload pin
+ * passes CI while every Play install fails verification, so the published list
+ * must carry both and web.yml requires the Play pin through
+ * ANDROID_PLAY_SIGNING_CERT_SHA256.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -32,8 +39,10 @@ export function isWellFormedFingerprint(value) {
  * Validate an assetlinks document. Returns an error string, or null when the
  * association is usable. `pin` is optional: supplied means "must match this
  * certificate"; absent means "at least one well-formed pin must exist".
+ * `requiredPins` are additional fingerprints that must all be present, which is
+ * how the Play app-signing certificate is kept in the published list.
  */
-export function checkAssetLinks(links, { package: pkg = APP_PACKAGE, pin } = {}) {
+export function checkAssetLinks(links, { package: pkg = APP_PACKAGE, pin, requiredPins = [] } = {}) {
   if (!Array.isArray(links)) return "assetlinks is not an array";
   const match = links.find(
     (link) =>
@@ -51,6 +60,14 @@ export function checkAssetLinks(links, { package: pkg = APP_PACKAGE, pin } = {})
     if (!isWellFormedFingerprint(wanted)) return "release signing fingerprint malformed";
     if (!match.target.sha256_cert_fingerprints.some((value) => normalizeFingerprint(value) === wanted)) {
       return "assetlinks does not match release signing pin";
+    }
+  }
+  for (const required of requiredPins ?? []) {
+    if (required === undefined || required === null || required === "") continue;
+    const wanted = normalizeFingerprint(required);
+    if (!isWellFormedFingerprint(wanted)) return "required certificate fingerprint malformed";
+    if (!match.target.sha256_cert_fingerprints.some((value) => normalizeFingerprint(value) === wanted)) {
+      return "assetlinks is missing a required certificate fingerprint";
     }
   }
   return null;
@@ -73,6 +90,7 @@ export function checkStaticWebConfig(config) {
 export function verifyWebAssociation({
   root,
   pin,
+  requiredPins = [],
   package: pkg = APP_PACKAGE,
   requirePin = true,
   read = readFileSync,
@@ -81,7 +99,7 @@ export function verifyWebAssociation({
   const supplied = pin === undefined || pin === null ? "" : normalizeFingerprint(pin);
   if (requirePin && !isWellFormedFingerprint(supplied)) throw new Error("release signing fingerprint missing");
   const links = JSON.parse(read(resolve(root, ".well-known/assetlinks.json"), "utf8"));
-  const assetError = checkAssetLinks(links, { package: pkg, pin: supplied || undefined });
+  const assetError = checkAssetLinks(links, { package: pkg, pin: supplied || undefined, requiredPins });
   if (assetError) throw new Error(assetError);
   const config = JSON.parse(read(resolve(root, "staticwebapp.config.json"), "utf8"));
   const configError = checkStaticWebConfig(config);
@@ -92,8 +110,18 @@ export function verifyWebAssociation({
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
   try {
     const root = process.argv[2] || "apps/mobile/dist";
-    verifyWebAssociation({ root, pin: process.env.ANDROID_SIGNING_CERT_SHA256 });
-    console.log("Web association: PASS (release certificate pin; package; no HTML fallback)");
+    const playPin = process.env.ANDROID_PLAY_SIGNING_CERT_SHA256;
+    // web.yml sets REQUIRE_PLAY_SIGNING_PIN=1. Failing on an unset variable is
+    // the point: an absent Play pin is what let a broken association ship green.
+    if (process.env.REQUIRE_PLAY_SIGNING_PIN === "1" && !isWellFormedFingerprint(playPin)) {
+      throw new Error("Play app-signing fingerprint not configured (ANDROID_PLAY_SIGNING_CERT_SHA256)");
+    }
+    verifyWebAssociation({
+      root,
+      pin: process.env.ANDROID_SIGNING_CERT_SHA256,
+      requiredPins: playPin ? [playPin] : [],
+    });
+    console.log("Web association: PASS (upload pin; Play app-signing pin; package; no HTML fallback)");
   } catch (error) {
     console.error(`Web association: FAIL (${error.message})`);
     process.exitCode = 1;

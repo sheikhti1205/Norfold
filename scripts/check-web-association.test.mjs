@@ -77,6 +77,39 @@ test("checkAssetLinks enforces an exact pin when one is supplied", () => {
   assert.equal(checkAssetLinks(assetLinks([PIN_A, PIN_B]), { pin: PIN_B }), null);
 });
 
+test("checkAssetLinks requires every additional pin the pipeline names", () => {
+  // The Play app-signing certificate is named alongside the upload pin. Both
+  // must be published, because a Play install verifies against the former.
+  assert.equal(checkAssetLinks(assetLinks([PIN_A, PIN_B]), { pin: PIN_A, requiredPins: [PIN_B] }), null);
+  assert.match(
+    String(checkAssetLinks(assetLinks([PIN_A]), { pin: PIN_A, requiredPins: [PIN_B] })),
+    /missing a required certificate fingerprint/,
+  );
+  assert.match(
+    String(checkAssetLinks(assetLinks([PIN_A]), { requiredPins: ["bogus"] })),
+    /required certificate fingerprint malformed/,
+  );
+  // An unset extra pin is not this layer's failure: presence of the variable is
+  // enforced by web.yml, so the association is not silently accepted here.
+  assert.equal(checkAssetLinks(assetLinks([PIN_A]), { requiredPins: ["", undefined, null] }), null);
+});
+
+test("verifyWebAssociation rejects a list that omits the Play app-signing pin", () => {
+  const dir = mkdtempSync(join(tmpdir(), "norfold-assetlinks-play-"));
+  try {
+    writeRoot(dir, { links: assetLinks([PIN_A]), config: goodConfig });
+    assert.throws(
+      () => verifyWebAssociation({ root: dir, pin: PIN_A, requiredPins: [PIN_B] }),
+      /missing a required certificate fingerprint/,
+    );
+    // Publishing both pins is the only passing shape for a Play build.
+    writeRoot(dir, { links: assetLinks([PIN_A, PIN_B]), config: goodConfig });
+    assert.equal(verifyWebAssociation({ root: dir, pin: PIN_A, requiredPins: [PIN_B] }).pins, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("checkStaticWebConfig requires the association to be excluded from the HTML fallback", () => {
   assert.equal(checkStaticWebConfig(goodConfig), null);
   assert.match(String(checkStaticWebConfig({})), /fall back to HTML/);
