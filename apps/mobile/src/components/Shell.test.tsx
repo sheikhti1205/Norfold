@@ -414,7 +414,7 @@ describe("Shell bottom bar more destinations", () => {
     const more = screen.getByRole("button", { name: "More destinations" });
     fireEvent.click(more);
     const panel = screen.getByRole("dialog", { name: "More destinations" });
-    // The owner rejected the visible heading; the name is nonvisual now.
+    // The visible heading was rejected; the name is nonvisual now.
     expect(within(panel).queryByText("More destinations")).toBeNull();
     expect(panel.querySelector(".fb-nav-panel-title")).toBeNull();
     // The panel carries destinations only: the More control itself is the X.

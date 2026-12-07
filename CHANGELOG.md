@@ -140,7 +140,7 @@ evolution and do not imply a stable release.
 - Local source/fixture acceptance only. The four migrations were subsequently
   observed hosted at the Product Fit Reset baseline; the old LIVE-PENDING label
   is superseded. No release was created by that version change. Real-account/browser,
-  physical Android, Sentry and owner phone-photo corpus acceptance remain unpassed.
+  physical Android, Sentry and a photo corpus from real phones remain unverified.
 
 ## 0.11.0-beta.2 — functional freeze
 

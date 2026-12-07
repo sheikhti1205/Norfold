@@ -67,7 +67,7 @@ const MANUAL_ENTRY_ID = "location-manual-entry";
 /**
  * The example in the manual-entry field, measured against the field it sits in.
  *
- * At the owner's phone width the field is 360px wide: 392px viewport minus
+ * At a 392px viewport the field is 360px wide: the viewport minus
  * 32px of screen padding. Its text box is 296px — 360px minus the 2px border,
  * 14px of start padding and the 48px LocationPicker.css reserves for the
  * in-field search control. This line is 37 characters and measures 259px in

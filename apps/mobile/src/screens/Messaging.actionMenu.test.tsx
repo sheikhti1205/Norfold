@@ -9,8 +9,8 @@ import type { MessagingThreadSync } from "../services/messaging/runtime";
 
 /**
  * The per-message action menu. The suite mounts the real thread with the same
- * boundaries Messaging.forward mocks and proves the contract the owner asked
- * for: every row offers the actions it can really perform, in one stable order,
+ * boundaries Messaging.forward mocks and proves the contract: every row offers
+ * the actions it can really perform, in one stable order,
  * with the destructive ones last. Forward and Select are entries on the menu
  * rather than a header control, and Save to device appears when an attachment's
  * bytes can be read or synced, then goes through the export service.

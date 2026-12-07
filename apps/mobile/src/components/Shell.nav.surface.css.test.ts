@@ -228,7 +228,7 @@ describe("bottom bar surface", () => {
   });
 
   it("keeps the outside-press layer transparent and the More shadow tight", () => {
-    // The owner's screenshots show the page at normal brightness behind the
+    // Screenshots show the page at normal brightness behind the
     // open panel, so the layer that closes on an outside press paints nothing.
     const scrim = body(".fb-nav-scrim");
     expect(declaration(scrim, "background")).toBe("transparent");
@@ -296,7 +296,7 @@ describe("bottom bar disclosure paint", () => {
     expect(declaration(panel, "margin-inline")).toBe("auto");
     expect(declaration(panel, "border-radius")).toBe("24px");
 
-    // The owner's tool-grid reference: four rounded tiles per row, labels under.
+    // The tool-grid reference: four rounded tiles per row, labels under.
     const grid = body(".fb-nav-panel-grid");
     expect(declaration(grid, "grid-template-columns")).toBe("repeat(4, minmax(0, 1fr))");
     const tile = body(".fb-nav-panel-tile");

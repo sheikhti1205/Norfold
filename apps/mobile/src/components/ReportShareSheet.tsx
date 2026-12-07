@@ -37,8 +37,8 @@ const sameTargets = (left: ShareTargets, right: ShareTargets): boolean =>
  * A feed or post Share press opens this compact sheet instead of the platform's
  * own sheet. It offers the two things a reader actually needs: send the
  * canonical link to a person they can already message, or copy the link. There
- * is deliberately no "share via other apps" row — the owner's request is a
- * smaller, people-first control, not a second launcher.
+ * is deliberately no "share via other apps" row: this sheet sends a link to a
+ * person, and a second launcher would duplicate what the system already offers.
  *
  * Choosing a person never sends anything. It stages the canonical URL for that
  * conversation's composer and opens the conversation, where the link waits as

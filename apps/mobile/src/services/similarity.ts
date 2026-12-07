@@ -165,10 +165,9 @@ function locationProximityBonus(
  * 0.0 means only negatively-correlated candidates are dropped. Production
  * possibleMatches.ts passes this explicitly; rankMatches without a cutoff
  * intentionally remains the legacy no-filter utility.
- * DEVICE-CALIBRATION: raising this needs on-device measurement.
- * TODO(DEVICE-CALIBRATION): benchmark representative labeled pairs with real
- * native embeddings on the target device before any bump. Synthetic score
- * regression fixtures do not fulfill this requirement. See docs/bench. */
+ * Raising this needs on-device measurement: benchmark representative labeled
+ * pairs with real native embeddings on the target device before any bump.
+ * Synthetic score regression fixtures do not fulfil it. See docs/bench. */
 export const MIN_COSINE_CUTOFF = 0.0;
 
 /** Reasons mirror bonuses that actually fired. Combined text embeddings do not

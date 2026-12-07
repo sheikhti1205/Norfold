@@ -619,8 +619,8 @@ const MARKDOWN_LINE_RE = /^(#{1,3}\s|>\s?([- ])?|[-*+]\s|\d{1,3}[.)]\s|```)/;
 const MARKDOWN_INLINE_RE = /(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/;
 
 /**
- * Reports whether pasted plain text is recognizably Markdown (ChatGPT-style
- * exports: headings, quotes, lists, fences, bold runs, safe links) rather
+ * Reports whether pasted plain text is recognizably Markdown (the shape chat
+ * tools export: headings, quotes, lists, fences, bold runs, safe links) rather
  * than ordinary prose. Conservative by design: ambiguous literal asterisks
  * stay literal. Multiline text needs at least two signals; a single line
  * only counts as Markdown when it opens with a heading or carries a safe

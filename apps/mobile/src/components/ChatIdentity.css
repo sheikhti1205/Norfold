@@ -1,6 +1,6 @@
 /* The chat header's identity block.
  *
- * One row at compact widths. The owner measured 873x393 (landscape phone,
+ * One row at compact widths. At 873x393 (landscape phone,
  * dpr 2.75): the avatar, the name and "Friends" stacked into a 72px header,
  * 18% of the viewport, with the relationship line dropping under the avatar
  * column. Below 900px the heading is a flex row, so the relationship line sits

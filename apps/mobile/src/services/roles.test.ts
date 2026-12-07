@@ -38,7 +38,7 @@ function lastCall(name: string): { args: Record<string, unknown> } {
 }
 
 describe("the capability vocabulary", () => {
-  it("names every moderator-assignable capability the owner agreed on", () => {
+  it("names every moderator-assignable capability", () => {
     expect([...MODERATOR_CAPABILITIES]).toEqual([
       "reports_review",
       "content_hide",

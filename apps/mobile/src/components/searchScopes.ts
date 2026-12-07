@@ -63,7 +63,7 @@ export function resolveSearchScope(pathname: string, scopeParam: string | null):
     return { kind: "home", modes: ["reports", "people"], initialMode: "reports", label: "Search reports" };
   }
   // Every other page keeps the report search it has always had. People only
-  // join Home / Feed, as the owner's correction said; unmentioned pages are not
+  // join Home / Feed, as the correction said; unmentioned pages are not
   // widened.
   return { kind: "reports", modes: REPORTS, initialMode: "reports", label: "Search reports" };
 }

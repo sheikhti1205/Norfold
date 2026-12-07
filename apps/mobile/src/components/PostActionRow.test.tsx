@@ -149,7 +149,7 @@ describe("PostActionRow (compact flat action row)", () => {
     expect(screen.getByRole("button", { name: /share report/i }).textContent).toBe("Share");
   });
 
-  it("keeps the owner's action order: reactions, comments, insights, share", () => {
+  it("keeps the action order: reactions, comments, insights, share", () => {
     renderRow({
       slots: {
         reactions: <LikeSlot />,

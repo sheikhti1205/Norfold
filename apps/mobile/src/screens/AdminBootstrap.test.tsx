@@ -2,7 +2,7 @@
 /**
  * The administrator setup screen.
  *
- * The screen is the surface the owner was missing, and the properties under
+ * The screen is the surface that was missing, and the properties under
  * test are the ones that make it honest:
  *
  *   1. The claim is CONFIRMED before it is sent. The irreversible step never

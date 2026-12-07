@@ -1005,8 +1005,8 @@ export function RichTextEditor({ label, value, onChange, placeholder, editorRef,
           // (schema + safe-link allowlist apply as usual).
           const clipboard = event.clipboardData;
           if (!clipboard || clipboard.getData("text/html")) return false;
-          // Priority 2: recognizably-Markdown plain text (ChatGPT-style
-          // exports) parses into editor nodes over the selected range only.
+          // Priority 2: recognizably-Markdown plain text (the shape chat tools
+          // export) parses into editor nodes over the selected range only.
           // Ordinary prose and ambiguous asterisks stay literal.
           const text = clipboard.getData("text/plain");
           if (!looksLikeMarkdown(text)) return false;

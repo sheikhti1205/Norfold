@@ -129,7 +129,7 @@ const MENU_TITLES: Record<FilterMenuKey, string> = {
   sort: "Sort",
 };
 
-/** The two-button selector's words, in the owner's order. */
+/** The two-button selector's words, in the order the UI shows. */
 const MODE_LABELS: Record<SearchMode, string> = {
   reports: "Reports",
   people: "People",

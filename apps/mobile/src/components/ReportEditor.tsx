@@ -33,7 +33,7 @@ export const REPORT_LOCATION_LABEL_MAX = 200;
 /**
  * The example under "Report title", measured against the field it sits in.
  *
- * At the owner's phone width the field's text box is 330px: 392px viewport
+ * At a 392px viewport the field's text box is 330px: the viewport
  * minus 32px of screen padding (TaskScreen.css `.fb-task-screen-body`) minus
  * 28px of field padding (px-3.5) minus the 2px border. This line is 43
  * characters and measures 287px in Roboto 16px — 87% of the box — so it is

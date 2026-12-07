@@ -216,7 +216,7 @@ html.fb-reduce-motion .fb-nav-more-icon { transition: none; }
 }
 /* Phone bar disclosure. The panel is a compact floating card, centred above
    the bar at every width (never stretched edge to edge on a tablet or desktop),
-   with a four-column grid of tile-over-label actions following the owner's
+   with a four-column grid of tile-over-label actions following the
    tool-grid reference. It is an opaque surface token with the existing shadow:
    no glass, no blur, no translucency. The outside-press layer is transparent:
    the page keeps its normal brightness behind the open panel, so no scrim tint

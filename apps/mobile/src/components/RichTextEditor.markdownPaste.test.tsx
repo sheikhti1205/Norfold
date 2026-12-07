@@ -14,7 +14,7 @@ afterEach(restoreRangeGeometry);
 afterEach(restoreSoftKeyboard);
 afterEach(cleanup);
 
-const CHATGPT_MD = ["# Lost Wallet", "", "Found near the **library**.", "", "- Black", "- Empty"].join("\n");
+const SAMPLE_MARKDOWN = ["# Lost Wallet", "", "Found near the **library**.", "", "- Black", "- Empty"].join("\n");
 
 function fakePasteEvent(text: string, html = ""): unknown {
   return {
@@ -47,7 +47,7 @@ describe("RichTextEditor Markdown paste", () => {
       <RichTextEditor label="Description" value="" onChange={(md) => seen.push(md)} editorRef={ref} />,
     );
     expect(ref.current).toBeTruthy();
-    const handled = runHandlePaste(ref, fakePasteEvent(CHATGPT_MD));
+    const handled = runHandlePaste(ref, fakePasteEvent(SAMPLE_MARKDOWN));
     expect(handled).toBe(true);
     const stored = tiptapToMarkdown(ref.current?.getJSON());
     expect(stored).toContain("# Lost Wallet");
@@ -63,7 +63,7 @@ describe("RichTextEditor Markdown paste", () => {
   it("leaves rich clipboard (text/html) to the native path", () => {
     const ref = createRef<Editor | null>();
     renderFocused(<RichTextEditor label="Description" value="plain" onChange={() => {}} editorRef={ref} />);
-    const handled = runHandlePaste(ref, fakePasteEvent(CHATGPT_MD, "<h1>rich</h1>"));
+    const handled = runHandlePaste(ref, fakePasteEvent(SAMPLE_MARKDOWN, "<h1>rich</h1>"));
     expect(handled).toBe(false);
     expect(tiptapToMarkdown(ref.current?.getJSON())).toBe("plain");
   });
@@ -94,7 +94,7 @@ describe("RichTextEditor Markdown paste", () => {
   });
 
   it("offers Paste as Markdown on the rail and inserts clipboard content", async () => {
-    const readText = vi.fn().mockResolvedValue(CHATGPT_MD);
+    const readText = vi.fn().mockResolvedValue(SAMPLE_MARKDOWN);
     Object.defineProperty(navigator, "clipboard", { value: { readText }, configurable: true });
     try {
       const ref = createRef<Editor | null>();

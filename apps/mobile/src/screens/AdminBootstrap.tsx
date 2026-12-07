@@ -18,7 +18,7 @@ import "../components/AdminConsole.css";
  * `/settings/administrator`).
  *
  * The claim itself lives on the server and can only happen once. This screen
- * is the surface the owner was missing: it asks the server whether THIS
+ * is the surface that was missing: it asks the server whether THIS
  * account may claim, explains in plain words what claiming means, asks for an
  * explicit confirmation before the irreversible step, and then says what
  * happened.

@@ -299,8 +299,8 @@ export interface PagerTap {
   pressStart: (x: number, y: number) => void;
   /**
    * Consume the press for a click/release event: true when the pointer stayed
-   * within slop (a real tap → open), false when it travelled (a swipe → page
-   * only, never open). Always consumes, like the canonical carousel.
+   * within the tap threshold (a real tap opens), false when it travelled (a
+   * swipe pages only, never opens). Always consumes, like the canonical carousel.
    */
   isTap: (event: PagerTapEvent) => boolean;
 }

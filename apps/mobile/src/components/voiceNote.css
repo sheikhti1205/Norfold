@@ -107,7 +107,7 @@
   padding:.5rem .8rem; font-size:.875rem; }
 .fb-chat-voice-draft button { min-width:48px; min-height:48px; }
 /* The 46-bar track cannot share one line with a 48px discard, the toggle and a
-   48px send below the owner phone's width. The track moves under the controls,
+   48px send below the reference phone's width. The track moves under the controls,
    which keep discard leftmost and send trailing in both phases. */
 @media (max-width:390px) {
   .fb-voice-panel-body { order:5; flex-basis:100%; }

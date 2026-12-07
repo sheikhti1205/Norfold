@@ -53,7 +53,7 @@ the synthetic regressions rather than masked with perfect-fixture scores.
    but no runnable embedding probe is provisioned; `needle-cli --help` exposes
    completion/tool-index operations, not a full-vector embedding operation.
    Compiling a new bridge/probe is outside this no-build pass. No real native
-   ranking vectors were measured here. **The DEVICE-CALIBRATION TODO remains.**
+   ranking vectors were measured here. **Device calibration is still unmeasured.**
 
 Before raising the cutoff: provision a full-vector adapter, record model and
 runtime revisions and vector validity, run diverse labeled positives/hard

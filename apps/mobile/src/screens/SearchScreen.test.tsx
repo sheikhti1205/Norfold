@@ -113,7 +113,7 @@ describe("SearchScreen URL filters", () => {
     expect(screen.getByRole("heading", { name: "People" })).toBeTruthy();
     // One search system: the page keeps the directory and its suggestions, and
     // the shared top-bar search opens the People-scoped overlay. A page-level
-    // field would be the duplicate the owner rejected.
+    // field would be the duplicate that was rejected.
     expect(await screen.findByRole("heading", { name: "Suggested people" })).toBeTruthy();
     expect(screen.queryByRole("searchbox", { name: "Search people" })).toBeNull();
     expect(screen.queryByRole("searchbox")).toBeNull();

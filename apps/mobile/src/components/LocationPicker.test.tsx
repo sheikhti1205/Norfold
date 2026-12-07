@@ -763,7 +763,7 @@ describe("LocationPicker one-shot location", () => {
 });
 
 describe("LocationPicker example copy", () => {
-  // The example sits in a 296px text box on the owner's phone: the 360px field
+  // The example sits in a 296px text box at a 392px viewport: the 360px field
   // minus the 2px border, 14px of start padding and the 48px the in-field
   // search control reserves. The old 44-character line measured 315px and was
   // cut mid-word; this one is 37 characters and 259px, 88% of the box.

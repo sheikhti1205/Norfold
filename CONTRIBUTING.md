@@ -15,9 +15,9 @@ Review timelines are not promised.
 ## Ground rules
 
 - One change per pull request; no drive-by refactors mixed with a fix.
-- Preserve the canonical owners: one photo viewer, one avatar renderer, one
-  reaction model, one auth/session owner, one theme system, one media-preparation
-  pipeline. Fix the shared owner instead of cloning it.
+- Keep one implementation of each: photo viewer, avatar renderer, reaction model,
+  auth and session, theme, and media preparation. Fix the shared one instead of
+  cloning it.
 - Do not add features that the roadmap has not accepted, and do not advertise
   behaviour that is not implemented.
 - Never commit secrets, tokens, private keys or real user data. `.env` files are

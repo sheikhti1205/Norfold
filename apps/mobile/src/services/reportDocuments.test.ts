@@ -107,7 +107,7 @@ describe("report document policy", () => {
   });
 
   it("shows a bounded display name and size", () => {
-    expect(reportDocumentDisplayName(fakeFile("C:\\Users\\a\\evidence.pdf", "application/pdf", 1))).toBe(
+    expect(reportDocumentDisplayName(fakeFile("downloads/evidence.pdf", "application/pdf", 1))).toBe(
       "evidence.pdf",
     );
     expect(reportDocumentDisplayName(fakeFile("", "text/plain", 1))).toBe("Document");

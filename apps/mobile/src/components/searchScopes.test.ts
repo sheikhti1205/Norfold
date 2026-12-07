@@ -53,7 +53,7 @@ beforeEach(() => {
 });
 
 describe("page search scope", () => {
-  it("gives Home the two modes in the owner's order and Reports first", () => {
+  it("gives Home the two modes in product order, Reports first", () => {
     const scope = resolveSearchScope("/", null);
     expect(scope.kind).toBe("home");
     expect(scope.modes).toEqual(["reports", "people"]);

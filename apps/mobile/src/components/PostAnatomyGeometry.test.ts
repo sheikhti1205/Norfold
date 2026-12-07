@@ -23,7 +23,7 @@ import { describe, expect, it } from "vitest";
  *    gap, scoped to the feed card so the report detail's own title is untouched.
  *  - the masonry author line owns its row, so the three 48px controls cannot
  *    squeeze the name and push the timestamp onto a second line.
- * Measured in the owner's Chrome on the deployed 352.3px masonry card: before
+ * Measured in Chrome on the deployed 352.3px masonry card: before
  * the change the identity line was 148.3px and the timestamp wrapped to its own
  * line 34.0px below the name (rect bottoms). With the identity line on its own
  * row the rect bottoms are 0.5px apart, the descender difference between the
