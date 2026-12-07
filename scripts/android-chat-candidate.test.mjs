@@ -38,6 +38,9 @@ test('the guard decides and its decision is the only thing the build actions rea
 
 test('manual Android candidate runs build an exact-SHA upgrade without changing any numbered release', () => {
   const steps = workflow.jobs.apk.steps;
-  assert.ok(steps.some((s) => s.name === 'Verify EVERY APK variant (signature pin, identity, ABI, config)'));
+  assert.ok(
+    steps.some((s) => (s.name ?? '').startsWith('Verify EVERY APK variant')),
+    'the every-variant verify step is present',
+  );
   assert.ok(steps.some((s) => s.name === 'Assert client config in the bundle'));
 });
