@@ -122,6 +122,12 @@ test("32-bit and unknown ABI entries are not this gate's concern", () => {
   assert.equal(nativeLibraryErrors("assets/libsample.so", Buffer.alloc(0)).length, 0);
   assert.equal(abiFor64BitEntry(ARM64), "arm64-v8a");
   assert.equal(abiFor64BitEntry("lib/armeabi-v7a/libsample.so"), null);
+  // An AAB carries the same library under its module directory.
+  assert.equal(abiFor64BitEntry("base/lib/arm64-v8a/libsample.so"), "arm64-v8a");
+  assert.equal(abiFor64BitEntry("base/lib/x86_64/libsample.so"), "x86_64");
+  assert.equal(abiFor64BitEntry("feature/lib/arm64-v8a/libsample.so"), "arm64-v8a");
+  assert.equal(abiFor64BitEntry("base/lib/armeabi-v7a/libsample.so"), null);
+  assert.equal(abiFor64BitEntry("base/lib/arm64-v8a/notalibrary.txt"), null);
 });
 
 test("auditNativeEntries reports unreadable libraries and keeps the passing list", () => {

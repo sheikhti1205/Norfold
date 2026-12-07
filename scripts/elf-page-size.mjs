@@ -33,7 +33,10 @@ const ELFDATA2LSB = 1;
  * 64-bit shared library this gate covers.
  */
 export function abiFor64BitEntry(entry) {
-  const match = /^lib\/([^/]+)\/[^/]+\.so$/i.exec(entry);
+  // An APK stores libraries at `lib/<abi>/<name>.so`; an AAB prefixes them with
+  // the module (`base/lib/<abi>/<name>.so`), so any leading module segments are
+  // allowed and the `lib/<abi>/<name>.so` tail is what identifies the ABI.
+  const match = /^(?:[A-Za-z0-9._-]+\/)*lib\/([^/]+)\/[^/]+\.so$/i.exec(entry);
   if (!match) return null;
   return Object.hasOwn(NATIVE_ABIS_64, match[1]) ? match[1] : null;
 }
