@@ -75,8 +75,15 @@ export function AiAnswerReportSheet({ open, onClose, target, onReported }: AiAns
 
   if (!target) return null;
 
-  const preview = aiAnswerExcerpt(target.answer);
-  const truncated = preview.length < target.answer.length;
+  // Bind the target's fields to consts before the async closure: a parameter
+  // keeps its nullable type inside a nested function, and these values must not
+  // be re-read after the sheet is replaced.
+  const answer = target.answer;
+  const providerId = target.providerId;
+  const modelId = target.modelId;
+  const sourceLabel = target.sourceLabel;
+  const preview = aiAnswerExcerpt(answer);
+  const truncated = preview.length < answer.length;
 
   async function send(): Promise<void> {
     if (sending) return;
@@ -91,10 +98,10 @@ export function AiAnswerReportSheet({ open, onClose, target, onReported }: AiAns
     setError(null);
     try {
       const receiptId = await reportAiAnswer({
-        providerId: target.providerId,
-        modelId: target.modelId,
-        answer: target.answer,
-        excerpt: includeAnswer ? aiAnswerExcerpt(target.answer) : null,
+        providerId,
+        modelId,
+        answer,
+        excerpt: includeAnswer ? aiAnswerExcerpt(answer) : null,
         reason,
         detail: detail.trim() === "" ? null : detail.trim(),
       });
@@ -134,9 +141,9 @@ export function AiAnswerReportSheet({ open, onClose, target, onReported }: AiAns
         </div>
       ) : (
         <div className="flex flex-col gap-4 py-2">
-          {target.sourceLabel ? (
+          {sourceLabel ? (
             <p className="text-xs text-on-surface-variant">
-              Answer from <span className="font-medium text-on-surface">{target.sourceLabel}</span>
+              Answer from <span className="font-medium text-on-surface">{sourceLabel}</span>
             </p>
           ) : null}
 
