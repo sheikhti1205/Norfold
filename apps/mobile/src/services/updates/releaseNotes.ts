@@ -30,6 +30,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.19.4",
+    about:
+      "This release brings sign-in and links back into the app: a link that belongs to Norfold now opens Norfold instead of a browser tab.",
+    changes: [
+      "A recovery link, a shared link, or the return step of signing in with Google opens the app rather than a browser page.",
+      "The Play build is recognised when Android checks which app owns a Norfold link, so the link no longer falls through to the browser.",
+    ],
+    features: [],
+  },
+  {
     versionName: "0.19.3",
     about:
       "This release fixes opening a report: tapping a report now keeps it open instead of returning you to the feed.",
