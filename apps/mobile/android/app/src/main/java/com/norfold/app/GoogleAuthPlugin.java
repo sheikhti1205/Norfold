@@ -8,6 +8,7 @@ import android.util.Log;
 import androidx.credentials.Credential;
 import androidx.credentials.CredentialManager;
 import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.CredentialOption;
 import androidx.credentials.CustomCredential;
 import androidx.credentials.GetCredentialRequest;
 import androidx.credentials.GetCredentialResponse;
@@ -25,6 +26,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption;
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 
 import java.io.IOException;
@@ -43,6 +45,12 @@ import java.util.concurrent.Executor;
  * {@code GOOGLE_WEB_CLIENT_ID} BuildConfig seam (see app/build.gradle); it is
  * a public identifier, never a secret, and no client secret exists anywhere in
  * this path.
+ *
+ * <p>Second chance: some devices cannot render the bottom sheet once several
+ * Google accounts are signed in — the selector opens with an empty entry list
+ * and the request is cancelled. The JS facade then makes one bounded call to
+ * {@link #signInWithGoogleButton}, the sign-in-intent flow that does not build
+ * that list. The same token and nonce handling applies.
  *
  * <p>Replay protection (W0-D): every {@code signIn} mints a fresh single-use
  * raw nonce (SecureRandom, 32 bytes, lowercase-hex string). The SHA-256 hex
@@ -212,7 +220,7 @@ public final class GoogleAuthPlugin extends Plugin {
     }
 
     /**
-     * Starts one Google sign-in.
+     * Starts one Google sign-in through the Credential Manager sheet.
      *
      * <p>Options from the S1 facade: {@code filterByAuthorizedAccounts}
      * (boolean) and {@code requestVerifiedPhoneNumber} (boolean, signup only).
@@ -230,27 +238,8 @@ public final class GoogleAuthPlugin extends Plugin {
             return;
         }
 
-        String clientId = serverClientId();
-        if (clientId.isEmpty()) {
-            rejectKind(call, "misconfigured", "Google sign-in is not configured.");
-            return;
-        }
+        if (!beginRequest(call)) return;
 
-        Activity activity = getActivity();
-        if (activity == null || activity.isFinishing()) {
-            rejectKind(call, "unavailable", "Google sign-in is not available.");
-            return;
-        }
-
-        synchronized (this) {
-            if (pendingCall != null) {
-                rejectKind(call, "unknown", "A Google sign-in is already in progress.");
-                return;
-            }
-            pendingCall = call;
-        }
-
-        GetGoogleIdOption googleIdOption;
         final String rawNonce = newRawNonce();
         final String hashedNonce;
         try {
@@ -259,10 +248,12 @@ public final class GoogleAuthPlugin extends Plugin {
             rejectPending(call, "unknown", "Google sign-in could not start.");
             return;
         }
+
+        GetGoogleIdOption googleIdOption;
         try {
             googleIdOption = new GetGoogleIdOption.Builder()
                 .setFilterByAuthorizedAccounts(filterByAuthorizedAccounts)
-                .setServerClientId(clientId)
+                .setServerClientId(serverClientId())
                 .setAutoSelectEnabled(filterByAuthorizedAccounts)
                 .setRequestVerifiedPhoneNumber(requestVerifiedPhoneNumber)
                 .setNonce(hashedNonce)
@@ -272,10 +263,91 @@ public final class GoogleAuthPlugin extends Plugin {
             return;
         }
 
+        dispatch(call, googleIdOption, rawNonce, "google-id-sheet");
+    }
+
+    /**
+     * Starts the Google sign-in-intent flow ({@code GetSignInWithGoogleOption}).
+     *
+     * <p>Some devices cannot render the Credential Manager selector once the
+     * device holds several Google accounts: the provider returns a credential,
+     * the selector opens with an empty entry list, and the request is cancelled
+     * before anything is drawn. That defect belongs to the selector-backed
+     * {@code GetGoogleIdOption}. This flow hands the request to Google Play
+     * services through {@code Identity.getSignInClient().getSignInIntent()} and
+     * never builds that list, so it is the bounded second chance after both
+     * sheet attempts reported {@code no_credential}.
+     *
+     * <p>It returns the same {@code GoogleIdTokenCredential}, so the token,
+     * nonce and result handling is shared with {@link #signIn}. It cannot
+     * request a verified phone number, so the signup path falls back to this
+     * flow without the phone claim — never with a fabricated one.
+     */
+    @PluginMethod
+    public void signInWithGoogleButton(PluginCall call) {
+        if (!beginRequest(call)) return;
+
+        final String rawNonce = newRawNonce();
+        final String hashedNonce;
+        try {
+            hashedNonce = hashNonce(rawNonce);
+        } catch (NoSuchAlgorithmException digestError) {
+            rejectPending(call, "unknown", "Google sign-in could not start.");
+            return;
+        }
+
+        GetSignInWithGoogleOption signInOption;
+        try {
+            // The server client ID is the builder argument for this flow
+            // (GetGoogleIdOption takes it as setServerClientId instead).
+            signInOption = new GetSignInWithGoogleOption.Builder(serverClientId())
+                .setNonce(hashedNonce)
+                .build();
+        } catch (Exception builderError) {
+            rejectPending(call, "unknown", "Google sign-in could not start.");
+            return;
+        }
+
+        dispatch(call, signInOption, rawNonce, "google-sign-in-intent");
+    }
+
+    /**
+     * Shared pre-flight for both flows: a configured client, a live activity,
+     * and the single in-flight call guard. Rejects and returns false when the
+     * request must not start.
+     */
+    private boolean beginRequest(PluginCall call) {
+        if (serverClientId().isEmpty()) {
+            rejectKind(call, "misconfigured", "Google sign-in is not configured.");
+            return false;
+        }
+        Activity activity = getActivity();
+        if (activity == null || activity.isFinishing()) {
+            rejectKind(call, "unavailable", "Google sign-in is not available.");
+            return false;
+        }
+        synchronized (this) {
+            if (pendingCall != null) {
+                rejectKind(call, "unknown", "A Google sign-in is already in progress.");
+                return false;
+            }
+            pendingCall = call;
+        }
+        return true;
+    }
+
+    /** Dispatches one credential option through Credential Manager. */
+    private void dispatch(PluginCall call, CredentialOption option, String rawNonce, String flow) {
+        Activity activity = getActivity();
+        if (activity == null || activity.isFinishing()) {
+            rejectPending(call, "unavailable", "Google sign-in is not available.");
+            return;
+        }
+
         GetCredentialRequest request;
         try {
             request = new GetCredentialRequest.Builder()
-                .addCredentialOption(googleIdOption)
+                .addCredentialOption(option)
                 .build();
         } catch (Exception builderError) {
             rejectPending(call, "unknown", "Google sign-in could not start.");
@@ -307,7 +379,7 @@ public final class GoogleAuthPlugin extends Plugin {
                     @Override
                     public void onError(GetCredentialException error) {
                         String kind = kindFor(error);
-                        logFailureClass(error, kind);
+                        logFailureClass(error, kind, flow);
                         rejectPending(call, kind, messageFor(error));
                     }
                 });
@@ -452,13 +524,17 @@ public final class GoogleAuthPlugin extends Plugin {
     }
 
     /**
-     * Sign-in failure diagnostic: logs ONLY the stable reason token, the mapped
-     * kind and a next-step hint. NEVER the ID token, the nonce (raw or hashed),
-     * the exception message (which can echo account/package details), the
-     * exception class name (obfuscated in release builds) or any credential
-     * material. One logcat line per failure: {@code adb logcat | grep GoogleAuth}.
+     * Sign-in failure diagnostic: logs ONLY the flow name, the stable reason
+     * token, the mapped kind and a next-step hint. NEVER the ID token, the nonce
+     * (raw or hashed), the exception message (which can echo account/package
+     * details), the exception class name (obfuscated in release builds) or any
+     * credential material. One logcat line per failure:
+     * {@code adb logcat | grep GoogleAuth}. The flow token separates the
+     * selector-backed sheet ({@code google-id-sheet}) from the sign-in-intent
+     * fallback ({@code google-sign-in-intent}), which is what makes a device
+     * report readable.
      */
-    private static void logFailureClass(GetCredentialException error, String kind) {
+    private static void logFailureClass(GetCredentialException error, String kind, String flow) {
         String reason = failureReason(error);
         String configHint;
         if (error instanceof GetCredentialProviderConfigurationException) {
@@ -476,7 +552,7 @@ public final class GoogleAuthPlugin extends Plugin {
         } else {
             configHint = "retry-or-check-network";
         }
-        Log.w(TAG, "Google sign-in failed: reason=" + reason
+        Log.w(TAG, "Google sign-in failed: flow=" + flow + " reason=" + reason
             + " kind=" + kind + " configHint=" + configHint);
     }
 

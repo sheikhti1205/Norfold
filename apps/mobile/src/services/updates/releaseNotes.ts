@@ -30,6 +30,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.20.1",
+    about:
+      "This release fixes signing in with Google on a phone that could not show the account sheet.",
+    changes: [
+      "When the Google account sheet closes without listing an account, the app now opens Google's own sign-in page instead of saying sign-in is unavailable.",
+      "Phones where the account sheet already works take the same path as before.",
+    ],
+    features: [],
+  },
+  {
     versionName: "0.20.0",
     about:
       "This release makes signing in with Google dependable, and the privacy notice now names every service the app actually contacts.",

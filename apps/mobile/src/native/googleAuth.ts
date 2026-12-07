@@ -22,6 +22,15 @@
  *   - `signup` → `filterByAuthorizedAccounts=false` +
  *     `requestVerifiedPhoneNumber=true` (Android only, enforced by the
  *     platform guard above and re-checked natively).
+ *
+ * Second chance (both modes): when the sheet itself cannot answer — the provider
+ * returns a credential, the selector opens with an empty entry list and the
+ * request is cancelled — every attempt ends in `no_credential`. A device in that
+ * state keeps failing forever on the sheet alone, so the facade then makes ONE
+ * bounded call to the native sign-in-intent flow
+ * (`signInWithGoogleButton` → `GetSignInWithGoogleOption`), which asks Google
+ * Play services directly and never builds that list. It is skipped on every
+ * other failure kind, and skipped entirely on a bridge that predates the method.
  */
 
 import { Capacitor, registerPlugin } from "@capacitor/core";
@@ -79,6 +88,9 @@ interface NativeGoogleAuthBridge {
   /** Optional: reports whether a credential selector is still on screen.
    *  Absent on a bridge built before this method existed. */
   selectorOpen?(): Promise<unknown>;
+  /** Optional: starts the sign-in-intent flow, which bypasses the credential
+   *  selector entirely. Absent on a bridge built before this method existed. */
+  signInWithGoogleButton?(): Promise<unknown>;
 }
 
 let bridge: NativeGoogleAuthBridge | null = null;
@@ -253,29 +265,58 @@ function normalizeResult(raw: unknown): GoogleIdTokenResult {
   };
 }
 
+/**
+ * Runs the credential-sheet attempts for one mode.
+ *
+ * `signin` asks for accounts already used with this app first and, only after
+ * the provider reports none, asks again with every account. `signup` sends a
+ * single all-accounts request that also asks for a verified phone number.
+ *
+ * Returns the raw bridge result, or throws the last rejection. Callers decide
+ * what a `no_credential` means; this helper never retries past the sheet.
+ */
+async function runSheetAttempts(
+  android: NativeGoogleAuthBridge,
+  mode: "signin" | "signup",
+): Promise<unknown> {
+  const payload: Record<string, unknown> =
+    mode === "signin"
+      ? { filterByAuthorizedAccounts: true }
+      : { filterByAuthorizedAccounts: false, requestVerifiedPhoneNumber: true };
+  try {
+    return await android.signIn(payload);
+  } catch (reason) {
+    if (mode !== "signin" || !isNoCredential(reason)) throw reason;
+    // Native mints a fresh nonce per call. The first selector must be gone
+    // before the second request, or both are outstanding at once.
+    await waitForSelectorClosed(android);
+    return await android.signIn({ filterByAuthorizedAccounts: false });
+  }
+}
+
 export async function startGoogleSignIn(opts: {
   mode: "signin" | "signup";
 }): Promise<GoogleIdTokenResult> {
   const android = native();
   await checkConfigured(android);
 
-  const payload: Record<string, unknown> =
-    opts.mode === "signin"
-      ? { filterByAuthorizedAccounts: true }
-      : { filterByAuthorizedAccounts: false, requestVerifiedPhoneNumber: true };
-
   let raw: unknown;
   try {
     try {
-      raw = await android.signIn(payload);
+      raw = await runSheetAttempts(android, opts.mode);
     } catch (reason) {
-      if (opts.mode !== "signin" || !isNoCredential(reason)) throw reason;
-      // One bounded fallback, never on cancellation, unsupported device,
-      // configuration or network errors. Native mints a fresh nonce per call.
-      // The first selector must be gone before the second request, or both are
-      // outstanding at once.
+      // The sheet cannot answer on some devices: the provider returns a
+      // credential, the selector opens with an empty entry list and the request
+      // is cancelled, which reaches JS as `no_credential`. Retrying the sheet
+      // can never help there, so ask the sign-in-intent flow once instead.
+      // Never on cancellation, unsupported device, configuration or network
+      // errors, and never on a bridge without the method.
+      if (!isNoCredential(reason)) throw reason;
+      if (typeof android.signInWithGoogleButton !== "function") throw reason;
+      // Whatever the failed attempt opened must be gone before the next
+      // request, or both are outstanding at once.
       await waitForSelectorClosed(android);
-      raw = await android.signIn({ filterByAuthorizedAccounts: false });
+      raw = await android.signInWithGoogleButton();
     }
   } catch (reason) {
     if (reason instanceof GoogleAuthError) throw reason;

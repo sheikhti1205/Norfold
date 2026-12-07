@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *   - `isGoogleAuthAvailable()` fail-closed off Android,
  *   - `startGoogleSignIn({ mode })` maps signin → filterByAuthorizedAccounts=true
  *     (no phone request) and signup → false + requestVerifiedPhoneNumber=true,
+ *   - a sheet that cannot answer (`no_credential`) falls through to ONE
+ *     sign-in-intent call, which never touches the credential selector,
  *   - the `GoogleAuthError` kind taxonomy,
  *   - the idToken is NEVER logged/printed (and never leaks into errors).
  *
@@ -20,6 +22,7 @@ const { fakeBridge, registerPluginMock, platform } = vi.hoisted(() => ({
     isAvailable: vi.fn<() => Promise<unknown>>(),
     signIn: vi.fn<(options: Record<string, unknown>) => Promise<unknown>>(),
     selectorOpen: vi.fn<() => Promise<unknown>>(),
+    signInWithGoogleButton: vi.fn<() => Promise<unknown>>(),
   },
   registerPluginMock: vi.fn(),
   platform: { native: true, name: "android" },
@@ -66,6 +69,9 @@ beforeEach(() => {
   fakeBridge.isAvailable.mockReset();
   fakeBridge.signIn.mockReset();
   fakeBridge.selectorOpen.mockReset().mockResolvedValue({ open: false });
+  // The shipped bridge has the sign-in-intent flow, and a device in the state
+  // this fallback exists for reports no_credential from it too.
+  fakeBridge.signInWithGoogleButton.mockReset().mockRejectedValue({ code: "no_credential" });
   registerPluginMock.mockReset().mockImplementation(() => fakeBridge);
   platform.native = true;
   platform.name = "android";
@@ -105,18 +111,25 @@ describe("startGoogleSignIn option mapping", () => {
     fakeBridge.signIn.mockRejectedValueOnce(reason).mockResolvedValueOnce({ idToken: TOKEN, nonce: "retry-nonce" });
     await expect(startGoogleSignIn({ mode: "signin" })).resolves.toMatchObject({ idToken: TOKEN, nonce: "retry-nonce" });
     expect(fakeBridge.signIn.mock.calls.map(call => call[0])).toEqual([{ filterByAuthorizedAccounts: true }, { filterByAuthorizedAccounts: false }]);
+    // A sheet that answers never reaches the sign-in-intent flow.
+    expect(fakeBridge.signInWithGoogleButton).not.toHaveBeenCalled();
   });
 
   it.each(["cancelled", "unavailable", "network", "misconfigured"])("does not retry %s as if no authorized credential", async code => {
     fakeBridge.signIn.mockRejectedValue({ code });
     await expect(startGoogleSignIn({ mode: "signin" })).rejects.toMatchObject({ kind: code });
     expect(fakeBridge.signIn).toHaveBeenCalledTimes(1);
+    expect(fakeBridge.signInWithGoogleButton).not.toHaveBeenCalled();
   });
 
-  it("bounds no-credential fallback to two total requests", async () => {
+  it("bounds the fallback chain to two sheet attempts and one sign-in-intent attempt", async () => {
     fakeBridge.signIn.mockRejectedValue({ code: "no_credential" });
     await expect(startGoogleSignIn({ mode: "signin" })).rejects.toMatchObject({ kind: "unavailable" });
-    expect(fakeBridge.signIn).toHaveBeenCalledTimes(2);
+    expect(fakeBridge.signIn.mock.calls.map(call => call[0])).toEqual([
+      { filterByAuthorizedAccounts: true },
+      { filterByAuthorizedAccounts: false },
+    ]);
+    expect(fakeBridge.signInWithGoogleButton).toHaveBeenCalledTimes(1);
   });
 
   it("signin uses authorized-accounts-only with no phone request", async () => {
@@ -148,6 +161,92 @@ describe("startGoogleSignIn option mapping", () => {
     fakeBridge.signIn.mockResolvedValue({ idToken: TOKEN, nonce: "n-lazy" });
     await fresh.startGoogleSignIn({ mode: "signin" });
     expect(registerPluginMock).toHaveBeenCalledWith("GoogleAuth");
+  });
+});
+
+describe("sign-in-intent second chance", () => {
+  it("falls back after both sheet attempts report no credential", async () => {
+    fakeBridge.signIn.mockRejectedValue({ code: "no_credential" });
+    fakeBridge.signInWithGoogleButton.mockResolvedValue({ idToken: TOKEN, nonce: "n-intent" });
+
+    await expect(startGoogleSignIn({ mode: "signin" })).resolves.toMatchObject({
+      idToken: TOKEN,
+      nonce: "n-intent",
+    });
+    expect(fakeBridge.signIn).toHaveBeenCalledTimes(2);
+    expect(fakeBridge.signInWithGoogleButton).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back for signup without inventing a phone number", async () => {
+    // The sign-in-intent flow cannot request a verified phone number, so signup
+    // falls back to it without the claim and the phone field stays absent.
+    fakeBridge.signIn.mockRejectedValue({ code: "no_credential" });
+    fakeBridge.signInWithGoogleButton.mockResolvedValue({ idToken: TOKEN, nonce: "n-signup-intent" });
+
+    const result = await startGoogleSignIn({ mode: "signup" });
+    expect(result.phone).toBeNull();
+    expect(fakeBridge.signIn).toHaveBeenCalledTimes(1);
+    expect(fakeBridge.signIn.mock.calls[0]?.[0]).toEqual({
+      filterByAuthorizedAccounts: false,
+      requestVerifiedPhoneNumber: true,
+    });
+    expect(fakeBridge.signInWithGoogleButton).toHaveBeenCalledTimes(1);
+    expect(fakeBridge.signInWithGoogleButton).toHaveBeenCalledWith();
+  });
+
+  it("reports the sign-in-intent failure kind, not a generic retry copy", async () => {
+    fakeBridge.signIn.mockRejectedValue({ code: "no_credential" });
+    fakeBridge.signInWithGoogleButton.mockRejectedValue({ code: "cancelled" });
+
+    const err = (await startGoogleSignIn({ mode: "signin" }).catch((e: unknown) => e)) as GoogleAuthError;
+    expect(err).toBeInstanceOf(GoogleAuthError);
+    expect(err.kind).toBe("cancelled");
+  });
+
+  it("reads the real Capacitor packing from the sign-in-intent flow", async () => {
+    fakeBridge.signIn.mockRejectedValue({ code: "no_credential" });
+    fakeBridge.signInWithGoogleButton.mockRejectedValue({
+      message: "platform detail",
+      code: null,
+      data: { code: "network", message: "platform detail" },
+    });
+
+    const err = (await startGoogleSignIn({ mode: "signup" }).catch((e: unknown) => e)) as GoogleAuthError;
+    expect(err.kind).toBe("network");
+  });
+
+  it("does not fall back on a bridge that predates the method", async () => {
+    const original = fakeBridge.signInWithGoogleButton;
+    // @ts-expect-error - simulates an older native bridge without the method.
+    fakeBridge.signInWithGoogleButton = undefined;
+    try {
+      fakeBridge.signIn.mockRejectedValue({ code: "no_credential" });
+      await expect(startGoogleSignIn({ mode: "signin" })).rejects.toMatchObject({ kind: "unavailable" });
+      expect(fakeBridge.signIn).toHaveBeenCalledTimes(2);
+    } finally {
+      fakeBridge.signInWithGoogleButton = original;
+    }
+  });
+
+  it("waits for the failed sheet to close before starting the intent flow", async () => {
+    vi.useFakeTimers();
+    try {
+      fakeBridge.selectorOpen
+        .mockResolvedValueOnce({ open: true })
+        .mockResolvedValueOnce({ open: false });
+      fakeBridge.signIn.mockRejectedValue({ code: "no_credential" });
+      fakeBridge.signInWithGoogleButton.mockResolvedValue({ idToken: TOKEN, nonce: "n-wait-intent" });
+
+      const pending = startGoogleSignIn({ mode: "signin" });
+      await vi.runAllTimersAsync();
+
+      await expect(pending).resolves.toMatchObject({ nonce: "n-wait-intent" });
+      // One poll before the second sheet attempt, one before the intent flow.
+      expect(fakeBridge.selectorOpen).toHaveBeenCalledTimes(3);
+      expect(fakeBridge.signInWithGoogleButton).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
