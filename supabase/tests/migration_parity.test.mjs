@@ -742,6 +742,7 @@ const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "complete_social_profile",
   "has_account_password",
   "is_username_available",
+  "norfold_accept_client_policies",
   "norfold_accept_role_offer",
   "norfold_ack_chat_media_delivery",
   "norfold_add_comment_client",
@@ -820,6 +821,8 @@ const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "norfold_notification_count_client",
   "norfold_peer_history_authority",
   "norfold_peer_signal",
+  "norfold_policy_accepted",
+  "norfold_policy_status_client",
   "norfold_post_is_match_linked",
   "norfold_post_limit",
   "norfold_post_social_state_client",
@@ -1207,6 +1210,13 @@ const NON_FUNCTION_DYNAMIC_DDL = new Set([
   // CREATE — no GRANT or REVOKE — so it is non-function dynamic DDL. Editing
   // the block changes this hash and the gate refuses until it is re-pinned.
   "1feaeac05a274783c54abcd20ed1bcae7efc713529739514f7e24f5ac9e6d482",
+  // UGC policy acceptance (20261207130000): `do $policy_storage$` drops and
+  // re-creates four Storage INSERT policies with the acceptance atom, guarded
+  // by the atom's presence in pg_policies so the NOSUPERUSER replay of an
+  // already-applied database is a no-op. The block executes only DROP POLICY
+  // and CREATE POLICY on storage.objects — no GRANT or REVOKE — so it is
+  // non-function dynamic DDL. Editing the block changes this hash.
+  "46296deb789c04887ea1a71b0491b00bb878a25e39be427cfac7622960b5d03b",
 ]);
 
 // Immutable applied admission loop: expand all eight concrete declarations and

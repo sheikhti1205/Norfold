@@ -4,6 +4,7 @@ import { Capacitor } from "@capacitor/core";
 import { useAuth } from "../auth";
 import { fetchMyRole } from "../services/roles";
 import { Splash } from "../screens/Splash";
+import { PolicyAcceptanceGate } from "./PolicyAcceptanceGate";
 import { Onboarding } from "../screens/Onboarding";
 import { getAuthReturnRoute, rememberAuthReturnTo } from "../utils/authReturnTo";
 import { addAccountIntentAccount } from "../utils/addAccountIntent";
@@ -24,7 +25,9 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   if (booting || (bootError && !user)) return <Splash />;
   if (!user && needsProfile) return <Navigate to="/complete-profile" replace />;
   if (!user) return <Navigate to="/auth" replace />;
-  return <>{children}</>;
+  // The database refuses the write anyway; this stops a user from composing a
+  // report and only then learning they must accept the rules.
+  return <PolicyAcceptanceGate userId={user.id}>{children}</PolicyAcceptanceGate>;
 }
 
 /**

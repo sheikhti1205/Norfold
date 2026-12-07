@@ -200,6 +200,10 @@ jobs:
         run: node --test supabase/tests/notification_helper_parity.test.mjs
       - name: Run chat-file budget and sweep guard
         run: node --test supabase/tests/chat_file_budget_policy.test.mjs
+      - name: Run UGC policy acceptance guard
+        # Static shape only; the trigger and RPC behavior is proved on the real
+        # chain in the candidate-reader-sql job below.
+        run: node --test supabase/tests/policy_acceptance_policy.test.mjs
 
   candidate-reader-sql:
     name: Full-chain candidate reader SQL behavior
@@ -243,6 +247,12 @@ jobs:
         # now round-trips root, nested and NULL cursors and still refuses a
         # malformed path, on the disposable chain applied above.
         run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_20261207120000_chat_file_sweep_cursor.sql
+      - name: Policy acceptance refuses publication until accepted
+        # NF-FRESH-003: an account that never accepted the Terms and the
+        # Community Guidelines could still publish, comment and message. The
+        # probe proves the trigger and the status/accept RPCs on the disposable
+        # chain applied above.
+        run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_20261207130000_policy_acceptance.sql
       - name: Standing UTC-day rollover under real actor-lock waits
         run: node --test --test-concurrency=1 scripts/standing-time.engine.test.mjs
 
