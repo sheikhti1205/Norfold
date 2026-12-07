@@ -108,8 +108,21 @@ export function PrivacyPolicy({ publicView = false }: { publicView?: boolean }) 
       backState={publicView ? { showPublic: true } : undefined}
       backLabel={publicView ? "Back to Norfold" : "Back to Settings"}
     >
-      <Paragraph>Revised 3 November 2026. Norfold was previously known as FindBack; findbackapp.social remains the current service address.</Paragraph>
-      <Paragraph>Backup disclosure updated 4 November 2026.</Paragraph>
+      <Paragraph>
+        Revised 7 December 2026. Norfold was previously known as FindBack; findbackapp.social
+        remains the current service address. This revision adds who runs Norfold, how to reach us,
+        crash diagnostics, photos and voice notes, maps, GIF search and link previews to the flows
+        already described here.
+      </Paragraph>
+      <SettingsGroup title="Who runs Norfold and how to reach us">
+        <Paragraph>
+          Norfold is run by Sheikh Tawsif Bin Aftab, an independent developer, at
+          findbackapp.social. In the app, Settings → Send feedback reaches us; the developer email
+          address on our Google Play listing is the other contact channel. Use either for a privacy
+          question, an access request or a complaint. This policy covers both the Android app and
+          the website.
+        </Paragraph>
+      </SettingsGroup>
       <SettingsGroup title="What stays on your phone">
         <Paragraph>
           Your settings, appearance and any downloaded text-search resources stay on your device.
@@ -161,8 +174,125 @@ export function PrivacyPolicy({ publicView = false }: { publicView?: boolean }) 
         <Paragraph>
           Only when you write to the assistant: the message you send and the conversation context
           needed to reply go to the provider you chose, which handles them under its own terms.
-          Optional on-device text similarity runs locally. Searching published reports still queries
-          Norfold's servers. This beta has no local generative assistant or photo matcher.
+          Your provider key is kept on this device and is sent only to that provider; Norfold's
+          servers do not receive your key or the conversation. Optional on-device text similarity
+          runs locally. Searching published reports still queries Norfold's servers. This beta has
+          no local generative assistant or photo matcher.
+        </Paragraph>
+        <Paragraph>
+          When you use an answer&apos;s Report action, Norfold receives a fingerprint of that answer,
+          the provider and model name when the app still knows them, and the answer text only if you
+          choose to include it. The rest of the conversation, your prompt and your key are not sent.
+          A moderator can act on the report without seeing the answer text.
+        </Paragraph>
+      </SettingsGroup>
+
+      <SettingsGroup title="Crash and diagnostic reports">
+        <Paragraph>
+          The app can send a crash or error report to Sentry, a crash-reporting service we use as a
+          processor. Reports carry the error, the app version and build, and the technical context
+          needed to reproduce it. They do not carry your account identity, your messages, your
+          photos, your location or your provider key: session replay is off and request bodies,
+          cookies and headers are dropped, and the app redacts addresses, phone numbers, tokens and
+          image data before anything is sent. A report travels over the network, so Sentry's servers
+          see the connection's network address. Tracing samples a small share of operations and
+          records only timing metadata.
+        </Paragraph>
+      </SettingsGroup>
+
+      <SettingsGroup title="Photos, files and voice notes">
+        <Paragraph>
+          Report photos are stored in a private bucket and shown through links the server issues to
+          a signed-in reader who can see the report. Photos, videos and voice notes in a comment are
+          shown the same way — resolved through your signed-in session. A file you send in a private
+          chat is stored in private storage that only the two participants can read, and its link
+          expires. Voice notes are audio files kept and played like any other attachment; Norfold
+          does not transcribe them. Attachment size limits and accepted file types are enforced by
+          the server. Deleting a message or an account does not delete a copy another person already
+          saved.
+        </Paragraph>
+        <Paragraph>
+          The microphone is used only while you record a voice note or start dictation. Dictation
+          asks your phone&apos;s speech service for an on-device result; audio goes over the network
+          only if you allow that, and Norfold keeps neither the dictation audio nor a transcript.
+          The camera opens only when you choose to take a photo.
+        </Paragraph>
+      </SettingsGroup>
+
+      <SettingsGroup title="Maps and place search">
+        <Paragraph>
+          On Android, the report location picker and viewer draw maps with the Google Maps SDK, so
+          Google receives the tile requests, including the area you look at. Where a Google key is
+          absent or unusable, the map falls back to OpenStreetMap raster tiles, whose tile server
+          likewise sees the area requested. Searching for a place uses Nominatim, which receives the
+          text you type. Norfold does not read your device's location in the background and does not
+          attach your GPS position to a report unless you choose a place yourself. A shared report
+          preview shows the area, never an exact location.
+        </Paragraph>
+      </SettingsGroup>
+
+      <SettingsGroup title="GIF and sticker search">
+        <Paragraph>
+          Searching for a GIF or sticker sends the search text to KLIPY, our GIF provider, together
+          with a stable customer identifier derived from your Norfold account id (or a random
+          identifier while you are signed out) so results and content filtering stay consistent.
+          KLIPY serves the chosen media from its own addresses. Nothing is sent unless you open the
+          GIF or sticker picker and search.
+        </Paragraph>
+      </SettingsGroup>
+
+      <SettingsGroup title="Link previews">
+        <Paragraph>
+          When a message or comment contains a link, Norfold's server fetches that page to build a
+          short preview (title, description, image), so the site you link to sees our server rather
+          than your device, and the link itself is seen by our server and may be cached with the
+          preview. Previews are built only for links people choose to post.
+        </Paragraph>
+      </SettingsGroup>
+
+      <SettingsGroup title="Signing in and linked accounts">
+        <Paragraph>
+          You can sign in with an email address and password, or with Google. With Google, Google
+          confirms your identity and receives that you signed in; Norfold stores the email address
+          and the Google account identifier that come back, so the same person reaches the same
+          account. Passwords are hashed by our authentication service and are never stored in
+          readable form.
+        </Paragraph>
+        <Paragraph>
+          Linking Telegram is optional. If you do it, we store the numeric Telegram id, your
+          Telegram username, and the phone number Telegram confirms, with the time it was verified.
+          The Telegram bot you message handles that exchange under Telegram's terms. Nothing is
+          linked unless you start it.
+        </Paragraph>
+      </SettingsGroup>
+
+      <SettingsGroup title="Notifications">
+        <Paragraph>
+          If you allow notifications, the app registers a push token with Google's Firebase Cloud
+          Messaging so a notification can reach this device. Google sees the token and the delivery.
+          A push wake does not carry private message text. Notifications about your reports and
+          reactions are stored on Norfold's servers for your account.
+        </Paragraph>
+      </SettingsGroup>
+
+      <SettingsGroup title="Who processes data for us">
+        <Paragraph>
+          Norfold's own servers run on Supabase, which stores the account, content and files
+          described here. Sentry receives the crash and diagnostic reports above. Google provides
+          sign-in, Play services, push delivery, the Android maps and, only if you connect it, Drive
+          backup. OpenStreetMap tile and Nominatim services answer map and place requests. KLIPY
+          answers GIF and sticker search. Telegram handles an account link you start. The AI provider
+          you choose receives an AI chat request you send. Each of them handles that data under its
+          own terms; none of them receives more than the flow described in this policy.
+        </Paragraph>
+      </SettingsGroup>
+
+      <SettingsGroup title="What this policy does not claim">
+        <Paragraph>
+          Norfold does not encrypt messages end to end, does not attempt to identify you from
+          diagnostic data, and does not sell personal data or share it for advertising. The optional
+          on-device helpers run on your phone; local encryption and transport protection are not
+          end-to-end encryption.
         </Paragraph>
       </SettingsGroup>
 

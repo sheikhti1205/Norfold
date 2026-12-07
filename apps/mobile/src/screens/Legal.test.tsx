@@ -126,6 +126,49 @@ describe("legal documents", () => {
     expect(copy).not.toMatch(/AI models you downloaded|shared report link requires a Norfold account/i);
   });
 
+  it("names who runs Norfold and how to reach them", () => {
+    const { container } = render(<MemoryRouter><PrivacyPolicy /></MemoryRouter>);
+    const copy = container.textContent ?? "";
+    expect(copy).toMatch(/run by Sheikh Tawsif Bin Aftab/i);
+    expect(copy).toMatch(/Settings\s*→\s*Send feedback/);
+    expect(copy).toMatch(/developer email address on our Google Play listing/i);
+  });
+
+  it("discloses the processor flows the shipped app actually performs", () => {
+    const { container } = render(<MemoryRouter><PrivacyPolicy /></MemoryRouter>);
+    const copy = container.textContent ?? "";
+    expect(copy).toMatch(/Sentry/);
+    expect(copy).toMatch(/session replay is off/i);
+    expect(copy).toMatch(/does not carry your account identity/i);
+    expect(copy).toMatch(/Google Maps SDK/);
+    expect(copy).toMatch(/OpenStreetMap raster tiles/);
+    expect(copy).toMatch(/Nominatim/);
+    expect(copy).toMatch(/KLIPY/);
+    expect(copy).toMatch(/stable customer identifier derived from your Norfold account id/i);
+    expect(copy).toMatch(/Norfold's server fetches that page/i);
+    expect(copy).toMatch(/Firebase Cloud Messaging/);
+  });
+
+  it("covers attachments and voice notes without promising a transcription feature", () => {
+    const { container } = render(<MemoryRouter><PrivacyPolicy /></MemoryRouter>);
+    const copy = container.textContent ?? "";
+    expect(copy).toMatch(/Report photos are stored in a private bucket/i);
+    expect(copy).toMatch(/voice notes in a comment/i);
+    expect(copy).toMatch(/Voice notes are audio files/i);
+    expect(copy).toMatch(/does not transcribe them/i);
+  });
+
+  it("discloses the optional account links and the AI report boundary", () => {
+    const { container } = render(<MemoryRouter><PrivacyPolicy /></MemoryRouter>);
+    const copy = container.textContent ?? "";
+    expect(copy).toMatch(/sign in with an email address and password, or with Google/i);
+    expect(copy).toMatch(/Linking Telegram is optional/i);
+    expect(copy).toMatch(/phone number Telegram confirms/i);
+    expect(copy).toMatch(/fingerprint of that answer/i);
+    expect(copy).toMatch(/your provider key is kept on this device/i);
+    expect(copy).not.toMatch(/we sell (your )?data|share .* for advertising targeting/i);
+  });
+
   it("says how a reader removes their own data", () => {
     renderScreen(<PrivacyPolicy />);
     expect(screen.getByText(/delete your account/i)).toBeTruthy();
