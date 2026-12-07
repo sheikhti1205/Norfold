@@ -30,6 +30,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.20.0",
+    about:
+      "This release makes signing in with Google dependable, and the privacy notice now names every service the app actually contacts.",
+    changes: [
+      "Signing in with Google no longer waits forever if the account sheet closes without an answer. The app tries once more, then tells you what went wrong instead of leaving a spinner.",
+      "The privacy notice separates the map used by the picker from the one used by small report previews, and names the services that load pictures and embeds on your device.",
+      "You can report a bad AI answer straight from the chat transcript.",
+      "Publishing a report now asks you to accept the rules first.",
+    ],
+    features: [],
+  },
+  {
     versionName: "0.19.4",
     about:
       "This release brings sign-in and links back into the app: a link that belongs to Norfold now opens Norfold instead of a browser tab.",

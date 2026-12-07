@@ -75,10 +75,13 @@ on:
         description: "Deploy the cleanup-chat-media sweeper Edge Function"
         type: boolean
         default: false
+      # Off by default: the delete-account step refuses to run alongside any
+      # other action, so a default of true made that guarded path impossible to
+      # dispatch, and it also deployed a sweeper on runs that asked for nothing.
       deploy_cleanup_chat_files:
         description: "Deploy the cleanup-chat-files sweeper Edge Function (after 20261115140000 chat file budget)"
         type: boolean
-        default: true
+        default: false
       deploy_copy_chat_evidence:
         description: "Deploy the copy-chat-evidence worker Edge Function"
         type: boolean
