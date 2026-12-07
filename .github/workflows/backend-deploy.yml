@@ -75,13 +75,10 @@ on:
         description: "Deploy the cleanup-chat-media sweeper Edge Function"
         type: boolean
         default: false
-      # Off by default: the delete-account step refuses to run alongside any
-      # other action, so a default of true made that guarded path impossible to
-      # dispatch, and it also deployed a sweeper on runs that asked for nothing.
       deploy_cleanup_chat_files:
         description: "Deploy the cleanup-chat-files sweeper Edge Function (after 20261115140000 chat file budget)"
         type: boolean
-        default: false
+        default: true
       deploy_copy_chat_evidence:
         description: "Deploy the copy-chat-evidence worker Edge Function"
         type: boolean
@@ -328,6 +325,9 @@ jobs:
           DELETE_ACCOUNT_DIGEST: ${{ inputs.delete_account_digest }}
         run: |
           set -euo pipefail
+          # Every other action must be off. `deploy_cleanup_chat_files` is the one
+          # exception: it defaults to true, so listing it here would reject every
+          # dispatch, and its step is skipped whenever delete-account is requested.
           for other in '${{ inputs.push_migrations }}' '${{ inputs.deploy_device_list }}' \
             '${{ inputs.deploy_chat_media_ack }}' '${{ inputs.deploy_history_peers }}'; do
             [ "$other" = 'false' ] || { echo 'delete-account deploys alone; do not combine it with other actions'; exit 1; }
@@ -336,7 +336,7 @@ jobs:
             '${{ inputs.deploy_reply_comment }}' '${{ inputs.deploy_cleanup_comment_media }}' \
             '${{ inputs.deploy_cleanup_report_media }}' '${{ inputs.deploy_feedback_cleanup }}' \
             '${{ inputs.deploy_chat_media }}' '${{ inputs.deploy_device_enroll }}' \
-            '${{ inputs.deploy_cleanup_chat_media }}' '${{ inputs.deploy_cleanup_chat_files }}' \
+            '${{ inputs.deploy_cleanup_chat_media }}' \
             '${{ inputs.deploy_copy_chat_evidence }}' '${{ inputs.deploy_trust_maintenance }}' \
             '${{ inputs.deploy_account_deletion_request }}' '${{ inputs.deploy_chat_wake }}' \
             '${{ inputs.deploy_chat_reply }}' '${{ inputs.enable_leaked_password_protection }}'; do
@@ -385,7 +385,9 @@ jobs:
           # secret. No anonymous or user route may sweep private media.
           supabase functions deploy cleanup-chat-media --no-verify-jwt --yes
       - name: Deploy cleanup-chat-files
-        if: inputs.deploy_cleanup_chat_files
+        # Routine sweeper: on by default so ordinary backend runs keep it
+        # current, but never alongside delete-account, which deploys alone.
+        if: inputs.deploy_cleanup_chat_files && !inputs.deploy_delete_account
         run: |
           supabase link --project-ref "$PROJECT_REF"
           # Internal sweeper only: the canonical wrapper enforces the server
