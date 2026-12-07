@@ -189,7 +189,7 @@ jobs:
         # the text half; the live replay runs in roles-capabilities-sql.
         run: node --test supabase/tests/migration_privilege_guard.test.mjs
       - name: Android catalogue and same-origin metadata proxy
-        run: node --test scripts/write-android-catalogue.test.mjs scripts/android-updates-proxy.test.mjs scripts/device-list-deployment.test.mjs scripts/history-peer-deployment.test.mjs
+        run: node --test scripts/write-android-catalogue.test.mjs scripts/android-updates-proxy.test.mjs scripts/device-list-deployment.test.mjs scripts/history-peer-deployment.test.mjs scripts/delete-account-deployment.test.mjs
       - name: Run report-edit contract and mutation guards
         run: node --test supabase/tests/post_update_clear_fields_parity.test.mjs supabase/tests/post_update_clear_fields_contract.test.mjs
       - name: Run match-candidate contract and mutation guards

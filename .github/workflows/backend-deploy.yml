@@ -99,6 +99,14 @@ on:
         description: "Deploy the cleanup-feedback-attachments sweeper Edge Function (after 20261204101000)"
         type: boolean
         default: false
+      deploy_delete_account:
+        description: "Deploy the authenticated delete-account worker (requires delete_account_digest)"
+        type: boolean
+        default: false
+      delete_account_digest:
+        description: "sha256 printed by node scripts/delete-account-deployment.mjs --digest, reviewed by hand"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -305,9 +313,38 @@ jobs:
           # caller. Deploy only after 20261128210000 (token table + consume RPC)
           # is live; before that every reply fails closed.
           supabase functions deploy chat-reply --no-verify-jwt --yes
-      # NOTE: delete-account is intentionally NOT deployed by this workflow.
-      # No delete-account pattern exists here or elsewhere in CI; it deploys
-      # separately, by hand, after explicit auth review.
+      # delete-account can destroy an account and every bucket it owns, so it is
+      # the one function that must not ride the general deploy. This step runs
+      # only when it is the sole requested action, refuses a digest that does
+      # not match the reviewed source, and reads the deployed definition back:
+      # ACTIVE, gateway JWT check on, the expected entrypoint, updated by this
+      # run, and 401 for an unauthenticated POST.
+      - name: Deploy delete-account
+        if: inputs.deploy_delete_account
+        env:
+          DELETE_ACCOUNT_DIGEST: ${{ inputs.delete_account_digest }}
+        run: |
+          set -euo pipefail
+          for other in '${{ inputs.push_migrations }}' '${{ inputs.deploy_device_list }}' \
+            '${{ inputs.deploy_chat_media_ack }}' '${{ inputs.deploy_history_peers }}'; do
+            [ "$other" = 'false' ] || { echo 'delete-account deploys alone; do not combine it with other actions'; exit 1; }
+          done
+          for other in '${{ inputs.deploy_push_dispatch }}' '${{ inputs.deploy_telegram_webhook }}' \
+            '${{ inputs.deploy_reply_comment }}' '${{ inputs.deploy_cleanup_comment_media }}' \
+            '${{ inputs.deploy_cleanup_report_media }}' '${{ inputs.deploy_feedback_cleanup }}' \
+            '${{ inputs.deploy_chat_media }}' '${{ inputs.deploy_device_enroll }}' \
+            '${{ inputs.deploy_cleanup_chat_media }}' '${{ inputs.deploy_cleanup_chat_files }}' \
+            '${{ inputs.deploy_copy_chat_evidence }}' '${{ inputs.deploy_trust_maintenance }}' \
+            '${{ inputs.deploy_account_deletion_request }}' '${{ inputs.deploy_chat_wake }}' \
+            '${{ inputs.deploy_chat_reply }}' '${{ inputs.enable_leaked_password_protection }}'; do
+            [ "$other" = 'false' ] || { echo 'delete-account deploys alone; do not combine it with other actions'; exit 1; }
+          done
+          supabase link --project-ref "$PROJECT_REF"
+          node scripts/delete-account-deployment.mjs --digest
+          # JWT verification stays ON: the app calls this with the user's own
+          # session, and the function re-checks it against the account row.
+          supabase functions deploy delete-account --project-ref "$PROJECT_REF" --yes
+          node scripts/delete-account-deployment.mjs --verify
       - name: Deploy chat-media
         if: inputs.deploy_chat_media
         run: |

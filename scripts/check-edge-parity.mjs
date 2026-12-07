@@ -30,11 +30,11 @@
  *   3. reply-comment: redeploy ONLY if this checker proves STALE
  *      (manifest sha256 != repo sha256). Matching (CURRENT) means no
  *      redeploy. Missing (MISSING) means first-time deploy review.
- *   4. delete-account: NOT covered by .github/workflows/backend-deploy.yml
- *      (that workflow patterns only push-dispatch/reply-comment plus
- *      the newly added cleanup-comment-media). delete-account deploys
- *      separately, by hand, after explicit auth-review — never silently
- *      added to the shared backend pipeline by this change.
+ *   4. delete-account: covered by the protected `deploy_delete_account` input in
+ *      .github/workflows/backend-deploy.yml, never by a shared step. That step
+ *      runs alone, refuses a digest that does not match the reviewed source
+ *      (scripts/delete-account-deployment.mjs), and reads the deployed
+ *      definition back before it reports success.
  * Actual deploys are manual; CI calls this checker read-only.
  * ---------------------------------------------------------------------------
  *

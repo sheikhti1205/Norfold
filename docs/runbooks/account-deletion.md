@@ -21,6 +21,31 @@ The workflow deliberately has no "delete by email" RPC. Adding one would create
 a second deletion authority with a different failure mode; the authenticated
 Function already owns storage cleanup, the profile delete and the auth delete.
 
+## Deploying the worker
+
+`delete-account` is the only function that can destroy data, so it never rides a
+shared deploy. It ships through the `Backend deploy` workflow with
+`deploy_delete_account: true` and nothing else selected. The step refuses to run
+if any other action is also requested.
+
+1. Review the diff under `supabase/functions/delete-account/`.
+2. Print the digest the deploy will verify:
+
+   ```bash
+   node scripts/delete-account-deployment.mjs --digest
+   ```
+
+3. Dispatch `Backend deploy` with `deploy_delete_account: true` and paste that
+   digest into `delete_account_digest`.
+
+The step fails closed unless the source still hashes to the digest you reviewed.
+After the deploy it reads the function back from the Management API and requires
+`status=ACTIVE`, the gateway JWT check on, the `delete-account/index.ts`
+entrypoint, an `updated_at` inside the last 15 minutes, and no-credentials
+`POST` answering `401`. It prints the digest, version and `updated_at` as the
+deployment record. The deletion itself is still only ever executed by a signed-in
+account against its own uid.
+
 ## Daily check
 
 Run as an operator with `data_delete` (dashboard SQL editor, or `psql` with the
