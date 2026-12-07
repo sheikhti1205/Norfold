@@ -32,6 +32,22 @@ describe("ChatTranscript", () => {
     expect(screen.getByText("Built-in answer")).toBeTruthy();
   });
 
+  it("offers a per-answer report only when the caller wires one", () => {
+    const onReport = vi.fn();
+    const { rerender } = render(
+      <ChatTranscript messages={[{ id: "a1", role: "assistant", text: "An answer.", source: "llm" }]} />,
+    );
+    expect(screen.queryByTestId("chat-report-a1")).toBeNull();
+    rerender(
+      <ChatTranscript
+        messages={[{ id: "a1", role: "assistant", text: "An answer.", source: "llm" }]}
+        onReportMessage={onReport}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("chat-report-a1"));
+    expect(onReport).toHaveBeenCalledWith("a1");
+  });
+
   it("shows busy state with a stop action and surfaces errors with retry", () => {
     const onStop = vi.fn();
     const onRetry = vi.fn();

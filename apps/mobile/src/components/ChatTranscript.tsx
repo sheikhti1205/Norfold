@@ -64,6 +64,12 @@ export interface ChatTranscriptProps {
    * Retry control — the failed-turn and banner retries are unaffected.
    */
   onRetryMessage?: (id: string) => void;
+  /**
+   * Per-response report (Play generative-AI safeguard). Called with the
+   * assistant message id; the caller owns the report sheet. Absence hides the
+   * per-response Report control.
+   */
+  onReportMessage?: (id: string) => void;
   /** In-flight streamed text (throttled upstream); null/empty hides the bubble. */
   partialText?: string | null;
   /** Provenance for the partial bubble; defaults to the generic AI label. */
@@ -101,6 +107,7 @@ export function ChatTranscript({
   onRetry,
   onAction,
   onRetryMessage,
+  onReportMessage,
   partialText = null,
   partialLabel = null,
 }: ChatTranscriptProps) {
@@ -392,6 +399,19 @@ export function ChatTranscript({
                       className="flex min-h-[48px] items-center justify-center rounded-full border border-outline-variant px-3 text-xs font-medium text-on-surface-variant hover:bg-surface-container"
                     >
                       Retry
+                    </motion.button>
+                  )}
+                  {onReportMessage !== undefined && (
+                    <motion.button
+                      type="button"
+                      data-testid={`chat-report-${m.id}`}
+                      onClick={() => onReportMessage(m.id)}
+                      whileTap={pressFeedback.iconButton}
+                      transition={{ duration: motionDurations.instant }}
+                      aria-label="Report this answer"
+                      className="flex min-h-[48px] items-center justify-center rounded-full border border-outline-variant px-3 text-xs font-medium text-on-surface-variant hover:bg-surface-container"
+                    >
+                      Report
                     </motion.button>
                   )}
                   {(m.sourceDetail !== undefined && m.sourceDetail !== null && m.sourceDetail.trim() !== "") ||

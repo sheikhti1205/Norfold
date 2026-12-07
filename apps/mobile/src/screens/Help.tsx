@@ -8,6 +8,7 @@ import { ActionMenu } from "../components/ActionMenu";
 import { AdaptiveTaskSurface, ConfirmDialog } from "../components/AdaptiveTaskSurface";
 import { ChatComposer } from "../components/ChatComposer";
 import { ChatTranscript, type TranscriptMessage } from "../components/ChatTranscript";
+import { AiAnswerReportSheet, type AiAnswerReportTarget } from "../components/AiAnswerReportSheet";
 import { HistorySheet, type HistoryChatSummary } from "../components/HistorySheet";
 import { announce } from "../components/LiveRegion";
 import { useHoverLabel } from "../components/HoverLabel";
@@ -84,6 +85,7 @@ function AccountHelp({ accountId, store, deps }: { accountId: string; store: Cha
   const [modelOpen, setModelOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<AiAnswerReportTarget | null>(null);
   // The on-screen keyboard owns the viewport, so the landing compacts
   // (suggestions hide) instead of pushing the composer out of reach.
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -100,6 +102,11 @@ function AccountHelp({ accountId, store, deps }: { accountId: string; store: Cha
   const streamPaint = useRef<{ gen: number; scheduler: ReturnType<typeof createStreamingPaint> } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const inflightRef = useRef("");
+  // Provenance for a per-answer report. A stored turn does not carry the
+  // provider, so the id that was just shown is recorded here instead of being
+  // guessed later. A restored turn from an earlier session keeps no entry and
+  // the report says the provenance is unknown.
+  const answerProvenance = useRef(new Map<string, { providerId: string; modelId: string; label: string }>());
 
   useEffect(() => () => {
     generation.current += 1;
@@ -172,6 +179,7 @@ function AccountHelp({ accountId, store, deps }: { accountId: string; store: Cha
   function resetView() {
     endRequest();
     inflightRef.current = "";
+    answerProvenance.current.clear();
     setInput(""); setFailedSend(null); setSendError(null); setCancelled(false); setNotice(null); setEphemeral([]);
   }
   async function sendChat(text: string) {
@@ -238,10 +246,23 @@ function AccountHelp({ accountId, store, deps }: { accountId: string; store: Cha
         if (wasEmpty) { try { store.renameChat(accountId, chatId, question.slice(0, 40)); } catch { /* Best effort title. */ } }
         const stored = safeTurns(chatId);
         persisted = stored.some((turn) => turn.role === "assistant" && turn.text === result.answer);
+        const storedAnswer = [...stored].reverse().find((turn) => turn.role === "assistant" && turn.text === result.answer);
+        if (storedAnswer) {
+          answerProvenance.current.set(storedAnswer.id, {
+            providerId: selected.provider,
+            modelId: selected.modelId,
+            label: `${CLOUD_PROVIDER_LABELS[selected.provider]} · ${selected.modelId}`,
+          });
+        }
         setTurns(stored);
         refreshHistory();
       }
       if (!persisted) {
+        answerProvenance.current.set(`e-assistant-${gen}`, {
+          providerId: selected.provider,
+          modelId: selected.modelId,
+          label: `${CLOUD_PROVIDER_LABELS[selected.provider]} · ${selected.modelId}`,
+        });
         setEphemeral((previous) => [...previous,
           { id: `e-user-${gen}`, role: "user", text: question },
           { id: `e-assistant-${gen}`, role: "assistant", text: result.answer, source: "llm" },
@@ -311,6 +332,17 @@ function AccountHelp({ accountId, store, deps }: { accountId: string; store: Cha
     const index = messages.findIndex((message) => message.id === messageId && message.role === "assistant");
     for (let i = index - 1; i >= 0; i -= 1) if (messages[i]?.role === "user") { void sendChat(messages[i]!.text); return; }
   }
+  function openAnswerReport(messageId: string) {
+    const message = messages.find((candidate) => candidate.id === messageId && candidate.role === "assistant");
+    if (!message) return;
+    const known = answerProvenance.current.get(message.id);
+    setReportTarget({
+      answer: message.text,
+      providerId: known?.providerId ?? null,
+      modelId: known?.modelId ?? null,
+      sourceLabel: known?.label ?? null,
+    });
+  }
   const status = sendError ?? (cancelled ? "Send stopped. Your message was kept in the composer." : busy ? controllerPhase === "streaming" ? "Receiving response…" : "Sending…" : notice);
   // The picker lists models for the selected provider only. The catalogue seam
   // is a test/harness hook; production listing goes through the provider
@@ -344,7 +376,7 @@ function AccountHelp({ accountId, store, deps }: { accountId: string; store: Cha
       </div>
     </header>
     <main aria-label="Chat conversation" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {messages.length === 0 && !busy ? <AssistantLanding suggestions={SUGGESTIONS} onSuggestion={(text) => void sendChat(text)} compact={keyboardOpen} /> : <ChatTranscript messages={messages} partialText={busy && controllerPhase === "streaming" ? partial?.text ?? null : null} partialLabel={busy && controllerPhase === "streaming" ? "Cloud" : null} onRetryMessage={retryResponse} />}
+      {messages.length === 0 && !busy ? <AssistantLanding suggestions={SUGGESTIONS} onSuggestion={(text) => void sendChat(text)} compact={keyboardOpen} /> : <ChatTranscript messages={messages} partialText={busy && controllerPhase === "streaming" ? partial?.text ?? null : null} partialLabel={busy && controllerPhase === "streaming" ? "Cloud" : null} onRetryMessage={retryResponse} onReportMessage={openAnswerReport} />}
       {status !== null && <div data-testid="assistant-status" className="flex shrink-0 items-center gap-2 px-4 pb-1">
         <p data-testid={sendError ? "chat-error" : cancelled ? "chat-cancelled" : "chat-request-state"} role={sendError ? "alert" : "status"} className="min-w-0 flex-1 text-xs text-on-surface-variant">{status}</p>
         {sendError && failedSend && <button type="button" data-testid="chat-retry" disabled={busy} onClick={() => void sendChat(failedSend.text)} className="min-h-[48px] shrink-0 px-3 text-xs font-medium underline">Retry</button>}
@@ -366,6 +398,7 @@ function AccountHelp({ accountId, store, deps }: { accountId: string; store: Cha
     <AdaptiveTaskSurface open={privacyOpen} onClose={() => setPrivacyOpen(false)} title="Privacy & AI" description="How Chat handles your messages.">
       <div className="flex flex-col gap-3 text-sm">
         <p>Your selected provider receives your messages and conversation context when you send. Chat does not run on this device.</p>
+        <p>Every answer has a Report action. A report reaches Norfold&apos;s moderators with the answer&apos;s fingerprint; the answer text is included only if you choose it, and your API key and the rest of the conversation are never sent.</p>
         <p>Saved chat history is held in the app&apos;s memory while the app is open, separate for each account, and it is gone when you close the app. Turn history off to keep new messages only on this screen.</p>
         <p>{CLOUD_COST_COPY}</p>
         <button type="button" className={`${rowClass} underline`} onClick={() => { setPrivacyOpen(false); navigate("/settings/privacy"); }}>Open Privacy settings</button>
@@ -374,5 +407,10 @@ function AccountHelp({ accountId, store, deps }: { accountId: string; store: Cha
     <AdaptiveTaskSurface open={modelOpen} onClose={() => setModelOpen(false)} title="Choose model" description="Choose a provider and model for new messages.">
       <CloudModelPicker accountId={accountId} selected={selected} listModels={listModels} onSelect={(model, title) => { setSelected(model); setSelectedTitle(title); setModelOpen(false); announce(`${title} selected for new messages.`); }} />
     </AdaptiveTaskSurface>
+    <AiAnswerReportSheet
+      open={reportTarget !== null}
+      target={reportTarget}
+      onClose={() => setReportTarget(null)}
+    />
   </div>;
 }
