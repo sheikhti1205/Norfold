@@ -97,6 +97,13 @@ export interface ChatFileSweepResult {
   errors: number;
   /** True when the run stopped early (deadline/cancellation) and must retry. */
   retry: boolean;
+  /**
+   * True when the cursor could not be read, written or cleared. The removals in
+   * this run are still valid, but the next run cannot resume where this one
+   * stopped — the exact symptom that made the sweep restart at the root. The
+   * endpoint reports it as a failure instead of a clean sweep.
+   */
+  checkpointFailed: boolean;
 }
 
 function base64UrlEncode(bytes: Uint8Array): string {
@@ -161,6 +168,11 @@ interface Candidate {
  * shifted left by a deletion are never skipped. A page interrupted by the
  * deadline is not advanced: the next run re-lists it, and re-checking a deleted
  * key is harmless.
+ *
+ * A cursor that cannot be read or written is reported through
+ * `checkpointFailed`. Deletions already proven still stand, but the run does not
+ * claim a resumable position: silently losing the cursor is what made the sweep
+ * restart at the root on every capped run (audit 2026-12-07).
  */
 export async function sweepChatFiles(
   io: ChatFileSweepPorts,
@@ -172,7 +184,9 @@ export async function sweepChatFiles(
   const startedAt = now();
   const deadline = startedAt + (options.budgetMs ?? WORK_BUDGET_MS);
   const signal = options.signal;
-  const result: ChatFileSweepResult = { scanned: 0, removed: 0, kept: 0, errors: 0, retry: false };
+  const result: ChatFileSweepResult = {
+    scanned: 0, removed: 0, kept: 0, errors: 0, retry: false, checkpointFailed: false,
+  };
 
   const expired = () => now() >= deadline;
 
@@ -181,7 +195,9 @@ export async function sweepChatFiles(
     saved = await io.loadState(signal);
   } catch {
     // A missing state read must not delete anything. Starting from the root is
-    // the safe fallback; the cycle simply re-checks what it already saw.
+    // the safe fallback; the cycle simply re-checks what it already saw. It is
+    // still a lost cursor, so the run does not report itself as clean.
+    result.checkpointFailed = true;
     saved = null;
   }
   const queue = saved?.queue ?? [];
@@ -194,7 +210,10 @@ export async function sweepChatFiles(
       await io.saveState({ queue, folder, offset }, signal);
     } catch {
       // The deletion decisions already made are valid; only the resume point is
-      // lost, so the next run repeats a bounded amount of work.
+      // lost, so the next run repeats a bounded amount of work. That loss is
+      // reported, because a cursor that silently never persists is what let the
+      // sweep re-list its first page forever.
+      result.checkpointFailed = true;
     }
   };
 
@@ -256,12 +275,12 @@ export async function sweepChatFiles(
       if (folder === null) {
         if (queue.length === 0) {
           // A full cycle finished: the next run re-checks the whole bucket. A
-          // failed clear is not a failed sweep; the saved completed cursor is
-          // re-read next time.
+          // failed clear is a lost cursor: the row still points mid-bucket, so
+          // the next run cannot treat this cycle as complete.
           try {
             await io.clearState(signal);
           } catch {
-            // Nothing to repair: an absent or completed cursor restarts at root.
+            result.checkpointFailed = true;
           }
           break;
         }
@@ -441,10 +460,17 @@ export function createChatFileCleanupEndpoint(
           },
         };
         const result = await sweepChatFiles(io, { signal: invocationSignal });
+        // Counts only. `checkpoint` appears only when the cursor did not
+        // persist, so a scheduler log shows a lost resume point instead of a
+        // clean sweep that will silently repeat from the root.
         const body = {
           scanned: result.scanned, removed: result.removed, kept: result.kept, errors: result.errors,
+          ...(result.checkpointFailed ? { checkpoint: "failed" as const } : {}),
         };
-        return respond(body, result.retry ? 503 : 200);
+        if (result.checkpointFailed) {
+          console.error("cleanup-chat-files: sweep cursor was not persisted");
+        }
+        return respond(body, result.retry || result.checkpointFailed ? 503 : 200);
       } catch {
         // Generic message only: never a key, bucket or raw SDK error.
         return respond({ error: "Cleanup unavailable" }, 500);

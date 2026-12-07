@@ -40,6 +40,7 @@ function fixture(
     listFailure?: boolean;
     declineDelete?: boolean;
     stateFailure?: boolean;
+    stateReadFailure?: boolean;
   } = {},
 ) {
   const paths: string[] = [];
@@ -64,7 +65,10 @@ function fixture(
         p_folder?: string | null;
         p_offset?: number;
       };
-      if (body.p_action === "read") return Response.json(state);
+      if (body.p_action === "read") {
+        if (options.stateReadFailure) return Response.json({ message: "boom" }, { status: 500 });
+        return Response.json(state);
+      }
       if (body.p_action === "clear") {
         state = null;
         return Response.json({ ok: true });
@@ -172,12 +176,30 @@ Deno.test("an old orphan is removed and a referenced object is kept", async () =
   equal(f.remaining.map((object) => object.key), [REFERENCED_KEY]);
 });
 
-Deno.test("a cursor write failure does not undo or block completed removals", async () => {
+Deno.test("a lost cursor is reported, and completed removals still stand", async () => {
   const f = fixture([{ key: ORPHAN_KEY, updated: OLD }], { stateFailure: true });
   const res = await createChatFileCleanupEndpoint(env, f.transport)(request());
-  equal(res.status, 200);
-  equal(await res.json(), { scanned: 1, removed: 1, kept: 0, errors: 0 });
+  // The deletion was proven valid; the resume point was not persisted, so the
+  // request fails instead of reporting a clean sweep that will re-read page one.
+  equal(res.status, 503);
+  equal(await res.json(), {
+    scanned: 1, removed: 1, kept: 0, errors: 0, checkpoint: "failed",
+  });
   equal(f.remaining.length, 0);
+});
+
+Deno.test("an unreadable cursor is reported, and the run still deletes only orphans", async () => {
+  const f = fixture([
+    { key: REFERENCED_KEY, updated: OLD },
+    { key: ORPHAN_KEY, updated: OLD },
+  ], { markers: [REFERENCED_MARKER], stateReadFailure: true });
+  const res = await createChatFileCleanupEndpoint(env, f.transport)(request());
+  equal(res.status, 503);
+  equal(await res.json(), {
+    scanned: 2, removed: 1, kept: 1, errors: 0, checkpoint: "failed",
+  });
+  equal(f.deletes, [[ORPHAN_KEY]]);
+  equal(f.state, null);
 });
 
 Deno.test("an object younger than the threshold is never probed or removed", async () => {
@@ -336,6 +358,34 @@ Deno.test("the next capped run resumes at the saved cursor and finishes the cycl
   equal(body.scanned, 100);
   equal(body.removed, 100);
   equal(f.remaining.length, 0);
+  equal(f.state, null);
+});
+
+Deno.test("two workers sharing one bucket never delete a referenced object", async () => {
+  // The durable cross-instance lease is a separate piece of work; what must
+  // already hold is the safety property. Two isolates start from the same
+  // cursor, delete overlapping pages and race their saves. Rework is expected;
+  // deleting a live object or deleting something outside the bucket is not.
+  const objects: FixtureObject[] = [{ key: REFERENCED_KEY, updated: OLD }];
+  for (let index = 0; index < 620; index += 1) {
+    objects.push({ key: `${DIR}/${String(index).padStart(4, "0")}-orphan.pdf`, updated: OLD });
+  }
+  const f = fixture(objects, { markers: [REFERENCED_MARKER] });
+  const workerA = createChatFileCleanupEndpoint(env, f.transport);
+  const workerB = createChatFileCleanupEndpoint(env, f.transport);
+
+  for (let round = 0; round < 8 && f.remaining.length > 1; round += 1) {
+    await Promise.all([workerA(request()), workerB(request())]);
+    equal(f.deletes.flat().includes(REFERENCED_KEY), false);
+    for (const key of f.deletes.flat()) {
+      ok(key.startsWith(`${DIR}/`) && key.endsWith("-orphan.pdf"), "only an orphan in the swept folder is deleted");
+    }
+  }
+  // A final solo run resumes whatever cursor the race left behind and closes
+  // the cycle, so the assertion does not depend on which save landed last.
+  const last = await workerA(request());
+  equal(last.status, 200);
+  equal(f.remaining.map((object) => object.key), [REFERENCED_KEY]);
   equal(f.state, null);
 });
 

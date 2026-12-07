@@ -82,8 +82,9 @@ jobs:
         run: |
           # A deleted file message clears its body and leaves the Storage object;
           # this worker deletes only the objects no live message references. The
-          # response is counts only (scanned/removed/kept/errors), so it is safe
-          # to print and to put in the step summary.
+          # response is counts only (scanned/removed/kept/errors), plus
+          # checkpoint:"failed" with a 503 when the resume cursor was lost, so it
+          # is safe to print and to put in the step summary.
           RESPONSE=$(curl -sS --fail-with-body -X POST "https://${PROJECT_REF}.supabase.co/functions/v1/cleanup-chat-files" \
             -H "apikey: ${SUPABASE_SECRET_KEY}" \
             --retry 2 --retry-all-errors --max-time 90)

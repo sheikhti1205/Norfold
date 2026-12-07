@@ -28,6 +28,7 @@ const WORKFLOW = join(REPO, ".github", "workflows", "chat-media-maintenance.yml"
 const DEPLOY_WORKFLOW = join(REPO, ".github", "workflows", "backend-deploy.yml");
 const CLIENT_FILES = join(REPO, "apps", "mobile", "src", "services", "messaging", "files.ts");
 const HANDLER = join(SUPABASE, "functions", "cleanup-chat-files", "handler.ts");
+const CURSOR_MIGRATION_PATH = join(SUPABASE, "migrations", "20261207120000_chat_file_sweep_cursor.sql");
 const PARITY_SCRIPT = join(REPO, "scripts", "check-edge-parity.mjs");
 const PARITY_EXPECTATIONS = join(REPO, "scripts", "edge-jwt-expectations.json");
 
@@ -241,6 +242,58 @@ describe("the chat-file budget migration is shaped for the hosted schema", () =>
       assert.doesNotMatch(source, /drop\s+(table|column|function)\s+(if\s+exists\s+)?public\./i, `${label}: nothing is dropped`);
       assert.ok(literal.length > 0, `${label}: body is not empty`);
     }
+  });
+});
+
+describe("the sweep cursor can be persisted again", () => {
+  const cursorSource = read(CURSOR_MIGRATION_PATH);
+  const cursorCode = stripComments(cursorSource);
+
+  function cursorFunction() {
+    const marker = "create or replace function public.norfold_chat_file_sweep_state(";
+    const start = cursorCode.indexOf(marker);
+    assert.ok(start >= 0, "the cursor RPC is replaced");
+    const asAt = cursorCode.indexOf("as $$", start);
+    assert.ok(asAt > start, "the replacement declares a body");
+    const bodyStart = asAt + "as $$".length;
+    const bodyEnd = cursorCode.indexOf("$$;", bodyStart);
+    assert.ok(bodyEnd > bodyStart, "the replacement body closes");
+    return { header: cursorCode.slice(start, asAt), body: cursorCode.slice(bodyStart, bodyEnd) };
+  }
+
+  it("drops the impossible NUL test and keeps the real path guards", () => {
+    const { header, body } = cursorFunction();
+    // `chr(0)` is disallowed in text and therefore raised for every non-NULL
+    // folder. A validator over a text value can never need a NUL test.
+    assert.doesNotMatch(body, /\bchr\s*\(/i, "the replacement calls no chr()");
+    assert.doesNotMatch(body, /position\s*\(\s*chr/i, "no position(chr(...)) remains");
+    assert.match(body, /left\(p_folder, 1\) = '\/'/,
+      "a leading slash still addresses a different Storage key");
+    assert.match(body, /length\(p_folder\) > 1024/, "the length guard is kept");
+    assert.match(body, /jsonb_typeof\(p_queue\) <> 'array'/i, "the queue shape guard is kept");
+    assert.match(header, /returns\s+jsonb/i);
+    assert.match(header, /security\s+definer/i);
+    assert.match(header, /set\s+search_path\s*=\s*public,\s*pg_temp\s*$/i);
+  });
+
+  it("is forward-only and remains service-role only", () => {
+    const flatCursor = cursorCode.replace(/\s+/g, " ");
+    assert.match(cursorSource, /^\s*begin;/im, "the migration opens a transaction");
+    assert.match(cursorSource, /commit;\s*$/im, "the migration commits");
+    assert.doesNotMatch(cursorCode, /\bdo\s+\$/i, "no DO block");
+    assert.doesNotMatch(cursorCode, /\bexecute\s+(?:format\s*\(|'|\$)/i, "no dynamic SQL execution");
+    assert.doesNotMatch(cursorCode, /drop\s+(table|column|function)\s+(if\s+exists\s+)?public\./i,
+      "the applied migration and the state table are left alone");
+    assert.match(
+      flatCursor,
+      /revoke all on function public\.norfold_chat_file_sweep_state\(text, jsonb, text, integer\) from public, anon, authenticated;/i,
+      "no client role may touch the cursor",
+    );
+    assert.match(
+      flatCursor,
+      /grant execute on function public\.norfold_chat_file_sweep_state\(text, jsonb, text, integer\) to service_role;/i,
+      "only the service worker may touch the cursor",
+    );
   });
 });
 

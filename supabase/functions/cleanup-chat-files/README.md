@@ -21,7 +21,8 @@ that removes bytes a deleted message left behind.
 - Bounded work: 100 entries per page, at most 200 folder listings, at most 500
   objects, 50 keys per Storage delete, 80 s soft deadline inside a 90 s cap.
 - Results contain counts only — never buckets, keys or raw SDK errors:
-  `{ scanned, removed, kept, errors }`.
+  `{ scanned, removed, kept, errors }`, plus `checkpoint: "failed"` when the
+  resume cursor could not be read, written or cleared.
 
 ## Per-object protocol
 
@@ -59,6 +60,19 @@ which `LIKE` reads as a wildcard.
   run.
 - A request cancellation or an expired deadline answers `503` with the counts
   collected so far.
+- A cursor that cannot be read or written still leaves completed removals in
+  place, but answers `503` with `checkpoint: "failed"`. A silently lost cursor
+  is how the sweep came to re-list its first page forever, so it is reported
+  rather than swallowed.
+
+## Resuming a capped sweep
+
+One row (`chat_file_sweep_state`) holds `{queue, folder, offset}`. A page that
+was fully reviewed advances the offset by the page length minus the objects it
+removed; a folder that runs out of entries pops the next queued folder; an empty
+queue with no current folder clears the row so the next cycle starts at the root
+and re-checks everything. A failed save keeps the deletions already proven and
+reports the lost cursor (above).
 
 ## Scheduling
 
@@ -69,10 +83,14 @@ existing maintenance lane already runs every 15 minutes.
 
 ## Known bound
 
-The sweep is bounded, not exhaustive. With more than 500 objects the tail in
-name order is not examined in that run. That is a hygiene limit, not a security
-one: the bucket is private and reads are participant-scoped. Raise the caps only
-with a measured runtime.
+The sweep is bounded per run, not exhaustive: a run lists at most 200 folders
+and reviews at most 500 objects. The persisted cursor makes the next run resume
+where the last one stopped instead of re-reading the first page, so a larger
+bucket is covered over several runs. What is still missing is a cross-instance
+lease: two isolates that start together repeat each other's work (never each
+other's decisions — the reference probe is per object), and the last cursor
+write wins. That is tracked separately. Neither bound is a security one: the
+bucket is private and reads are participant-scoped.
 
 ## Verification performed
 
