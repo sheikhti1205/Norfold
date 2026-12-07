@@ -316,6 +316,14 @@ Migrations:
   and rows by the existing policies. Field names are the literal table names
   (`item_postsCollection`, `usersCollection`); introspection stays disabled.
 
+  **Superseded 2026-12-08:** production has no GraphQL consumer (the app and the
+  Edge Functions speak PostgREST/RPC only), so `pg_graphql` was disabled from
+  Database → Extensions and the extension is no longer installed. The migration
+  stays in history because it already applied; a fresh project that replays it
+  gets GraphQL until an operator repeats the dashboard toggle. Nothing in this
+  repo may add a GraphQL client — the negative tests that justified the
+  removal are recorded in `docs/security/api-surface.md`.
+
 `public.users.id` stays `text` storing the Supabase Auth UUID string. Verified
 live: profile creation; `anon` cannot read `users` email/phone/verification and
 cannot write; `anon` reads only the `username` column; `authenticated` reads the
