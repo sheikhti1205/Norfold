@@ -77,7 +77,6 @@ declare
   v_note text;
   v_verified timestamptz;
   v_method text;
-  v_reason text;
   v_minimised timestamptz;
   v_resolved timestamptz;
 begin
