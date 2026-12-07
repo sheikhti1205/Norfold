@@ -192,6 +192,11 @@ if [[ -n "$AAB" ]]; then
       exit 1
     fi
   done
+  # Play's 16 KiB page requirement is decided by the .so program headers in the
+  # uploaded AAB, not by the direct APKs built beside it. Fail here, before the
+  # manual upload, instead of discovering it after Play rejects the bundle.
+  node "$REPO_ROOT/scripts/check-16k-alignment.mjs" --artifact "$AAB" \
+    || { echo "verify-release-apks: FAIL: AAB is not 16 KiB page compatible" >&2; exit 1; }
 fi
 echo "verify-release-apks: per-ABI reference native sets: $(for ABI in $SUPPORTED_ABIS; do printf '%s(%s) ' "$ABI" "$(wc -l <"$REQ_DIR/$ABI.txt" | tr -d ' ')"; done)"
 

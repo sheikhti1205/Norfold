@@ -250,12 +250,15 @@ jobs:
         if: always()
         run: rm -f "${{ runner.temp }}/norfold-release.jks"
 
-      - name: Verify EVERY APK variant (signature pin, identity, ABI, config)
+      - name: Verify EVERY APK variant (signature pin, identity, ABI, 16 KiB, config)
         # The expected versionCode is the same resolver-derived value passed to
         # Gradle above; VERSION_CODE_OVERRIDE is in the environment from the
         # resolve step. --expected-version-code wins over the env fallback.
         # When an AAB was built it is verified against the same pinned
         # certificate; the APK-only invocation is otherwise unchanged.
+        # The 16 KiB page-size gate is inside this step: scan-apk parses the
+        # ELF program headers of every direct split, and the verifier runs the
+        # same audit on the AAB so a Play-only artifact cannot slip through.
         run: |
           set -euo pipefail
           export EXPECTED_VERSION_NAME="$(node -p "require('./apps/mobile/package.json').version")"
@@ -282,145 +285,6 @@ jobs:
           else
             python3 scripts/verify-android-updater.py
           fi
-
-      - name: Audit 16 KiB alignment of 64-bit native libraries (informational)
-        # Read-only evidence for Play's future 16 KiB page requirement: prints
-        # PASS/FAIL per 64-bit .so. It NEVER fails this job (the requirement is
-        # not enforced yet) and publishes nothing.
-        if: always()
-        continue-on-error: true
-        run: |
-          # Deliberately non-fatal: no `set -e`, and an explicit `exit 0`.
-          set +eu
-
-          APK="apps/mobile/android/app/build/outputs/apk/direct/release/app-direct-universal-release.apk"
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          READELF=""
-          if [ -n "$SDK_ROOT" ]; then
-            for CAND in \
-              "$SDK_ROOT/ndk/29.0.13113456/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
-              "$(find "$SDK_ROOT/ndk" -maxdepth 8 -path '*/toolchains/llvm/prebuilt/*/bin/llvm-readelf' -type f 2>/dev/null | sort | tail -1)"; do
-              if [ -n "$CAND" ] && [ -x "$CAND" ]; then READELF="$CAND"; break; fi
-            done
-          fi
-
-          if [ -z "$READELF" ]; then
-            echo "16KB-CHECK: cannot resolve the NDK llvm-readelf (ANDROID_HOME=${SDK_ROOT:-<unset>}); 16 KiB alignment is UNVERIFIED, not silently skipped."
-            exit 0
-          fi
-          echo "16KB-CHECK: using $READELF"
-
-          if [ ! -f "$APK" ]; then
-            echo "16KB-CHECK: universal APK not found at $APK; nothing to audit."
-            exit 0
-          fi
-
-          TMP="$(mktemp -d)"
-          trap 'rm -rf "$TMP"' EXIT
-
-          # 64-bit ABIs only: arm64-v8a and x86_64.
-          mapfile -t ENTRIES < <(unzip -Z1 "$APK" | grep -E '^lib/(arm64-v8a|x86_64)/[^/]+\.so$' | sort)
-          if [ "${#ENTRIES[@]}" -eq 0 ]; then
-            echo "16KB-CHECK: no 64-bit .so entries found in $(basename "$APK"); nothing to audit."
-            exit 0
-          fi
-          echo "16KB-CHECK: auditing ${#ENTRIES[@]} 64-bit libraries from $(basename "$APK")"
-
-          TOTAL=0
-          PASSED=0
-          FAILED=0
-          for ENTRY in "${ENTRIES[@]}"; do
-            ABI="$(printf '%s' "$ENTRY" | cut -d/ -f2)"
-            BASE="$(basename "$ENTRY")"
-            DEST="$TMP/${ABI}__${BASE}"
-            unzip -p "$APK" "$ENTRY" > "$DEST" 2>/dev/null
-            TOTAL=$((TOTAL + 1))
-            if [ ! -s "$DEST" ]; then
-              FAILED=$((FAILED + 1))
-              echo "16KB-CHECK FAIL ${ABI}/${BASE}: could not extract the library from the APK"
-              continue
-            fi
-
-            HEADER="$("$READELF" -lW "$DEST" 2>/dev/null)"
-            if [ -z "$HEADER" ]; then
-              FAILED=$((FAILED + 1))
-              echo "16KB-CHECK FAIL ${ABI}/${BASE}: llvm-readelf produced no program headers"
-              continue
-            fi
-
-            LOADS=0
-            BAD_LOADS=0
-            ALIGN_LIST=""
-            LOAD_VADDRS=()
-            LOAD_MEMSZS=()
-            RELRO_OK="absent"
-            RELRO_DESC="GNU_RELRO absent"
-            INPH=0
-            while IFS= read -r LINE; do
-              case "$LINE" in
-                "Program Headers:"*) INPH=1; continue ;;
-              esac
-              [ "$INPH" -eq 1 ] || continue
-              if [ -z "$LINE" ]; then INPH=0; continue; fi
-              set -- $LINE
-              case "$1" in
-                LOAD)
-                  LOADS=$((LOADS + 1))
-                  ALIGN="${@: -1}"
-                  ALIGN_LIST="${ALIGN_LIST:+$ALIGN_LIST,}$ALIGN"
-                  LOAD_VADDRS+=("$3")
-                  LOAD_MEMSZS+=("$6")
-                  if ! (( ALIGN >= 0x4000 )); then BAD_LOADS=$((BAD_LOADS + 1)); fi
-                  ;;
-                GNU_RELRO)
-                  # RELRO is matched to the PT_LOAD whose range starts at or
-                  # below it: a later writable LOAD may follow the host segment
-                  # (e.g. libnorfold_needle.so has three LOADs), so "the last
-                  # LOAD seen" is not necessarily the containing one.
-                  RELRO_VADDR=$(( $3 ))
-                  RELRO_END=$(( $3 + $6 ))
-                  LOAD_TAIL=""
-                  IDX=0
-                  while [ "$IDX" -lt "${#LOAD_VADDRS[@]}" ]; do
-                    LV=$(( ${LOAD_VADDRS[IDX]} ))
-                    LM=$(( ${LOAD_MEMSZS[IDX]} ))
-                    if [ "$RELRO_VADDR" -ge "$LV" ] && [ "$RELRO_VADDR" -lt "$(( LV + LM ))" ]; then
-                      LOAD_TAIL=$(( LV + LM ))
-                      break
-                    fi
-                    IDX=$((IDX + 1))
-                  done
-                  if [ $(( RELRO_END % 16384 )) -eq 0 ]; then
-                    RELRO_OK="yes"
-                    RELRO_DESC="GNU_RELRO end $(printf '0x%x' "$RELRO_END") 16 KiB-aligned"
-                  elif [ -n "$LOAD_TAIL" ] && [ "$RELRO_END" -eq "$LOAD_TAIL" ]; then
-                    RELRO_OK="yes"
-                    RELRO_DESC="GNU_RELRO end $(printf '0x%x' "$RELRO_END") = LOAD tail (no writable data after)"
-                  elif [ -n "$LOAD_TAIL" ]; then
-                    RELRO_OK="no"
-                    RELRO_DESC="GNU_RELRO end $(printf '0x%x' "$RELRO_END") not 16 KiB-aligned and not the LOAD tail $(printf '0x%x' "$LOAD_TAIL") (writable data follows)"
-                  else
-                    RELRO_OK="no"
-                    RELRO_DESC="GNU_RELRO end $(printf '0x%x' "$RELRO_END") not 16 KiB-aligned and no containing PT_LOAD found (writable data follows)"
-                  fi
-                  ;;
-              esac
-            done <<< "$HEADER"
-
-            if [ "$LOADS" -eq 0 ]; then
-              FAILED=$((FAILED + 1))
-              echo "16KB-CHECK FAIL ${ABI}/${BASE}: no PT_LOAD program headers parsed"
-            elif [ "$BAD_LOADS" -eq 0 ] && { [ "$RELRO_OK" = "yes" ] || [ "$RELRO_OK" = "absent" ]; }; then
-              PASSED=$((PASSED + 1))
-              echo "16KB-CHECK PASS ${ABI}/${BASE}: PT_LOAD aligns [${ALIGN_LIST}] (all >= 16 KiB); ${RELRO_DESC}"
-            else
-              FAILED=$((FAILED + 1))
-              echo "16KB-CHECK FAIL ${ABI}/${BASE}: PT_LOAD aligns [${ALIGN_LIST}] (${BAD_LOADS}/${LOADS} below 16 KiB); ${RELRO_DESC}"
-            fi
-          done
-
-          echo "16KB-CHECK summary: ${PASSED}/${TOTAL} PASS, ${FAILED}/${TOTAL} FAIL (informational only; does not fail the job)"
-          exit 0
 
       - name: Stage artifacts under candidate filenames
         run: |

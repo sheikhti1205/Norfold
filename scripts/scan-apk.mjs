@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { validateNativePackage, retiredDexOwners, classifyPackageEntry } from "./native-package-policy.mjs";
+import { auditNativeEntries } from "./elf-page-size.mjs";
 
 const strict = process.argv.includes("--strict");
 const apkArg = process.argv.slice(2).find((a) => !a.startsWith("--"));
@@ -15,6 +16,16 @@ const entries = unzip(["-Z1", apk]).toString("utf8").split("\n").filter(Boolean)
 
 const packageErrors = validateNativePackage(entries, { strict });
 if (packageErrors.length) { console.error(`scan-apk: ${packageErrors.join("\nscan-apk: ")}`); process.exit(1); }
+
+// Strict release scans also prove 16 KiB page compatibility per 64-bit .so.
+// A split that ships only 32-bit libs legitimately has none to examine, so a
+// zero count is reported rather than failed here; the release gate that points
+// at the universal APK and the AAB requires a non-zero inventory.
+if (strict) {
+  const { checked, errors } = auditNativeEntries(entries, (entry) => unzip(["-p", apk, entry]));
+  if (errors.length) { console.error(`scan-apk: ${errors.join("\nscan-apk: ")}`); process.exit(1); }
+  console.log(`scan-apk: ${checked.length} packaged 64-bit libraries are 16 KiB page compatible`);
+}
 
 const secretPrefix = ["sb", "secret"].join("_") + "_";
 const serviceRoleName = ["SUPABASE", "SERVICE", "ROLE", "KEY"].join("_");
