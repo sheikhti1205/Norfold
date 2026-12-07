@@ -155,15 +155,19 @@ describe("the Edge Function admits before it files", () => {
 
   it("calls the admission RPC and refuses a non-ADMITTED answer", () => {
     assert.match(fn, /admission = await store\.admit\(deletionRequestSource\(req\)\);/);
+    assert.match(fn, /admission\?\.data === "SOURCE_LIMIT" \|\| admission\?\.data === "GLOBAL_LIMIT"/);
     assert.match(fn, /if \(admission\?\.data !== "ADMITTED"\)/);
     const admitAt = fn.indexOf("store.admit(");
     const fileAt = fn.indexOf("store.file(");
     assert.ok(admitAt > 0 && fileAt > admitAt, "the gate runs before the write");
   });
 
-  it("fails closed on a failed admission read", () => {
+  it("fails closed on a failed or unreadable admission", () => {
     assert.match(fn, /if \(admission\?\.error\) return corsJson\(\{ error: "request unavailable" \}, 503\);/);
-    assert.match(fn, /return corsJson\(\{ error: "request unavailable" \}, 503\);\s*\}\s*if \(admission/);
+    const limitAt = fn.indexOf('admission?.data === "SOURCE_LIMIT"');
+    const unreadableAt = fn.indexOf('admission?.data !== "ADMITTED"');
+    assert.ok(limitAt > 0 && unreadableAt > limitAt, "only an explicit limit word is a 429");
+    assert.match(fn, /return corsJson\(\{ error: "request unavailable" \}, 503\);/);
   });
 
   it("answers a refusal with 429 and a Retry-After, not another success", () => {

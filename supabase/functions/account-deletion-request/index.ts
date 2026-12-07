@@ -203,12 +203,17 @@ export async function handleDeletionRequest(
     return corsJson({ error: "request unavailable" }, 503);
   }
   if (admission?.error) return corsJson({ error: "request unavailable" }, 503);
-  if (admission?.data !== "ADMITTED") {
+  // Only the two known refusal words are a rate limit. An unreadable or
+  // unexpected answer is a broken gate, not a decision, and fails closed.
+  if (admission?.data === "SOURCE_LIMIT" || admission?.data === "GLOBAL_LIMIT") {
     return corsJson(
       { error: "rate limited" },
       429,
       { "Retry-After": String(RETRY_AFTER_SECONDS) },
     );
+  }
+  if (admission?.data !== "ADMITTED") {
+    return corsJson({ error: "request unavailable" }, 503);
   }
 
   try {
