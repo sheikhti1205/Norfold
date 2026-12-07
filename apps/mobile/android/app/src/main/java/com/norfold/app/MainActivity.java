@@ -69,6 +69,14 @@ public class MainActivity extends BridgeActivity {
         // content so the first frame already has the right window mode.
         applySystemBars();
         super.onCreate(savedInstanceState);
+        // The packaged config disables the WebView DevTools attach point for
+        // every build. Debug and signeddev builds still need it for device
+        // diagnosis, so it is re-enabled here only where BuildConfig.DEBUG is
+        // true. This runs after the bridge is created, so it wins over the
+        // config value Capacitor applied during super.onCreate.
+        if (BuildConfig.DEBUG) {
+            android.webkit.WebView.setWebContentsDebuggingEnabled(true);
+        }
         // A cold start from the share sheet carried the payload in the launch
         // intent. The plugin is registered above and the bridge now exists, so
         // the transient read grant can be copied while the activity is alive.

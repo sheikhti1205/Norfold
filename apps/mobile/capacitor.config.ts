@@ -12,7 +12,10 @@ const config: CapacitorConfig = {
   // never be a world-readable log sink.
   loggingBehavior: "none",
   android: {
-    webContentsDebuggingEnabled: true,
+    // Off in every packaged build. Debug and signeddev re-enable it from
+    // MainActivity when BuildConfig.DEBUG is true, so device diagnostics keep
+    // their attach point while a consumer release is not inspectable.
+    webContentsDebuggingEnabled: false,
   },
   server: {
     // Web assets live inside the APK; the app talks only to hosted Supabase (HTTPS).

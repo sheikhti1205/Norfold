@@ -14,7 +14,9 @@ describe("packaged Capacitor config", () => {
     expect(config.loggingBehavior ?? "none").toBe("none");
   });
 
-  it("keeps the developer attach point as the only release diagnostic surface", () => {
-    expect(config.android?.webContentsDebuggingEnabled).toBe(true);
+  it("leaves the packaged WebView uninspectable", () => {
+    // Debug and signeddev re-enable the attach point natively when
+    // BuildConfig.DEBUG is true (MainActivity). A consumer release must not be.
+    expect(config.android?.webContentsDebuggingEnabled).toBe(false);
   });
 });
