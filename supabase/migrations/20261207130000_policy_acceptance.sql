@@ -85,6 +85,12 @@ grant execute on function public.norfold_policy_accepted() to authenticated;
 -- role, and a setup or verification script that acts with an elevated role is
 -- not a client. A write to another account's row is moderation, not
 -- publication, and is not gated.
+--
+-- The author is read through to_jsonb(new) because one trigger function is
+-- shared by tables whose row types differ, and a named field such as
+-- new.sender_id is a compile-time reference that fails the statement on a
+-- table without that column (the boolean AND does not guarantee short-circuit
+-- evaluation).
 create or replace function public.norfold_require_policy_acceptance()
 returns trigger
 language plpgsql
@@ -93,17 +99,16 @@ set search_path = public, pg_temp
 as $$
 declare
   v_uid text := auth.uid()::text;
+  v_author text;
 begin
   if v_uid is null or auth.role() is distinct from 'authenticated' then
     return new;
   end if;
-  if tg_table_name = 'item_posts' and new.user_id is distinct from v_uid then
-    return new;
-  end if;
-  if tg_table_name = 'comments' and new.user_id is distinct from v_uid then
-    return new;
-  end if;
-  if tg_table_name = 'chat_messages' and new.sender_id is distinct from v_uid then
+  v_author := case tg_table_name
+    when 'chat_messages' then to_jsonb(new) ->> 'sender_id'
+    else to_jsonb(new) ->> 'user_id'
+  end;
+  if v_author is distinct from v_uid then
     return new;
   end if;
   if not public.norfold_policy_accepted() then

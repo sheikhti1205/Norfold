@@ -78,6 +78,14 @@ do $replay$ begin
   execute 'grant usage on schema storage to ${ROLE}';
   execute 'grant select on all tables in schema storage to ${ROLE}';
  end if;
+ -- Hosted postgres resolves auth.uid()/auth.role() and every migration may
+ -- reference them, so the mirror needs schema USAGE too. The function's
+ -- default EXECUTE goes to PUBLIC. Table privileges on auth are deliberately
+ -- still withheld: a migration that reads auth.users fails here, which is the
+ -- safe direction for a false refusal.
+ if pg_catalog.to_regclass('auth.users') is not null then
+  execute 'grant usage on schema auth to ${ROLE}';
+ end if;
 end $replay$;
 -- Ownership, not privilege, is what CREATE OR REPLACE, ALTER TABLE ... ENABLE
 -- ROW LEVEL SECURITY, REVOKE and COMMENT require, so the role takes the objects

@@ -111,8 +111,9 @@ describe("the gate covers publication, not reading or leaving", () => {
     assert.match(header, /set search_path = public, pg_temp/i);
     assert.match(body, /if v_uid is null or auth\.role\(\) is distinct from 'authenticated' then/i,
       "service and verification sessions are not clients");
-    assert.match(body, /new\.user_id is distinct from v_uid/i, "a moderator's write is not publication");
-    assert.match(body, /new\.sender_id is distinct from v_uid/i, "a message is gated on its sender");
+    assert.match(body, /to_jsonb\(new\) ->> 'user_id'/i, "a report or comment is gated on its author");
+    assert.match(body, /to_jsonb\(new\) ->> 'sender_id'/i, "a message is gated on its sender");
+    assert.match(body, /if v_author is distinct from v_uid/i, "a moderator's write is not publication");
     assert.match(body, /raise exception 'POLICY_ACCEPTANCE_REQUIRED'/i);
     assert.match(flat, /revoke all on function public\.norfold_require_policy_acceptance\(\) from public, anon, authenticated;/i);
   });
