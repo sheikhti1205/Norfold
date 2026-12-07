@@ -160,6 +160,7 @@ declare
   v_s integer;
   v_status text;
   v_before bigint;
+  v_rows_before bigint;
 begin
   select * into v_limits from public.norfold_deletion_intake_limits();
   delete from public.deletion_intake_admissions;
@@ -172,13 +173,19 @@ begin
     end loop;
   end loop;
 
-  select count(*) into v_before from public.deletion_intake_admissions;
+  -- The aggregate budget is counted in admitted requests, and each admitted
+  -- request writes one GLOBAL row (plus a SOURCE row when the address is
+  -- known), so the budget is the GLOBAL row count, not the whole table.
+  select count(*) into v_before
+    from public.deletion_intake_admissions
+   where bucket_kind = 'GLOBAL';
   perform pg_temp.fb_del_assert(v_before = v_limits.global_per_window, 'the aggregate count drifted from the budget');
 
+  select count(*) into v_rows_before from public.deletion_intake_admissions;
   v_status := public.norfold_admit_deletion_request('2001:db8::ffff');
   perform pg_temp.fb_del_assert(v_status = 'GLOBAL_LIMIT', 'the 61st request in an hour was admitted');
   perform pg_temp.fb_del_assert(
-    (select count(*) from public.deletion_intake_admissions) = v_before,
+    (select count(*) from public.deletion_intake_admissions) = v_rows_before,
     'a refused request still wrote a counter row');
 
   -- A malformed source is not evidence of a distinct client: it must not grow
