@@ -68,9 +68,14 @@ export function preflight(request) {
 }
 
 /** JSON response carrying the shared CORS contract. */
-export function corsJson(body, status) {
+export function corsJson(body, status, extraHeaders = {}) {
   return Response.json(body, {
     status,
-    headers: { ...corsHeaders(), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+    headers: {
+      ...corsHeaders(),
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      ...extraHeaders,
+    },
   });
 }

@@ -863,6 +863,7 @@ const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "norfold_staff_ai_reports",
   "norfold_staff_appeal",
   "norfold_staff_appeals",
+  "norfold_staff_deletion_intake_status",
   "norfold_staff_feedback",
   "norfold_staff_feedback_attachments",
   "norfold_staff_feedback_detail",

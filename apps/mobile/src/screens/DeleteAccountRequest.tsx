@@ -125,6 +125,11 @@ export function DeleteAccountRequest({ publicView = false }: { publicView?: bool
           sent from this page is aimed to be completed within 30 days of the request. We may
           contact you at the address you give us before deleting, to confirm the request.
         </Paragraph>
+        <Paragraph>
+          The intake is rate limited so one person or one script cannot bury the queue: at most 60
+          requests an hour across the service, and 5 an hour from one connection. If you are asked
+          to wait, nothing was deleted or lost; send the request again after the wait.
+        </Paragraph>
       </SettingsGroup>
 
       <SettingsGroup

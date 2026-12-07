@@ -49,14 +49,24 @@ export async function submitAccountDeletionRequest(rawEmail: string, rawReason: 
   }
 
   let failed = false;
+  let rateLimited = false;
   try {
     const { error } = await getSupabase().functions.invoke("account-deletion-request", {
       method: "POST",
       body: { email, reason: normalizedReason.reason },
     });
-    failed = Boolean(error);
+    if (error) {
+      // A 429 is a deliberate admission refusal, not a connection problem: say
+      // so, because retrying immediately will fail again.
+      const context = (error as { context?: { status?: unknown } }).context;
+      rateLimited = context?.status === 429;
+      failed = !rateLimited;
+    }
   } catch {
     failed = true;
+  }
+  if (rateLimited) {
+    throw new ApiError("Too many requests right now. Try again in an hour.", 429);
   }
   if (failed) {
     throw new ApiError("We couldn't send your request. Check your connection and try again.", 503);

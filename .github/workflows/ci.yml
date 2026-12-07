@@ -208,6 +208,10 @@ jobs:
         # Static shape only; the report RPC behavior is proved on the real chain
         # in the candidate-reader-sql job below.
         run: node --test supabase/tests/ai_answer_reports_policy.test.mjs
+      - name: Run deletion intake admission guard
+        # Static shape only; the counter and queue behavior is proved on the real
+        # chain in the candidate-reader-sql job below.
+        run: node --test supabase/tests/deletion_intake_admission_policy.test.mjs
 
   candidate-reader-sql:
     name: Full-chain candidate reader SQL behavior
@@ -262,6 +266,11 @@ jobs:
         # The probe proves the receipt, the default (no answer text), the
         # prefix rule, the queue capability and the one decision per report.
         run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_20261207150000_ai_answer_reports.sql
+      - name: Public deletion intake is admission-bounded and leaves no address
+        # NF-FRESH-007: the public intake accepted unlimited POSTs. The probe
+        # proves the aggregate and per-source bounds, the salted source key, the
+        # expiry prune and the data_delete-gated queue status on the real chain.
+        run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_20261207160000_deletion_intake_admission.sql
       - name: Standing UTC-day rollover under real actor-lock waits
         run: node --test --test-concurrency=1 scripts/standing-time.engine.test.mjs
 

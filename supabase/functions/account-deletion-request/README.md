@@ -15,17 +15,26 @@ Public intake for a deletion request. It files a request; it never deletes.
   like one email address.
 - A well-formed request always answers `202 { "ok": true }`, whether or not the
   address belongs to an account. Malformed input is refused on its own shape.
+- Admission runs before the write: at most 60 requests an hour across the
+  service and 5 an hour from one client source. A refusal is `429` with
+  `Retry-After`, files nothing, and says nothing about the address. If the
+  admission read fails, the answer is `503` (fail closed) and nothing is filed.
 - The request is written through the service-role-only RPC
   `norfold_file_account_deletion_request` from migration
-  `20261201191000_account_deletion_requests.sql`. Repeat submissions from one
-  address update one open row instead of creating more rows.
+  `20261201191000_account_deletion_requests.sql`, behind the admission RPC
+  `norfold_admit_deletion_request` from `20261207160000_deletion_intake_admission.sql`.
+  Repeat submissions from one address update one open row instead of creating
+  more rows.
+- The admission counters store no address: a source is kept only as a salted
+  HMAC, and the salt is not readable by this function.
 - Nothing in this function queries `public.users` or `auth.users`.
 - No email is sent. The page tells the requester that we may contact them at
   the address they give.
 
 ## Deploy
 
-Only after the migration is live:
+Only after the migration is live (`20261207160000` for the admission bound;
+deploying the function before it answers `503` on every request):
 
 ```sh
 supabase functions deploy account-deletion-request --no-verify-jwt --yes

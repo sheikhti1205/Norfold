@@ -12,11 +12,14 @@
  */
 import { assert, assertEquals } from "jsr:@std/assert";
 import {
+  deletionRequestSource,
   handleDeletionRequest,
   MAX_BODY_BYTES,
   MAX_REASON_LENGTH,
   normalizeDeletionRequestEmail,
   normalizeDeletionRequestReason,
+  RETRY_AFTER_SECONDS,
+  type DeletionRequestAdmission,
   type DeletionRequestReceipt,
   type DeletionRequestStore,
 } from "./index.ts";
@@ -28,11 +31,18 @@ interface RecordedRequest {
 
 function fakeStore(
   receipt: DeletionRequestReceipt = { error: null },
-): { store: DeletionRequestStore; calls: RecordedRequest[] } {
+  admission: DeletionRequestAdmission = { data: "ADMITTED", error: null },
+): { store: DeletionRequestStore; calls: RecordedRequest[]; sources: string[] } {
   const calls: RecordedRequest[] = [];
+  const sources: string[] = [];
   return {
     calls,
+    sources,
     store: {
+      admit: (source) => {
+        sources.push(source);
+        return Promise.resolve(admission);
+      },
       file: (email, reason) => {
         calls.push({ email, reason });
         return Promise.resolve(receipt);
@@ -211,6 +221,7 @@ Deno.test("does not leak a provider error to the requester", async () => {
 
 Deno.test("a thrown store failure is the same generic 503", async () => {
   const store: DeletionRequestStore = {
+    admit: () => Promise.resolve({ data: "ADMITTED", error: null }),
     file: () => {
       throw new Error("network down");
     },
@@ -218,6 +229,69 @@ Deno.test("a thrown store failure is the same generic 503", async () => {
   const response = await handleDeletionRequest(jsonRequest({ email: "person@example.com" }), store);
   assertEquals(response.status, 503);
   assertEquals(await bodyOf(response), { error: "request unavailable" });
+});
+
+Deno.test("refuses an over-limit request with 429 and files nothing", async () => {
+  for (const status of ["SOURCE_LIMIT", "GLOBAL_LIMIT"]) {
+    const { store, calls } = fakeStore({ error: null }, { data: status, error: null });
+    const response = await handleDeletionRequest(jsonRequest({ email: "person@example.com" }), store);
+    assertEquals(response.status, 429);
+    assertEquals(await bodyOf(response), { error: "rate limited" });
+    assertEquals(response.headers.get("retry-after"), String(RETRY_AFTER_SECONDS));
+    assertEquals(calls.length, 0);
+  }
+});
+
+Deno.test("an unreadable admission status fails closed as 503", async () => {
+  const { store, calls } = fakeStore({ error: null }, { data: null, error: null });
+  const response = await handleDeletionRequest(jsonRequest({ email: "person@example.com" }), store);
+  assertEquals(response.status, 503);
+  assertEquals(await bodyOf(response), { error: "request unavailable" });
+  assertEquals(calls.length, 0);
+});
+
+Deno.test("a failed admission call is the same generic 503, before any write", async () => {
+  const store: DeletionRequestStore = {
+    admit: () => Promise.resolve({ data: null, error: { message: "connection reset" } }),
+    file: () => {
+      throw new Error("must not be called");
+    },
+  };
+  const response = await handleDeletionRequest(jsonRequest({ email: "person@example.com" }), store);
+  assertEquals(response.status, 503);
+  assertEquals(await bodyOf(response), { error: "request unavailable" });
+});
+
+Deno.test("admits against the first forwarded address and nothing else", async () => {
+  const { store, calls, sources } = fakeStore();
+  await handleDeletionRequest(new Request(endpoint(), {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-forwarded-for": "203.0.113.9, 10.0.0.1",
+    },
+    body: JSON.stringify({ email: "person@example.com" }),
+  }), store);
+
+  assertEquals(sources, ["203.0.113.9"]);
+  assertEquals(calls.length, 1);
+
+  const direct = new Request(endpoint(), {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-real-ip": "198.51.100.4" },
+    body: JSON.stringify({ email: "person@example.com" }),
+  });
+  assertEquals(deletionRequestSource(direct), "198.51.100.4");
+
+  const odd = new Request(endpoint(), {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "not-an-ip" },
+    body: JSON.stringify({ email: "person@example.com" }),
+  });
+  assertEquals(deletionRequestSource(odd), "");
+
+  const missing = new Request(endpoint(), { method: "POST" });
+  assertEquals(deletionRequestSource(missing), "");
 });
 
 Deno.test("normalisers are strict about shape and bounds", () => {

@@ -92,7 +92,7 @@ on:
         type: boolean
         default: false
       deploy_account_deletion_request:
-        description: "Deploy the public account-deletion-request Edge Function (after 20261201191000)"
+        description: "Deploy the public account-deletion-request Edge Function (after 20261207160000)"
         type: boolean
         default: false
       deploy_feedback_cleanup:
@@ -375,11 +375,14 @@ jobs:
           # no session, so the gateway must not demand a JWT. The function only
           # files a request through a service-role RPC; deletion still runs only
           # through the authenticated delete-account function. Deploy after
-          # 20261201191000 (request table + RPC) is live.
+          # 20261207160000 (request table, RPC and the admission bound) is live:
+          # without the admission RPC the handler fails closed with 503.
           supabase functions deploy account-deletion-request --no-verify-jwt --yes
           # Live proof the gateway is open and the handler is reached: an
           # anonymous malformed POST must be answered by the handler (422), not
-          # stopped by the gateway JWT check (401).
+          # stopped by the gateway JWT check (401). Validation runs before
+          # admission, so this 422 also proves the admission stage was skipped
+          # for an invalid body rather than answering with its own 503.
           STATUS=$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
             "https://${PROJECT_REF}.supabase.co/functions/v1/account-deletion-request" \
             -H 'content-type: application/json' \

@@ -67,9 +67,43 @@ export interface DeletionRequestReceipt {
   error: { message?: unknown } | null;
 }
 
-/** The one write this function is allowed to perform. */
+/**
+ * The admission receipt: `data` is the RPC's status word. Anything other than
+ * ADMITTED means the request was not filed.
+ */
+export interface DeletionRequestAdmission {
+  data: unknown;
+  error: { message?: unknown } | null;
+}
+
+/** The one write this function is allowed to perform, and its gate. */
 export interface DeletionRequestStore {
+  admit(source: string): PromiseLike<DeletionRequestAdmission>;
   file(email: string, reason: string | null): PromiseLike<DeletionRequestReceipt>;
+}
+
+/**
+ * How long a refused caller is asked to wait. Matches the rolling window in
+ * `norfold_deletion_intake_limits()`.
+ */
+export const RETRY_AFTER_SECONDS = 3600;
+
+/**
+ * The client address to admit against. The platform's forwarded header is the
+ * first value; a direct `x-real-ip` or Cloudflare header is the fallback. Only
+ * an IP-shaped value is passed on, and a missing or odd value becomes "", which
+ * counts against the aggregate budget alone. A caller can influence this header
+ * on some deployments, which is why the aggregate bound is the one that must
+ * hold.
+ */
+export function deletionRequestSource(req: Request): string {
+  const forwarded = (req.headers.get("x-forwarded-for") ?? "").split(",")[0]?.trim() ?? "";
+  const candidate = forwarded
+    || (req.headers.get("x-real-ip") ?? "").trim()
+    || (req.headers.get("cf-connecting-ip") ?? "").trim();
+  return candidate.length > 0 && candidate.length <= 64 && /^[0-9a-fA-F:.]+$/.test(candidate)
+    ? candidate
+    : "";
 }
 
 export interface NormalizedReason {
@@ -159,6 +193,24 @@ export async function handleDeletionRequest(
   const reason = normalizeDeletionRequestReason(payload.reason);
   if (!reason.ok) return corsJson({ error: "invalid request" }, 422);
 
+  // Admission before the write: a flood is refused here and never touches the
+  // request row. A database failure to admit fails closed rather than filing
+  // an unbounded request.
+  let admission: DeletionRequestAdmission;
+  try {
+    admission = await store.admit(deletionRequestSource(req));
+  } catch {
+    return corsJson({ error: "request unavailable" }, 503);
+  }
+  if (admission?.error) return corsJson({ error: "request unavailable" }, 503);
+  if (admission?.data !== "ADMITTED") {
+    return corsJson(
+      { error: "rate limited" },
+      429,
+      { "Retry-After": String(RETRY_AFTER_SECONDS) },
+    );
+  }
+
   try {
     const receipt = await store.file(email, reason.reason);
     if (receipt?.error) return corsJson({ error: "request unavailable" }, 503);
@@ -180,6 +232,10 @@ export async function handleDeletionRequest(
  */
 function adminStore(client: SupabaseClient = createAdminClient()): DeletionRequestStore {
   return {
+    admit: (source) =>
+      client.rpc("norfold_admit_deletion_request", {
+        p_source: source,
+      }),
     file: (email, reason) =>
       client.rpc("norfold_file_account_deletion_request", {
         p_email: email,

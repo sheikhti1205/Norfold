@@ -62,4 +62,15 @@ describe("submitAccountDeletionRequest", () => {
       status: 503,
     });
   });
+
+  it("reports an admission refusal as a wait, not a connection problem", async () => {
+    clientMock.functions.invoke.mockResolvedValue({
+      data: null,
+      error: { message: "Edge Function returned a non-2xx status code", context: { status: 429 } },
+    });
+    await expect(submitAccountDeletionRequest("person@example.com", "")).rejects.toMatchObject({
+      status: 429,
+      message: "Too many requests right now. Try again in an hour.",
+    });
+  });
 });
