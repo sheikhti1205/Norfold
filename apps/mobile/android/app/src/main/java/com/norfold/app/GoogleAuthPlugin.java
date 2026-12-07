@@ -87,6 +87,16 @@ public final class GoogleAuthPlugin extends Plugin {
     /** Guarded by the plugin instance lock: the call awaiting credentials. */
     private PluginCall pendingCall;
 
+    /**
+     * True while the host activity is paused. The Credential Manager provider
+     * launches its selector as another activity, so "paused" means a selector
+     * (or the Google account picker behind it) is on screen. The JS facade
+     * reads this before its one bounded retry: on device the framework error
+     * arrived while the first selector was still up, and a second request
+     * started 11ms later opened a second selector.
+     */
+    private volatile boolean hostActivityPaused = false;
+
     /** Single SecureRandom shared across requests (thread-safe); 32 fresh bytes per nonce. */
     private static final SecureRandom NONCE_RANDOM = new SecureRandom();
 
@@ -174,6 +184,30 @@ public final class GoogleAuthPlugin extends Plugin {
         } else {
             result.put("available", true);
         }
+        call.resolve(result);
+    }
+
+    @Override
+    protected void handleOnPause() {
+        hostActivityPaused = true;
+    }
+
+    @Override
+    protected void handleOnResume() {
+        hostActivityPaused = false;
+    }
+
+    /**
+     * Reports whether a credential selector is still on screen.
+     *
+     * <p>The JS facade polls this before the single authorized-accounts
+     * fallback, so only one credential request is outstanding at a time. It
+     * carries no credential material: a boolean, nothing else.
+     */
+    @PluginMethod
+    public void selectorOpen(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("open", hostActivityPaused);
         call.resolve(result);
     }
 
@@ -353,13 +387,14 @@ public final class GoogleAuthPlugin extends Plugin {
      *   <li>{@code NoCredentialException} → {@code no_credential} (bounded
      *       authorized-account fallback; final JS failure stays unavailable);
      *   <li>{@code GetCredentialUnsupportedException} → {@code unavailable}
-     *       (no Credential Manager / Play Services; exact class in logcat);
+     *       (no Credential Manager / Play Services; reason token in logcat);
      *   <li>cancellation/interruption → {@code cancelled} (silent on UI);
      *   <li>{@code IOException} in the cause chain → {@code network};
      *   <li>token minted but Supabase rejects → S2 {@code provider_rejected}.
      * </ul>
      */
-    private static String kindFor(GetCredentialException error) {        if (error instanceof GetCredentialCancellationException
+    private static String kindFor(GetCredentialException error) {
+        if (error instanceof GetCredentialCancellationException
             || error instanceof GetCredentialInterruptedException) {
             return "cancelled";
         }
@@ -391,19 +426,48 @@ public final class GoogleAuthPlugin extends Plugin {
     }
 
     /**
-     * Sign-in failure diagnostic: logs ONLY the exception class
-     * plus the mapped kind and a configuration-class hint. NEVER the ID
-     * token, the nonce (raw or hashed), the exception message (which can echo
-     * account/package details), or any credential material. One logcat line
-     * per failure: {@code adb logcat | grep GoogleAuth}.
+     * Stable, non-obfuscated failure reason. R8 renames library classes, so
+     * {@code getSimpleName()} logged {@code exceptionClass=j} on the release
+     * build and identified nothing. These tokens come from the library's own
+     * type checks, which R8 cannot change, and are safe to read in logcat.
+     */
+    private static String failureReason(GetCredentialException error) {
+        if (error == null) return "null_error";
+        if (error instanceof GetCredentialCancellationException) return "credential_cancellation";
+        if (error instanceof GetCredentialInterruptedException) return "credential_interrupted";
+        if (error instanceof NoCredentialException) return "no_credential_exception";
+        if (error instanceof GetCredentialUnsupportedException) return "credential_unsupported";
+        if (error instanceof GetCredentialProviderConfigurationException) {
+            return "provider_configuration";
+        }
+        if (error instanceof GetCredentialCustomException) {
+            Throwable cause = error.getCause();
+            while (cause != null) {
+                if (cause instanceof IOException) return "custom_io_cause";
+                cause = cause.getCause();
+            }
+            return "custom_exception";
+        }
+        return "unclassified_credential_exception";
+    }
+
+    /**
+     * Sign-in failure diagnostic: logs ONLY the stable reason token, the mapped
+     * kind and a next-step hint. NEVER the ID token, the nonce (raw or hashed),
+     * the exception message (which can echo account/package details), the
+     * exception class name (obfuscated in release builds) or any credential
+     * material. One logcat line per failure: {@code adb logcat | grep GoogleAuth}.
      */
     private static void logFailureClass(GetCredentialException error, String kind) {
-        String exceptionClass = error == null ? "null" : error.getClass().getSimpleName();
+        String reason = failureReason(error);
         String configHint;
         if (error instanceof GetCredentialProviderConfigurationException) {
             configHint = "check-google-cloud-android-client-and-release-sha";
         } else if (error instanceof NoCredentialException) {
-            configHint = "check-device-google-account";
+            // The provider reports "no credential" for an empty authorized
+            // account list AND for its own framework failures, so the hint
+            // names the retry, not the device.
+            configHint = "retry-without-authorized-filter";
         } else if (error instanceof GetCredentialUnsupportedException) {
             configHint = "check-play-services-and-credential-manager";
         } else if (error instanceof GetCredentialCancellationException
@@ -412,7 +476,7 @@ public final class GoogleAuthPlugin extends Plugin {
         } else {
             configHint = "retry-or-check-network";
         }
-        Log.w(TAG, "Google sign-in failed: exceptionClass=" + exceptionClass
+        Log.w(TAG, "Google sign-in failed: reason=" + reason
             + " kind=" + kind + " configHint=" + configHint);
     }
 

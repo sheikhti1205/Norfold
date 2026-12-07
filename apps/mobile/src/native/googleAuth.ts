@@ -76,6 +76,9 @@ const MESSAGES: Record<GoogleAuthFailureKind, string> = {
 interface NativeGoogleAuthBridge {
   isAvailable(): Promise<unknown>;
   signIn(options: Record<string, unknown>): Promise<unknown>;
+  /** Optional: reports whether a credential selector is still on screen.
+   *  Absent on a bridge built before this method existed. */
+  selectorOpen?(): Promise<unknown>;
 }
 
 let bridge: NativeGoogleAuthBridge | null = null;
@@ -151,6 +154,33 @@ function extractKind(reason: unknown): GoogleAuthFailureKind {
 function isNoCredential(reason: unknown): boolean {
   const record = asRecord(reason);
   return (typeof record["code"] === "string" ? record["code"] : asRecord(record["data"])["code"]) === "no_credential";
+}
+
+/** How long the fallback waits for the first selector to close. */
+const SELECTOR_WAIT_BUDGET_MS = 3000;
+/** How often it asks the bridge whether the selector is still open. */
+const SELECTOR_POLL_MS = 100;
+
+/**
+ * Waits (bounded) until the credential selector the first attempt opened has
+ * closed. On device the framework error reached JS while the selector was
+ * still on screen, so retrying immediately opened a second selector — two
+ * requests in flight at once. An unreadable probe, or an older bridge without
+ * `selectorOpen`, must not block the bounded fallback.
+ */
+async function waitForSelectorClosed(android: NativeGoogleAuthBridge): Promise<void> {
+  if (typeof android.selectorOpen !== "function") return;
+  const deadline = Date.now() + SELECTOR_WAIT_BUDGET_MS;
+  while (Date.now() < deadline) {
+    let raw: unknown;
+    try {
+      raw = await android.selectorOpen();
+    } catch {
+      return;
+    }
+    if (asRecord(raw)["open"] !== true) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, SELECTOR_POLL_MS));
+  }
 }
 
 function availabilityKind(raw: unknown): GoogleAuthFailureKind {
@@ -242,6 +272,9 @@ export async function startGoogleSignIn(opts: {
       if (opts.mode !== "signin" || !isNoCredential(reason)) throw reason;
       // One bounded fallback, never on cancellation, unsupported device,
       // configuration or network errors. Native mints a fresh nonce per call.
+      // The first selector must be gone before the second request, or both are
+      // outstanding at once.
+      await waitForSelectorClosed(android);
       raw = await android.signIn({ filterByAuthorizedAccounts: false });
     }
   } catch (reason) {

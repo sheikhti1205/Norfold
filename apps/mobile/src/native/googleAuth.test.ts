@@ -19,6 +19,7 @@ const { fakeBridge, registerPluginMock, platform } = vi.hoisted(() => ({
   fakeBridge: {
     isAvailable: vi.fn<() => Promise<unknown>>(),
     signIn: vi.fn<(options: Record<string, unknown>) => Promise<unknown>>(),
+    selectorOpen: vi.fn<() => Promise<unknown>>(),
   },
   registerPluginMock: vi.fn(),
   platform: { native: true, name: "android" },
@@ -64,6 +65,7 @@ function expectNoTokenLeak(calls: unknown[][], token: string): void {
 beforeEach(() => {
   fakeBridge.isAvailable.mockReset();
   fakeBridge.signIn.mockReset();
+  fakeBridge.selectorOpen.mockReset().mockResolvedValue({ open: false });
   registerPluginMock.mockReset().mockImplementation(() => fakeBridge);
   platform.native = true;
   platform.name = "android";
@@ -146,6 +148,79 @@ describe("startGoogleSignIn option mapping", () => {
     fakeBridge.signIn.mockResolvedValue({ idToken: TOKEN, nonce: "n-lazy" });
     await fresh.startGoogleSignIn({ mode: "signin" });
     expect(registerPluginMock).toHaveBeenCalledWith("GoogleAuth");
+  });
+});
+
+describe("bounded no-credential fallback waits for the first selector", () => {
+  it("polls until the selector reports closed before retrying", async () => {
+    vi.useFakeTimers();
+    try {
+      fakeBridge.selectorOpen
+        .mockResolvedValueOnce({ open: true })
+        .mockResolvedValueOnce({ open: true })
+        .mockResolvedValueOnce({ open: false });
+      fakeBridge.signIn
+        .mockRejectedValueOnce({ code: "no_credential" })
+        .mockResolvedValueOnce({ idToken: TOKEN, nonce: "n-after-selector" });
+
+      const pending = startGoogleSignIn({ mode: "signin" });
+      await vi.runAllTimersAsync();
+
+      await expect(pending).resolves.toMatchObject({ nonce: "n-after-selector" });
+      expect(fakeBridge.selectorOpen).toHaveBeenCalledTimes(3);
+      expect(fakeBridge.signIn).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up waiting at the bound and still runs the one retry", async () => {
+    vi.useFakeTimers();
+    try {
+      // A selector that never reports closed must not hang the fallback.
+      fakeBridge.selectorOpen.mockResolvedValue({ open: true });
+      fakeBridge.signIn
+        .mockRejectedValueOnce({ code: "no_credential" })
+        .mockResolvedValueOnce({ idToken: TOKEN, nonce: "n-bounded" });
+
+      const pending = startGoogleSignIn({ mode: "signin" });
+      await vi.runAllTimersAsync();
+
+      await expect(pending).resolves.toMatchObject({ nonce: "n-bounded" });
+      expect(fakeBridge.signIn).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not block the retry when the probe cannot be read", async () => {
+    fakeBridge.selectorOpen.mockRejectedValue(new Error("bridge unavailable"));
+    fakeBridge.signIn
+      .mockRejectedValueOnce({ code: "no_credential" })
+      .mockResolvedValueOnce({ idToken: TOKEN, nonce: "n-unreadable" });
+
+    await expect(startGoogleSignIn({ mode: "signin" })).resolves.toMatchObject({
+      nonce: "n-unreadable",
+    });
+    expect(fakeBridge.signIn).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries immediately on a bridge that predates selectorOpen", async () => {
+    const original = fakeBridge.selectorOpen;
+    // @ts-expect-error - simulates an older native bridge without the method.
+    fakeBridge.selectorOpen = undefined;
+    try {
+      fakeBridge.signIn
+        .mockRejectedValueOnce({ code: "no_credential" })
+        .mockResolvedValueOnce({ idToken: TOKEN, nonce: "n-old-bridge" });
+
+      await expect(startGoogleSignIn({ mode: "signin" })).resolves.toMatchObject({
+        nonce: "n-old-bridge",
+      });
+      expect(fakeBridge.signIn).toHaveBeenCalledTimes(2);
+    } finally {
+      fakeBridge.selectorOpen = original;
+    }
   });
 });
 

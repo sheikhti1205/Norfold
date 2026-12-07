@@ -35,11 +35,11 @@
  * REMAINING MANUAL ACTION (single item — no console access from source):
  * from the canonical release-signed APK (package `com.norfold.app`, signer
  * SHA-1 `61:E9:32:D5:14:A0:28:7B:7B:6E:49:F1:90:70:2C:F4:F7:CF:D1:8A`), tap
- * Google and capture `adb logcat | grep GoogleAuth`. The `exceptionClass=`
- * token names the ONE console fix (provider-configuration → Google Cloud
- * console Android OAuth client for `com.norfold.app` must list the release
- * SHA-1 above, consent test-users must cover the account, Supabase Auth →
- * Google must be enabled with this same Web client id). Everything provable
+ * Google and capture `adb logcat | grep GoogleAuth`. The `reason=` token names
+ * the ONE console fix (provider_configuration → Google Cloud console Android
+ * OAuth client for `com.norfold.app` must list the release SHA-1 above, consent
+ * test-users must cover the account, Supabase Auth → Google must be enabled
+ * with this same Web client id). Everything provable
  * from source (shape, wiring, package alignment, baked bytes, signer match)
  * is asserted by this script with `--require --check-wiring --apk <file>`.
  */

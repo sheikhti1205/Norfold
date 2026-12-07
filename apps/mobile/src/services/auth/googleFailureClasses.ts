@@ -5,22 +5,22 @@
  * stable classes. Consumer UI renders ONLY the copy below — never raw
  * exception text, never token/nonce material, never console-side identifiers.
  *
- * Native exception → class table (bridge: `GoogleAuthPlugin.kindFor`;
- * the plugin logs ONLY the exception class + kind + config hint via logcat):
+ * Native exception → class table (bridge: `GoogleAuthPlugin.kindFor`; the
+ * plugin logs ONLY a stable reason token + kind + config hint via logcat):
  *
- * | native signal (logcat `exceptionClass=`)                  | class               |
+ * | native signal (logcat `reason=`)                          | class               |
  * |------------------------------------------------------------|---------------------|
- * | GetCredentialProviderConfigurationException                | setup_unavailable   |
- * | NoCredentialException                                      | no_account          |
- * | GetCredentialUnsupportedException                          | device_unsupported  |
- * | GetCredentialCancellationException / Interrupted           | cancelled_silent    |
- * | IOException in the cause chain (incl. network custom errs) | network             |
+ * | provider_configuration                                     | setup_unavailable   |
+ * | no_credential_exception                                    | no_account          |
+ * | credential_unsupported                                     | device_unsupported  |
+ * | credential_cancellation / credential_interrupted           | cancelled_silent    |
+ * | custom_io_cause (IOException in the cause chain)           | network             |
  * | token/code minted but Supabase rejects (aud/nonce/enable)  | provider_rejected   |
  * | anything else                                              | try_again           |
  *
  * S1 contract note: the frozen `native/googleAuth` facade collapses BOTH
  * NoCredential and Unsupported onto kind `unavailable` (pinned by its own
- * suite — do NOT widen it here). The bridge log line keeps the exact class,
+ * suite — do NOT widen it here). The bridge log line keeps the exact reason,
  * and this module maps `unavailable` onto `no_account` copy, which names the
  * common case (no authorized Google account) with an actionable step.
  *
@@ -28,7 +28,7 @@
  * source. The evidence that names it is a `GoogleAuth` logcat capture from the
  * release-signed APK (package `com.norfold.app`, signer SHA-1
  * `61:E9:32:D5:14:A0:28:7B:7B:6E:49:F1:90:70:2C:F4:F7:CF:D1:8A`): the
- * `exceptionClass=` token names the ONE console fix: provider-configuration
+ * `reason=` token names the ONE console fix: provider_configuration
  * → Google Cloud console Android OAuth client for `com.norfold.app` must
  * list the release SHA-1 (plus consent test-user covering the account and
  * Supabase Auth → Google enabled with the same Web client id); anything else
