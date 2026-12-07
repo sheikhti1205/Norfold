@@ -109,10 +109,10 @@ export function PrivacyPolicy({ publicView = false }: { publicView?: boolean }) 
       backLabel={publicView ? "Back to Norfold" : "Back to Settings"}
     >
       <Paragraph>
-        Revised 7 December 2026. Norfold was previously known as FindBack; findbackapp.social
+        Revised 8 December 2026. Norfold was previously known as FindBack; findbackapp.social
         remains the current service address. This revision adds who runs Norfold, how to reach us,
         crash diagnostics, photos and voice notes, maps, GIF search and link previews to the flows
-        already described here.
+        already described here, and names the map and embed providers each one contacts.
       </Paragraph>
       <SettingsGroup title="Who runs Norfold and how to reach us">
         <Paragraph>
@@ -222,12 +222,16 @@ export function PrivacyPolicy({ publicView = false }: { publicView?: boolean }) 
       <SettingsGroup title="Maps and place search">
         <Paragraph>
           On Android, the report location picker and viewer draw maps with the Google Maps SDK, so
-          Google receives the tile requests, including the area you look at. Where a Google key is
-          absent or unusable, the map falls back to OpenStreetMap raster tiles, whose tile server
-          likewise sees the area requested. Searching for a place uses Nominatim, which receives the
-          text you type. Norfold does not read your device's location in the background and does not
-          attach your GPS position to a report unless you choose a place yourself. A shared report
-          preview shows the area, never an exact location.
+          Google receives the tile requests, including the area you look at. On the same device,
+          small map previews on reports are rendered with MapLibre, which loads its style and tiles
+          from OpenFreeMap by default, so OpenFreeMap also receives the area a preview shows. Where
+          the native map cannot open, and on the web when no Google Maps key was built in, the map
+          falls back to OpenStreetMap raster tiles from tile.openstreetmap.org, whose server likewise
+          sees the area requested; on the web with a key built in, the map preview uses Google Maps.
+          Searching for a place uses Nominatim, which receives the text you submit. Norfold does not
+          read your device's location in the background and does not attach your GPS position to a
+          report unless you choose a place yourself. A shared report preview shows the area, never an
+          exact location.
         </Paragraph>
       </SettingsGroup>
 
@@ -246,7 +250,11 @@ export function PrivacyPolicy({ publicView = false }: { publicView?: boolean }) 
           When a message or comment contains a link, Norfold's server fetches that page to build a
           short preview (title, description, image), so the site you link to sees our server rather
           than your device, and the link itself is seen by our server and may be cached with the
-          preview. Previews are built only for links people choose to post.
+          preview. Previews are built only for links people choose to post. The preview picture and
+          icon may then load from the source site's own image host on your device, so that host sees
+          your request; when it cannot load, a copy fetched by our server is shown instead. Two
+          previews go further: a YouTube player or thumbnail comes from YouTube's hosts, and a
+          Pinterest embed comes from Pinterest's, so those services see your device ask for them.
         </Paragraph>
       </SettingsGroup>
 
@@ -279,11 +287,14 @@ export function PrivacyPolicy({ publicView = false }: { publicView?: boolean }) 
         <Paragraph>
           Norfold's own servers run on Supabase, which stores the account, content and files
           described here. Sentry receives the crash and diagnostic reports above. Google provides
-          sign-in, Play services, push delivery, the Android maps and, only if you connect it, Drive
-          backup. OpenStreetMap tile and Nominatim services answer map and place requests. KLIPY
-          answers GIF and sticker search. Telegram handles an account link you start. The AI provider
-          you choose receives an AI chat request you send. Each of them handles that data under its
-          own terms; none of them receives more than the flow described in this policy.
+          sign-in, Play services, push delivery, the Android map picker and viewer (and the web map
+          preview when a key is configured), and, only if you connect it, Drive backup. OpenFreeMap
+          serves the tiles for the small report map previews on Android, OpenStreetMap's tile server
+          serves the fallback map, and Nominatim answers place searches. YouTube and Pinterest load
+          their own embeds when a preview shows one. KLIPY answers GIF and sticker search. Telegram
+          handles an account link you start. The AI provider you choose receives an AI chat request
+          you send. Each of them handles that data under its own terms; none of them receives more
+          than the flow described in this policy.
         </Paragraph>
       </SettingsGroup>
 

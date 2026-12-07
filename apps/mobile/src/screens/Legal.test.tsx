@@ -141,11 +141,15 @@ describe("legal documents", () => {
     expect(copy).toMatch(/session replay is off/i);
     expect(copy).toMatch(/do not carry your account identity/i);
     expect(copy).toMatch(/Google Maps SDK/);
+    expect(copy).toMatch(/OpenFreeMap/);
     expect(copy).toMatch(/OpenStreetMap raster tiles/);
+    expect(copy).toMatch(/tile\.openstreetmap\.org/);
     expect(copy).toMatch(/Nominatim/);
     expect(copy).toMatch(/KLIPY/);
     expect(copy).toMatch(/stable customer identifier derived from your Norfold account id/i);
     expect(copy).toMatch(/Norfold's server fetches that page/i);
+    expect(copy).toMatch(/YouTube player or thumbnail/);
+    expect(copy).toMatch(/Pinterest embed/);
     expect(copy).toMatch(/Firebase Cloud Messaging/);
   });
 

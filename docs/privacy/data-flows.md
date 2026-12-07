@@ -6,7 +6,9 @@ Data safety form. It is a reference for whoever answers the Console form, not a
 second policy: if the two disagree, the published policy and the shipped code
 win, and this file is wrong.
 
-Last verified against source: 7 December 2026 (v0.19.x).
+Last verified against source: 8 December 2026 (v0.19.x). The host list was also
+audited from the published `v0.19.4` arm64 APK's JavaScript bundle, not only
+from source.
 
 ## Who operates the service
 
@@ -52,9 +54,11 @@ location for the report pin, and microphone for dictation and voice notes
 | Sentry | Crash/error/perf/log metadata with redaction, no account identity, no replay, no bodies | When a build ships a DSN | Monitoring processor |
 | Google — Sign-in | That a person signed in, and the identity returned | On Google sign-in | Identity provider |
 | Google — FCM | Push token and delivery | When notifications are allowed | Delivery processor |
-| Google — Maps SDK (Android) | Map tile requests, including the viewed area | When a map is drawn on Android | Map provider |
+| Google — Maps SDK (Android) | Map tile requests, including the viewed area | When the Android picker or viewer draws a map | Map provider |
 | Google — Drive | Encrypted backup blob | Only after connecting a separate Google account | Storage, chosen by the person |
-| OpenStreetMap tiles / Nominatim | Requested map area; place-search text | When the map falls back to raster tiles, or a place search is submitted | Map and geocoding provider |
+| OpenFreeMap | Style and tile requests for report previews, including the area shown | When a report map preview is rendered | Map provider |
+| OpenStreetMap tiles / Nominatim | Requested map area (fallback raster tiles); place-search text | When the map falls back to raster tiles, or a place search is submitted | Map and geocoding provider |
+| YouTube / Pinterest | The device's request for an embedded player, thumbnail or embed frame | When a preview shows a YouTube or Pinterest embed | Embed provider |
 | KLIPY | Search text plus a stable customer id derived from the account id (or a random signed-out id) | When the GIF/sticker picker is used | Media provider |
 | Telegram | The link exchange a person starts | Only when linking an account | Identity verification |
 | AI provider (BYOK) | The prompt and context of an AI chat message | Only when sending an AI message | Chosen by the person |
@@ -62,6 +66,13 @@ location for the report pin, and microphone for dictation and voice notes
 Link previews: `POST /api/link-preview` on Norfold's own server fetches a URL a
 person posts, so the target site sees Norfold's server rather than the device
 (`apps/share-preview/link-preview/index.cjs`, `apps/mobile/src/services/linkPreview.ts`).
+The preview card prefers the source site's own picture and icon addresses, so
+the device may load those from the linked site's image host; the server also
+returns a bounded inlined copy (`imageDataUrl`/`iconDataUrl`) used when the
+remote source fails. Two embeds always load on the device: a YouTube player or
+thumbnail (`www.youtube.com`, `i.ytimg.com`) and a Pinterest embed
+(`assets.pinterest.com`). They are only requested when a posted link renders
+one of those previews.
 
 ## Monitoring posture (verified in source)
 
@@ -76,27 +87,37 @@ person posts, so the target site sees Norfold's server rather than the device
 - Network address: like any network request, the report's connection address is
   visible to Sentry. The app does not attach one.
 
-## Data safety answers (to transcribe into the Console form)
+## Data safety answers
 
-Declare these as **collected** and **encrypted in transit**:
+These are the answers the Console actually holds. They were read back from the
+Data safety preview on 8 December 2026 and transcribed here; change the table
+and the form together, never one alone.
 
 | Play category | Data type | Collected | Shared | Optional | Purpose |
 |---|---|---|---|---|---|
-| Personal info | Email address | Yes | No | No | Account management, app functionality |
 | Personal info | Name (username, display name) | Yes | No | Yes | App functionality, account management |
-| Personal info | Phone number | Yes | No | Yes | Account management (only when Telegram is linked) |
+| Personal info | Email address | Yes | No | No | Account management, app functionality |
 | Personal info | User IDs | Yes | No | No | Account management, app functionality |
+| Personal info | Phone number (Telegram link) | Yes | No | Yes | Fraud prevention, security and compliance; account management |
+| Personal info | Other info | Yes | No | Yes | App functionality |
+| Location | Approximate location (report pin) | Yes | No | Yes | App functionality |
+| Messages | Other in-app messages | Yes | No | No | App functionality |
 | Photos and videos | Photos, videos | Yes | No | Yes | App functionality |
-| Audio | Voice or sound recordings | Yes | No | Yes | App functionality (voice notes, dictation input) |
-| Messages | Other in-app messages | Yes | No | Yes | App functionality |
-| App activity | In-app search history | Yes | No | Yes | App functionality (place and GIF search) |
-| App activity | Other user-generated content | Yes | No | Yes | App functionality |
-| App info and performance | Crash logs, diagnostics, other performance data | Yes | No | No | Analytics (reliability) |
+| Audio files | Voice or sound recordings | Yes | No | Yes | App functionality (voice notes, dictation input) |
+| App info and performance | Crash logs, diagnostics | Yes | No | No | Analytics (reliability) |
+| Files and docs | Files and docs | Yes | No | Yes | App functionality |
+| App activity | App interactions | Yes | No | No | App functionality, analytics |
+| App activity | In-app search history | Yes | No | No | App functionality (place and GIF search) |
+| App activity | Other user-generated content | Yes | No | No | App functionality |
 | Device or other IDs | Device or other IDs (push token) | Yes | No | Yes | App functionality (notifications) |
+
+Also declared: data is encrypted in transit; no data is shared with third
+parties; account deletion URL `https://findbackapp.social/delete-account`; data
+deletion URL `https://findbackapp.social/privacy`.
 
 Notes for the form:
 
-- "Shared" here means transferred to a third party for its own purposes. The
+- "Shared" means transferred to a third party for its own purposes. The
   services above act on Norfold's behalf; the only user-directed transfers are
   the AI provider a person chooses, Drive backup they connect, and Telegram
   linking they start. KLIPY and the map providers receive a request to render
@@ -108,10 +129,22 @@ Notes for the form:
   public page.
 - The app is not directed at children.
 
-## Verification still owed on the Play build
+## Verification owed on the Play build
 
-The acceptance for this inventory is a synthetic network trace of the exact
-Play build, compared against this table and the published policy:
+Two checks, one done and one still owed.
+
+Done — static host inventory of the published artifact. The `v0.19.4` arm64
+APK's JavaScript bundle was extracted and every literal host listed and matched
+against this file. It found three omissions, now fixed above: OpenFreeMap for
+report map previews, the device-side preview image/icon load from the linked
+site's image host, and the YouTube and Pinterest embeds. Unrelated hosts in the
+bundle are library and documentation references that issue no request (React,
+ProseMirror, JSON Schema, Sentry SDK docs), plus the Azure default hostname kept
+in the auth-origin allowlist and the AI provider endpoints that only load when a
+person saves a key for that provider.
+
+Owed — synthetic network trace of the exact Play build, compared against this
+table and the published policy:
 
 1. Cold start signed out: Supabase host only, no Sentry if the build has no DSN.
 2. Sign-in with Google: Google endpoints, then Supabase.
@@ -125,6 +158,6 @@ Play build, compared against this table and the published policy:
 7. Send an AI message with a key saved: the provider's host only.
 8. Trigger a handled error: the Sentry ingest host, with no identity fields.
 
-Record the host list with the run, then compare it to this file and to the
-policy text. A host that appears in the trace but not here is drift and blocks
-the release.
+Recording that trace needs a proxy and its CA installed on the phone, which is a
+device setting change and is not done here. Until it is, treat a host that
+appears in a real trace but not in this file as drift that blocks the release.
