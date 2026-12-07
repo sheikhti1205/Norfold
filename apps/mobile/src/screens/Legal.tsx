@@ -329,7 +329,11 @@ export function PrivacyPolicy({ publicView = false }: { publicView?: boolean }) 
         <Paragraph>
           If you cannot sign in, you can{" "}
           <Link to="/delete-account" className="underline">request deletion without signing in</Link>.
-          We review it and normally action it within 30 days.
+          We review it, confirm the request with you, and normally action it within 30 days. If we
+          cannot confirm that the account belongs to you, we do not delete it. A request that stays
+          unconfirmed for 90 days is closed without deletion. The request record keeps your address
+          only while the case is open; when it closes, the address and the reason you typed are
+          removed, and the record is deleted after a year.
         </Paragraph>
         <Paragraph>
           Limited safety records are retained after account deletion: reported-content evidence

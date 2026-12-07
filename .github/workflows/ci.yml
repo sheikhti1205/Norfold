@@ -212,6 +212,10 @@ jobs:
         # Static shape only; the counter and queue behavior is proved on the real
         # chain in the candidate-reader-sql job below.
         run: node --test supabase/tests/deletion_intake_admission_policy.test.mjs
+      - name: Run deletion request workflow guard
+        # Static shape only; the state machine and retention passes are proved on
+        # the real chain in the candidate-reader-sql job below.
+        run: node --test supabase/tests/deletion_request_workflow_policy.test.mjs
 
   candidate-reader-sql:
     name: Full-chain candidate reader SQL behavior
@@ -271,6 +275,12 @@ jobs:
         # proves the aggregate and per-source bounds, the salted source key, the
         # expiry prune and the data_delete-gated queue status on the real chain.
         run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_20261207160000_deletion_intake_admission.sql
+      - name: Deletion requests have a claim, verification and retention workflow
+        # NF-FRESH-009: a request could not be claimed or verified and kept the
+        # address forever. The probe proves the capability gates, the holder-only
+        # verification, the address-free audit, the 90-day expiry and the
+        # one-year prune on the real chain.
+        run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_20261207170000_deletion_request_workflow.sql
       - name: Standing UTC-day rollover under real actor-lock waits
         run: node --test --test-concurrency=1 scripts/standing-time.engine.test.mjs
 

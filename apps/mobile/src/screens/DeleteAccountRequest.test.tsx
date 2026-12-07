@@ -41,6 +41,8 @@ describe("public deletion request page", () => {
     expect(screen.getByText(/reports you published and their photos/i)).toBeTruthy();
     expect(screen.getByText(/reported-content evidence for up to 90 days/i)).toBeTruthy();
     expect(screen.getByText(/within 30 days of the request/i)).toBeTruthy();
+    expect(screen.getByText(/confirm the request belongs to you/i)).toBeTruthy();
+    expect(screen.getByText(/stays unverified for 90 days is closed without deletion/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Back to Norfold" })).toBeTruthy();
   });
 

@@ -123,7 +123,11 @@ export function DeleteAccountRequest({ publicView = false }: { publicView?: bool
           If you delete from Settings → Account, the account, its content and its files are removed
           immediately; if a step fails, the app reports what remains and lets you retry. A request
           sent from this page is aimed to be completed within 30 days of the request. We may
-          contact you at the address you give us before deleting, to confirm the request.
+          contact you at the address you give us before deleting, to confirm the request belongs to
+          you. If we cannot confirm that, we do not delete the account. Once confirmed, you may be
+          asked to sign in — a password reset is enough — and delete from Settings → Account, so the
+          same removal runs with you present. A request that stays unverified for 90 days is closed
+          without deletion, and you can send a new one.
         </Paragraph>
         <Paragraph>
           The intake is rate limited so one person or one script cannot bury the queue: at most 60
@@ -141,9 +145,11 @@ export function DeleteAccountRequest({ publicView = false }: { publicView?: bool
             <h2 className="text-base font-semibold">Request received. Nothing has been deleted yet.</h2>
             <p className="text-sm leading-relaxed text-on-surface-variant">
               We recorded a request for <strong className="break-all">{sentEmail}</strong>. If that
-              address belongs to a Norfold account, we will review the request and delete the account
-              and the data described on this page, normally within 30 days. We may contact you at that
-              address first. To delete immediately, sign in and open Settings → Account.
+              address belongs to a Norfold account, we will review the request and may contact you
+              at that address to confirm it belongs to you. Confirmed requests are normally handled
+              within 30 days, and we may ask you to sign in and delete from Settings → Account. If
+              we cannot confirm ownership, the account is not deleted. A request that stays
+              unverified for 90 days is closed without deletion.
             </p>
           </div>
         ) : (

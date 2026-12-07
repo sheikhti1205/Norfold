@@ -139,7 +139,7 @@ describe("legal documents", () => {
     const copy = container.textContent ?? "";
     expect(copy).toMatch(/Sentry/);
     expect(copy).toMatch(/session replay is off/i);
-    expect(copy).toMatch(/does not carry your account identity/i);
+    expect(copy).toMatch(/do not carry your account identity/i);
     expect(copy).toMatch(/Google Maps SDK/);
     expect(copy).toMatch(/OpenStreetMap raster tiles/);
     expect(copy).toMatch(/Nominatim/);
