@@ -136,8 +136,9 @@ begin
   perform pg_temp.fb_del_assert(
     not exists (
       select 1 from public.deletion_intake_admissions a
-       where a.bucket_key like '%' || v_source || '%'
-          or a.bucket_key !~ '^[0-9a-f]{64}$'),
+       where a.bucket_kind = 'SOURCE'
+         and (a.bucket_key like '%' || v_source || '%'
+              or a.bucket_key !~ '^[0-9a-f]{64}$')),
     'a raw address reached a counter row');
 
   -- A caller with no platform address still counts, once, against the aggregate

@@ -12,12 +12,20 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (path) => readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n");
+
+/** The newest migration prefix, so a later migration bumps the stamp instead
+ *  of breaking this guard on its own. */
+const NEWEST_MIGRATION = readdirSync(join(ROOT, "supabase", "migrations"))
+  .map((name) => name.match(/^(\d{14})_/)?.[1])
+  .filter((prefix) => prefix !== undefined)
+  .sort()
+  .at(-1);
 
 const MIGRATION = "supabase/migrations/20261207150000_ai_answer_reports.sql";
 const CI = ".github/workflows/ci.yml";
@@ -147,9 +155,13 @@ describe("the migration is forward-only and wired into CI", () => {
     assert.doesNotMatch(code, /\bexecute\s+format\s*\(/i, "no assembled DDL");
   });
 
-  it("keeps the client's advertised schema stamp on this prefix", () => {
+  it("keeps the client's advertised schema stamp on the newest migration", () => {
     const caps = read(CAPABILITIES);
-    assert.match(caps, /BACKEND_SCHEMA_VERSION = "20261207150000";/);
+    assert.ok(NEWEST_MIGRATION, "at least one 14-digit migration prefix exists");
+    assert.ok(
+      caps.includes(`BACKEND_SCHEMA_VERSION = "${NEWEST_MIGRATION}"`),
+      `BACKEND_SCHEMA_VERSION is ${NEWEST_MIGRATION}`,
+    );
   });
 
   it("runs its engine probe and this guard in CI", () => {

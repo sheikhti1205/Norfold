@@ -13,12 +13,20 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (path) => readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n");
+
+/** The newest migration prefix, so a later migration bumps the stamp instead
+ *  of breaking this guard on its own. */
+const NEWEST_MIGRATION = readdirSync(join(ROOT, "supabase", "migrations"))
+  .map((name) => name.match(/^(\d{14})_/)?.[1])
+  .filter((prefix) => prefix !== undefined)
+  .sort()
+  .at(-1);
 
 const MIGRATION = "supabase/migrations/20261207160000_deletion_intake_admission.sql";
 const FUNCTION = "supabase/functions/account-deletion-request/index.ts";
@@ -75,7 +83,11 @@ describe("the counters are private and content-free", () => {
   it("keeps the hash salt out of every client and the service role", () => {
     assert.match(flat, /create table if not exists public\.deletion_intake_secrets/i);
     assert.match(flat, /salt bytea not null/i);
-    assert.match(flat, /extensions\.gen_random_bytes\(32\)/i);
+    assert.match(
+      flat,
+      /values \(true, decode\(replace\(gen_random_uuid\(\)::text \|\| gen_random_uuid\(\)::text, '-', ''\), 'hex'\)\)/i,
+      "32 salt bytes come from core gen_random_uuid, so the NOSUPERUSER replay needs no USAGE on the extensions schema",
+    );
     assert.match(
       flat,
       /revoke all on table public\.deletion_intake_secrets from public, anon, authenticated, service_role;/i,
@@ -214,9 +226,13 @@ describe("the migration is forward-only and wired into CI", () => {
     assert.doesNotMatch(code, /\bexecute\s+format\s*\(/i, "no assembled DDL");
   });
 
-  it("keeps the client's advertised schema stamp on this prefix", () => {
+  it("keeps the client's advertised schema stamp on the newest migration", () => {
     const caps = read(CAPABILITIES);
-    assert.match(caps, /BACKEND_SCHEMA_VERSION = "20261207160000";/);
+    assert.ok(NEWEST_MIGRATION, "at least one 14-digit migration prefix exists");
+    assert.ok(
+      caps.includes(`BACKEND_SCHEMA_VERSION = "${NEWEST_MIGRATION}"`),
+      `BACKEND_SCHEMA_VERSION is ${NEWEST_MIGRATION}`,
+    );
   });
 
   it("runs its engine probe and this guard in CI", () => {

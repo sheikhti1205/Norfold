@@ -51,8 +51,11 @@ create table if not exists public.deletion_intake_secrets (
   salt bytea not null
 );
 
+-- The salt is 32 random bytes assembled from two v4 UUIDs, so applying this
+-- migration does not need USAGE on the `extensions` schema: the NOSUPERUSER
+-- replay applies the file as a role that only owns `public`.
 insert into public.deletion_intake_secrets (only_row, salt)
-values (true, extensions.gen_random_bytes(32))
+values (true, decode(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 'hex'))
 on conflict (only_row) do nothing;
 
 alter table public.deletion_intake_secrets enable row level security;
