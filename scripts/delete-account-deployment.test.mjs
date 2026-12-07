@@ -58,6 +58,17 @@ test("a stale or malformed reviewed digest is refused", () => {
   assert.equal(assertReviewed("a".repeat(64), "a".repeat(64)), "a".repeat(64));
 });
 
+test("the readback accepts the epoch integer shapes the API returns", () => {
+  const now = Date.now();
+  assert.doesNotThrow(() => assertDeployedFunction(deployed({ updated_at: now - 60_000 }), { now }));
+  assert.doesNotThrow(() => assertDeployedFunction(deployed({ updated_at: Math.floor((now - 60_000) / 1000) }), { now }));
+  assert.throws(
+    () => assertDeployedFunction(deployed({ updated_at: Math.floor((now - READBACK_WINDOW_MS - 60_000) / 1000) }), { now }),
+    /not from this deployment/,
+  );
+  assert.throws(() => assertDeployedFunction(deployed({ updated_at: null })), /no parseable updated_at/);
+});
+
 test("the readback accepts only an active JWT-verified deploy from this run", () => {
   assert.doesNotThrow(() => assertDeployedFunction(deployed()));
   assert.doesNotThrow(() => assertDeployedFunction(deployed({ verify_jwt: undefined, verifyJwt: true })));

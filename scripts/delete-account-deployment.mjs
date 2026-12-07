@@ -75,6 +75,24 @@ export function assertReviewed(computed, reviewed) {
 }
 
 /**
+ * The Management API reports `updated_at` as an epoch integer in some
+ * responses and an ISO string in others, so both shapes are accepted and
+ * anything else is a refusal. Values below 1e11 are treated as seconds.
+ */
+export function readbackTime(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value < 1e11 ? value * 1000 : value;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) return numeric < 1e11 ? numeric * 1000 : numeric;
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : NaN;
+  }
+  return NaN;
+}
+
+/**
  * Live readback of the deployed function. Fails closed on any missing field:
  * status ACTIVE, the gateway JWT check on, the expected entrypoint, and an
  * updated_at inside the deploy window.
@@ -88,7 +106,7 @@ export function assertDeployedFunction(fn, { now = Date.now() } = {}) {
   if (typeof fn.entrypoint_path !== "string" || !fn.entrypoint_path.endsWith(`${DELETE_ACCOUNT_SLUG}/index.ts`)) {
     throw Error("deployed entrypoint is not delete-account/index.ts");
   }
-  const updated = Date.parse(fn.updated_at ?? "");
+  const updated = readbackTime(fn.updated_at);
   if (!Number.isFinite(updated)) throw Error("readback has no parseable updated_at");
   if (now - updated > READBACK_WINDOW_MS) throw Error("readback is not from this deployment");
   return { version: fn.version ?? null, updatedAt: fn.updated_at, entrypoint: fn.entrypoint_path };
