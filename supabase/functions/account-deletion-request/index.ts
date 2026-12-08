@@ -256,7 +256,6 @@ export async function handleDeletionRequest(
     return corsJson({ error: "unsupported media type" }, 415);
   }
 
-  let raw: string;
   const body = await readBoundedBody(
     req,
     MAX_BODY_BYTES,
