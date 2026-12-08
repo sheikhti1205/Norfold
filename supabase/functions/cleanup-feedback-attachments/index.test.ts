@@ -1,6 +1,6 @@
 import { assertEquals } from "jsr:@std/assert";
 import {
-  createFeedbackCleanupEndpoint, handleCleanup, handleCleanupRequest,
+  createFeedbackCleanupEndpoint, handleCleanup, handleCleanupRequest, sweepBatch,
   type ClaimRow, type CleanupClients,
 } from "./index.ts";
 
@@ -121,6 +121,70 @@ Deno.test("complete is false when the batch budget ends before the queue drains"
   assertEquals(res.status, 200);
   assertEquals(res.body.batches, 2);
   assertEquals(res.body.complete, false);
+});
+
+Deno.test("the time budget stops claiming and leaves unfinished keys leased, never acked", async () => {
+  let clock = 0;
+  const acked: string[] = [];
+  const keys = ["synthetic/1.jpg", "synthetic/2.jpg", "synthetic/3.jpg", "synthetic/4.jpg", "synthetic/5.jpg"];
+  const clients: CleanupClients = {
+    queue: {
+      // A backlog that is always full: only the budget can end this sweep.
+      claim: async () => ({ rows: keys.map(claimRow), error: null }),
+      done: async (_id, key) => {
+        acked.push(key);
+        return { error: null };
+      },
+    },
+    storage: {
+      from: () => ({
+        remove: async () => {
+          clock += 20_000;
+          return { error: null };
+        },
+      }),
+    },
+  };
+  const res = await handleCleanup(clients, `Bearer ${env.serviceRoleKey}`, null, env, {
+    maxBatches: 3,
+    budgetMs: 45_000,
+    now: () => clock,
+  });
+  assertEquals(res.status, 200);
+  assertEquals(res.body.stopped, "time-budget");
+  assertEquals(res.body.claimed, 5);
+  assertEquals(res.body.removed, 3);
+  // The two rows the budget did not reach stay leased for the next run.
+  assertEquals(res.body.unattempted, 2);
+  assertEquals(acked, ["synthetic/1.jpg", "synthetic/2.jpg", "synthetic/3.jpg"]);
+  assertEquals(res.body.complete, false);
+});
+
+Deno.test("a removal that outlives its slice is reported failed and never acknowledged", async () => {
+  const acked: string[] = [];
+  const clients: CleanupClients = {
+    queue: {
+      claim: async () => ({ rows: [claimRow("synthetic/slow.jpg")], error: null }),
+      done: async (_id, key) => {
+        acked.push(key);
+        return { error: null };
+      },
+    },
+    storage: {
+      from: () => ({
+        remove: () => new Promise<{ error: { message: string } | null }>(() => undefined),
+      }),
+    },
+  };
+  const batch = await sweepBatch(clients, 10, {
+    perObjectTimeoutMs: 5,
+    deadline: Number.POSITIVE_INFINITY,
+    now: () => 0,
+  });
+  assertEquals(batch.claimed, 1);
+  assertEquals(batch.removed, []);
+  assertEquals(batch.failed, ["synthetic/slow.jpg"]);
+  assertEquals(acked, []);
 });
 
 Deno.test("production SDK boundary authenticates secret key and honors max_batches", async () => {
