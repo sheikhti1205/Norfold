@@ -123,14 +123,20 @@ export function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
+/** Escape one non-recursive glob chunk, where `*` means one path segment. */
+function escapeGlobChunk(chunk) {
+  return chunk
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, "[^/]*");
+}
+
 /** Convert a path glob (only `*` and `**`) to a RegExp. */
 function globToRegExp(glob) {
   if (glob === "*" || glob === "**") return /^.*$/;
-  const escaped = glob
-    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-    .replace(/\*\*/g, "\u0000")
-    .replace(/\*/g, "[^/]*")
-    .replace(/\u0000/g, ".*");
+  // Split on `**` first so a recursive wildcard spanning path separators never
+  // collides with the per-segment `*` expansion, and no sentinel character is
+  // needed (a control character in a RegExp fails lint's no-control-regex).
+  const escaped = glob.split("**").map(escapeGlobChunk).join(".*");
   return new RegExp(`^${escaped}$`);
 }
 
