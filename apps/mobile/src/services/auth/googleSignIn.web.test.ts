@@ -21,6 +21,7 @@ const hoisted = vi.hoisted(() => ({
   getUser: vi.fn(),
   single: vi.fn(),
   browserOpen: vi.fn(),
+  browserClose: vi.fn(),
 }));
 
 vi.mock("@capacitor/core", () => ({
@@ -28,7 +29,10 @@ vi.mock("@capacitor/core", () => ({
 }));
 
 vi.mock("@capacitor/browser", () => ({
-  Browser: { open: (...args: unknown[]) => hoisted.browserOpen(...args) },
+  Browser: {
+    open: (...args: unknown[]) => hoisted.browserOpen(...args),
+    close: (...args: unknown[]) => hoisted.browserClose(...args),
+  },
 }));
 
 vi.mock("../../native/googleAuth", () => ({
@@ -371,6 +375,33 @@ describe("signInWithGoogleBrowserFallback — native system-browser lane", () =>
     hoisted.signInWithOAuth.mockResolvedValue({ data: { url: null }, error: null });
     await expect(signInWithGoogleBrowserFallback()).rejects.toBeInstanceOf(ApiError);
     expect(hoisted.browserOpen).not.toHaveBeenCalled();
+  });
+
+  it("closes a tab left by an earlier attempt before opening a fresh one", async () => {
+    hoisted.isNativePlatform.mockReturnValue(true);
+    hoisted.browserClose.mockRejectedValue(new Error("no tab open"));
+    hoisted.signInWithOAuth.mockResolvedValue({
+      data: { url: "https://nfjhpigbsyyoaaktfaev.supabase.co/auth/v1/authorize?provider=google" },
+      error: null,
+    });
+    await signInWithGoogleBrowserFallback();
+    // A rejected close (nothing open) is the clean case and must not block.
+    expect(hoisted.browserClose).toHaveBeenCalledTimes(1);
+    expect(hoisted.browserClose.mock.invocationCallOrder[0]).toBeLessThan(
+      hoisted.browserOpen.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("closes the tab it just failed to open", async () => {
+    hoisted.isNativePlatform.mockReturnValue(true);
+    hoisted.signInWithOAuth.mockResolvedValue({
+      data: { url: "https://nfjhpigbsyyoaaktfaev.supabase.co/auth/v1/authorize?provider=google" },
+      error: null,
+    });
+    hoisted.browserOpen.mockRejectedValueOnce(new Error("no activity"));
+    const err = await signInWithGoogleBrowserFallback().catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "ApiError", kind: "try_again" });
+    expect(hoisted.browserClose).toHaveBeenCalledTimes(2);
   });
 });
 

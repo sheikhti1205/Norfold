@@ -318,6 +318,18 @@ export async function signInWithGoogleWebOAuth(opts: { returnTo?: string | null 
 }
 
 /**
+ * Dismiss the Custom Tab an attempt left behind. Capacitor rejects when no
+ * tab is open; that is the already-clean outcome, not an error to act on.
+ */
+export async function closeGoogleBrowserTab(): Promise<void> {
+  try {
+    await Browser.close();
+  } catch {
+    /* no tab open */
+  }
+}
+
+/**
  * Android browser fallback for Google sign-in.
  *
  * Credential Manager can answer `NoCredentialException` even when the device
@@ -335,6 +347,10 @@ export async function signInWithGoogleBrowserFallback(): Promise<void> {
     await signInWithGoogleWebOAuth();
     return;
   }
+  // A failed or abandoned attempt can leave its Custom Tab in this task. Close
+  // it first so a fresh attempt never inherits the old tab, its scroll stack,
+  // or the page it was parked on.
+  await closeGoogleBrowserTab();
   const { data, error } = await getSupabase().auth.signInWithOAuth({
     provider: "google",
     options: {
@@ -348,7 +364,12 @@ export async function signInWithGoogleBrowserFallback(): Promise<void> {
   if (error) throw mapGoogleSignInError(error);
   const url = typeof data?.url === "string" ? data.url : "";
   if (!url.startsWith("https://")) throw mapGoogleSignInError({ message: "provider url missing" });
-  await Browser.open({ url });
+  try {
+    await Browser.open({ url });
+  } catch {
+    await closeGoogleBrowserTab();
+    throw withGoogleFailureKind(new ApiError(GOOGLE_FAILURE_COPY.try_again, 400), "try_again");
+  }
 }
 
 /**

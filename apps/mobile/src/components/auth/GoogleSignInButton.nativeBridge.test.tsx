@@ -87,6 +87,7 @@ describe("Google sign-in failure copy, real bridge → real button", () => {
   it("continues in the system browser when the device exposes no Credential Manager account", async () => {
     fakeBridge.signIn.mockRejectedValue(packedRejection("unavailable"));
     press();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue in browser" }));
     await waitFor(() => expect(browserFallback).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(PLATFORM_DETAIL)).toBeNull();
@@ -103,6 +104,7 @@ describe("Google sign-in failure copy, real bridge → real button", () => {
   it("falls back to the system browser when Credential Manager is not configured", async () => {
     fakeBridge.signIn.mockRejectedValue(packedRejection("misconfigured"));
     press();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue in browser" }));
     await waitFor(() => expect(browserFallback).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -118,6 +120,7 @@ describe("Google sign-in failure copy, real bridge → real button", () => {
   it("reads a top-level code too (the fixed native packing)", async () => {
     fakeBridge.signIn.mockRejectedValue({ message: PLATFORM_DETAIL, code: "unavailable" });
     press();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue in browser" }));
     await waitFor(() => expect(browserFallback).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("alert")).toBeNull();
   });
