@@ -10,6 +10,9 @@
  *     `supabase` devDependency, so the CLI that pushes migrations is the one
  *     the lockfile records
  *   * `denoland/setup-deno` must pin an exact version
+ *   * every `sdkmanager --install "ndk;…" "cmake;…"` must name the versions
+ *     pinned in apps/mobile/android/variables.gradle, so the NDK/CMake the
+ *     runners install is the pair the app actually builds against
  *
  * Usage:
  *   node scripts/check-toolchain-pins.mjs
@@ -33,7 +36,13 @@ const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
  * action line and inspected on the lines that follow, which is enough for
  * this repository's flat workflow style.
  */
-export function assertToolchainPins({ nvmrc, enginesNode, workflows = [], supabaseCliVersion } = {}) {
+export function assertToolchainPins({
+  nvmrc,
+  enginesNode,
+  workflows = [],
+  supabaseCliVersion,
+  nativePins = {},
+} = {}) {
   const errors = [];
 
   const nodePin = typeof nvmrc === "string" ? nvmrc.trim() : "";
@@ -50,6 +59,12 @@ export function assertToolchainPins({ nvmrc, enginesNode, workflows = [], supaba
 
   if (!EXACT_VERSION.test(String(supabaseCliVersion ?? ""))) {
     errors.push(`the supabase devDependency must pin an exact version, got ${JSON.stringify(supabaseCliVersion)}`);
+  }
+
+  for (const key of ["ndk", "cmake"]) {
+    if (!/^\d+(\.\d+)+$/.test(String(nativePins[key] ?? ""))) {
+      errors.push(`variables.gradle ${key} pin is missing or not an exact version, got ${JSON.stringify(nativePins[key])}`);
+    }
   }
 
   for (const { name, text } of workflows) {
@@ -84,6 +99,17 @@ export function assertToolchainPins({ nvmrc, enginesNode, workflows = [], supaba
         }
       }
     });
+
+    // The runner installs the NDK and CMake with sdkmanager, which requires the
+    // versions as literals. They may live there, but only when they equal the
+    // pins the app is built against.
+    for (const [tool, key] of [["ndk", "ndk"], ["cmake", "cmake"]]) {
+      for (const match of text.matchAll(new RegExp(`"${tool};([^"]+)"`, "g"))) {
+        if (match[1] !== nativePins[key]) {
+          errors.push(`${name}: sdkmanager installs ${tool};${match[1]} but variables.gradle pins ${key} ${nativePins[key]}`);
+        }
+      }
+    }
   }
 
   return errors;
@@ -102,10 +128,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const nvmrc = readFileSync(resolve(REPO_ROOT, ".nvmrc"), "utf8");
     const rootPackage = JSON.parse(readFileSync(resolve(REPO_ROOT, "package.json"), "utf8"));
+    const variables = readFileSync(resolve(REPO_ROOT, "apps/mobile/android/variables.gradle"), "utf8");
+    const pinOf = (key) => new RegExp(`^\\s*${key}\\s*=\\s*'([^']+)'`, "m").exec(variables)?.[1] ?? "";
     const errors = assertToolchainPins({
       nvmrc,
       enginesNode: rootPackage.engines?.node,
       supabaseCliVersion: rootPackage.devDependencies?.supabase,
+      nativePins: { ndk: pinOf("ndkPinnedVersion"), cmake: pinOf("cmakePinnedVersion") },
       workflows: readWorkflows(),
     });
     if (errors.length > 0) {

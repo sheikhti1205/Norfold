@@ -389,7 +389,9 @@ android {
     externalNativeBuild {
         cmake {
             path "src/main/cpp/CMakeLists.txt"
-            version = "3.31.6"
+            // Single pin source: variables.gradle cmakePinnedVersion, which
+            // check-toolchain-pins also holds the runner's sdkmanager install to.
+            version = rootProject.ext.cmakePinnedVersion
         }
     }
     buildFeatures {

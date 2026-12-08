@@ -19,6 +19,7 @@ const goodWorkflow = {
     "      - uses: denoland/setup-deno@v2",
     "        with:",
     "          deno-version: v2.9.8",
+    '      - run: yes | sdkmanager --install "ndk;29.0.13113456" "cmake;3.31.6"',
   ].join("\n"),
 };
 
@@ -26,6 +27,7 @@ const base = {
   nvmrc: "24.23.0\n",
   enginesNode: ">=24.0.0",
   supabaseCliVersion: "2.117.0",
+  nativePins: { ndk: "29.0.13113456", cmake: "3.31.6" },
   workflows: [goodWorkflow],
 };
 
@@ -83,4 +85,27 @@ test("rejects an unpinned Deno", () => {
   };
   const errors = assertToolchainPins({ ...base, workflows: [workflow] });
   assert.match(errors.join("\n"), /setup-deno must pin an exact version/);
+});
+
+test("rejects an sdkmanager NDK that differs from variables.gradle", () => {
+  const workflow = {
+    name: "ci.yml",
+    text: '      - run: sdkmanager --install "ndk;28.0.13004108" "cmake;3.31.6"\n',
+  };
+  const errors = assertToolchainPins({ ...base, workflows: [workflow] });
+  assert.match(errors.join("\n"), /sdkmanager installs ndk;28\.0\.13004108 but variables\.gradle pins ndk 29\.0\.13113456/);
+});
+
+test("rejects an sdkmanager CMake that differs from variables.gradle", () => {
+  const workflow = {
+    name: "release.yml",
+    text: '      - run: sdkmanager --install "ndk;29.0.13113456" "cmake;3.22.1"\n',
+  };
+  const errors = assertToolchainPins({ ...base, workflows: [workflow] });
+  assert.match(errors.join("\n"), /sdkmanager installs cmake;3\.22\.1 but variables\.gradle pins cmake 3\.31\.6/);
+});
+
+test("rejects a missing variables.gradle native pin", () => {
+  const errors = assertToolchainPins({ ...base, nativePins: { ndk: "29.0.13113456" } });
+  assert.match(errors.join("\n"), /variables\.gradle cmake pin is missing/);
 });
