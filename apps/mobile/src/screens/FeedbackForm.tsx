@@ -58,11 +58,16 @@ const FEEDBACK_COUNTER_WARNING = 200;
  *
  * THE TECHNICAL CONTEXT IS FOUR NAMED SCALARS, NEVER A BLOB. The server's
  * function has no `jsonb` parameter at all, so a client physically cannot
- * upload a log, a token, a prompt history or a photo (MC D31). This form
- * offers one explicit switch: when it is off, NO technical value is sent at
- * all; when it is on, the four scalars below and nothing else travel. The
+ * upload a log, a token or a prompt history through that switch (MC D31). This
+ * form offers one explicit switch: when it is off, NO technical value is sent
+ * at all; when it is on, the four scalars below and nothing else travel. The
  * copy says exactly that, because "include technical details" without saying
  * which details is a promise nobody can keep.
+ *
+ * FILES ARE A SEPARATE, EXPLICIT CHOICE. A screenshot or document is picked
+ * through its own control and stored in the private feedback bucket; the
+ * technical switch never adds or removes one. The copy says what happens to a
+ * file, because attaching one is consent to send it.
  *
  * THE READER SEES THEIR OWN STATUS, AND NOTHING ELSE. The server grants
  * `id, category, status, created_at, updated_at` and deliberately withholds
@@ -324,7 +329,8 @@ function ScopedFeedbackForm() {
       <header className="fb-feedback-intro">
         <p className="fb-feedback-lead">Tell us what is working, or what is not.</p>
         <p className="fb-feedback-boundary">
-          Only what you write, the kind you choose, and the details you opt into reach our team.
+          Only what you write, the kind you choose, any files you attach, and the details you opt
+          into reach our team.
         </p>
       </header>
 
@@ -498,6 +504,7 @@ function ScopedFeedbackForm() {
               className="fb-feedback-file-input"
               data-testid="feedback-attachment-input"
               aria-label="Add files to your feedback"
+              aria-describedby={`${uid}-attachment-note`}
               onChange={(event) => {
                 addFiles(event.target.files);
                 event.target.value = "";
@@ -512,8 +519,9 @@ function ScopedFeedbackForm() {
               <Paperclip size={16} aria-hidden="true" />
               <span>Attach a file</span>
             </button>
-            <span className="fb-feedback-attachment-hint">
-              Images, PDF or text · up to {FEEDBACK_ATTACHMENT_MAX} files · 8 MB each
+            <span id={`${uid}-attachment-note`} className="fb-feedback-attachment-hint">
+              Images, PDF or text · up to {FEEDBACK_ATTACHMENT_MAX} files · 8 MB each. A file you
+              attach is sent with this feedback and can be opened only by the person reviewing it.
             </span>
           </div>
           {attachments.length > 0 ? (
@@ -544,7 +552,7 @@ function ScopedFeedbackForm() {
           ) : null}
           <p id={technicalNoteId} className="fb-feedback-composer-note">
             Adds your app version, device type, platform and screen. Never your message,
-            location or account details.
+            location or account details. Files you attach are separate from this switch.
           </p>
         </div>
         {notice ? (

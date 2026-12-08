@@ -388,7 +388,7 @@ describe("signInWithGoogleBrowserFallback — native system-browser lane", () =>
     // A rejected close (nothing open) is the clean case and must not block.
     expect(hoisted.browserClose).toHaveBeenCalledTimes(1);
     expect(hoisted.browserClose.mock.invocationCallOrder[0]).toBeLessThan(
-      hoisted.browserOpen.mock.invocationCallOrder[0],
+      hoisted.browserOpen.mock.invocationCallOrder[0]!,
     );
   });
 

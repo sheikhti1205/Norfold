@@ -2,11 +2,15 @@
  * Feedback — the app's own support channel, with the privacy boundary kept in
  * the server and respected here.
  *
- * WHAT THE USER SENDS. A closed category, a message of 1–2000 characters, and
- * an explicit opt-in for technical detail. The technical detail is FOUR NAMED
- * SCALARS (app version, platform, screen, device class) — never a log, never a
- * token, never a free-form blob: the server RPC has no jsonb parameter at all
- * (MC D31), so this service has nothing to serialise and no way to leak one.
+ * WHAT THE USER SENDS. A closed category, a message of 1–2000 characters, an
+ * explicit opt-in for technical detail, and optionally up to five files picked
+ * through their own control. The technical detail is FOUR NAMED SCALARS (app
+ * version, platform, screen, device class) — never a log, never a token, never
+ * a free-form blob: the submit RPC has no jsonb parameter at all (MC D31).
+ * Attachments do not travel inside it either: each file is uploaded to the
+ * private feedback bucket under the caller's own prefix, staged by a server RPC
+ * that reads the stored object's real size and type, and then linked by id in
+ * the same transaction as the submission. The bytes never appear in the draft.
  *
  * WHAT THE USER CAN READ BACK. Only their own submission's STATUS columns
  * (`id, category, status, created_at, updated_at`). The message, the technical

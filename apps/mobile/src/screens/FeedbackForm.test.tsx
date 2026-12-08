@@ -374,6 +374,57 @@ describe("the one feedback form", () => {
     expect(mockSubmitWithAttachments).not.toHaveBeenCalled();
     expect(mockUploadAttachment).not.toHaveBeenCalled();
   });
+
+  it("keeps file attachment separate from the technical-details switch", async () => {
+    renderScreen();
+    const technical = screen.getByRole("switch", { name: /include technical details/i });
+    expect(technical.getAttribute("aria-checked")).toBe("false");
+    const file = new File([new Uint8Array(8)], "separate.png", { type: "image/png" });
+    fireEvent.change(screen.getByTestId("feedback-attachment-input"), { target: { files: [file] } });
+    // Picking a file is not technical consent, and toggling is not file consent.
+    expect(technical.getAttribute("aria-checked")).toBe("false");
+    expect(mockUploadAttachment).not.toHaveBeenCalled();
+    fireEvent.click(technical);
+    expect(technical.getAttribute("aria-checked")).toBe("true");
+    expect(await screen.findByText("separate.png")).toBeTruthy();
+  });
+
+  it("says what happens to an attached file", () => {
+    renderScreen();
+    expect(
+      screen.getByText(/sent with this feedback and can be opened only by the person reviewing it/i),
+    ).toBeTruthy();
+  });
+
+  it("never writes a file name or its bytes to diagnostics", async () => {
+    const seen: unknown[][] = [];
+    const spies = (["log", "warn", "error", "debug", "info"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        seen.push(args);
+      }),
+    );
+    try {
+      renderScreen();
+      fireEvent.click(screen.getByRole("radio", { name: /something is broken/i }));
+      fireEvent.change(screen.getByLabelText(/tell us what happened/i), {
+        target: { value: "A private bug note." },
+      });
+      const file = new File([new Uint8Array([7, 7, 7, 7])], "never-log-me.png", {
+        type: "image/png",
+      });
+      fireEvent.change(screen.getByTestId("feedback-attachment-input"), {
+        target: { files: [file] },
+      });
+      await screen.findByText("never-log-me.png");
+      fireEvent.click(screen.getByRole("button", { name: /send feedback/i }));
+      await waitFor(() => expect(mockSubmitWithAttachments).toHaveBeenCalledTimes(1));
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    const dumped = JSON.stringify(seen);
+    expect(dumped).not.toContain("never-log-me.png");
+    expect(dumped).not.toContain("A private bug note.");
+  });
 });
 
 describe("app rating", () => {
