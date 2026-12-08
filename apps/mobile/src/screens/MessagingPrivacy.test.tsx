@@ -94,7 +94,10 @@ describe("Chat settings", () => {
 
     resolveRules({ messageFrom: "NOBODY", connectFrom: "NOBODY", showContact: "CONNECTED" });
     expect(await screen.findByLabelText("Who can start a conversation with you")).toBeTruthy();
-    expect(screen.getByText("Nobody")).toBeTruthy();
+    // The closed select is the visible state; its option list repeats the same
+    // words in a hidden native select, so assert on the trigger, not on text.
+    const trigger = await screen.findByRole("button", { name: /Who can start a conversation with you/ });
+    expect(trigger.textContent).toContain("Nobody");
   });
 
   it("offers no control after a failed read and writes nothing from a guess", async () => {
@@ -115,15 +118,20 @@ describe("Chat settings", () => {
   it("starts a switched account from its own row, not the previous one", async () => {
     mocks.fetchRules.mockResolvedValue({ messageFrom: "NOBODY", connectFrom: "NOBODY", showContact: "CONNECTED" });
     const view = render(<MemoryRouter><MessagingPrivacy /></MemoryRouter>);
-    expect(await screen.findByText("Nobody")).toBeTruthy();
+    const trigger = await screen.findByRole("button", { name: /Who can start a conversation with you/ });
+    expect(trigger.textContent).toContain("Nobody");
 
     // The parent keys the session by account id, so a switch remounts the page.
     mocks.user = { id: "other-reader" };
     mocks.fetchRules.mockResolvedValue({ ...RULES });
     view.rerender(<MemoryRouter><MessagingPrivacy /></MemoryRouter>);
 
-    expect(await screen.findByText("Anyone")).toBeTruthy();
-    expect(screen.queryByText("Nobody")).toBeNull();
+    // The trigger is the visible value; the hidden option rows keep every label.
+    await waitFor(() => expect(
+      screen.getByRole("button", { name: /Who can start a conversation with you/ }).textContent,
+    ).toContain("Anyone"));
+    expect(screen.getByRole("button", { name: /Who can start a conversation with you/ }).textContent)
+      .not.toContain("Nobody");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
