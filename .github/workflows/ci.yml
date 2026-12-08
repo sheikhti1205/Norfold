@@ -531,6 +531,47 @@ jobs:
         run: cd apps/mobile/android && ./gradlew --warning-mode all :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:assembleDirectDebug :app:assemblePlayDebug
       - name: Log versionName/versionCode
         run: cd apps/mobile/android && ./gradlew :app:printVersionInfo
+      - name: Record resolved native dependency graph
+        # NF-FRESH-022: the 16 KiB constraints and the native-runtime pins are
+        # only real if the resolved graph matches variables.gradle. Print the
+        # selection for each and fail when a resolved version differs from its
+        # pin, so a single pin change can never drift from what ships.
+        run: |
+          set -uo pipefail
+          vars=apps/mobile/android/variables.gradle
+          pin() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*'\([^']*\)'.*/\1/p" "$vars" | head -1; }
+          resolved() {
+            (cd apps/mobile/android && ./gradlew -q :app:dependencyInsight \
+              --configuration directDebugRuntimeClasspath --dependency "$1") \
+              | sed -n "s/^$2:\([0-9][0-9.]*\).*/\1/p" | head -1
+          }
+          fail=0
+          report="$(mktemp)"
+          check() { # coords, module regex, variables.gradle key
+            local got want
+            want="$(pin "$3")"
+            got="$(resolved "$1" "$2")"
+            echo "$1 resolved ${got:-<none>} (variables.gradle $3=$want)" | tee -a "$report"
+            if [ -z "$got" ]; then
+              echo "::error::$1 did not resolve in directDebugRuntimeClasspath"; fail=1
+            elif [ "$got" != "$want" ]; then
+              echo "::error::$1 resolved $got but $3 pins $want"; fail=1
+            fi
+          }
+          record() { # coords, module regex (no local pin; recorded only)
+            local got
+            got="$(resolved "$1" "$2")"
+            echo "$1 resolved ${got:-<none>}" | tee -a "$report"
+          }
+          check 'androidx.camera:camera-core' 'androidx\.camera:camera-core' cameraCoreVersion
+          check 'androidx.datastore:datastore-preferences' 'androidx\.datastore:datastore-preferences' datastoreVersion
+          check 'androidx.datastore:datastore-core' 'androidx\.datastore:datastore-core' datastoreVersion
+          check 'org.maplibre.gl:android-sdk-opengl' 'org\.maplibre\.gl:android-sdk-opengl' mapLibreVersion
+          record 'io.sentry:sentry-android' 'io\.sentry:sentry-android'
+          record 'com.google.mediapipe:tasks-text' 'com\.google\.mediapipe:tasks-text'
+          { echo "### Resolved native dependency graph"; echo '```'; cat "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$report"
+          exit "$fail"
       # Failure-only evidence for the Android job: three fixed public POM GETs
       # matching the root buildscript pins (AGP / google-services / KGP). The
       # bodies are discarded; only HTTP status, elapsed time and curl's exit

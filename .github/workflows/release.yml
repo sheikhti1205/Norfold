@@ -399,9 +399,12 @@ jobs:
       - name: Dependency security baseline (deterministic CVE tripwire)
         run: node scripts/check-security-baseline.mjs
       - name: Dependency audit (0 high / 0 critical)
+        # Same gate as CI: npm audit is still the authority, and the wrapper's
+        # reviewed, expiring exceptions apply here too. Keeping two policies
+        # would let a release fail on an advisory CI already accepted.
         run: |
-          npm audit --audit-level=high
-          npm audit --omit=dev --audit-level=high
+          node scripts/audit-gate.mjs
+          node scripts/audit-gate.mjs --omit=dev
       - name: Keyless map provider gate (no Google Maps/Places, MapLibre pin intact)
         run: node scripts/check-map-provider.mjs
       - name: Mobile tests
