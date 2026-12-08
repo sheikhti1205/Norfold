@@ -4,8 +4,8 @@ import { useAuth } from "../auth";
 import { SelectField } from "../components/Fields";
 import { SettingsGroup, SettingsPage, PreferenceSwitchRow } from "../components/settings";
 import {
-  CONTACT_RULE_LABELS, CONTACT_RULE_VALUES, DEFAULT_CONTACT_RULES, fetchContactRules,
-  saveContactRules, type AccountContactRules, type ContactRule,
+  CONTACT_RULE_LABELS, CONTACT_RULE_VALUES, createContactRuleWriter, fetchContactRules,
+  saveContactRules, type AccountContactRules, type ContactRule, type ContactRuleWriter,
 } from "../services/accountRules";
 import { fetchMessagingPreferences, setMessagingPreference } from "../services/messaging/runtime";
 import { useMessaging } from "../services/messaging/useMessaging";
@@ -90,33 +90,96 @@ const CONTACT_RULE_HINT =
  * The account's contact rules belong to Chat: they decide whether a stranger may
  * open a conversation, and the switch beside them decides whether an allowed
  * approach connects automatically. Profile keeps identity and sign-in only.
+ *
+ * Two things must be true before a click is allowed to write. First, the
+ * server's current row must have been read: until then the control is not
+ * rendered at all, because editing from the permissive defaults could overwrite
+ * a rule the person set and never touched in this session. Second, overlapping
+ * clicks are serialised: the newest choice is the only intent, older responses
+ * are discarded instead of rolled back over it, and a failure restores the last
+ * value the server confirmed rather than whatever was on screen when the write
+ * started.
  */
 function ContactRules() {
-  const [rules, setRules] = useState<AccountContactRules>(DEFAULT_CONTACT_RULES);
+  /** The server's row, or null until a read has succeeded. */
+  const [rules, setRules] = useState<AccountContactRules | null>(null);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  const writer = useRef<ContactRuleWriter | null>(null);
+  const alive = useRef(true);
 
   useEffect(() => {
-    let alive = true;
-    void fetchContactRules().then((next) => { if (alive) setRules(next); },
-      () => { if (alive) { setFailed(true); setStatus("Could not load your contact rules. Pull them up again in a moment."); } })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
+    alive.current = true;
+    return () => { alive.current = false; };
   }, []);
 
-  const choose = (value: ContactRule) => {
-    const previous = rules;
-    const next = { ...rules, messageFrom: value, connectFrom: value };
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setSaving(false);
+    setStatus(null);
+    setFailed(false);
+    writer.current = null;
+    setRules(null);
+    void fetchContactRules().then((next) => {
+      if (cancelled) return;
+      // The queue starts from the server's row, never from the defaults: an
+      // account that never set a rule has a row, and a failed read has nothing.
+      writer.current = createContactRuleWriter(next, saveContactRules, (applied, problem) => {
+        if (!alive.current || cancelled) return;
+        setRules(applied);
+        setFailed(problem !== null);
+        setStatus(problem);
+        // The newest queued choice always reports, so this cannot stick true.
+        setSaving(false);
+      });
+      setRules(next);
+    }, () => {
+      if (cancelled) return;
+      // The real values are unknown, so nothing may be written from a guess.
+      setFailed(true);
+      setStatus("Could not load your contact rules. Reload before changing them.");
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [attempt]);
+
+  function choose(value: ContactRule) {
+    const confirmed = rules;
+    const queue = writer.current;
+    // No confirmed row means no write: the control is not rendered in that
+    // state, and this guard keeps that true if it ever is.
+    if (!confirmed || !queue) return;
+    const next: AccountContactRules = { ...confirmed, messageFrom: value, connectFrom: value };
     setRules(next);
     setFailed(false);
     setStatus(null);
-    void saveContactRules(next).then((saved) => setRules(saved), () => {
-      setRules(previous);
-      setFailed(true);
-      setStatus("That rule was not saved. Try again.");
-    });
-  };
+    setSaving(true);
+    queue.choose(next);
+  }
+
+  // Until the real row is known there is no control to press. The permissive
+  // defaults are never shown as if they were the account's setting.
+  if (rules === null) {
+    return <div className="fb-chat-contact-rule">
+      <span role={failed ? "alert" : "status"} className="fb-chat-contact-status">
+        {status ?? "Loading your contact rules…"}
+      </span>
+      {failed && <button
+        type="button"
+        className="min-h-[48px] px-2 underline"
+        disabled={loading}
+        onClick={() => setAttempt((value) => value + 1)}
+      >
+        Reload contact rules
+      </button>}
+    </div>;
+  }
 
   return <div className="fb-chat-contact-rule">
     <SelectField
@@ -128,6 +191,10 @@ function ContactRules() {
       triggerClassName="fb-chat-contact-trigger"
       options={CONTACT_RULE_VALUES.map((value) => ({ value, label: CONTACT_RULE_LABELS[value] }))}
     />
-    {status && <span role={failed ? "alert" : "status"} className="fb-chat-contact-status">{status}</span>}
+    {status
+      ? <span role={failed ? "alert" : "status"} className="fb-chat-contact-status">{status}</span>
+      : saving
+        ? <span role="status" className="fb-chat-contact-status">Saving…</span>
+        : null}
   </div>;
 }
