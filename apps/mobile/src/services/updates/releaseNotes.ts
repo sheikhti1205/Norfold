@@ -30,6 +30,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.21.0",
+    about:
+      "This release lets you take the Insights page with you, and messages send reliably again.",
+    changes: [
+      "Insights has an Export PDF button. On Android the file is saved to Downloads; on the web it downloads to your computer.",
+      "The exported page carries the same counts, charts and rating summary the screen shows, so the file cannot disagree with the app.",
+      "Messages send reliably again: a rules check on the server had been rejecting every new message.",
+    ],
+    features: [
+      { summary: "Export your Insights summary as a PDF file." },
+    ],
+  },
+  {
     versionName: "0.20.1",
     about:
       "This release fixes signing in with Google on a phone that could not show the account sheet.",
