@@ -15,7 +15,10 @@ test("retained workflow regression selections resolve to real test files", () =>
   const tests = step.run.match(/src\/[^\s]+\.test\.tsx?/g);
   assert.ok(tests.length >= 20);
   for (const file of tests) assert.ok(existsSync(resolve(root, "apps/mobile", file)), file);
-  assert.equal(workflow.jobs["model-smoke"].steps.find((step) => step.uses === "actions/setup-node@v5").with["node-version"], 24);
+  // The Node pin lives in exactly one place; a literal here would drift.
+  const setupNode = workflow.jobs["model-smoke"].steps.find((step) => step.uses === "actions/setup-node@v5");
+  assert.equal(setupNode.with["node-version-file"], ".nvmrc");
+  assert.equal(setupNode.with["node-version"], undefined);
 });
 
 test("retired model-lab gate and acquisition tools are not executable queues", () => {
