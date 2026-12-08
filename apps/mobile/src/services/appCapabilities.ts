@@ -33,7 +33,7 @@ export const APP_VERSION: string = packageJson.version;
  * Matches the newest data-contract migration prefix the app was built
  * against; shown in Profile → About for release diagnosis.
  */
-export const BACKEND_SCHEMA_VERSION = "20261207170000";
+export const BACKEND_SCHEMA_VERSION = "20261208050000";
 
 export interface AppCapabilities {
   version: string;
