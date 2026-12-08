@@ -37,6 +37,16 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!-- Required by the Maps SDK for Android. Its January 2026 release
+             removed this library from the SDK's own manifest, so an app that
+             targets API 28+ and loads the legacy map renderer now dies with
+             NoClassDefFoundError: org.apache.http.ProtocolVersion inside
+             Play Services' mapsdynamite module. required="false" because the
+             class is on the bootclasspath below API 24. -->
+        <uses-library
+            android:name="org.apache.http.legacy"
+            android:required="false" />
+
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"
