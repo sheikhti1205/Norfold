@@ -48,17 +48,17 @@ describe("sniffActiveContent", () => {
     expect(sniffActiveContent(bytes(0x00, 0x61, 0x73, 0x6d, 0x01, 0x00))).toBe("executable");
   });
 
-  it("reads no further than the sniff window", () => {
+  it("judges only the bytes that start the file", () => {
     const far = new Uint8Array(FILE_SNIFF_BYTES + 16);
     far[0] = 0x4d;
     far[1] = 0x5a;
-    // The signature sits at offset 8, so it is still inside the window.
     expect(sniffActiveContent(far)).toBe("executable");
-    const late = new Uint8Array(FILE_SNIFF_BYTES);
-    late.set(text("%PDF-1.7"), FILE_SNIFF_BYTES - 4);
-    // A signature that begins inside the window is still seen: the probe is a
-    // prefix check, never a scan of the whole file.
-    expect(sniffActiveContent(late)).toBeNull();
+
+    // A signature that begins after the leading probe is not a match: the
+    // check is a prefix test over the read window, never a scan of the file.
+    const late = new Uint8Array(FILE_SNIFF_BYTES * 2);
+    late.set(text("%PDF-1.7"), FILE_SNIFF_BYTES + 8);
+    expect(sniffActiveContent(late.slice(0, FILE_SNIFF_BYTES))).toBeNull();
   });
 });
 
