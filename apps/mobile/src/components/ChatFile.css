@@ -98,6 +98,12 @@
   color: inherit;
   opacity: 0.72;
 }
+.fb-chat-document-warning {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: inherit;
+  opacity: 0.84;
+}
 /* The bubble's corner menu is only painted where hover exists; reserve its
    strip there, exactly as an ordinary text bubble does, so the menu never
    lands on the last characters of a filename. */

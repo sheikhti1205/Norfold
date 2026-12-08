@@ -3,6 +3,7 @@ import {
   Download, Film, Images, LoaderCircle, Music, Pause, Play,
 } from "lucide-react";
 import { chatFileExtension, downloadChatFile, type ChatFileMeta } from "../services/messaging/files";
+import { inlineMediaRefusal, readFileHead } from "../services/messaging/fileSniff";
 import { saveChatFile, saveChatMedia, viewChatFile, type ChatFileExportSaveResult } from "../services/chatFileExport";
 import { probeDimensions, readExifOrientation, sniffImage } from "../services/media/importImage";
 import { formatTime, useMediaEngine } from "./media/VideoPlayer";
@@ -388,6 +389,13 @@ function ChatDocument({ meta }: { meta: ChatFileMeta }) {
       <span className="fb-chat-document-copy">
         <span className="fb-chat-document-name" title={meta.name} dir="auto">{meta.name}</span>
         <span className="fb-chat-document-meta">{documentTypeLabel(meta)} · {humanSize(meta.byteSize)}</span>
+        {/* An archive is the one file kind whose contents cannot be named or
+            checked before it is handed to another app, so the row says so. */}
+        {meta.kind === "archive" && (
+          <span className="fb-chat-document-warning">
+            Norfold can&apos;t see inside an archive. Open it only if you trust the sender.
+          </span>
+        )}
       </span>
       <span className="fb-chat-document-actions">
         <button type="button" className="fb-chat-document-action" onClick={() => void run("view")}
@@ -428,6 +436,8 @@ function ChatVideo({ meta, tile = false }: { meta: ChatFileMeta; tile?: boolean 
   const saveBusy = useRef(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<DocumentNotice | null>(null);
+  // Positive evidence that the bytes are not media the sender claimed they are.
+  const [mismatch, setMismatch] = useState<string | null>(null);
 
   const mine = player.video?.id === id;
   const inlineHere = mine && player.mode === "inline";
@@ -537,9 +547,19 @@ function ChatVideo({ meta, tile = false }: { meta: ChatFileMeta; tile?: boolean 
       return;
     }
     updateStatus("loading");
+    setMismatch(null);
     try {
       const blob = await downloadChatFile(meta.key);
       if (!aliveRef.current) return;
+      // The name and the declared type come from the sender. Positive evidence
+      // of a document, archive or program means this never reaches the player.
+      const refusal = inlineMediaRefusal(await readFileHead(blob));
+      if (!aliveRef.current) return;
+      if (refusal !== null) {
+        updateStatus("idle");
+        setMismatch(refusal);
+        return;
+      }
       const url = URL.createObjectURL(blob);
       srcRef.current = url;
       updateStatus("ready");
@@ -570,8 +590,8 @@ function ChatVideo({ meta, tile = false }: { meta: ChatFileMeta; tile?: boolean 
         {saving ? <LoaderCircle className="fb-chat-video-spin" size={18} aria-hidden="true" />
           : <Download size={18} aria-hidden="true" />}
       </button>}
-      {(notice || status === "error") && <p role="status" className="fb-chat-video-tile-error">
-        {notice ? notice.text : "That file is no longer available."}
+      {(notice || mismatch || status === "error") && <p role="status" className="fb-chat-video-tile-error">
+        {mismatch ?? notice?.text ?? "That file is no longer available."}
       </p>}
     </div>;
   }
@@ -607,6 +627,7 @@ function ChatVideo({ meta, tile = false }: { meta: ChatFileMeta; tile?: boolean 
       <span className="fb-chat-video-size">{humanSize(meta.byteSize)}</span>
     </div>}
     {notice && <p role="status" className="fb-chat-document-notice" data-tone={notice.tone}>{notice.text}</p>}
+    {mismatch && <p role="status" className="fb-chat-file-error">{mismatch}</p>}
     {status === "error" && <p role="status" className="fb-chat-file-error">That file is no longer available.</p>}
   </div>;
 }
@@ -622,7 +643,11 @@ function ChatAudio({ meta }: { meta: ChatFileMeta }) {
   const [src, setSrc] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+  // Positive evidence that the bytes are not audio the sender claimed they are.
+  const [mismatch, setMismatch] = useState<string | null>(null);
   const srcRef = useRef<string | null>(null);
+  /** A save-only URL, used when inline playback was refused. */
+  const saveUrlRef = useRef<string | null>(null);
   const aliveRef = useRef(true);
   const autoplayRef = useRef(false);
   const saveBusy = useRef(false);
@@ -637,6 +662,8 @@ function ChatAudio({ meta }: { meta: ChatFileMeta }) {
       aliveRef.current = false;
       if (srcRef.current) URL.revokeObjectURL(srcRef.current);
       srcRef.current = null;
+      if (saveUrlRef.current) URL.revokeObjectURL(saveUrlRef.current);
+      saveUrlRef.current = null;
     };
   }, []);
 
@@ -655,6 +682,15 @@ function ChatAudio({ meta }: { meta: ChatFileMeta }) {
     try {
       const blob = await downloadChatFile(meta.key);
       if (!aliveRef.current) return null;
+      // The declared type is the sender's claim, not the bytes'. Evidence of a
+      // document, archive or program is refused before a player sees it.
+      const refusal = inlineMediaRefusal(await readFileHead(blob));
+      if (!aliveRef.current) return null;
+      if (refusal !== null) {
+        setMismatch(refusal);
+        setLoading(false);
+        return null;
+      }
       const url = URL.createObjectURL(blob);
       srcRef.current = url;
       setSrc(url);
@@ -669,6 +705,7 @@ function ChatAudio({ meta }: { meta: ChatFileMeta }) {
   async function togglePlay() {
     if (src) { engine.toggle(); return; }
     if (loading) return;
+    setMismatch(null);
     autoplayRef.current = true;
     const url = await ensureSource();
     if (!url) autoplayRef.current = false;
@@ -687,11 +724,20 @@ function ChatAudio({ meta }: { meta: ChatFileMeta }) {
         objectUrl: async () => {
           if (srcRef.current) return srcRef.current;
           const url = await ensureSource();
-          if (!url) {
+          if (url) return url;
+          // Inline playback may have been refused because the contents do not
+          // match the name. Saving is still allowed: fetch the bytes for the
+          // handoff only, and revoke that extra URL when this row unmounts.
+          try {
+            const blob = await downloadChatFile(meta.key);
+            if (!aliveRef.current) return null;
+            const saveUrl = URL.createObjectURL(blob);
+            saveUrlRef.current = saveUrl;
+            return saveUrl;
+          } catch {
             blobMissing = true;
             return null;
           }
-          return url;
         },
       });
       if (!aliveRef.current) return;
@@ -748,6 +794,7 @@ function ChatAudio({ meta }: { meta: ChatFileMeta }) {
         : <Download size={16} aria-hidden="true" />}
     </button>
     {notice && <p role="status" className="fb-chat-document-notice" data-tone={notice.tone}>{notice.text}</p>}
+    {mismatch && <p role="status" className="fb-chat-file-error">{mismatch}</p>}
     {error && <p role="status" className="fb-chat-file-error">That file is no longer available.</p>}
     {failed && !error && <p role="status" className="fb-chat-file-error">This audio can&apos;t play here. Download it instead.</p>}
   </div>;

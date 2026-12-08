@@ -10,7 +10,10 @@ import { ApiError } from "../session";
  * a short marker naming it. Video and audio are the only types played inline,
  * and only after the reader presses Open; everything else - a PDF, a PSD, an
  * archive, an unknown binary - downloads as a blob, so stored bytes never
- * become a page in the app's origin.
+ * become a page in the app's origin. The bytes are also sniffed before a media
+ * element sees them: a file whose contents are clearly a page, an archive or a
+ * program is refused inline with the download still offered, whatever the name
+ * or declared type says.
  *
  * Refusal is narrow on purpose: a file is refused only when its name or its
  * declared type is on the executable/script list, when it is empty, or when it
