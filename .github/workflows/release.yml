@@ -394,7 +394,7 @@ jobs:
         run: npm run typecheck
       - name: Lint
         run: npm run lint
-      - name: Secret scan
+      - name: Secret scan (working tree + all history)
         run: npm run scan:secrets
       - name: Dependency security baseline (deterministic CVE tripwire)
         run: node scripts/check-security-baseline.mjs
