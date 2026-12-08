@@ -8,6 +8,7 @@
     "packages/shared"
   ],
   "scripts": {
+    "postinstall": "node scripts/patch-sentry-capacitor.mjs",
     "prepare": "npm run build -w packages/shared",
     "dev:mobile": "npm run dev -w apps/mobile",
     "build": "npm run build -w packages/shared && npm run build -w apps/mobile",

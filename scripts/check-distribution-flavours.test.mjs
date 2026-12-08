@@ -50,7 +50,7 @@ test("MainActivity reaches the updater only through the flavour registrar", () =
 
 test("one distribution dimension bakes the self-update fact into both flavours", () => {
   const gradle = read(`${APP}/build.gradle`);
-  assert.match(gradle, /flavorDimensions "distribution"/);
+  assert.match(gradle, /flavorDimensions\.add\("distribution"\)/);
   assert.match(gradle, /direct \{[\s\S]*?SELF_UPDATE_ENABLED", "true"/);
   assert.match(gradle, /play \{[\s\S]*?SELF_UPDATE_ENABLED", "false"/);
   assert.match(gradle, /DISTRIBUTION", '"direct"'/);
