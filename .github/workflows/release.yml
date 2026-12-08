@@ -162,7 +162,7 @@ jobs:
         run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Resolve the release decision
         id: resolve
         run: |
@@ -379,7 +379,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           # Full messaging tests use native Web Locks (added in Node 24.5).
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
       - uses: actions/setup-java@v6
         with:
@@ -464,7 +464,7 @@ jobs:
           token: ${{ github.token }}
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Download the shared release-preparation script
         uses: actions/download-artifact@v8
         with:
@@ -703,7 +703,7 @@ jobs:
           path: ${{ runner.temp }}
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - name: Write the pending release into the workspace (never committed)
         # Commit A, the pinned tree, predates commit B that records
@@ -1165,7 +1165,7 @@ jobs:
           fetch-tags: true
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - uses: actions/download-artifact@v8
         with:
           name: norfold-signed-${{ github.run_id }}
@@ -1424,7 +1424,7 @@ jobs:
           token: ${{ github.token }}
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Configure git identity
         run: |
           git config user.name "github-actions[bot]"

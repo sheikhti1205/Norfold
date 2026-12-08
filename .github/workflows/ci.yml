@@ -25,7 +25,9 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
+      - name: Toolchain pins (Node LTS, Supabase CLI, Deno)
+        run: node scripts/check-toolchain-pins.mjs
       - name: Version sync (root == mobile) + clean tree
         run: node scripts/check-version-sync.mjs
       - name: Canonical brand provenance and reference gate (no APK)
@@ -78,7 +80,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           # Full messaging tests use native Web Locks (added in Node 24.5).
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - name: Build shared package (client schemas and contracts)
@@ -112,7 +114,7 @@ jobs:
         # inputs fails CI. Also the commit-message checker (range checks). Local
         # tools are covered by behavioral mobile tests plus the retained
         # native/package gate below.
-        run: node --test scripts/verify-release-apks.test.mjs scripts/generate-release-manifest.test.mjs scripts/derive-publish-type.test.mjs scripts/check-commit-messages.test.mjs scripts/beta-claims.test.mjs scripts/audit-gate.test.mjs scripts/check-security-baseline.test.mjs scripts/check-map-provider.test.mjs scripts/check-map-config.test.mjs scripts/check-distribution-flavours.test.mjs scripts/legacy-api-retirement.test.mjs scripts/ci-test-runtime.test.mjs scripts/public-screenshots.test.mjs scripts/decide-android-build.test.mjs scripts/android-chat-candidate.test.mjs scripts/elf-page-size.test.mjs scripts/release/semver.test.mjs scripts/release/state.test.mjs scripts/release/classify.test.mjs scripts/release/next-version.test.mjs scripts/release/resolve-release.test.mjs scripts/release/sync-version.test.mjs scripts/release/verify-consistency.test.mjs scripts/release/verify-release-note.test.mjs apps/share-preview/android-updates/index.test.cjs supabase/tests/delete_account_bucket_coverage.test.mjs
+        run: node --test scripts/verify-release-apks.test.mjs scripts/generate-release-manifest.test.mjs scripts/derive-publish-type.test.mjs scripts/check-commit-messages.test.mjs scripts/beta-claims.test.mjs scripts/audit-gate.test.mjs scripts/check-security-baseline.test.mjs scripts/check-map-provider.test.mjs scripts/check-map-config.test.mjs scripts/check-distribution-flavours.test.mjs scripts/legacy-api-retirement.test.mjs scripts/ci-test-runtime.test.mjs scripts/public-screenshots.test.mjs scripts/decide-android-build.test.mjs scripts/android-chat-candidate.test.mjs scripts/elf-page-size.test.mjs scripts/release/semver.test.mjs scripts/release/state.test.mjs scripts/release/classify.test.mjs scripts/release/next-version.test.mjs scripts/release/resolve-release.test.mjs scripts/release/sync-version.test.mjs scripts/release/verify-consistency.test.mjs scripts/release/verify-release-note.test.mjs apps/share-preview/android-updates/index.test.cjs supabase/tests/delete_account_bucket_coverage.test.mjs scripts/check-toolchain-pins.test.mjs
       - name: Sharing and server credential config tests
         run: node --test scripts/check-share-config.test.mjs scripts/share-preview.test.mjs scripts/link-preview.test.mjs scripts/link-preview-metadata.test.mjs scripts/prepare-share-preview.test.mjs scripts/check-mobile-build-config.test.mjs scripts/sync-fcm-secrets.test.mjs scripts/check-google-config.test.mjs scripts/check-signeddev-config.test.mjs scripts/check-web-association.test.mjs scripts/check-push-config.test.mjs scripts/deploy-required-edge-functions.test.mjs scripts/check-edge-parity.test.mjs scripts/check-sentry-release-parity.test.mjs scripts/check-edge-cors.test.mjs
       - name: Deployed identity and auth email template tests
@@ -243,7 +245,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Ensure psql client
         run: command -v psql >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y postgresql-client; }
       - name: SQL runner unit and live failure-path regressions
@@ -310,7 +312,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Ensure psql client
         run: command -v psql >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y postgresql-client; }
       - name: SQL runner unit and live failure-path regressions
@@ -381,7 +383,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - uses: actions/setup-java@v6
         with:
