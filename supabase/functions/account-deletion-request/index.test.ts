@@ -129,6 +129,92 @@ Deno.test("refuses an oversized body before parsing it", async () => {
   assertEquals(calls.length, 0);
 });
 
+Deno.test("stops a chunked over-limit upload early and cancels the stream", async () => {
+  const { store, calls } = fakeStore();
+  let pulls = 0;
+  let cancelled = false;
+  // No content-length: the size is only knowable from the bytes themselves.
+  // Each pull would be 1 KiB, so reaching 8 MiB would take 8192 pulls. The
+  // endpoint must stop after the first chunk past the cap.
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulls += 1;
+      if (pulls > 8192) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(new Uint8Array(1024).fill(0x78));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const response = await handleDeletionRequest(new Request(endpoint(), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: stream,
+    duplex: "half",
+  } as RequestInit & { duplex: "half" }), store);
+
+  assertEquals(response.status, 413);
+  assertEquals(await bodyOf(response), { error: "request too large" });
+  // Stopped at the cap, not after buffering the whole upload.
+  assert(pulls <= 10, `expected an early stop, saw ${pulls} pulls`);
+  assert(cancelled, "the body stream must be cancelled, not drained");
+  assertEquals(calls.length, 0);
+});
+
+Deno.test("answers a stalled body with 408 instead of holding the worker", async () => {
+  const { store, calls } = fakeStore();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(8).fill(0x20));
+      // Never closes: the caller opened an upload and walked away.
+    },
+  });
+  const started = Date.now();
+  const response = await handleDeletionRequest(new Request(endpoint(), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: stream,
+    duplex: "half",
+  } as RequestInit & { duplex: "half" }), store, { bodyDeadlineMs: 25 });
+
+  assertEquals(response.status, 408);
+  assertEquals(await bodyOf(response), { error: "invalid request" });
+  assert(Date.now() - started < 2000, "the deadline must end the read promptly");
+  assertEquals(calls.length, 0);
+});
+
+Deno.test("accepts a valid request that fills the body exactly to the cap", async () => {
+  const { store, calls } = fakeStore();
+  const json = JSON.stringify({ email: "person@example.com", reason: "please delete" });
+  // JSON tolerates trailing whitespace, so padding to the cap is still valid.
+  const padded = json + " ".repeat(MAX_BODY_BYTES - json.length);
+  assertEquals(padded.length, MAX_BODY_BYTES);
+
+  const response = await handleDeletionRequest(new Request(endpoint(), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: padded,
+  }), store);
+
+  assertEquals(response.status, 202);
+  assertEquals(calls, [{ email: "person@example.com", reason: "please delete" }]);
+});
+
+Deno.test("refuses a body that is not valid UTF-8", async () => {
+  const { store, calls } = fakeStore();
+  const response = await handleDeletionRequest(new Request(endpoint(), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: new Uint8Array([0xff, 0xfe, 0x7b, 0x7d]),
+  }), store);
+  assertEquals(response.status, 400);
+  assertEquals(await bodyOf(response), { error: "invalid request" });
+  assertEquals(calls.length, 0);
+});
+
 Deno.test("refuses a missing, non-string or malformed email", async () => {
   const { store, calls } = fakeStore();
   for (const payload of [
