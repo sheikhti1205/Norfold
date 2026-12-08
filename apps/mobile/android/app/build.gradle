@@ -212,7 +212,7 @@ android {
         // Pinned NDK + CMake for the retained Needle engine (libnorfold_needle.so)
         // and the MediaPipe embedding JNI. Pinned exact in variables.gradle —
         // never floating.
-        ndkVersion rootProject.ext.ndkPinnedVersion
+        ndkVersion = rootProject.ext.ndkPinnedVersion
         // Release metadata is DERIVED, never duplicated: minSdk/target come
         // from rootProject.ext (variables.gradle), compileSdk likewise, and
         // versionName from apps/mobile/package.json (appVersionName below).
@@ -350,7 +350,7 @@ android {
             // Keep rules that the R8 full-mode bridge and the JNI boundary
             // depend on live in proguard-rules.pro.
             minifyEnabled true
-            shrinkResources true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         signeddev {
@@ -389,7 +389,7 @@ android {
     externalNativeBuild {
         cmake {
             path "src/main/cpp/CMakeLists.txt"
-            version "3.31.6"
+            version = "3.31.6"
         }
     }
     buildFeatures {

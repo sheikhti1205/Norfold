@@ -51,6 +51,14 @@ test("drops a library's targetSdkVersion and keeps minSdkVersion", () => {
   assert.match(text, /lintOptions \{/);
 });
 
+test("rewrites namespace and abortOnError to assignment syntax", () => {
+  const { text } = patchBuildGradle(FIXTURE);
+  assert.match(text, /^ {2}namespace = "io\.sentry\.capacitor"$/m);
+  assert.match(text, /^ {4}abortOnError = false$/m);
+  assert.doesNotMatch(text, /namespace\s+"/);
+  assert.doesNotMatch(text, /abortOnError\s+false/);
+});
+
 test("is idempotent", () => {
   const first = patchBuildGradle(FIXTURE);
   const second = patchBuildGradle(first.text);

@@ -7,6 +7,8 @@
  *   - a library's `targetSdkVersion` is meaningless and its setter is gone.
  *   - the compile-SDK helper reads `:capacitor-android`'s Android extension at
  *     configuration time and calls the removed `compileSdkVersion` property.
+ *   - `namespace` and `abortOnError` still use Groovy space-assignment, which
+ *     Gradle 10 removes.
  *
  * This runs from the root `postinstall`, so `npm ci` applies it before Gradle
  * ever configures the project. It is idempotent, and it fails closed if the
@@ -52,6 +54,21 @@ export function patchBuildGradle(text) {
   // AGP 9 dropped a library's targetSdkVersion; targetSdk is inferred from
   // compileSdk and has no runtime effect in a library anyway.
   out = out.replace(targetSdk, "");
+
+  // Gradle 10 removes the Groovy space-assignment form. Rewriting the two
+  // remaining setters keeps this vendored module out of the deprecation
+  // inventory without changing what it configures.
+  const namespace = /^([ \t]*)namespace\s+"([^"]+)"[ \t]*$/m;
+  if (!namespace.test(out)) {
+    throw new Error("@sentry/capacitor android/build.gradle: namespace assignment not found");
+  }
+  out = out.replace(namespace, (_, indent, value) => `${indent}namespace = "${value}"`);
+
+  const abortOnError = /^([ \t]*)abortOnError\s+(\S+)[ \t]*$/m;
+  if (!abortOnError.test(out)) {
+    throw new Error("@sentry/capacitor android/build.gradle: abortOnError assignment not found");
+  }
+  out = out.replace(abortOnError, (_, indent, value) => `${indent}abortOnError = ${value}`);
 
   return { changed: true, text: `${PATCH_MARKER}\n${out}` };
 }
