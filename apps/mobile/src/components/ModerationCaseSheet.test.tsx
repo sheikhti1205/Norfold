@@ -503,8 +503,9 @@ describe("a sanction's end date", () => {
     await chooseFutureEnd();
     fireEvent.click(screen.getByRole("button", { name: "Clear end date" }));
     expect(endsOnTrigger().textContent).toBe("No end date");
-    // The control that removed the value is gone; focus stays on the field.
-    expect(document.activeElement).toBe(endsOnTrigger());
+    // The control that removed the value is gone; focus stays on the field,
+    // restored after the commit rather than during the click.
+    await waitFor(() => expect(document.activeElement).toBe(endsOnTrigger()));
 
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(mockApplyModeration).toHaveBeenCalledTimes(1));

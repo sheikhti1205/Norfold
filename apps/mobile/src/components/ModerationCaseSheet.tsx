@@ -218,6 +218,10 @@ export function ModerationCaseSheet({
   const generation = useRef(0);
   const readRequest = useRef(0);
   const endsAtFieldId = useId();
+  // Set by the Clear control so the focus restore runs after the commit that
+  // removes it. Focusing from inside the click handler raced that re-render and
+  // could leave focus on an unrelated field.
+  const restoreEndsAtFocus = useRef(false);
   const targetType = entry?.targetType;
   const targetId = entry?.targetId;
   const [target, setTarget] = useState<ModerationTarget | null>(null);
@@ -228,6 +232,13 @@ export function ModerationCaseSheet({
   const [note, setNote] = useState("");
   const [endsAt, setEndsAt] = useState("");
   const [applying, setApplying] = useState(false);
+
+  // Restore focus only after the commit that unmounts the Clear control.
+  useLayoutEffect(() => {
+    if (!restoreEndsAtFocus.current) return;
+    restoreEndsAtFocus.current = false;
+    document.getElementById(endsAtFieldId)?.focus();
+  }, [endsAt, endsAtFieldId]);
 
   const allowedActions = MODERATION_ACTIONS.filter((value) => {
     const capability = ACTION_CAPABILITIES[value];
@@ -540,10 +551,11 @@ export function ModerationCaseSheet({
                         disabled={applying}
                         aria-label="Clear end date"
                         onClick={() => {
+                          // The Clear control unmounts with the value; mark the
+                          // restore so the layout effect keeps keyboard focus on
+                          // the field after the commit, not on the body.
+                          restoreEndsAtFocus.current = true;
                           setEndsAt("");
-                          // The Clear control unmounts with the value; keep
-                          // keyboard focus on the field instead of the body.
-                          document.getElementById(endsAtFieldId)?.focus();
                         }}
                       >
                         Clear
