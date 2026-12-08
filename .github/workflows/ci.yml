@@ -525,7 +525,10 @@ jobs:
           (cd apps/mobile/android && ./gradlew :app:verifyBundledClientConfig)
           echo "packaging gate refuses stale assets and accepts restored ones"
       - name: Android JVM tests + debug APKs (direct + play)
-        run: cd apps/mobile/android && ./gradlew :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:assembleDirectDebug :app:assemblePlayDebug
+        # --warning-mode all prints the deprecation inventory (NF-FRESH-017
+        # acceptance) instead of the one-line summary, so a Gradle 10 blocker
+        # is visible in the log rather than inferred.
+        run: cd apps/mobile/android && ./gradlew --warning-mode all :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:assembleDirectDebug :app:assemblePlayDebug
       - name: Log versionName/versionCode
         run: cd apps/mobile/android && ./gradlew :app:printVersionInfo
       # Failure-only evidence for the Android job: three fixed public POM GETs

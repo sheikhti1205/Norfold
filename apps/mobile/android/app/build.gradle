@@ -522,9 +522,9 @@ tasks.register("printVersionInfo") {
 
 repositories {
     mavenCentral()
-    flatDir{
-        dirs 'libs'
-    }
+    // No flatDir: app/libs is empty and a flat repository cannot carry
+    // metadata (Gradle warns on every configuration). Local jars still resolve
+    // through the fileTree entry below.
 }
 
 dependencies {
