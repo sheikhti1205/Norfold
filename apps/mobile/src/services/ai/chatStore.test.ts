@@ -315,3 +315,33 @@ describe("chatStore protected-storage guards", () => {
     expect(revived.listChats("acct-a")[0]!.turns[0]!.text).toBe("stays on device");
   });
 });
+
+describe("chatStore turn groups", () => {
+  it("appends a question and its reply together, or neither", () => {
+    const { adapter: ad } = makeAdapter();
+    const store = new ChatStore(ad, { debounceMs: 10_000 });
+    const chat = store.createChat("acct-a", "Help");
+
+    const appended = store.appendTurns("acct-a", chat.id, [
+      { role: "user", text: "why is the sky blue?" },
+      { role: "assistant", text: "Rayleigh scattering." },
+    ]);
+    expect(appended.map((entry) => entry.role)).toEqual(["user", "assistant"]);
+    expect(appended[0]!.id).not.toBe(appended[1]!.id);
+    expect(store.listChats("acct-a")[0]!.turns).toHaveLength(2);
+
+    // A bad second turn must not leave the question persisted alone.
+    expect(() => store.appendTurns("acct-a", chat.id, [
+      { role: "user", text: "second question" },
+      { role: "assistant", text: 42 as unknown as string },
+    ])).toThrow(/Turn text must be a string/);
+    expect(store.listChats("acct-a")[0]!.turns).toHaveLength(2);
+
+    // Duplicate ids inside the same group are refused before anything is added.
+    expect(() => store.appendTurns("acct-a", chat.id, [
+      { role: "user", text: "one", id: "dup" },
+      { role: "assistant", text: "two", id: "dup" },
+    ])).toThrow(/Duplicate turn id dup/);
+    expect(store.listChats("acct-a")[0]!.turns).toHaveLength(2);
+  });
+});
