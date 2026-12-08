@@ -128,6 +128,16 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           version: 2.117.0
+      - name: Record the Supabase CLI version as deploy provenance
+        # The pin is only real if the resolved binary matches it and the exact
+        # version is written to the run summary for the deployment record.
+        run: |
+          recorded="$(supabase --version)"
+          echo "supabase_cli=${recorded}" >> "$GITHUB_STEP_SUMMARY"
+          if ! grep -q '2\.117\.0' <<< "$recorded"; then
+            echo "::error::Supabase CLI reported '$recorded', expected 2.117.0"
+            exit 1
+          fi
       - name: Push pending migrations
         if: inputs.push_migrations && !inputs.deploy_device_list && !inputs.deploy_chat_media_ack && !inputs.deploy_history_peers
         run: |
