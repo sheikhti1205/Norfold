@@ -65,6 +65,42 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ── PDF export ────────────────────────────────────────────────────────── */
+.fb-insights-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.fb-insights-export {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  padding: 0.5rem 0.9375rem;
+  border: 1px solid var(--fb-outline-variant);
+  border-radius: 999px;
+  background: var(--fb-surface-container);
+  color: var(--fb-on-surface);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fb-insights-export:hover:not(:disabled) {
+  background: var(--fb-surface-container-high);
+}
+
+.fb-insights-export:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.fb-insights-export-row .fb-insights-note {
+  margin: 0;
+}
+
 /* ── Figures ───────────────────────────────────────────────────────────── */
 .fb-insight-block {
   margin: 0;

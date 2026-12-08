@@ -1,12 +1,22 @@
 import { useEffect, useState } from "react";
+import { FileDown } from "lucide-react";
 import { POST_STATUSES, POST_STATUS_LABELS, type PostItem, type PostStatus } from "@norfold/shared";
 import { AppBar } from "../components/AppBar";
 import { useAuth } from "../auth";
+import { buildInsightsPdf, insightsPdfFileName } from "../services/insightsPdf";
 import { fetchMyPosts } from "../services/posts";
 import { listMyRecoveries, type MyRecovery } from "../services/trust";
+import { saveInsightsPdf, type PdfSaveOutcome } from "../utils/saveInsightsPdf";
 import "./Insights.css";
 
 type Result<T> = { kind: "loading" } | { kind: "error" } | { kind: "ready"; value: T };
+
+/** Where the export reached: idle, working, written, or refused. */
+type ExportState =
+  | { kind: "idle" }
+  | { kind: "working" }
+  | { kind: "done"; outcome: PdfSaveOutcome }
+  | { kind: "failed" };
 
 const MONTHS_SHOWN = 6;
 const STAR_VALUES = [5, 4, 3, 2, 1] as const;
@@ -71,8 +81,10 @@ export function Insights() {
  * of painting zeros over unknown data.
  */
 function InsightsForAccount() {
+  const { user } = useAuth();
   const [reports, setReports] = useState<Result<{ items: PostItem[]; complete: boolean }>>({ kind: "loading" });
   const [recoveries, setRecoveries] = useState<Result<MyRecovery[]>>({ kind: "loading" });
+  const [exported, setExported] = useState<ExportState>({ kind: "idle" });
 
   useEffect(() => {
     let active = true;
@@ -104,6 +116,42 @@ function InsightsForAccount() {
     count: ratings.filter((rating) => Math.round(rating) === star).length,
   }));
   const ratingMax = Math.max(1, ...ratingCounts.map((entry) => entry.count));
+  const canExport = reports.kind === "ready" && recoveries.kind === "ready";
+
+  /**
+   * Export hands the screen's own numbers to the PDF writer, so the file can
+   * never disagree with the figures above it. Nothing is fetched again.
+   */
+  async function exportPdf() {
+    if (!canExport) return;
+    setExported({ kind: "working" });
+    const now = new Date();
+    const handle = user?.username ? `@${user.username}` : "account";
+    try {
+      const bytes = buildInsightsPdf({
+        account: handle,
+        generatedAt: now,
+        reports: reportsTotal,
+        reportsComplete: completeReports !== null,
+        returns: returns?.length ?? 0,
+        averageRating,
+        months: months.map(({ label, count }) => ({ label, count })),
+        lost,
+        found,
+        statuses: POST_STATUSES.map((status) => ({
+          label: POST_STATUS_LABELS[status],
+          count: statusCounts?.[status] ?? 0,
+        })),
+        resolved,
+        ratings: ratings.length,
+        stars: ratingCounts.map(({ star, count }) => ({ stars: star, count })),
+      });
+      const outcome = await saveInsightsPdf(bytes, insightsPdfFileName(handle, now));
+      setExported({ kind: "done", outcome });
+    } catch {
+      setExported({ kind: "failed" });
+    }
+  }
 
   return <div className="fb-insights fb-route-scroller">
     <AppBar title="Insights" backTo="/" />
@@ -122,6 +170,28 @@ function InsightsForAccount() {
           <dd>{averageRating === null ? "—" : averageRating.toFixed(1)}</dd>
         </div>
       </dl>
+
+      <div className="fb-insights-export-row">
+        <button
+          type="button"
+          className="fb-insights-export"
+          onClick={() => void exportPdf()}
+          disabled={!canExport || exported.kind === "working"}
+        >
+          <FileDown size={18} aria-hidden="true" />
+          {exported.kind === "working" ? "Preparing PDF..." : "Export PDF"}
+        </button>
+        {exported.kind === "done" && (
+          <p role="status" className="fb-insights-note">
+            {exported.outcome.status === "saved"
+              ? `Saved ${exported.outcome.name} to Downloads.`
+              : `Downloaded ${exported.outcome.name}.`}
+          </p>
+        )}
+        {exported.kind === "failed" && (
+          <p role="alert" className="fb-insights-note">The PDF could not be exported. Please try again.</p>
+        )}
+      </div>
 
       <section aria-labelledby="insights-reports">
         <h2 id="insights-reports">Your reports</h2>

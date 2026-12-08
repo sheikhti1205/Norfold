@@ -19,6 +19,7 @@ import android.provider.MediaStore;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
+import android.util.Base64;
 
 import androidx.annotation.RequiresApi;
 import androidx.core.content.FileProvider;
@@ -43,6 +44,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -105,6 +107,9 @@ public final class NorfoldFileExportPlugin extends Plugin {
     private static final String CACHE_STAGING_DIR = "norfold-file-export";
     private static final String CACHE_VIEW_DIR = "norfold-chat-view";
     private static final String CACHE_PHOTO_DIR = "norfold-photo-save";
+    private static final String CACHE_DOCUMENT_DIR = "norfold-document-save";
+    /** 20 MiB decoded plus base64 padding, matching the export ceiling. */
+    private static final int MAX_DOCUMENT_BASE64_CHARS = 28 * 1024 * 1024;
     private static final String FILE_PROVIDER_SUFFIX = ".fileprovider";
     private static final long STALE_STAGING_MS = 60L * 60L * 1000L;
 
@@ -507,6 +512,125 @@ public final class NorfoldFileExportPlugin extends Plugin {
         JSObject out = new JSObject();
         out.put("cancelled", cancelled);
         call.resolve(out);
+    }
+
+    // --- Generated document: viewer-held bytes ------------------------------
+
+    /**
+     * Publish one small generated document (today: the Insights PDF) into
+     * Downloads. The bytes are already in the WebView, so this lane never reads
+     * a URL and never touches the network. Names, MIME and the 20 MiB ceiling
+     * go through the same policy as a chat-file export, and only a PDF is
+     * accepted: this is a document lane, not a general byte sink.
+     */
+    @PluginMethod
+    public void saveDocument(PluginCall call) {
+        String encoded = call.getString("base64");
+        if (encoded == null || encoded.isEmpty()) {
+            reject(call, ChatFileExportPolicy.CODE_INVALID_REQUEST);
+            return;
+        }
+        ChatFileExportPolicy.ExportFile prepared =
+            ChatFileExportPolicy.prepareFile(call.getString("name"), call.getString("mime"));
+        if (!"application/pdf".equals(prepared.mime)) {
+            reject(call, ChatFileExportPolicy.CODE_INVALID_REQUEST);
+            return;
+        }
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            PermissionState state = getPermissionState(STORAGE_ALIAS);
+            if (state == PermissionState.GRANTED) {
+                enqueueDocumentSave(call);
+                return;
+            }
+            if (state == null) {
+                reject(call, ChatFileExportPolicy.CODE_PERMISSION_DENIED);
+                return;
+            }
+            try {
+                requestPermissionForAlias(STORAGE_ALIAS, call, "onDocumentStoragePermission");
+            } catch (RuntimeException refused) {
+                reject(call, ChatFileExportPolicy.CODE_PERMISSION_DENIED);
+            }
+            return;
+        }
+        enqueueDocumentSave(call);
+    }
+
+    @PermissionCallback
+    private void onDocumentStoragePermission(PluginCall call) {
+        if (call == null) return;
+        if (getPermissionState(STORAGE_ALIAS) != PermissionState.GRANTED) {
+            reject(call, ChatFileExportPolicy.CODE_PERMISSION_DENIED);
+            return;
+        }
+        enqueueDocumentSave(call);
+    }
+
+    /**
+     * Decode, stage and publish on the plugin's worker. The staged copy is
+     * removed once publication returns, whether it succeeded or not; the
+     * published Downloads entry is the only durable file.
+     */
+    private void enqueueDocumentSave(final PluginCall call) {
+        ExecutorService executor = worker;
+        if (executor == null) {
+            reject(call, ChatFileExportPolicy.CODE_CANCELLED);
+            return;
+        }
+        try {
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    File staged = null;
+                    try {
+                        String encoded = call.getString("base64");
+                        if (encoded == null || encoded.isEmpty() || encoded.length() > MAX_DOCUMENT_BASE64_CHARS) {
+                            reject(call, ChatFileExportPolicy.CODE_INVALID_REQUEST);
+                            return;
+                        }
+                        byte[] bytes;
+                        try {
+                            bytes = Base64.decode(encoded, Base64.DEFAULT);
+                        } catch (IllegalArgumentException malformed) {
+                            reject(call, ChatFileExportPolicy.CODE_INVALID_REQUEST);
+                            return;
+                        }
+                        if (!ChatFileExportPolicy.isAllowedByteSize(bytes.length)) {
+                            reject(call, ChatFileExportPolicy.CODE_INVALID_REQUEST);
+                            return;
+                        }
+                        ChatFileExportPolicy.ExportFile prepared =
+                            ChatFileExportPolicy.prepareFile(call.getString("name"), call.getString("mime"));
+                        File directory = new File(getContext().getCacheDir(), CACHE_DOCUMENT_DIR);
+                        if (!directory.isDirectory() && !directory.mkdirs()) {
+                            throw ExportFailure.of(ChatFileExportPolicy.CODE_INVALID_REQUEST);
+                        }
+                        ensureFreeBytes(directory, bytes.length);
+                        staged = new File(directory, UUID.randomUUID() + ".part");
+                        FileOutputStream output = new FileOutputStream(staged);
+                        try {
+                            output.write(bytes);
+                            output.flush();
+                            output.getFD().sync();
+                        } finally {
+                            closeQuietly(output);
+                        }
+                        publishPhoto(call, new PhotoSaveStore.Finished(
+                            "document", staged, prepared.name, prepared.mime, bytes.length));
+                    } catch (ExportFailure failure) {
+                        call.reject(failure.message, failure.code);
+                    } catch (IOException refused) {
+                        reject(call, ChatFileExportPolicy.CODE_INVALID_REQUEST);
+                    } catch (RuntimeException refused) {
+                        reject(call, ChatFileExportPolicy.CODE_INVALID_REQUEST);
+                    } finally {
+                        deleteQuietly(staged);
+                    }
+                }
+            });
+        } catch (RejectedExecutionException refused) {
+            reject(call, ChatFileExportPolicy.CODE_CANCELLED);
+        }
     }
 
     private void publishPhoto(PluginCall call, PhotoSaveStore.Finished finished) {
