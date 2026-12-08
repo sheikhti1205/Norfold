@@ -22,7 +22,7 @@
     "release:resolve": "node scripts/release/resolve-release.mjs"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.5.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.1",
