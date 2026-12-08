@@ -14,7 +14,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +22,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (path) => readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n");
 
 const MIGRATION = "supabase/migrations/20261207130000_policy_acceptance.sql";
+const MIGRATIONS = "supabase/migrations";
 const CLIENT = "apps/mobile/src/services/policyAcceptance.ts";
 const CI = ".github/workflows/ci.yml";
 
@@ -169,6 +170,41 @@ describe("the gate covers publication, not reading or leaving", () => {
     assert.doesNotMatch(flat, /on public\.content_reports/i);
     assert.doesNotMatch(flat, /on public\.feedback/i);
     assert.doesNotMatch(flat, /norfold_report_sharing|norfold_delete_account|norfold_submit_report/i);
+  });
+});
+
+describe("the last deployed trigger definition is the safe one", () => {
+  // `supabase db push` records a version, so editing an applied migration never
+  // reaches the database. The gate must be redefined by a later migration, and
+  // that later body is the one production runs.
+  function lastDefinition() {
+    let last = null;
+    const header = "create or replace function public.norfold_require_policy_acceptance()";
+    for (const file of readdirSync(join(ROOT, MIGRATIONS)).filter((name) => name.endsWith(".sql")).sort()) {
+      const sql = stripComments(read(`${MIGRATIONS}/${file}`));
+      for (let at = sql.indexOf(header); at >= 0; at = sql.indexOf(header, at + header.length)) {
+        const asAt = sql.indexOf("as $$", at);
+        assert.ok(asAt > at, `${file} declares the trigger body`);
+        const bodyEnd = sql.indexOf("$$;", asAt + "as $$".length);
+        last = { file, body: sql.slice(asAt + "as $$".length, bodyEnd) };
+      }
+    }
+    return last;
+  }
+
+  it("redefines the trigger in a migration newer than the applied one, with the corrected body", () => {
+    const last = lastDefinition();
+    assert.ok(last, "the trigger is defined somewhere in the chain");
+    assert.ok(last.file > "20261207130000_policy_acceptance.sql",
+      "the corrected body ships under a new version number, or production keeps the old one");
+    assert.equal(
+      last.body.replace(/\s+/g, " ").trim(),
+      functionBody("create or replace function public.norfold_require_policy_acceptance()")
+        .body.replace(/\s+/g, " ").trim(),
+      "the newest body matches the corrected migration",
+    );
+    assert.doesNotMatch(last.body, /new\.(?:user_id|sender_id)\b/i,
+      "a named author column breaks every table whose row type lacks it");
   });
 });
 

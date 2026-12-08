@@ -97,6 +97,14 @@ where exists (
        and p.proconfig @> array['search_path=public, pg_temp']
   );
 
+-- 3b. The deployed body reads the author through to_jsonb. A named field such
+-- as new.sender_id is resolved even on a table whose row type lacks it, and
+-- that broke every message insert in production with 42703.
+select 'P3b the trigger body names no row-type-specific author field' as probe
+where position('new.user_id' in pg_get_functiondef(to_regprocedure('public.norfold_require_policy_acceptance()'))) = 0
+  and position('new.sender_id' in pg_get_functiondef(to_regprocedure('public.norfold_require_policy_acceptance()'))) = 0
+  and position('to_jsonb(new)' in pg_get_functiondef(to_regprocedure('public.norfold_require_policy_acceptance()'))) > 0;
+
 -- 4. The gate covers publication: reports and comments on insert and update,
 -- messages on insert (their updates are unsend/receipt/pin, not new content).
 select 'P4 publication triggers cover the intended writes' as probe
