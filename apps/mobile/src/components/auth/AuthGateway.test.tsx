@@ -429,6 +429,28 @@ describe("AuthGateway Google entry (W0-C S3, appended)", () => {  it("shows Cont
     }
   });
 
+  it("routes a pending deletion to the limited pending screen", async () => {
+    configureGoogleSeams({ status: "deletionPending", accountId: "google-new" });
+    const adopt = vi.fn();
+    (authMock as unknown as { adoptExternalAuthOutcome: unknown }).adoptExternalAuthOutcome = adopt;
+    try {
+      render(
+        <MemoryRouter initialEntries={["/auth"]}>
+          <Routes>
+            <Route path="/auth" element={<AuthGateway />} />
+            <Route path="/account-deletion-pending" element={<p>Deletion pending destination</p>} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+      await waitFor(() => expect(screen.getByText("Deletion pending destination")).toBeTruthy());
+      expect(adopt).toHaveBeenCalledWith({ status: "deletionPending", accountId: "google-new" });
+    } finally {
+      __resetGoogleSignInSeams();
+      delete (authMock as unknown as { adoptExternalAuthOutcome?: unknown }).adoptExternalAuthOutcome;
+    }
+  });
+
   it("completes an existing Google-linked account into the pending destination", async () => {
     const linkedUser = { id: "u-linked" };
     configureGoogleSeams({ status: "authenticated", user: linkedUser as never });

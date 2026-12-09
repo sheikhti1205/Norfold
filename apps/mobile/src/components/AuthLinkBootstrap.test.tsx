@@ -112,6 +112,16 @@ describe("AuthLinkBootstrap", () => {
     expect(document.querySelector('[data-testid="probe"]')?.textContent).toContain(seed.email);
   });
 
+  it("routes a pending deletion to the limited screen, never profile completion", async () => {
+    hoisted.completeGoogleWebCallback.mockResolvedValue({ status: "deletionPending", accountId: "user-new" });
+    renderWith({ kind: "auth-callback", code: "code-4", error: "", path: "/auth/callback?code=code-4" });
+
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="probe"]')?.textContent).toContain("/account-deletion-pending"),
+    );
+    expect(hoisted.adopt).toHaveBeenCalledWith({ status: "deletionPending", accountId: "user-new" });
+  });
+
   it("surfaces a provider error on /auth without navigating externally", async () => {
     renderWith({ kind: "auth-callback", code: "", error: "access_denied", path: "/auth/callback?error=access_denied" });
     await waitFor(() =>

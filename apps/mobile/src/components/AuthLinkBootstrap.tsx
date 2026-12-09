@@ -46,6 +46,10 @@ export function AuthLinkBootstrap() {
         navigateRef.current("/complete-profile", { replace: true, state: { seed: outcome.seed } });
         return;
       }
+      if (outcome.status === "deletionPending") {
+        navigateRef.current("/account-deletion-pending", { replace: true });
+        return;
+      }
       const intended = consumeAuthReturnTo() ?? getPendingReportRoute() ?? "/";
       navigateRef.current(intended, { replace: true });
     };

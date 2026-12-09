@@ -76,6 +76,17 @@ export type RegisterOutcome =
 
 export type SwitchAccountResult = { status: "switched" } | { status: "needs-sign-in" };
 
+// One reading of the deletion reservation for every missing-profile outcome.
+// A failed read is "unknown", never "no reservation": offering profile setup to
+// an account whose purge is pending would abandon an irreversible deletion.
+async function readDeletionPending(): Promise<"pending" | "clear" | "unknown"> {
+  try {
+    return (await fetchAccountDeletionPending()) ? "pending" : "clear";
+  } catch {
+    return "unknown";
+  }
+}
+
 interface AuthContextValue {
   user: PublicUser | null;
   /** Authoritative password presence; null while unknown or unverifiable. */
@@ -313,12 +324,15 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
             // A02: before offering profile setup, check the durable deletion
             // reservation. A partial self-service purge leaves exactly this
             // shape (Auth identity alive, profile gone), and recreating a
-            // profile would abandon the deletion.
-            const pending = await fetchAccountDeletionPending().catch(() => false);
+            // profile would abandon the deletion. An unreadable reservation is
+            // a retryable boot failure, never a reason to offer completion.
+            const pending = await readDeletionPending();
             if (cancelled || epoch !== authEpoch.current) return;
-            if (pending) {
+            if (pending === "pending") {
               setNeedsProfileState(null);
               setDeletionPendingState({ accountId: seed.accountId });
+            } else if (pending === "unknown") {
+              setBootError("unreachable");
             } else if (!sdkObserved.current || seed.accountId === sdkAccount.current) {
               setNeedsProfileState(seed);
             }
@@ -425,12 +439,25 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
               .catch(async () => {
                 if (epoch !== authEpoch.current) return;
                 const seed = await getNeedsProfileSeed(nextAccount).catch(() => null);
-                if (seed && !profileAdoptionBlocked.current && epoch === authEpoch.current && seed.accountId === sdkAccount.current) {
-                  ++authEpoch.current;
+                if (!seed || profileAdoptionBlocked.current || epoch !== authEpoch.current || seed.accountId !== sdkAccount.current) return;
+                // The same reservation check as boot: a session whose profile
+                // is gone may be a pending purge, not an unfinished sign-up.
+                const pending = await readDeletionPending();
+                if (epoch !== authEpoch.current || profileAdoptionBlocked.current || seed.accountId !== sdkAccount.current) return;
+                ++authEpoch.current;
+                if (pending === "unknown") {
+                  setNeedsProfileState(null);
+                  setDeletionPendingState(null);
+                  setBootError("unreachable");
+                } else if (pending === "pending") {
+                  setNeedsProfileState(null);
+                  setDeletionPendingState({ accountId: seed.accountId });
+                  setBootError(null);
+                } else {
                   setNeedsProfileState(seed);
                   setBootError(null);
-                  setBooting(false);
                 }
+                setBooting(false);
               });
           }, 0);
         }
@@ -937,7 +964,14 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
       setUserState(outcome.user);
       return;
     }
+    if (outcome.status === "deletionPending") {
+      assertAccount(outcome.accountId);
+      setNeedsProfileState(null);
+      setDeletionPendingState({ accountId: outcome.accountId });
+      return;
+    }
     assertAccount(outcome.seed.accountId);
+    setDeletionPendingState(null);
     setNeedsProfileState(outcome.seed);
   }, []);
 
@@ -990,7 +1024,14 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
       setUserState(outcome.user);
       return outcome.user;
     }
+    if (outcome.status === "deletionPending") {
+      assertAccount(outcome.accountId);
+      setNeedsProfileState(null);
+      setDeletionPendingState({ accountId: outcome.accountId });
+      return null;
+    }
     assertAccount(outcome.seed.accountId);
+    setDeletionPendingState(null);
     setNeedsProfileState(outcome.seed);
     return null;
   }, []);

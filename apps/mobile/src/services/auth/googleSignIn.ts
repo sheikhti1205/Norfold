@@ -22,7 +22,7 @@ import { Capacitor } from "@capacitor/core";
 import { Browser } from "@capacitor/browser";
 import { getSupabase } from "../supabaseClient";
 import { ApiError, cacheSessionToken, getTokenRevision } from "../session";
-import { fetchMe } from "../auth";
+import { fetchAccountDeletionPending, fetchMe } from "../auth";
 import { isGoogleAuthAvailable } from "../../native/googleAuth";
 import { AUTH_CALLBACK_PATH, PROD_AUTH_ORIGIN, authCallbackUrl, isAllowedAuthOrigin } from "../../utils/authRedirect";
 import { isSafeInternalRoute, rememberAuthReturnTo } from "../../utils/authReturnTo";
@@ -61,7 +61,11 @@ export interface GoogleProfileSeed {
 
 export type GoogleSignInOutcome =
   | { status: "authenticated"; user: PublicUser }
-  | { status: "needsProfile"; seed: GoogleProfileSeed };
+  | { status: "needsProfile"; seed: GoogleProfileSeed }
+  // The session is valid and its profile is gone, but a durable deletion
+  // reservation exists. Offering profile completion would abandon the purge,
+  // so this outcome routes to the limited resume screen instead.
+  | { status: "deletionPending"; accountId: string };
 
 /**
  * Narrow missing-row check (PostgREST PGRST116 on the users lookup).
@@ -230,8 +234,15 @@ async function resolveOutcomeForCurrentSession(expectedUserId?: string): Promise
     return { status: "authenticated", user: await fetchMe(expectedUserId) };
   } catch (err) {
     const seed = await getNeedsProfileSeed(expectedUserId).catch(() => null);
-    if (seed) return { status: "needsProfile", seed };
-    throw err;
+    if (!seed) throw err;
+    // A missing profile can mean a new account or an interrupted purge. The
+    // reservation decides; a failed read must not be read as "no reservation",
+    // because that would offer to recreate a profile over a pending deletion.
+    // An unknown answer stays a retryable failure of this sign-in.
+    const pending = await fetchAccountDeletionPending().catch(() => null);
+    if (pending === null) throw err;
+    if (pending) return { status: "deletionPending", accountId: seed.accountId };
+    return { status: "needsProfile", seed };
   }
 }
 

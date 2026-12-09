@@ -21,6 +21,7 @@ const hoisted = vi.hoisted(() => ({
   single: vi.fn(),
   signOut: vi.fn(),
   clearUserScopedLocalState: vi.fn(),
+  fetchAccountDeletionPending: vi.fn(async () => false),
 }));
 
 vi.mock("@capacitor/core", () => ({
@@ -37,7 +38,7 @@ vi.mock("../auth", () => ({
   restoreSession: (...args: unknown[]) => hoisted.restoreSession(...args),
   sendPendingEmailCode: vi.fn(),
   verifyPendingEmailCode: vi.fn(),
-  fetchAccountDeletionPending: vi.fn(async () => false),
+  fetchAccountDeletionPending: (...args: unknown[]) => hoisted.fetchAccountDeletionPending(...args),
   requestAccountDeletion: vi.fn(async () => undefined),
 }));
 
@@ -108,6 +109,7 @@ beforeEach(() => {
   hoisted.single.mockReset();
   hoisted.signOut.mockReset();
   hoisted.clearUserScopedLocalState.mockReset();
+  hoisted.fetchAccountDeletionPending.mockReset().mockResolvedValue(false);
 });
 
 afterEach(() => {
@@ -209,6 +211,109 @@ describe("W0-B additive context members", () => {
     expect((err as Error).message).toMatch(/not available/i);
     // Failed bridge attempt changes nothing.
     expect(capture.current!.user?.id).toBe("u1");
+    expect(capture.current!.needsProfile).toBeNull();
+  });
+});
+
+describe("A02 every missing-profile outcome reads the deletion reservation", () => {
+  function captureAuthCallback() {
+    let callback: ((event: string, session: unknown) => void) | null = null;
+    hoisted.onAuthStateChange.mockImplementation((cb: (event: string, session: unknown) => void) => {
+      callback = cb;
+      return { data: { subscription: { unsubscribe: vi.fn() } } };
+    });
+    return () => callback as ((event: string, session: unknown) => void) | null;
+  }
+
+  const SESSION = {
+    user: GOOGLE_USER,
+    access_token: "access",
+    refresh_token: "refresh",
+    expires_at: 4102444800,
+  };
+
+  function bootCapture() {
+    const capture: { current: Ctx | null } = { current: null };
+    render(harness(capture)({}));
+    return capture;
+  }
+
+  it("boot offers completion only when no purge is pending", async () => {
+    hoisted.restoreSession.mockRejectedValue(new ApiError("Could not load profile", 400));
+    hoisted.getUser.mockResolvedValue({ data: { user: GOOGLE_USER }, error: null });
+    hoisted.single.mockResolvedValue({ data: null, error: { code: "PGRST116" } });
+    hoisted.fetchAccountDeletionPending.mockResolvedValue(true);
+
+    const capture = bootCapture();
+
+    await waitFor(() => expect(capture.current?.deletionPending).toEqual({ accountId: "user-new" }));
+    expect(capture.current?.needsProfile).toBeNull();
+    expect(capture.current?.booting).toBe(false);
+    expect(hoisted.signOut).not.toHaveBeenCalled();
+  });
+
+  it("boot treats an unreadable reservation as a retryable failure", async () => {
+    hoisted.restoreSession.mockRejectedValue(new ApiError("Could not load profile", 400));
+    hoisted.getUser.mockResolvedValue({ data: { user: GOOGLE_USER }, error: null });
+    hoisted.single.mockResolvedValue({ data: null, error: { code: "PGRST116" } });
+    hoisted.fetchAccountDeletionPending.mockRejectedValue(new Error("offline"));
+
+    const capture = bootCapture();
+
+    await waitFor(() => expect(capture.current?.bootError).toBe("unreachable"));
+    expect(capture.current?.needsProfile).toBeNull();
+    expect(capture.current?.deletionPending).toBeNull();
+  });
+
+  it("a mid-session sign-in with a missing profile routes to the pending state", async () => {
+    hoisted.restoreSession.mockResolvedValue(null);
+    hoisted.getUser.mockResolvedValue({ data: { user: GOOGLE_USER }, error: null });
+    hoisted.single.mockResolvedValue({ data: null, error: { code: "PGRST116" } });
+    hoisted.fetchMe.mockRejectedValue(new ApiError("Could not load profile", 400));
+    hoisted.fetchAccountDeletionPending.mockResolvedValue(true);
+
+    const getCallback = captureAuthCallback();
+    const capture = bootCapture();
+    await waitFor(() => expect(capture.current?.booting).toBe(false));
+
+    await act(async () => {
+      getCallback()!("SIGNED_IN", SESSION);
+    });
+
+    await waitFor(() => expect(capture.current?.deletionPending).toEqual({ accountId: "user-new" }));
+    expect(capture.current?.needsProfile).toBeNull();
+    expect(hoisted.signOut).not.toHaveBeenCalled();
+  });
+
+  it("a mid-session sign-in with an unreadable reservation waits instead of offering completion", async () => {
+    hoisted.restoreSession.mockResolvedValue(null);
+    hoisted.getUser.mockResolvedValue({ data: { user: GOOGLE_USER }, error: null });
+    hoisted.single.mockResolvedValue({ data: null, error: { code: "PGRST116" } });
+    hoisted.fetchMe.mockRejectedValue(new ApiError("Could not load profile", 400));
+    hoisted.fetchAccountDeletionPending.mockRejectedValue(new Error("offline"));
+
+    const getCallback = captureAuthCallback();
+    const capture = bootCapture();
+    await waitFor(() => expect(capture.current?.booting).toBe(false));
+
+    await act(async () => {
+      getCallback()!("SIGNED_IN", SESSION);
+    });
+
+    await waitFor(() => expect(capture.current?.bootError).toBe("unreachable"));
+    expect(capture.current?.needsProfile).toBeNull();
+  });
+
+  it("adopting a deletionPending outcome sets the limited state, never profile setup", async () => {
+    hoisted.restoreSession.mockResolvedValue(null);
+    const capture = bootCapture();
+    await waitFor(() => expect(capture.current?.booting).toBe(false));
+
+    await act(async () => {
+      capture.current!.adoptExternalAuthOutcome({ status: "deletionPending", accountId: "user-new" });
+    });
+
+    expect(capture.current!.deletionPending).toEqual({ accountId: "user-new" });
     expect(capture.current!.needsProfile).toBeNull();
   });
 });

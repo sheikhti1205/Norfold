@@ -46,7 +46,7 @@ type Stage = "email" | "signin" | "signup";
  * combinations keep working standalone.
  */
 export function AuthGateway({ initialMode = "email", initialEmail = "" }: AuthGatewayProps) {
-  const { user, setUser } = useAuth();
+  const { user, setUser, adoptExternalAuthOutcome } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
@@ -115,6 +115,11 @@ export function AuthGateway({ initialMode = "email", initialEmail = "" }: AuthGa
   async function handleGoogleDone(outcome: GoogleSignInOutcome) {
     if (outcome.status === "needsProfile") {
       navigate("/complete-profile", { state: { seed: outcome.seed } });
+      return;
+    }
+    if (outcome.status === "deletionPending") {
+      adoptExternalAuthOutcome(outcome);
+      navigate("/account-deletion-pending", { replace: true });
       return;
     }
     setUser(outcome.user);

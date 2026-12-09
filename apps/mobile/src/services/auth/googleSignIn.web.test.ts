@@ -56,6 +56,7 @@ vi.mock("../supabaseClient", () => ({
 
 vi.mock("../auth", () => ({
   fetchMe: (...args: unknown[]) => hoisted.fetchMe(...args),
+  fetchAccountDeletionPending: vi.fn(async () => false),
 }));
 
 import {
