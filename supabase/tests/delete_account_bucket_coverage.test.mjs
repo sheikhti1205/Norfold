@@ -78,7 +78,9 @@ function sqlBodyLiterals(sql, name) {
   assert.ok(start >= 0, `the hardening migration declares ${name}`);
   const end = sql.indexOf("$$;", start);
   assert.ok(end > start, `${name}: the body is closed`);
-  return sql.slice(start, end).match(/'norfold-[a-z-]+'/g) ?? [];
+  return (sql.slice(start, end).match(/'norfold-[a-z-]+'/g) ?? []).map((literal) =>
+    literal.slice(1, -1)
+  );
 }
 
 /**
