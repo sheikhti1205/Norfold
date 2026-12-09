@@ -628,6 +628,110 @@ begin
     'the rejection reason reached the audit log');
 end $$;
 
+-- 8b. Re-audit: an admitted purge cannot be rejected into a stranded fence;
+--     release hands the case to another holder without losing the purge; one
+--     account never has two active purges.
+do $$
+declare
+  v_id uuid;
+  v_message text;
+  v_status text;
+  v_assigned text;
+  v_purge_id text;
+  v_profile_deleted boolean;
+  v_auth_deleted boolean;
+  v_finished timestamptz;
+begin
+  insert into public.users (id, username, email, phone, email_verified, created_at, updated_at)
+  values ('00000000-0000-4000-9a08-000000000017', 'hp_handoff',
+          'hp_handoff@example.invalid', '+8801990800017', 1, now(), now());
+  insert into auth.users (id, email, created_at, updated_at)
+  values ('00000000-0000-4000-9a08-000000000017',
+          'hp_handoff@example.invalid', now(), now());
+
+  perform public.norfold_file_account_deletion_request('hp_handoff@example.invalid', 'delete');
+  select r.id into v_id from public.account_deletion_requests r
+   where r.email_key = 'hp_handoff@example.invalid' and r.status = 'PENDING';
+  perform pg_temp.hp_act_as('00000000-0000-4000-9a08-000000000001', 'authenticated');
+  perform public.norfold_staff_claim_deletion_request(v_id);
+  perform public.norfold_staff_verify_deletion_request(v_id, 'ACCOUNT_EMAIL_REPLY');
+  perform public.norfold_staff_begin_deletion_purge(v_id);
+
+  select r.status, r.assigned_to, r.purge_account_id
+    into v_status, v_assigned, v_purge_id
+    from public.account_deletion_requests r where r.id = v_id;
+  perform pg_temp.hp_assert(v_status = 'IN_PROGRESS', 'admission did not keep the case open');
+  perform pg_temp.hp_assert(v_purge_id = '00000000-0000-4000-9a08-000000000017',
+    'admission recorded the wrong account');
+
+  -- a) Rejection after admission is refused; the fence stays accounted for.
+  begin
+    perform public.norfold_staff_reject_deletion_request(v_id, 'changed our mind');
+    raise exception 'an admitted purge was rejected into a dead end';
+  exception when others then
+    if sqlstate not in ('22023') then raise; end if;
+    v_message := sqlerrm;
+  end;
+  perform pg_temp.hp_assert(
+    v_message = 'account deletion has started; finish or hand off the purge instead of rejecting it',
+    'the post-admission rejection refusal was not the server sentence');
+  perform pg_temp.hp_assert(
+    (select r.status from public.account_deletion_requests r where r.id = v_id) = 'IN_PROGRESS',
+    'a refused rejection closed the case');
+  perform pg_temp.hp_assert(
+    exists (select 1 from public.admin_audit_log a
+             where a.target_id = v_id::text and a.action = 'DELETION_REQUEST_REJECTED') = false,
+    'a refused rejection wrote a rejection audit row');
+
+  -- b) Release is a handoff: the case stays in progress and keeps its account.
+  perform public.norfold_staff_release_deletion_request(v_id);
+  select r.status, r.assigned_to, r.purge_account_id
+    into v_status, v_assigned, v_purge_id
+    from public.account_deletion_requests r where r.id = v_id;
+  perform pg_temp.hp_assert(v_status = 'IN_PROGRESS', 'release reset an admitted purge to the queue');
+  perform pg_temp.hp_assert(v_assigned is null, 'release kept the old holder');
+  perform pg_temp.hp_assert(v_purge_id = '00000000-0000-4000-9a08-000000000017',
+    'release lost the account being purged');
+  perform pg_temp.hp_assert(
+    (select count(*) from public.admin_audit_log a
+      where a.target_id = v_id::text
+        and a.action = 'DELETION_REQUEST_RELEASED'
+        and a.reason = 'purge_in_progress') = 1,
+    'the handoff was not audited as a purge handoff');
+
+  -- c) One active purge per account, enforced at the table boundary.
+  begin
+    insert into public.account_deletion_requests
+      (email, status, verified_user_id, purge_account_id, purge_started_at)
+    values ('hp_handoff_second@example.invalid', 'IN_PROGRESS',
+            '00000000-0000-4000-9a08-000000000017',
+            '00000000-0000-4000-9a08-000000000017', clock_timestamp());
+    raise exception 'a second active purge for one account was accepted';
+  exception when unique_violation then
+    null;
+  end;
+
+  -- d) The next holder finishes the same purge after the data is gone.
+  perform pg_temp.hp_act_as('00000000-0000-4000-9a08-000000000003', 'authenticated');
+  perform public.norfold_staff_claim_deletion_request(v_id);
+  delete from public.users where id = '00000000-0000-4000-9a08-000000000017';
+  delete from auth.users where id = '00000000-0000-4000-9a08-000000000017';
+  perform public.norfold_staff_finish_deletion_purge(v_id, 0);
+
+  select r.status, r.purge_account_id, r.purge_profile_deleted,
+         r.purge_auth_deleted, r.purge_finished_at
+    into v_status, v_purge_id, v_profile_deleted,
+         v_auth_deleted, v_finished
+    from public.account_deletion_requests r where r.id = v_id;
+  perform pg_temp.hp_assert(v_status = 'COMPLETED', 'the handed-off purge did not close');
+  perform pg_temp.hp_assert(v_purge_id = '00000000-0000-4000-9a08-000000000017',
+    'completion lost the purged account');
+  perform pg_temp.hp_assert(v_profile_deleted and v_auth_deleted,
+    'the handed-off purge wrote no removal receipts');
+  perform pg_temp.hp_assert(v_finished is not null,
+    'the handed-off purge recorded no finish time');
+end $$;
+
 -- 9. A01: the last-admin rule still stops a staff purge before the fence.
 do $$
 declare

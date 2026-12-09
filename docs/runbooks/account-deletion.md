@@ -110,7 +110,14 @@ in an alert, a ticket title or a metric.
    storage namespaces, deletes the profile and the Auth identity, and can be
    retried safely if it stops partway. If no ownership can be confirmed, reject
    the request instead: a request is never a reason to delete an account on an
-   unverified claim.
+   unverified claim. Rejection is only possible before a purge starts. Once
+   `norfold_staff_begin_deletion_purge` has admitted the account, the fence and
+   the detached privileges cannot be undone, so rejection is refused with
+   `account deletion has started; finish or hand off the purge instead of
+   rejecting it`. If the holder cannot continue, hand the case over with
+   `select public.norfold_staff_release_deletion_request('<id>');`. The case
+   stays `IN_PROGRESS`, keeps the account it is purging, and the next holder
+   claims it and finishes the same purge.
 4. **Close.** When the purge ran through `staff-delete-account`, the function
    records completion itself: `norfold_staff_finish_deletion_purge` refuses to
    close the case until both the profile row and the Auth identity are absent,

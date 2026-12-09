@@ -48,6 +48,7 @@ const verifyRequest = functionBody(hardening, "norfold_staff_verify_deletion_req
 const finishPurge = functionBody(hardening, "norfold_staff_finish_deletion_purge");
 const complete = functionBody(hardening, "norfold_staff_complete_deletion_request");
 const reject = functionBody(hardening, "norfold_staff_reject_deletion_request");
+const release = functionBody(hardening, "norfold_staff_release_deletion_request");
 const storageAccount = functionBody(hardening, "norfold_storage_account");
 const storageGuard = functionBody(hardening, "norfold_guard_storage_account_write");
 const profileGuard = functionBody(hardening, "norfold_guard_profile_insert");
@@ -154,7 +155,21 @@ describe("A01 a verified web request can be purged by staff, with receipts", () 
   it("keeps the self-service completion honest too", () => {
     assert.match(complete, /lower\(btrim\(coalesce\(a\.email, ''\)\)\) = v_email_key/);
     assert.match(complete, /lower\(btrim\(coalesce\(u\.email, ''\)\)\) = v_email_key/);
+    assert.match(complete, /r\.verified_user_id/);
+    assert.match(complete, /where a\.id::text = v_verified_uid/);
     assert.match(complete, /account still exists; purge it before completing the request/);
+  });
+
+  it("cannot reject an admitted purge into a stranded fence", () => {
+    assert.match(reject, /r\.purge_account_id into v_status, v_purge_id/);
+    assert.match(reject, /if v_purge_id is not null then/);
+    assert.match(reject, /account deletion has started; finish or hand off the purge instead of rejecting it/);
+    assert.match(release, /r\.purge_account_id/);
+    assert.match(release, /if v_purge_id is not null then/);
+    assert.match(release, /jsonb_build_object\('status', 'IN_PROGRESS', 'purge_started', true\)/);
+    assert.match(hardening, /create unique index if not exists account_deletion_requests_active_purge/);
+    assert.match(hardening, /where purge_account_id is not null and status = 'IN_PROGRESS'/);
+    assert.match(beginPurge, /another deletion case is already purging this account/);
   });
 
   it("grants each RPC to authenticated only, over a pinned search_path", () => {
@@ -163,6 +178,7 @@ describe("A01 a verified web request can be purged by staff, with receipts", () 
       ["norfold_staff_finish_deletion_purge(uuid, integer)", finishPurge],
       ["norfold_staff_complete_deletion_request(uuid, text)", complete],
       ["norfold_staff_reject_deletion_request(uuid, text)", reject],
+      ["norfold_staff_release_deletion_request(uuid)", release],
     ]) {
       assert.match(body, /security definer/);
       assert.match(body, /set search_path = public, pg_temp/);

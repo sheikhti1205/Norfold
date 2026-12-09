@@ -160,6 +160,7 @@ function classifyRpcError(error: RpcError): PurgeResponse | null {
       "start the staff purge before completing it",
       "verify the request before completing it",
       "account profile is already gone and no deletion reservation exists",
+      "another deletion case is already purging this account",
     ];
     return {
       status: 409,

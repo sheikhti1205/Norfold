@@ -38,6 +38,12 @@
 --        account. Verification now stores the uid it resolved and admission
 --        refuses any other account.
 --
+--   Re-audit. Rejecting a case after admission closed the row while the fence,
+--        and possibly the purge itself, stayed live: the account was stranded
+--        with no RPC able to finish it. Rejection is now refused once a purge
+--        has started, release hands the case to another holder without losing
+--        the purge, and one active purge per account is enforced.
+--
 -- No table is dropped, no column is removed, no row is deleted here. Applied
 -- migrations keep their bytes; every object is replaced additively.
 
@@ -182,6 +188,15 @@ comment on column public.account_deletion_requests.purge_auth_deleted is
   'Durable receipt: the auth.users row was absent at completion.';
 comment on column public.account_deletion_requests.verified_user_id is
   'The auth.users id the verified address resolved to at verification. Admission refuses a different match; null means verification could not identify one account and admission refuses to guess.';
+
+-- One live purge per account. Two requests can carry the same address, and the
+-- second must not start a parallel sweep over the same rows. The index is the
+-- atomic guard; admission also pre-checks it for the ordinary case. An account
+-- whose purge has finished is released when the case closes, so a later case
+-- for the same (already deleted) account is not blocked by history.
+create unique index if not exists account_deletion_requests_active_purge
+  on public.account_deletion_requests (purge_account_id)
+  where purge_account_id is not null and status = 'IN_PROGRESS';
 
 -- Verification binds the account it resolved, while the caller is proving
 -- ownership. The verifier used to store only a timestamp and a method, so
@@ -339,6 +354,20 @@ begin
       raise exception 'the verified account no longer matches this address; verify the request again'
         using errcode = '22023';
     end if;
+  end if;
+
+  -- Only one case may sweep an account at a time. A second case that resolved
+  -- the same account waits or is refused; it must never start a parallel purge
+  -- whose finish would race the first one's receipts. The partial unique index
+  -- on purge_account_id makes the same rule hold for simultaneous callers.
+  if v_existing is null and exists (
+       select 1 from public.account_deletion_requests r
+        where r.purge_account_id = v_uid
+          and r.status = 'IN_PROGRESS'
+          and r.id <> p_id
+     ) then
+    raise exception 'another deletion case is already purging this account'
+      using errcode = '22023';
   end if;
 
   -- The admission detaches privileges from the profile row and inserts the
@@ -547,6 +576,78 @@ $$;
 revoke all on function public.norfold_staff_complete_deletion_request(uuid, text) from public, anon;
 grant execute on function public.norfold_staff_complete_deletion_request(uuid, text) to authenticated;
 
+-- Handoff. A holder who cannot continue releases the case and another holder
+-- claims it. Once a purge has been admitted the account is already fenced, so
+-- the case must stay IN_PROGRESS: resetting it to PENDING would present live
+-- irreversible work as an untouched request, and the next holder's finish would
+-- be refused for the wrong reason. The purge receipt and the account id stay
+-- on the row, so the next holder continues the same purge rather than starting
+-- a new one.
+create or replace function public.norfold_staff_release_deletion_request(p_id uuid)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_status text;
+  v_assigned text;
+  v_purge_id text;
+  v_actor text := auth.uid()::text;
+begin
+  if not public.norfold_can('data_delete') then
+    raise exception 'not authorised' using errcode = '42501';
+  end if;
+
+  select r.status, r.assigned_to, r.purge_account_id
+    into v_status, v_assigned, v_purge_id
+    from public.account_deletion_requests r
+   where r.id = p_id
+   for update;
+  if v_status is null then
+    raise exception 'deletion request not found' using errcode = '22023';
+  end if;
+  if v_status not in ('PENDING', 'IN_PROGRESS') then
+    raise exception 'deletion request is closed' using errcode = '22023';
+  end if;
+
+  if v_purge_id is not null then
+    update public.account_deletion_requests
+       set assigned_to = null,
+           assigned_at = null,
+           updated_at = clock_timestamp()
+     where id = p_id;
+
+    perform public.norfold_write_audit(
+      'DELETION_REQUEST_RELEASED',
+      'account_deletion_request',
+      p_id::text,
+      'purge_in_progress',
+      jsonb_build_object('status', v_status, 'assigned_to', v_assigned),
+      jsonb_build_object('status', 'IN_PROGRESS', 'purge_started', true));
+    return;
+  end if;
+
+  update public.account_deletion_requests
+     set status = 'PENDING',
+         assigned_to = null,
+         assigned_at = null,
+         updated_at = clock_timestamp()
+   where id = p_id;
+
+  perform public.norfold_write_audit(
+    'DELETION_REQUEST_RELEASED',
+    'account_deletion_request',
+    p_id::text,
+    null,
+    jsonb_build_object('status', v_status, 'assigned_to', v_assigned),
+    jsonb_build_object('status', 'PENDING'));
+end;
+$$;
+revoke all on function public.norfold_staff_release_deletion_request(uuid) from public, anon;
+grant execute on function public.norfold_staff_release_deletion_request(uuid) to authenticated;
+
 -- Rejection keeps no free text at all: the reason is validated for the public
 -- contract, then the terminal row is minimised in the same transaction, so an
 -- address or reason cannot outlive the case. The audit row carries a fixed code.
@@ -559,6 +660,7 @@ set search_path = public, pg_temp
 as $$
 declare
   v_status text;
+  v_purge_id text;
   v_actor text := auth.uid()::text;
   v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
 begin
@@ -569,7 +671,7 @@ begin
     raise exception 'reason is too long' using errcode = '22023';
   end if;
 
-  select r.status into v_status
+  select r.status, r.purge_account_id into v_status, v_purge_id
     from public.account_deletion_requests r
    where r.id = p_id
    for update;
@@ -578,6 +680,14 @@ begin
   end if;
   if v_status not in ('PENDING', 'IN_PROGRESS') then
     raise exception 'deletion request is closed' using errcode = '22023';
+  end if;
+  -- Rejection is a decision not to delete. It cannot undo an admission that has
+  -- already fenced the account and detached its privileges, and it would hide a
+  -- purge that may still be running. The only honest exits are to finish it or
+  -- to release it to another holder.
+  if v_purge_id is not null then
+    raise exception 'account deletion has started; finish or hand off the purge instead of rejecting it'
+      using errcode = '22023';
   end if;
 
   update public.account_deletion_requests

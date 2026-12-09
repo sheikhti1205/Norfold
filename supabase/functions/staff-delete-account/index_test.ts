@@ -135,6 +135,7 @@ Deno.test("request state refusals map to 404/409 with the database's own sentenc
     ["the verified account could not be identified; verify the request again", 409, "REQUEST_NOT_READY"],
     ["the verified account no longer matches this address; verify the request again", 409, "REQUEST_NOT_READY"],
     ["account profile is already gone and no deletion reservation exists", 409, "REQUEST_NOT_READY"],
+    ["another deletion case is already purging this account", 409, "REQUEST_NOT_READY"],
   ];
   for (const [message, status, code] of cases) {
     const { store } = fakeStore({ begin: { data: null, error: { code: "22023", message } } });
