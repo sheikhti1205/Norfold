@@ -342,11 +342,14 @@ export async function closeGoogleBrowserTab(): Promise<void> {
  * which exchanges the PKCE code exactly once through the same seam. Still no
  * client secret in the app and no second session store.
  */
-export async function signInWithGoogleBrowserFallback(): Promise<void> {
+export async function signInWithGoogleBrowserFallback(
+  opts: { isCancelled?: () => boolean } = {},
+): Promise<void> {
   if (!Capacitor.isNativePlatform()) {
     await signInWithGoogleWebOAuth();
     return;
   }
+  if (opts.isCancelled?.()) return;
   // A failed or abandoned attempt can leave its Custom Tab in this task. Close
   // it first so a fresh attempt never inherits the old tab, its scroll stack,
   // or the page it was parked on.
@@ -364,6 +367,10 @@ export async function signInWithGoogleBrowserFallback(): Promise<void> {
   if (error) throw mapGoogleSignInError(error);
   const url = typeof data?.url === "string" ? data.url : "";
   if (!url.startsWith("https://")) throw mapGoogleSignInError({ message: "provider url missing" });
+  // Provider preparation is a network round trip; the caller may have been
+  // cancelled or unmounted while it ran. Opening here would strand a tab with
+  // no listener, so stop instead.
+  if (opts.isCancelled?.()) return;
   try {
     await Browser.open({ url });
   } catch {

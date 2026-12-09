@@ -61,8 +61,10 @@ export interface GoogleSignInSeams {
   signInWithGoogleIdToken: (idToken: string, nonce: string) => Promise<GoogleSignInOutcome>;
   startWebOAuth: (opts?: { returnTo?: string | null }) => Promise<void>;
   /** Android only: complete the same provider in the system browser when
-   * Credential Manager has no usable credential. */
-  startBrowserFallback: () => Promise<void>;
+   * Credential Manager has no usable credential. The guard is read right
+   * before the tab opens: a cancel during provider preparation must not open
+   * a tab that has no completion listener. */
+  startBrowserFallback: (opts?: { isCancelled?: () => boolean }) => Promise<void>;
   /** Android only: close the Custom Tab an attempt left behind. Never throws. */
   closeBrowser: () => Promise<void>;
   onBrowserFinished: (callback: () => void) => Promise<() => void>;
@@ -145,12 +147,19 @@ export function GoogleSignInButton({
   const [browserRunning, setBrowserRunning] = useState(false);
   const browserCleanup = useRef<(() => void) | null>(null);
   const browserFlow = useRef(false);
+  /**
+   * Bumped whenever an attempt stops being the current one. The browser
+   * fallback awaits provider preparation before it opens a tab, so an attempt
+   * that was cancelled in that window has to find its guard stale.
+   */
+  const browserAttempt = useRef(0);
   const mounted = useRef(true);
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      browserAttempt.current += 1;
       browserCleanup.current?.();
       browserCleanup.current = null;
       // Leaving the screen mid-flow must not strand an authenticated Custom
@@ -238,6 +247,7 @@ export function GoogleSignInButton({
 
   /** Close the Custom Tab without treating its `browserFinished` as the answer. */
   async function cancelBrowserFlow() {
+    browserAttempt.current += 1;
     clearBrowserFlow();
     if (mounted.current) {
       setBrowserRunning(false);
@@ -249,6 +259,7 @@ export function GoogleSignInButton({
 
   async function onContinueInBrowser() {
     if (pending) return;
+    const attempt = ++browserAttempt.current;
     setFallbackOffer(false);
     setError(null);
     setNotice(null);
@@ -271,7 +282,9 @@ export function GoogleSignInButton({
       browserCleanup.current = remove;
       browserFlow.current = true;
       setBrowserRunning(true);
-      await activeSeams.startBrowserFallback();
+      await activeSeams.startBrowserFallback({
+        isCancelled: () => browserAttempt.current !== attempt || !mounted.current,
+      });
     } catch (fallbackErr) {
       clearBrowserFlow();
       await activeSeams.closeBrowser().catch(() => {});

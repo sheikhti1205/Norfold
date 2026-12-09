@@ -131,6 +131,32 @@ describe("GoogleSignInButton (S3)", () => {
     ).toBe(false);
   });
 
+  it("invalidates a pending browser attempt when the user cancels before the tab opens", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const fallback = vi.fn(async () => { await gate; });
+    const closeBrowser = vi.fn(async () => {});
+    configureAvailable({
+      start: async () => { throw Object.assign(new Error(), { kind: "unavailable" }); },
+      fallback,
+      closeBrowser,
+      onBrowserFinished: async () => vi.fn(),
+    });
+    render(<GoogleSignInButton mode="signin" onDone={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue in browser" }));
+    await waitFor(() => expect(fallback).toHaveBeenCalledTimes(1));
+    const guard = (fallback.mock.calls[0] as unknown as [{ isCancelled?: () => boolean }])[0];
+    expect(guard?.isCancelled?.()).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    // Provider preparation may still be in flight; it has to see the cancel
+    // instead of opening a tab with no listener.
+    expect(guard?.isCancelled?.()).toBe(true);
+    expect(closeBrowser).toHaveBeenCalledTimes(1);
+    release();
+    await waitFor(() => expect(screen.queryByText(/finish signing in with google/i)).toBeNull());
+  });
+
   it("removes the fallback listener and closes the tab when the callback flow unmounts the button", async () => {
     const remove = vi.fn();
     const closeBrowser = vi.fn(async () => {});

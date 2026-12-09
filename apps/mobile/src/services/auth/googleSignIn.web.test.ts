@@ -377,6 +377,32 @@ describe("signInWithGoogleBrowserFallback — native system-browser lane", () =>
     expect(hoisted.browserOpen).not.toHaveBeenCalled();
   });
 
+  it("does not open the tab when the attempt was cancelled during preparation", async () => {
+    hoisted.isNativePlatform.mockReturnValue(true);
+    hoisted.signInWithOAuth.mockResolvedValue({
+      data: { url: "https://nfjhpigbsyyoaaktfaev.supabase.co/auth/v1/authorize?provider=google" },
+      error: null,
+    });
+    await signInWithGoogleBrowserFallback({ isCancelled: () => true });
+    // Cancelling the screen must not leave a tab nobody listens for.
+    expect(hoisted.signInWithOAuth).not.toHaveBeenCalled();
+    expect(hoisted.browserOpen).not.toHaveBeenCalled();
+  });
+
+  it("stops after provider preparation when the attempt is cancelled mid-flight", async () => {
+    hoisted.isNativePlatform.mockReturnValue(true);
+    let cancelled = false;
+    hoisted.signInWithOAuth.mockImplementation(async () => {
+      cancelled = true;
+      return {
+        data: { url: "https://nfjhpigbsyyoaaktfaev.supabase.co/auth/v1/authorize?provider=google" },
+        error: null,
+      };
+    });
+    await signInWithGoogleBrowserFallback({ isCancelled: () => cancelled });
+    expect(hoisted.browserOpen).not.toHaveBeenCalled();
+  });
+
   it("closes a tab left by an earlier attempt before opening a fresh one", async () => {
     hoisted.isNativePlatform.mockReturnValue(true);
     hoisted.browserClose.mockRejectedValue(new Error("no tab open"));
