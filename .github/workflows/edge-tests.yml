@@ -3,10 +3,12 @@ name: Edge tests
 # The Deno suite under supabase/functions. It lives in its own workflow, not in
 # CI, so it can never hold a Web deploy: `.github/workflows/web.yml` waits on the
 # workflow named `CI` and on nothing else. A red run here is a red signal about
-# the functions, not a gate on anything that ships.
+# the functions, not a gate on anything that ships. It reports on pull requests
+# as well, so the same signal arrives before a merge instead of after one.
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
