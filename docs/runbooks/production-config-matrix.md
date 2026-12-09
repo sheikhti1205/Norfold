@@ -75,9 +75,9 @@ Notes
   `VITE_PUBLIC_SHARE_ORIGIN` at sync time (`sync-fcm-secrets.mjs:21`).
 - Trace rate in a local build versus a release: the tracked
   `apps/mobile/.env.production` sets `VITE_SENTRY_TRACES_SAMPLE_RATE=1.0`, so a
-  local production-mode build traces every transaction. The CI, release and web
-  lanes export their own value from the `VITE_SENTRY_TRACES_SAMPLE_RATE`
-  variable and fall back to `0.1`; Vite gives a variable already present in the
-  environment higher priority than any `.env` file, so those lanes are never at
-  `1.0` unless the variable says so. Nothing secret is involved — the DSN is a
-  public client value.
+  local production-mode build traces every transaction. The CI, web,
+  numbered-release and Android-candidate lanes export their own value from the
+  `VITE_SENTRY_TRACES_SAMPLE_RATE` variable and fall back to `0.1`; Vite gives
+  a variable already present in the environment higher priority than any `.env`
+  file, so those lanes are never at `1.0` unless the variable says so. Nothing
+  secret is involved — the DSN is a public client value.

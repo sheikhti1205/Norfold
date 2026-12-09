@@ -184,7 +184,7 @@ export function checkParity(root = REPO_ROOT) {
   // 6. Trace-rate default 0.1.
   {
     if (SENTRY_DEFAULT_TRACES_SAMPLE_RATE !== 0.1) fail("scripts/build-context.mjs:34", "code default drifted from 0.1");
-    for (const [wf, variable] of [["ci.yml", "SENTRY_TRACES_RAW"], ["web.yml", "SENTRY_TRACES_RAW"], ["release.yml", "VITE_SENTRY_TRACES_SAMPLE_RATE"]]) {
+    for (const [wf, variable] of [["ci.yml", "SENTRY_TRACES_RAW"], ["web.yml", "SENTRY_TRACES_RAW"], ["android-builds.yml", "SENTRY_TRACES_RAW"], ["release.yml", "VITE_SENTRY_TRACES_SAMPLE_RATE"]]) {
       if (!read(`.github/workflows/${wf}`).includes(`\${${variable}:-0.1}`)) fail(`.github/workflows/${wf}`, "trace-rate fallback drifted from 0.1");
     }
   }

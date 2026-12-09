@@ -176,6 +176,18 @@ jobs:
           VERSION=$(node -p "require('./apps/mobile/package.json').version")
           node scripts/check-version-sync.mjs
           echo "VITE_SENTRY_RELEASE=norfold-mobile@${VERSION}+${SHA:0:12}" >> "$GITHUB_ENV"
+      # A17: the tracked `.env.production` sets VITE_SENTRY_TRACES_SAMPLE_RATE=1.0
+      # for local builds, so a candidate must export its own value exactly as the
+      # CI, web and numbered-release lanes do: repo variable, default 0.1, fail
+      # closed on garbage. GITHUB_ENV reaches both the APK and the AAB builds.
+      - name: Resolve Sentry traces sample rate (variable, default 0.1, fail closed)
+        env:
+          SENTRY_TRACES_RAW: ${{ vars.VITE_SENTRY_TRACES_SAMPLE_RATE }}
+        run: |
+          RATE="${SENTRY_TRACES_RAW:-0.1}"
+          export SENTRY_RATE="$RATE"
+          node -e 'const r=Number(process.env.SENTRY_RATE); if(!Number.isFinite(r)||r<0||r>1){console.error(`bad traces sample rate: ${process.env.SENTRY_RATE} (want number in 0..1)`);process.exit(1)} console.log(`traces sample rate OK: ${r}`)'
+          echo "VITE_SENTRY_TRACES_SAMPLE_RATE=${RATE}" >> "$GITHUB_ENV"
       - name: Fetch pinned USE asset
         run: node scripts/fetch-use-model.mjs
       - name: Build mobile web dist (Capacitor webDir)

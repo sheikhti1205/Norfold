@@ -83,6 +83,10 @@ test("fails closed on every tampered contract", () => {
     ["workflow trace fallback drift", (d) => writeFileSync(join(d, ".github/workflows/web.yml"),
       readFileSync(".github/workflows/web.yml", "utf8").replace('${SENTRY_TRACES_RAW:-0.1}', '${SENTRY_TRACES_RAW:-1}')),
       /trace-rate fallback/],
+    // A17: a candidate build must not inherit the tracked 1.0 production value.
+    ["candidate trace fallback drift", (d) => writeFileSync(join(d, ".github/workflows/android-builds.yml"),
+      readFileSync(".github/workflows/android-builds.yml", "utf8").replace('${SENTRY_TRACES_RAW:-0.1}', '${SENTRY_TRACES_RAW:-1}')),
+      /android-builds\.yml.*trace-rate fallback/],
     ["publisher dist outside canonical set", (d) => writeFileSync(join(d, ".github/workflows/android-builds.yml"),
       readFileSync(".github/workflows/android-builds.yml", "utf8").replace(/VITE_SENTRY_DIST:\s*\S+/, "VITE_SENTRY_DIST: android")),
       /android-builds\.yml.*VITE_SENTRY_DIST android outside canonical set/],
