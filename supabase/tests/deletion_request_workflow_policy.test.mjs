@@ -180,6 +180,24 @@ describe("every staff action is capability-gated and audited", () => {
       );
     }
   });
+
+  it("runs both retention functions on a schedule instead of by hand", () => {
+    // The functions existed before any job called them, so a promise about
+    // deleting data rested on someone remembering to type SQL. Pin the jobs.
+    const schedule = stripComments(
+      read("supabase/migrations/20261210010000_deletion_request_retention_schedule.sql"),
+    ).replace(/\s+/g, " ");
+    assert.match(
+      schedule,
+      /cron\.schedule\(\s*'norfold-expire-deletion-requests'\s*,\s*'41 3 \* \* \*'/i,
+    );
+    assert.match(
+      schedule,
+      /cron\.schedule\(\s*'norfold-prune-deletion-requests'\s*,\s*'47 3 \* \* \*'/i,
+    );
+    assert.match(schedule, /norfold_staff_expire_deletion_requests\(90\)/i);
+    assert.match(schedule, /norfold_staff_prune_deletion_requests\(365\)/i);
+  });
 });
 
 describe("the workflow ships with its proof and its runbook", () => {

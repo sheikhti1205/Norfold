@@ -98,12 +98,16 @@ and new state, and no requester content.
 | A terminal request row | Deleted 365 days after it was resolved |
 | Admin audit rows (states and actor, no address or reason text) | Kept; they are the accountability record |
 
-The scheduled check runs:
+Two daily pg_cron jobs run this at 03:41 and 03:47 UTC:
 
-```sql
-select public.norfold_staff_expire_deletion_requests(90);
-select public.norfold_staff_prune_deletion_requests(365);
-```
+| Job | Statement |
+|---|---|
+| `norfold-expire-deletion-requests` | `select public.norfold_staff_expire_deletion_requests(90)` |
+| `norfold-prune-deletion-requests` | `select public.norfold_staff_prune_deletion_requests(365)` |
+
+If the migration ran while pg_cron was unavailable, both stay manual and the
+migration raises a warning. Running the same two statements by hand does the
+same work.
 
 Both are `service_role`-only and idempotent. Expiry closes the case as
 `REJECTED` with the audit reason `expired without verification`; it does not
