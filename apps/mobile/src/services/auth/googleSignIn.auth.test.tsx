@@ -37,6 +37,8 @@ vi.mock("../auth", () => ({
   restoreSession: (...args: unknown[]) => hoisted.restoreSession(...args),
   sendPendingEmailCode: vi.fn(),
   verifyPendingEmailCode: vi.fn(),
+  fetchAccountDeletionPending: vi.fn(async () => false),
+  requestAccountDeletion: vi.fn(async () => undefined),
 }));
 
 vi.mock("../supabaseClient", () => ({

@@ -26,6 +26,8 @@ vi.mock("./services/auth", () => ({
   restoreSession: () => seams.restoreSession(), fetchMe: (...args: unknown[]) => seams.fetchMe(...args),
   readHasAccountPassword: vi.fn(async () => true),
   setAccountPassword: vi.fn(async () => undefined),
+  fetchAccountDeletionPending: vi.fn(async () => false),
+  requestAccountDeletion: vi.fn(async () => undefined),
   login: (...args: unknown[]) => seams.login(...args), logout: vi.fn(), register: (...args: unknown[]) => seams.register(...args), sendPendingEmailCode: vi.fn(), verifyPendingEmailCode: vi.fn()
 }));
 vi.mock("./services/auth/googleSignIn", async (importOriginal) => ({

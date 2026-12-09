@@ -54,6 +54,8 @@ vi.mock("./services/auth", () => ({
   verifyPendingEmailCode: vi.fn(),
   readHasAccountPassword: () => hoisted.readHasAccountPassword(),
   setAccountPassword: (...args: unknown[]) => hoisted.setAccountPassword(...args),
+  fetchAccountDeletionPending: vi.fn(async () => false),
+  requestAccountDeletion: vi.fn(async () => undefined),
 }));
 
 vi.mock("./services/supabaseClient", () => ({
