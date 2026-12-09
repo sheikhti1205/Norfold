@@ -53,10 +53,12 @@ scripts/              Build, verification and release tooling
 
 - Postgres with row-level security on every public table; privileged operations go
   through `SECURITY DEFINER` functions with pinned `search_path` and explicit grants.
-- Edge Functions: `chat-media`, `chat-wake`, `cleanup-chat-media`,
-  `cleanup-comment-media`, `cleanup-report-media`, `copy-chat-evidence`,
-  `delete-account`, `device-enroll`, `push-dispatch`, `reply-comment`, and
-  `trust-maintenance`. `_shared` contains shared edge-runtime code.
+- Edge Functions: `account-deletion-request`, `chat-media`, `chat-reply`,
+  `chat-wake`, `cleanup-chat-files`, `cleanup-chat-media`,
+  `cleanup-comment-media`, `cleanup-feedback-attachments`,
+  `cleanup-report-media`, `copy-chat-evidence`, `delete-account`,
+  `device-enroll`, `push-dispatch`, `reply-comment`, `telegram-auth-webhook`,
+  and `trust-maintenance`. `_shared` contains shared edge-runtime code.
 - Applied migrations are immutable. Changes are additive, timestamped and verified
   against the hosted migration head before and after deployment.
 - `norfold-report-media` and `norfold-comment-media` are private; access uses
