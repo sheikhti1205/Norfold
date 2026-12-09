@@ -12,9 +12,11 @@ import type { PublicUser } from "@norfold/shared";
 import {
   BootTimeoutError,
   fetchMe,
+  fetchAccountDeletionPending,
   login as apiLogin,
   logout as apiLogout,
   register as apiRegister,
+  requestAccountDeletion,
   restoreSession,
   sendPendingEmailCode,
   verifyPendingEmailCode,
@@ -127,6 +129,12 @@ interface AuthContextValue {
    *  (new Google account or interrupted completion). The session is KEPT —
    *  this state never signs the user out. */
   needsProfile: GoogleProfileSeed | null;
+  /** A02: a valid session with no profile but a durable deletion reservation.
+   *  Distinct from needsProfile: this account must NOT be offered profile setup,
+   *  only a limited resume route that finishes the deletion. */
+  accountDeletionPending: { accountId: string } | null;
+  /** A02: retry the server purge for the pending account, then clean the device. */
+  resumeAccountDeletion: () => Promise<void>;
   /** W0-B (S2, additive): dismiss the completion state (after completeSocialProfile). */
   clearNeedsProfile: () => void;
   /** X1 (web OAuth): adopt the outcome resolved by the external callback bridge. */
@@ -211,6 +219,7 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
     if (next !== null) clearSessionExpired();
     if (next !== null) lastAccount.current = next.id;
     if (next !== null) refreshRememberedAccount(next);
+    if (next !== null) setDeletionPendingState(null);
     currentUser.current = next;
     publishUser(next);
   }, [assertAccount]);
@@ -267,6 +276,9 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
   // W0-B (S2, additive): social profile-completion state. Independent of user;
   // a valid session with no profile row sets this WITHOUT signing out.
   const [needsProfile, setNeedsProfileState] = useState<GoogleProfileSeed | null>(null);
+  // A02: the same no-profile state, but with a durable deletion reservation.
+  // Kept separate so profile completion is never offered to a pending purge.
+  const [deletionPending, setDeletionPendingState] = useState<{ accountId: string } | null>(null);
 
   const runBoot = useCallback(() => {
     const epoch = authEpoch.current;
@@ -298,7 +310,18 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
           const seed = await getNeedsProfileSeed().catch(() => null);
           if (cancelled || epoch !== authEpoch.current) return;
           if (seed) {
-            if (!sdkObserved.current || seed.accountId === sdkAccount.current) setNeedsProfileState(seed);
+            // A02: before offering profile setup, check the durable deletion
+            // reservation. A partial self-service purge leaves exactly this
+            // shape (Auth identity alive, profile gone), and recreating a
+            // profile would abandon the deletion.
+            const pending = await fetchAccountDeletionPending().catch(() => false);
+            if (cancelled || epoch !== authEpoch.current) return;
+            if (pending) {
+              setNeedsProfileState(null);
+              setDeletionPendingState({ accountId: seed.accountId });
+            } else if (!sdkObserved.current || seed.accountId === sdkAccount.current) {
+              setNeedsProfileState(seed);
+            }
           } else if (!sdkObserved.current || sdkAccount.current === null) {
             // An empty startup session is normal while confirming a signup.
             // Keep its durable email; real sign-out/account replacement owns
@@ -383,6 +406,7 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
           persistPendingEmail(null);
           setPendingEmailState(null);
           setNeedsProfileState(null);
+          setDeletionPendingState(null);
           if (event === "SIGNED_OUT") return;
         }
         if (!profileAdoptionBlocked.current && nextAccount !== null && (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED" || event === "INITIAL_SESSION")) {
@@ -885,6 +909,17 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
     setDeletionCompletion(null);
   }, []);
 
+  // A02: finish a purge whose profile is already gone. The server re-verifies
+  // the caller from the JWT (the reservation is caller-scoped) and this device
+  // then runs the same local cleanup as a self-initiated deletion.
+  const resumeAccountDeletion = useCallback(async () => {
+    const pending = deletionPending;
+    if (!pending) return;
+    await requestAccountDeletion(pending.accountId);
+    await finishAccountDeletion(pending.accountId);
+    setDeletionPendingState(null);
+  }, [deletionPending, finishAccountDeletion]);
+
   // Coordinator integration (S1 landed): full Google flow — S1 bridge token
   // → S2 seam → auth state. Static S1 import with the typed kind taxonomy;
   // cancel is detected via `kind`, never message matching.
@@ -992,6 +1027,8 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
       setUser,
       signInWithGoogle,
       needsProfile,
+      accountDeletionPending: deletionPending,
+      resumeAccountDeletion,
       clearNeedsProfile,
       adoptExternalAuthOutcome,
     }),
@@ -1026,6 +1063,8 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
       setUser,
       signInWithGoogle,
       needsProfile,
+      accountDeletionPending: deletionPending,
+      resumeAccountDeletion,
       clearNeedsProfile,
       adoptExternalAuthOutcome,
     ],

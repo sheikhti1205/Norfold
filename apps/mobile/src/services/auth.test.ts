@@ -16,6 +16,7 @@ import {
   sendPendingEmailCode,
   verifyPendingEmailCode,
   requestAccountDeletion,
+  fetchAccountDeletionPending,
   updatePassword,
   readHasAccountPassword,
   setAccountPassword,
@@ -762,5 +763,28 @@ describe("account deletion (Settings → Account → typed-email confirm → pur
   ])("refuses incomplete or wrong-account success: %j", async (data) => {
     clientMock.functions.invoke.mockResolvedValue({ data, error: null });
     await expect(requestAccountDeletion("u1")).rejects.toThrow(/did not confirm/i);
+  });
+});
+
+describe("account deletion reservation probe (A02)", () => {
+  it("reports a durable reservation as true", async () => {
+    clientMock.rpc.mockResolvedValue({ data: true, error: null });
+    await expect(fetchAccountDeletionPending()).resolves.toBe(true);
+    expect(clientMock.rpc).toHaveBeenCalledWith("norfold_account_deletion_pending");
+  });
+
+  it("reports no reservation as false", async () => {
+    clientMock.rpc.mockResolvedValue({ data: false, error: null });
+    await expect(fetchAccountDeletionPending()).resolves.toBe(false);
+  });
+
+  it("answers false on a server error instead of blocking boot", async () => {
+    clientMock.rpc.mockResolvedValue({ data: null, error: { message: "function not found" } });
+    await expect(fetchAccountDeletionPending()).resolves.toBe(false);
+  });
+
+  it("answers false when the client throws (older backend, no network)", async () => {
+    clientMock.rpc.mockRejectedValue(new Error("boom"));
+    await expect(fetchAccountDeletionPending()).resolves.toBe(false);
   });
 });

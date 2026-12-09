@@ -30,6 +30,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.22.0",
+    about:
+      "This release makes an interrupted account deletion finish cleanly instead of leaving you stuck.",
+    changes: [
+      "If an account deletion stopped after your profile was removed, the app now opens a screen that finishes the deletion instead of asking you to set up a profile again.",
+      "Deletion also closes the photo, chat-file and feedback-attachment storage to new uploads as soon as it starts, so nothing can be added while it runs.",
+      "If you asked us to delete an account you can no longer sign in to, that request can now be carried out from our side.",
+    ],
+    features: [],
+  },
+  {
     versionName: "0.21.1",
     about:
       "This release fixes the crashes and dead ends around maps, Google sign-in and chat files.",

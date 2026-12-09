@@ -15,7 +15,7 @@ import {
 } from "../services/onboarding";
 
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const { user, booting, bootError, needsProfile } = useAuth();
+  const { user, booting, bootError, needsProfile, accountDeletionPending } = useAuth();
   const location = useLocation();
   useEffect(() => {
     if (!booting && !bootError && !user) rememberAuthReturnTo(`${location.pathname}${location.search}${location.hash}`);
@@ -23,6 +23,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   // An unreachable backend keeps the boot screen with Retry instead of
   // dropping an unverified signed-out user at /auth.
   if (booting || (bootError && !user)) return <Splash />;
+  if (!user && accountDeletionPending) return <Navigate to="/account-deletion-pending" replace />;
   if (!user && needsProfile) return <Navigate to="/complete-profile" replace />;
   if (!user) return <Navigate to="/auth" replace />;
   // The database refuses the write anyway; this stops a user from composing a
@@ -78,7 +79,7 @@ function ScopedAdmin({ children }: { children: ReactNode }) {
 }
 
 export function GuestOnly({ children }: { children: ReactNode }) {
-  const { user, booting, bootError, needsProfile } = useAuth();
+  const { user, booting, bootError, needsProfile, accountDeletionPending } = useAuth();
   const [params] = useSearchParams();
   if (booting || (bootError && !user)) return <Splash />;
   // Adding a second account keeps the current session signed in, so the guest
@@ -87,6 +88,9 @@ export function GuestOnly({ children }: { children: ReactNode }) {
   const addingAccount = params.get("addAccount") === "1"
     || (user !== null && addAccountIntentAccount() === user.id);
   if (user && !addingAccount) return <Navigate to={getAuthReturnRoute()} replace />;
+  // A02: a pending purge must not be routed to profile completion. The only
+  // way forward is the limited resume screen.
+  if (!user && accountDeletionPending) return <Navigate to="/account-deletion-pending" replace />;
   // W0-C (W0-QA defect 1): restart-while-incomplete. A kept session with no
   // Norfold profile must resume at completion, ahead of the pending-link and
   // onboarding branches below (completion itself resumes the pending link).
@@ -106,7 +110,7 @@ export function GuestOnly({ children }: { children: ReactNode }) {
  * renders, keeps completion sticky, and returns to `/settings`.
  */
 export function OnboardingRoute() {
-  const { user, booting, bootError, needsProfile } = useAuth();
+  const { user, booting, bootError, needsProfile, accountDeletionPending } = useAuth();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   if (booting || (bootError && !user)) return <Splash />;
@@ -120,6 +124,7 @@ export function OnboardingRoute() {
     );
   }
   if (user) return <Navigate to={getAuthReturnRoute()} replace />;
+  if (accountDeletionPending) return <Navigate to="/account-deletion-pending" replace />;
   if (needsProfile) return <Navigate to="/complete-profile" replace />;
   if (hasPendingReportLink()) {
     return <Navigate to={resolvePendingLinkBypassDestination(false)} replace />;

@@ -14,6 +14,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Splash } from "./screens/Splash";
 import { AuthGateway } from "./screens/AuthGateway";
 import { CompleteProfileRoute } from "./screens/CompleteProfile";
+import { AccountDeletionPendingRoute } from "./screens/AccountDeletionPending";
 import { SignIn } from "./screens/SignIn";
 import { Register } from "./screens/Register";
 import { Verify } from "./screens/Verify";
@@ -118,9 +119,10 @@ function RootGate() {
  * sign-in consumes that destination.
  */
 function HomeEntry() {
-  const { user, needsProfile } = useAuth();
+  const { user, needsProfile, accountDeletionPending } = useAuth();
   const location = useLocation();
   if (user) return <Home />;
+  if (accountDeletionPending) return <Navigate to="/account-deletion-pending" replace />;
   if (needsProfile) return <Navigate to="/complete-profile" replace />;
   const showPublic = (location.state as { showPublic?: unknown } | null)?.showPublic === true;
   if (!showPublic && getAuthReturnRoute() !== "/") return <Navigate to="/auth" replace />;
@@ -340,6 +342,7 @@ function AppRouteTree() {
                 guards everywhere else; the wrapper redirects to /auth when no
                 seed is present. */}
             <Route path="/complete-profile" element={<CompleteProfileRoute />} />
+            <Route path="/account-deletion-pending" element={<AccountDeletionPendingRoute />} />
             <Route path="/forgot" element={<ForgotPassword />} />
               <Route path="/recovery" element={<Recovery />} />
               <Route path="/create-password" element={<Navigate to="/" replace />} />

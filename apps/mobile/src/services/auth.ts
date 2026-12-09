@@ -573,6 +573,27 @@ export async function requestAccountDeletion(expectedUserId: string): Promise<Ac
   return { storageRemoved: removed };
 }
 
+/**
+ * True when the signed-in account has a durable deletion reservation (A02).
+ *
+ * A partial self-service purge can leave the Auth identity alive with no
+ * profile row, which otherwise looks exactly like an unfinished sign-up. The
+ * reservation is the durable signal that tells the two apart, so boot can
+ * resume the deletion instead of offering profile setup. The probe is
+ * read-only and caller-scoped; any failure (an older backend without the
+ * function, a transient network error) answers false rather than blocking boot,
+ * and the profile-insert trigger still refuses a fenced account server-side.
+ */
+export async function fetchAccountDeletionPending(): Promise<boolean> {
+  try {
+    const { data, error } = await getSupabase().rpc("norfold_account_deletion_pending");
+    if (error) return false;
+    return data === true;
+  } catch {
+    return false;
+  }
+}
+
 async function mapDeletionError(err: unknown, expectedUserId: string): Promise<ApiError> {
   const like = (err ?? {}) as { message?: unknown; status?: unknown; context?: unknown };
   let body: { error?: unknown; code?: unknown; uid?: unknown; storageRemoved?: unknown; profileDeleted?: unknown; authDeleted?: unknown } | undefined;
