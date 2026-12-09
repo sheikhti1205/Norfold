@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Only app cache is shareable. Every URI this app hands to its FileProvider is
+     built under getCacheDir(): camera captures in norfold-media-*, exported chat
+     files in norfold-chat-view. An external-path root would grant the receiving
+     app everything this app can read on shared storage, and no call site needs
+     that. Add a root here only when a call site actually produces a file there. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
     <cache-path name="my_cache_images" path="." />
 </paths>
