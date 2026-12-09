@@ -41,7 +41,10 @@
 # pinned tree is still what ships, and the commits that arrived after it are
 # classified for the next release because `finalize` sets `classificationBase`
 # to the pin. Nothing is rebased, merged or rebuilt against newer `main` once
-# the build has started.
+# the build has started. `prepare` also starts from the commit this run tested:
+# if `main` moved before or during it, the run stops rather than rebuild on
+# commits the Edge suite and the gate never saw; the next schedule or dispatch
+# classifies and tests the new tip.
 #
 # A dry run (`workflow_dispatch` with `mode: dry-run`) runs exactly decide, gate
 # and build: nothing is committed, tagged or released, and it needs neither
@@ -331,7 +334,10 @@ jobs:
     # publish-mode run the resolver did not arm (publication disabled, or the
     # batch interval has not elapsed) stops here instead of paying for the gate
     # and a 45-minute signed build it could never publish.
-    if: ${{ !cancelled() && needs.decide.result == 'success' && needs.decide.outputs.version != '' && (needs.decide.outputs.release_required == 'true' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'publish')) }}
+    # `!cancelled()` alone would let this job run after a red Edge suite, because
+    # a status function overrides the implicit "needs succeeded" check. Name the
+    # Edge result explicitly so a failed or skipped suite stops the release.
+    if: ${{ !cancelled() && needs.edge-gate.result == 'success' && needs.decide.result == 'success' && needs.decide.outputs.version != '' && (needs.decide.outputs.release_required == 'true' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'publish')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -463,6 +469,10 @@ jobs:
     env:
       VERSION: ${{ needs.decide.outputs.version }}
       CODE: ${{ needs.decide.outputs.version_code }}
+      # The commit the Edge suite and the full gate ran on. Commit A may add the
+      # version bump on top of it, but it must never start from a newer `main`:
+      # those commits were never tested by this run.
+      TESTED_SHA: ${{ needs.decide.outputs.pinned_commit }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -549,62 +559,33 @@ jobs:
             fi
             RELEASE_SHA="$PENDING_COMMIT"
           else
+            # This run's Edge suite and full gate tested `TESTED_SHA`. Commit A
+            # may add the version bump on top of that tree and nothing else, so a
+            # `main` that already moved past it is a hard stop: the newer commits
+            # were never tested, and publishing them under this decision would
+            # ship a tree the gate never saw.
+            if [ "$BASE_SHA" != "$TESTED_SHA" ]; then
+              echo "::error::main is at ${BASE_SHA} but this run tested ${TESTED_SHA}; refusing to publish an untested tree - re-run the release"
+              exit 1
+            fi
             write_commit_a
             RELEASE_SHA=$(git rev-parse HEAD)
             write_commit_b
 
             if ! git push origin HEAD:main; then
-              echo "push to main was rejected; checking whether main moved"
-              git fetch origin main
-              NEW_MAIN=$(git rev-parse origin/main)
+              git fetch origin main || true
+              NEW_MAIN=$(git rev-parse origin/main 2>/dev/null || echo unknown)
               if [ "$NEW_MAIN" = "$BASE_SHA" ]; then
-                echo "::error::push failed although origin/main did not move"
+                echo "::error::push to main failed although origin/main did not move; nothing was published - inspect the push error and re-run"
                 exit 1
               fi
-
-              # Re-run the resolver exactly once against the moved main. It must
-              # still want this same version and code, or the release is aborted.
-              rm -rf "$RUNNER_TEMP/recheck"
-              git worktree add --detach "$RUNNER_TEMP/recheck" "$NEW_MAIN" >/dev/null
-              status=0
-              ( cd "$RUNNER_TEMP/recheck" && node scripts/release/resolve-release.mjs --github-output "$RUNNER_TEMP/recheck.out" ) \
-                > "$RUNNER_TEMP/recheck.json" 2> "$RUNNER_TEMP/recheck.log" || status=$?
-              cat "$RUNNER_TEMP/recheck.log" || true
-              git worktree remove --force "$RUNNER_TEMP/recheck" || true
-
-              if [ "$status" -ne 0 ]; then
-                echo "::error::resolve-release could not decide on the moved main (exit $status)"
-                exit 1
-              fi
-
-              NEW_DECISION=$(node -e '
-                const fs = require("node:fs");
-                const map = Object.fromEntries(
-                  fs.readFileSync(process.argv[1], "utf8")
-                    .split("\n")
-                    .filter(Boolean)
-                    .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
-                );
-                process.stdout.write(`${map.release_required}|${map.version}|${map.version_code}`);
-              ' "$RUNNER_TEMP/recheck.out")
-
-              if [ "$NEW_DECISION" != "true|${VERSION}|${CODE}" ]; then
-                echo "::error::main moved and the release decision changed (was v${VERSION}/${CODE}, now ${NEW_DECISION}); nothing was pushed and no force was attempted — re-run the workflow"
-                exit 1
-              fi
-
-              # Same decision: rebuild both commits on the new base. Nothing of
-              # ours reached the server (the push was rejected), so the local
-              # commits are discarded and recreated — commit B must record the SHA
-              # of the commit A that actually gets built.
-              git reset --hard "$NEW_MAIN"
-              write_commit_a
-              RELEASE_SHA=$(git rev-parse HEAD)
-              write_commit_b
-              if ! git push origin HEAD:main; then
-                echo "::error::push to main was rejected again after rebuilding on the moved main; no force-push attempted"
-                exit 1
-              fi
+              # The push was rejected because `main` advanced. Rebuilding on the
+              # new tip is what the 10 December re-audit found: it shipped commits
+              # no Edge suite or gate had seen. Stop instead - nothing of ours
+              # reached the server, and the new tip is classified and tested by
+              # the next run.
+              echo "::error::main moved from the tested commit ${BASE_SHA} to ${NEW_MAIN} while preparing; those commits were never tested by this run, so nothing is published - re-run the release"
+              exit 1
             fi
           fi
 
