@@ -6,7 +6,7 @@ Data safety form. It is a reference for whoever answers the Console form, not a
 second policy: if the two disagree, the published policy and the shipped code
 win, and this file is wrong.
 
-Last verified against source: 8 December 2026 (v0.19.x). The host list was also
+Last verified against source: 9 December 2026 (v0.21.0). The host list was also
 audited from the published `v0.19.4` arm64 APK's JavaScript bundle, not only
 from source.
 
@@ -33,6 +33,7 @@ the developer email on the Google Play listing.
 | AI chat message and context | Optional assistant | Sent to the provider the person chose; held in memory on the device | The chosen provider | Not stored by Norfold | Yes | `apps/mobile/src/screens/Help.tsx`, `apps/mobile/src/services/ai/*` |
 | AI provider key | Optional assistant | Device only (Android keystore bridge or browser vault) | You | Until removed | Yes | `apps/mobile/src/services/aiCredentials.ts` |
 | AI answer report: digest, optional excerpt, provider/model | Abuse reporting | Postgres `public.ai_answer_reports` | Staff with `reports_review` | Case records | Yes | `supabase/migrations/20261207150000_ai_answer_reports.sql` |
+| Feedback message, technical context and optional attached files (JPEG, PNG, WebP, PDF, plain text; up to 5 × 8 MiB) | Support and bug reports | `public.feedback`, `public.feedback_attachments`, and the private bucket `norfold-feedback-attachments` | The person who sent it; staff with `feedback_read` | Until the person deletes it or the account; a staged file that never became a submission is swept after a 24-hour grace | Yes | `supabase/migrations/20261204101000_feedback_attachments.sql`, `supabase/functions/cleanup-feedback-attachments/index.ts` |
 | Crash, error, performance and log metadata | Reliability | Sentry | Engineering | Sentry retention window | Automatic unless the build has no DSN | `apps/mobile/src/services/monitoring/sentry.ts` |
 | Push token | Notification delivery | Postgres device tokens; Google FCM | Google; staff for delivery | Until sign-out/uninstall or account deletion | Yes (permission) | `apps/mobile/src/services/deviceTokens.ts` |
 | Saved report list, settings, appearance | Feature state | Device; the saved list also syncs to the account | You | Until changed | Yes | `apps/mobile/src/services/*` |
@@ -90,8 +91,8 @@ one of those previews.
 ## Data safety answers
 
 These are the answers the Console actually holds. They were read back from the
-Data safety preview on 8 December 2026 and transcribed here; change the table
-and the form together, never one alone.
+Data safety preview on 8 December 2026, and again as a CSV export on 9 December
+2026; change the table and the form together, never one alone.
 
 | Play category | Data type | Collected | Shared | Optional | Purpose |
 |---|---|---|---|---|---|
@@ -124,6 +125,11 @@ Notes for the form:
   content, not an identity; if the Console treats a third-party SDK as a
   recipient, mark those flows as shared with the matching purpose instead.
 - No data is used for advertising, profiling or sale. Do not tick those.
+- The feedback attachment is the "Files and docs" row: optional, collected, app
+  functionality, not ephemeral. Play asks nothing about where a file is stored or
+  how long it is kept, so the private bucket, the staff-only read and the
+  deletion with the submission or the account live in the policy and this file,
+  not as extra form answers.
 - Deletion: in-app account deletion, plus the public intake for people who
   cannot sign in (`/delete-account`). Data safety deletion request URL is the
   public page.
