@@ -5,7 +5,12 @@
   "version": "0.21.0",
   "versionCode": 101090,
   "classificationBase": "2102796419257f9b699e077630d53aef8c601221",
-  "pendingRelease": null,
+  "pendingRelease": {
+    "tag": "v0.21.1",
+    "version": "0.21.1",
+    "versionCode": 101091,
+    "commit": "5aa57a43cea31395aee25bed6d42bf59e5edccd0"
+  },
   "lastRelease": {
     "tag": "v0.21.0",
     "version": "0.21.0",
