@@ -1,57 +1,79 @@
 # Account deletion runbook
 
 How a public deletion request is handled, who may handle it, what is kept and
-when it is removed. The code is in
-`supabase/migrations/20261207170000_deletion_request_workflow.sql`; the engine
-proof is `supabase/tests/verify_20261207170000_deletion_request_workflow.sql`.
+when it is removed. The workflow is in
+`supabase/migrations/20261207170000_deletion_request_workflow.sql`, hardened on
+10 December by `20261210030000_account_deletion_hardening.sql` and
+`20261210040000_deletion_request_retention_atomic.sql`. The engine proofs are
+`supabase/tests/verify_20261207170000_deletion_request_workflow.sql` and
+`supabase/tests/verify_20261210030000_account_deletion_hardening.sql`.
 
-## Two paths, one purge
+## Two ways in, one purge
 
 1. **Signed in.** Settings → Account → Delete account calls the
-   `delete-account` Edge Function. It resolves the caller's own uid, removes
-   every owned storage namespace, deletes the profile and then the auth user.
-   This is the only code path that deletes an account.
+   `delete-account` Edge Function. It resolves the caller's own uid from the
+   JWT, removes every owned storage namespace, deletes the profile and then the
+   auth user.
 2. **Cannot sign in.** The public page `/delete-account` files a request in
-   `account_deletion_requests`. A request is not a deletion. It is handled by
-   an operator holding the admin-only `data_delete` capability, and the
-   requester still signs in and deletes through path 1 once ownership is
-   confirmed.
+   `account_deletion_requests`. A request is not a deletion. A person holding
+   the admin-only `data_delete` capability verifies ownership, then either asks
+   the requester to sign in and use path 1, or, when they truly cannot sign in,
+   runs the `staff-delete-account` Edge Function. That function reuses the same
+   reservation and the same sweep as path 1; it is the second way to start the
+   purge, not a second purge.
 
-The workflow deliberately has no "delete by email" RPC. Adding one would create
-a second deletion authority with a different failure mode; the authenticated
-Function already owns storage cleanup, the profile delete and the auth delete.
+Both paths call `norfold_begin_account_deletion`, so the account gets one
+durable reservation, one storage fence and one audit trail. Staff completion is
+refused until both the profile row and the Auth identity are gone
+(`norfold_staff_finish_deletion_purge` proves absence before it closes the
+case).
 
-## Deploying the worker
+Two rules keep that second path honest. No caller supplies an account id: the
+self-service function reads the uid from its own JWT, and the staff function
+takes a request id and lets the database resolve the account from the
+request's verified address. And a request is never a reason to delete on an
+unverified claim: staff begin refuses a case that is not claimed, not held by
+the caller, or not verified.
 
-`delete-account` is the only function that can destroy data, so it never rides a
-shared deploy. It ships through the `Backend deploy` workflow with
-`deploy_delete_account: true` and nothing else selected. The step refuses to run
-if any other action is also requested.
+## Deploying the workers
 
-1. Review the diff under `supabase/functions/delete-account/`.
+`delete-account` and `staff-delete-account` can destroy data, so neither rides a
+shared deploy. Each ships through the `Backend deploy` workflow as its own
+dispatch, with the matching option and nothing else selected:
+
+| Option | Worker |
+|---|---|
+| `deploy_delete_account: true` + `delete_account_digest` | `delete-account` |
+| `deploy_staff_delete_account: true` + `staff_delete_account_digest` | `staff-delete-account` |
+
+1. Review the diff under `supabase/functions/delete-account/` or
+   `supabase/functions/staff-delete-account/`.
 2. Print the digest the deploy will verify:
 
    ```bash
-   node scripts/delete-account-deployment.mjs --digest
+   node scripts/delete-account-deployment.mjs --digest delete-account
+   node scripts/delete-account-deployment.mjs --digest staff-delete-account
    ```
 
-3. Dispatch `Backend deploy` with `deploy_delete_account: true` and paste that
-   digest into `delete_account_digest`.
+3. Dispatch `Backend deploy` with that worker selected and paste its digest into
+   the matching input.
 
 The step fails closed unless the source still hashes to the digest you reviewed.
 After the deploy it reads the function back from the Management API and requires
-`status=ACTIVE`, the gateway JWT check on, the `delete-account/index.ts`
-entrypoint, an `updated_at` inside the last 15 minutes, and no-credentials
-`POST` answering `401`. It prints the digest, version and `updated_at` as the
-deployment record. The deletion itself is still only ever executed by a signed-in
-account against its own uid.
+`status=ACTIVE`, the gateway JWT check on, the reviewed entrypoint, an
+`updated_at` inside the last 15 minutes, and no-credentials `POST` answering
+`401`. It prints the digest, version and `updated_at` as the deployment record.
 
 ## Daily check
 
-Run as an operator with `data_delete` (dashboard SQL editor, or `psql` with the
-service role; never ship the service key in a client):
+Run as a person holding `data_delete`, through a connection that carries their
+`auth.uid()`. Both RPCs re-check the capability, so a bare SQL console or a
+service-role connection with no `auth.uid()` is refused even though it can read
+the table. The supported ways are an authenticated staff session or the
+dashboard SQL editor after setting the claim for this transaction:
 
 ```sql
+select set_config('request.jwt.claim.sub', '<staff auth user id>', true);
 select * from public.norfold_staff_deletion_queue();
 select * from public.norfold_staff_deletion_intake_status();
 ```
@@ -75,28 +97,44 @@ in an alert, a ticket title or a metric.
    requester) and `SIGNED_IN_SELF_SERVICE` (the requester signed in and deleted
    through Settings). Only the holder may verify, and a case cannot be
    completed before this step.
-3. **Delete.** Ask the requester to sign in (a password reset is enough) and
-   use Settings → Account → Delete account. If they cannot authenticate and no
-   ownership can be confirmed, the request is rejected instead: a request is
-   never a reason to delete an account on an unverified claim.
-4. **Close.** After the account is gone, call
-   `select public.norfold_staff_complete_deletion_request('<id>', '<what you observed>');`
-   The case becomes `COMPLETED`, the address and the requester's typed reason
-   are removed immediately, and the closure note is kept on the admin audit
-   log. A request that cannot be verified is closed with
-   `norfold_staff_reject_deletion_request('<id>', '<reason>')`.
+3. **Delete.** If the requester can still sign in (a password reset is enough),
+   ask them to use Settings → Account → Delete account. If they cannot
+   authenticate but ownership was verified, call the `staff-delete-account`
+   Edge Function as the case holder. It begins the purge, sweeps the same
+   storage namespaces, deletes the profile and the Auth identity, and can be
+   retried safely if it stops partway. If no ownership can be confirmed, reject
+   the request instead: a request is never a reason to delete an account on an
+   unverified claim.
+4. **Close.** When the purge ran through `staff-delete-account`, the function
+   records completion itself: `norfold_staff_finish_deletion_purge` refuses to
+   close the case until both the profile row and the Auth identity are absent,
+   then writes the receipts, minimises the row and audits a fixed code. If the
+   requester instead deleted through Settings, close the case by hand once both
+   rows are gone:
+   `select public.norfold_staff_complete_deletion_request('<id>');`
+   The case becomes `COMPLETED` and the address and the requester's typed
+   reason are removed immediately. If either row still exists the RPC refuses
+   with `account still exists; purge it before completing the request`, so a
+   case cannot be closed around a surviving account. A request that cannot be
+   verified is closed with
+   `norfold_staff_reject_deletion_request('<id>')`.
 
-Every transition writes one `admin_audit_log` row with the actor, the previous
-and new state, and no requester content.
+Any free text passed to completion or rejection is validated for the call
+contract and then discarded. The durable `admin_audit_log` row carries a fixed
+code (`deletion_request_completed` / `deletion_request_rejected`), never an
+address, a reason or an internal note. Every transition writes one
+`admin_audit_log` row with the actor, the previous and new state, and no
+requester content.
 
 ## Retention and expiry
 
 | Record | When it is removed |
 |---|---|
-| Address, typed reason and internal note on a terminal request | Immediately on completion or rejection |
+| Address and typed reason on a terminal request | Immediately on completion or rejection (minimised in the same transaction) |
+| Any closure free text | Not stored: discarded after validation, so nothing outlives the case |
 | An open request that is never verified | Expired after 90 days, then minimised |
 | A terminal request row | Deleted 365 days after it was resolved |
-| Admin audit rows (states and actor, no address or reason text) | Kept; they are the accountability record |
+| Admin audit rows (fixed closure code, states and actor, no address or reason text) | Kept; they are the accountability record |
 
 Two daily pg_cron jobs run this at 03:41 and 03:47 UTC:
 
@@ -105,9 +143,12 @@ Two daily pg_cron jobs run this at 03:41 and 03:47 UTC:
 | `norfold-expire-deletion-requests` | `select public.norfold_staff_expire_deletion_requests(90)` |
 | `norfold-prune-deletion-requests` | `select public.norfold_staff_prune_deletion_requests(365)` |
 
-If the migration ran while pg_cron was unavailable, both stay manual and the
-migration raises a warning. Running the same two statements by hand does the
-same work.
+`20261210040000_deletion_request_retention_atomic.sql` registers both with
+`cron.schedule`, which upserts by job name, then reads each registration back
+and requires the job id to match. It never unschedules first, so a failure
+leaves the running jobs in place and the migration raises instead of committing
+a half-registration. If pg_cron is not visible, it raises a warning and leaves
+both jobs manual.
 
 Both are `service_role`-only and idempotent. Expiry closes the case as
 `REJECTED` with the audit reason `expired without verification`; it does not
@@ -121,9 +162,11 @@ closure message. Closing a request is not a sanction and carries no penalty.
 
 ## What is still owed
 
-The local full-chain probe proves the state machine, the capability gates, the
-address-free audit and both retention passes. A hosted end-to-end run with a
-controlled account, every storage bucket, the confirmation step and the expiry
-pass is still owed; it belongs in staging, never as a destructive test on
-production. Track it with the staging and observability work, and do not claim
-the hosted run from the probe output.
+The local full-chain probes prove the state machine, the capability gates, the
+address-free audit, both retention passes, the six-namespace storage fence, the
+caller-scoped pending reservation, the staff begin/finish receipts and
+absence-gated completion. A hosted end-to-end run with a controlled account,
+every storage bucket, the confirmation step and the expiry pass is still owed;
+it belongs in staging, never as a destructive test on production. Track it with
+the staging and observability work, and do not claim the hosted run from the
+probe output.
