@@ -146,13 +146,13 @@ jobs:
       - name: Push pending migrations
         if: inputs.push_migrations && !inputs.deploy_device_list && !inputs.deploy_chat_media_ack && !inputs.deploy_history_peers
         run: |
-          # CLI v2 defaults `db push` to the local stack even after `link`.
-          # Every other deploy path here already selects the remote explicitly;
-          # without --remote this step failed closed on 127.0.0.1:54322 while
-          # reporting a successful link.
+          # CLI v2 defaults `db push` to the local stack even after `link`, so
+          # the target is named explicitly. It used to be `--remote`, which CLI
+          # 2.117.0 rejects with "Unrecognized flag" before reading the plan;
+          # `--linked` is the current spelling for the linked project.
           supabase link --project-ref "$PROJECT_REF"
-          supabase db push --remote --skip-vault --dry-run
-          supabase db push --remote --skip-vault --yes
+          supabase db push --linked --skip-vault --dry-run
+          supabase db push --linked --skip-vault --yes
       # The database now calls the dispatcher itself, so it needs the dispatcher's
       # credential: this seeds `push_dispatch_secret` into Vault. It is here rather
       # than in the migration because `db push` runs with --skip-vault. The value
@@ -232,9 +232,9 @@ jobs:
           supabase link --project-ref "$PROJECT_REF"
           # Current CLI defaults to local even after linking. Select remote
           # explicitly; vault synchronization is outside this narrow repair.
-          supabase db push --remote --skip-vault --dry-run 2>&1 | tee "$RUNNER_TEMP/device-migration-plan.txt"
+          supabase db push --linked --skip-vault --dry-run 2>&1 | tee "$RUNNER_TEMP/device-migration-plan.txt"
           node scripts/device-list-deployment.mjs --plan "$RUNNER_TEMP/device-migration-plan.txt"
-          supabase db push --remote --skip-vault --yes
+          supabase db push --linked --skip-vault --yes
           node scripts/device-list-deployment.mjs --verify
       - name: Deploy only the accepted Chat media ACK repair
         if: inputs.deploy_chat_media_ack
@@ -242,9 +242,9 @@ jobs:
           set -euo pipefail
           [ '${{ inputs.push_migrations }}' = 'false' ] && [ '${{ inputs.deploy_device_list }}' = 'false' ] && [ '${{ inputs.deploy_history_peers }}' = 'false' ] || { echo 'Do not combine narrow deployments'; exit 1; }
           supabase link --project-ref "$PROJECT_REF"
-          supabase db push --remote --skip-vault --dry-run 2>&1 | tee "$RUNNER_TEMP/media-ack-plan.txt"
+          supabase db push --linked --skip-vault --dry-run 2>&1 | tee "$RUNNER_TEMP/media-ack-plan.txt"
           node scripts/chat-media-ack-deployment.mjs --plan "$RUNNER_TEMP/media-ack-plan.txt"
-          supabase db push --remote --skip-vault --yes
+          supabase db push --linked --skip-vault --yes
           node scripts/chat-media-ack-deployment.mjs --verify
       - name: Deploy only the accepted history peer repair
         if: inputs.deploy_history_peers
@@ -252,9 +252,9 @@ jobs:
           set -euo pipefail
           [ '${{ inputs.push_migrations }}' = 'false' ] && [ '${{ inputs.deploy_device_list }}' = 'false' ] && [ '${{ inputs.deploy_chat_media_ack }}' = 'false' ] || { echo 'Do not combine narrow deployments'; exit 1; }
           supabase link --project-ref "$PROJECT_REF"
-          supabase db push --remote --skip-vault --dry-run 2>&1 | tee "$RUNNER_TEMP/history-peer-plan.txt"
+          supabase db push --linked --skip-vault --dry-run 2>&1 | tee "$RUNNER_TEMP/history-peer-plan.txt"
           node scripts/history-peer-deployment.mjs --plan "$RUNNER_TEMP/history-peer-plan.txt"
-          supabase db push --remote --skip-vault --yes
+          supabase db push --linked --skip-vault --yes
           node scripts/history-peer-deployment.mjs --verify
       - name: Enable and verify leaked-password protection
         if: inputs.enable_leaked_password_protection
