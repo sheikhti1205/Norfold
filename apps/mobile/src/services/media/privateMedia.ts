@@ -5,10 +5,13 @@ import { getSupabase } from "../supabaseClient";
  * Private report media addresses.
  *
  * P11 made report photos non-public: the object lives in the private
- * `norfold-report-media` bucket and Storage only signs it while the caller can
- * currently read the owning report. New rows therefore carry a Storage *key*
- * (for example `<uid>/<uuid>.jpg`) where older rows carried a permanent public
- * URL, and the UI resolves a short-lived signed URL here.
+ * `norfold-report-media` bucket and Storage signs it only for a caller who can
+ * read the owning report at that moment. The check happens at signing time: a
+ * URL already issued keeps working until it expires, so a visibility change,
+ * block or delete does not withdraw it early. Ten minutes is the outside bound.
+ * New rows therefore carry a Storage *key* (for example `<uid>/<uuid>.jpg`)
+ * where older rows carried a permanent public URL, and the UI resolves a
+ * short-lived signed URL here.
  *
  * One cache, one in-flight promise per key: a feed page resolves every photo
  * once, and every consumer (card, carousel, viewer) reuses the same URL until
@@ -17,10 +20,11 @@ import { getSupabase } from "../supabaseClient";
 
 export const PRIVATE_MEDIA_BUCKET = "norfold-report-media";
 
-/** Supabase Storage maximum is one week; an hour is plenty for a page view. */
-const SIGNED_URL_TTL_SECONDS = 60 * 60;
-/** Refresh before the URL actually expires. */
-const REFRESH_MARGIN_MS = 5 * 60 * 1000;
+/** Supabase Storage's maximum is one week. Ten minutes bounds how long an
+ * already-issued link outlives a visibility change, and it covers a page view. */
+const SIGNED_URL_TTL_SECONDS = 10 * 60;
+/** Re-sign this long before the URL expires; never serve a stale one. */
+const REFRESH_MARGIN_MS = 2 * 60 * 1000;
 
 interface CachedMediaUrl {
   url: string;
