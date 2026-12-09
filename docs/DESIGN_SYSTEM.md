@@ -1,7 +1,9 @@
 # Adaptive UI ownership
 
-Product Fit Reset, source version `0.13.0-beta.1`. This describes current source,
-not native or real-account acceptance.
+Product Fit Reset. This describes current source, not native or real-account
+acceptance. It carries no version stamp: the previous `0.13.0-beta.1` line
+outlived many releases, and a pin nobody refreshes reads as a claim about
+currency that it cannot support.
 
 ## Principles
 
