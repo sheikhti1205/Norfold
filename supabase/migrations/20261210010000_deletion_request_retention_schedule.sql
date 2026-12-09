@@ -58,11 +58,9 @@ begin
 end;
 $do$;
 
--- The earlier comments described a "scheduled operator check" that did not
--- exist. Name the jobs, so reading the function tells you what runs it.
-comment on function public.norfold_staff_expire_deletion_requests(integer) is
-  'Closes open unverified deletion requests older than the argument, minimises them and audits each one. service_role only. Daily from pg_cron job norfold-expire-deletion-requests, or by hand from the runbook.';
-comment on function public.norfold_staff_prune_deletion_requests(integer) is
-  'Deletes terminal deletion-request rows after the retention window. The admin audit rows carry no content and are kept. service_role only. Daily from pg_cron job norfold-prune-deletion-requests, or by hand from the runbook.';
+-- The function comments are left alone on purpose. A later migration cannot
+-- comment on a function it does not own (`must be owner of function`), which a
+-- replay as a non-superuser role proves. Their existing text still says a
+-- scheduled check calls them, and that is now true; the runbook names the jobs.
 
 commit;

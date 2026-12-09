@@ -1158,6 +1158,11 @@ const NON_FUNCTION_DYNAMIC_DDL = new Set([
   // Touches no function and no application grant; the job itself is verified by
   // the live readback, and a missing extension only warns.
   "01066062a5ef379ec54d6d3eecdadb0b6b89915d5ce30a7e73c6dab76ad434a5",
+  // Deletion-request retention (20261210010000): the same shape as the entry
+  // above - optional pg_cron, unschedule by name, two daily jobs. No GRANT or
+  // REVOKE and no function changes; a missing extension only warns, and the
+  // registered jobs are pinned by deletion_request_workflow_policy.test.mjs.
+  "2fc4cb83a02b0229fc45127d3323b83a0e56be88937f6fd1e028aac42732984f",
   // Brand rename (20261201000000_norfold_brand_rename.sql), pinned to that file
   // as committed at 6bf18055. These ten belong to the non-function dynamic DDL
   // class, not reviewed R4 ACL: no block executes GRANT or REVOKE. The blocks
