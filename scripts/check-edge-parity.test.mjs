@@ -105,6 +105,7 @@ describe("check-edge-parity fixtures", () => {
       "device-enroll",
       "push-dispatch",
       "reply-comment",
+      "staff-delete-account",
       "telegram-auth-webhook",
       "trust-maintenance",
     ]);

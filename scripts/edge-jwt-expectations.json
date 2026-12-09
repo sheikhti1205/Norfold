@@ -318,6 +318,22 @@
         }
       ]
     },
+    "staff-delete-account": {
+      "verifyJwt": true,
+      "status": "DERIVED",
+      "evidence": [
+        {
+          "class": "source-auth",
+          "source": "supabase/functions/staff-delete-account/index.ts",
+          "detail": "\"gateway JWT verification stays ON; `withSupabase({ auth: \"user\" })` verifies the caller again and gives the user-scoped client whose `auth.uid()` the RPCs check\". The handler refuses a missing ctx.userClaims.id with 401, and the database RPCs re-check the caller's data_delete capability."
+        },
+        {
+          "class": "deploy",
+          "source": ".github/workflows/backend-deploy.yml",
+          "detail": "supabase functions deploy staff-delete-account --project-ref \"$PROJECT_REF\" --yes (no --no-verify-jwt), after 20261210030000 is live; the step then reads the deployed definition back."
+        }
+      ]
+    },
     "telegram-auth-webhook": {
       "verifyJwt": false,
       "status": "DERIVED",

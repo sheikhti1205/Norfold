@@ -1,0 +1,431 @@
+/**
+ * staff-delete-account — Supabase Edge Function (10 December audit, A01).
+ *
+ * Completes a verified public deletion request for a person who can no longer
+ * sign in. This is a SECOND authority, kept deliberately apart from the
+ * self-service `delete-account` function:
+ *
+ *   - `delete-account` takes no account parameter at all. It deletes only the
+ *     uid in the caller's own session, so cross-user deletion is impossible by
+ *     construction. Its source is frozen by a reviewed digest
+ *     (`scripts/delete-account-deployment.mjs`); this change does not alter it.
+ *   - this function takes a request id, never an account id. The database
+ *     resolves the account from the request's verified address, and only a
+ *     caller holding `data_delete` who owns a claimed, verified case may start
+ *     it. Every step is audited by the database.
+ *
+ * Purge order (identical to the self-service sweep, through the shared
+ * `_shared/accountPurge.ts` inventory):
+ *   1. `norfold_staff_begin_deletion_purge` — authorises, resolves the account,
+ *      runs the same atomic deletion admission (last-admin refusal, privilege
+ *      removal, durable storage fence) and records the uid on the case, so a
+ *      retry after a partial failure targets the same account;
+ *   2. every owned storage namespace, offset-0-until-empty;
+ *   3. the `public.users` row (cascades the account's owned tables);
+ *   4. the Auth identity via `auth.admin.deleteUser` (a 404 is success: a
+ *      previous attempt already removed it);
+ *   5. `norfold_staff_finish_deletion_purge` — proves BOTH the profile row and
+ *      the Auth identity are absent, writes the durable receipts, audits a
+ *      fixed code and minimises the case.
+ *
+ * A case is never closed on a claim: completion is refused by the database
+ * until the absence proof holds. A later step never runs after an earlier
+ * failure, and the response reports exactly what was removed
+ * (`storageRemoved`, `profileDeleted`, `authDeleted`) so partial progress is
+ * never presented as complete.
+ *
+ * Authority:
+ *   - gateway JWT verification stays ON; `withSupabase({ auth: "user" })`
+ *     verifies the caller again and gives the user-scoped client whose
+ *     `auth.uid()` the RPCs check;
+ *   - `data_delete` is checked in the database, not here;
+ *   - the service-role client only sweeps storage and deletes the two rows the
+ *     database has already fenced and authorised.
+ *
+ * Deploy with:
+ *   supabase functions deploy staff-delete-account --yes
+ * after `20261210030000_account_deletion_hardening` is live.
+ *
+ * Pure orchestration (`handleStaffPurge`) is dependency-injected for unit
+ * tests: `deno test supabase/functions/staff-delete-account/`.
+ */
+import { withSupabase } from "npm:@supabase/server@1.6.0";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.116.0";
+import { corsHeaders, corsJson, preflight } from "../_shared/cors.js";
+import {
+  deleteUserProfile,
+  sweepUserStorage,
+  type AccountPurgeClients,
+} from "../_shared/accountPurge.ts";
+
+/**
+ * The refusal the database guard raises, byte-for-byte. The database owns the
+ * rule (`public.norfold_is_last_admin`); this copy is the sentence the function
+ * hands back, and `supabase/tests/last_admin_deletion_guard_parity.test.mjs`
+ * asserts every copy is identical so they cannot drift apart.
+ */
+export const LAST_ADMIN_DELETION_REFUSAL =
+  "This is the only admin account. Promote another admin before deleting this one.";
+export const LAST_ADMIN_DELETION_CODE = "LAST_ADMIN_DELETION_BLOCKED";
+export const ACCOUNT_DELETION_INCOMPLETE_CODE = "ACCOUNT_DELETION_INCOMPLETE";
+export const STAFF_PURGE_PENDING_CODE = "STAFF_PURGE_PENDING";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface RpcError {
+  message: string;
+  code?: string | null;
+  details?: string | null;
+}
+
+export interface RpcResult {
+  data: unknown;
+  error: RpcError | null;
+}
+
+/**
+ * The only two receipts the begin RPC may produce. `admitted` carries the uid
+ * the database resolved; `already_deleted` means both rows were already gone
+ * on a retry and there is nothing left to authorise.
+ */
+export interface PurgeReceipt {
+  uid: string;
+  status: "admitted" | "already_deleted";
+}
+
+export function validatePurgeReceipt(data: unknown): PurgeReceipt {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("purge receipt unavailable");
+  }
+  const receipt = data as Record<string, unknown>;
+  const uid = receipt.uid;
+  if (typeof uid !== "string" || !UUID_PATTERN.test(uid)) {
+    throw new Error("purge receipt unavailable");
+  }
+  if (receipt.status !== "admitted" && receipt.status !== "already_deleted") {
+    throw new Error("purge receipt unavailable");
+  }
+  if (Object.keys(receipt).length !== 2) throw new Error("purge receipt unavailable");
+  return { uid, status: receipt.status };
+}
+
+/** One request id, never an account id. */
+export function normalizeRequestId(value: unknown): string | null {
+  return typeof value === "string" && UUID_PATTERN.test(value.trim()) ? value.trim().toLowerCase() : null;
+}
+
+export interface StaffPurgeStore {
+  begin(requestId: string): Promise<RpcResult>;
+  finish(requestId: string, storageRemoved: number): Promise<RpcResult>;
+  sweep(uid: string): Promise<{ storageRemoved: number }>;
+  deleteProfile(uid: string): Promise<void>;
+  deleteAuthUser(uid: string): Promise<void>;
+}
+
+export interface PurgeResponse {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+/**
+ * Map a database error onto the caller's contract. Only the fixed sentences
+ * this repository's own RPCs raise are echoed; anything else becomes one
+ * generic refusal, so a provider or Postgres message never leaks to a caller
+ * by accident.
+ */
+function classifyRpcError(error: RpcError): PurgeResponse | null {
+  const message = typeof error.message === "string" ? error.message : "";
+  if (error.code === "42501") {
+    if (error.details === LAST_ADMIN_DELETION_CODE && message === LAST_ADMIN_DELETION_REFUSAL) {
+      return {
+        status: 409,
+        body: { error: LAST_ADMIN_DELETION_REFUSAL, code: LAST_ADMIN_DELETION_CODE },
+      };
+    }
+    return { status: 403, body: { error: "not authorised", code: "NOT_AUTHORISED" } };
+  }
+  if (error.code === "22023") {
+    if (message === "deletion request not found") {
+      return { status: 404, body: { error: message, code: "REQUEST_NOT_FOUND" } };
+    }
+    const known = [
+      "claim the request before purging it",
+      "verify the request before purging it",
+      "deletion request is closed",
+      "no account matches the verified request",
+      "account match is ambiguous",
+      "invalid removal count",
+      "start the staff purge before completing it",
+      "verify the request before completing it",
+      "account profile is already gone and no deletion reservation exists",
+    ];
+    return {
+      status: 409,
+      body: { error: known.includes(message) ? message : "deletion request is not ready", code: "REQUEST_NOT_READY" },
+    };
+  }
+  if (error.code === "55000") {
+    if (message === "account deletion is not complete") {
+      return {
+        status: 409,
+        body: { error: message, code: ACCOUNT_DELETION_INCOMPLETE_CODE },
+      };
+    }
+    return { status: 409, body: { error: "purge state is inconsistent", code: "PURGE_STATE_INCONSISTENT" } };
+  }
+  return null;
+}
+
+/**
+ * Full orchestration for one staff purge. Every destructive step happens only
+ * after the database returned a valid receipt, and every failure reports the
+ * progress already made instead of a bare error.
+ */
+export async function handleStaffPurge(
+  store: StaffPurgeStore,
+  requestId: string,
+): Promise<PurgeResponse> {
+  let receipt: PurgeReceipt;
+  try {
+    const begun = await store.begin(requestId);
+    if (begun.error) {
+      return (
+        classifyRpcError(begun.error) ?? {
+          status: 503,
+          body: { error: "account deletion admission could not be confirmed" },
+        }
+      );
+    }
+    receipt = validatePurgeReceipt(begun.data);
+  } catch {
+    return { status: 503, body: { error: "account deletion admission could not be confirmed" } };
+  }
+
+  const uid = receipt.uid;
+
+  let storageRemoved = 0;
+  try {
+    ({ storageRemoved } = await store.sweep(uid));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "storage sweep failed";
+    const progress =
+      typeof (err as { storageRemoved?: unknown } | null)?.storageRemoved === "number"
+        ? (err as { storageRemoved: number }).storageRemoved
+        : 0;
+    return {
+      status: 502,
+      body: {
+        error: message,
+        code: STAFF_PURGE_PENDING_CODE,
+        request_id: requestId,
+        uid,
+        storageRemoved: progress,
+        profileDeleted: false,
+        authDeleted: false,
+      },
+    };
+  }
+
+  try {
+    await store.deleteProfile(uid);
+  } catch (err) {
+    return {
+      status: 502,
+      body: {
+        error: err instanceof Error ? err.message : "profile delete failed",
+        code: STAFF_PURGE_PENDING_CODE,
+        request_id: requestId,
+        uid,
+        storageRemoved,
+        profileDeleted: false,
+        authDeleted: false,
+      },
+    };
+  }
+
+  try {
+    await store.deleteAuthUser(uid);
+  } catch (err) {
+    return {
+      status: 502,
+      body: {
+        error: err instanceof Error ? err.message : "auth delete failed",
+        code: STAFF_PURGE_PENDING_CODE,
+        request_id: requestId,
+        uid,
+        storageRemoved,
+        profileDeleted: true,
+        authDeleted: false,
+      },
+    };
+  }
+
+  try {
+    const finished = await store.finish(requestId, storageRemoved);
+    if (finished.error) {
+      return (
+        classifyRpcError(finished.error) ?? {
+          status: 502,
+          body: {
+            error: "completion could not be recorded",
+            code: STAFF_PURGE_PENDING_CODE,
+            request_id: requestId,
+            uid,
+            storageRemoved,
+            profileDeleted: true,
+            authDeleted: true,
+          },
+        }
+      );
+    }
+  } catch {
+    return {
+      status: 502,
+      body: {
+        error: "completion could not be recorded",
+        code: STAFF_PURGE_PENDING_CODE,
+        request_id: requestId,
+        uid,
+        storageRemoved,
+        profileDeleted: true,
+        authDeleted: true,
+      },
+    };
+  }
+
+  return {
+    status: 200,
+    body: {
+      request_id: requestId,
+      uid,
+      status: "completed",
+      storageRemoved,
+      profileDeleted: true,
+      authDeleted: true,
+    },
+  };
+}
+
+export function isUserNotFound(error: { message?: string; status?: number } | null): boolean {
+  if (!error) return false;
+  return error.status === 404 || error.message === "User not found";
+}
+
+/**
+ * Typed SDK adapter. `user` carries the caller's JWT (the RPCs read
+ * `auth.uid()`); `admin` is the service-role client that only sweeps storage
+ * and deletes the rows the database already authorised.
+ */
+export function staffPurgeStore(user: SupabaseClient, admin: SupabaseClient): StaffPurgeStore {
+  const purgeClients = admin as unknown as AccountPurgeClients;
+  return {
+    begin: async (requestId) => {
+      const { data, error } = await user.rpc("norfold_staff_begin_deletion_purge", { p_id: requestId });
+      return { data, error };
+    },
+    finish: async (requestId, storageRemoved) => {
+      const { data, error } = await user.rpc("norfold_staff_finish_deletion_purge", {
+        p_id: requestId,
+        p_storage_removed: storageRemoved,
+      });
+      return { data, error };
+    },
+    sweep: (uid) => sweepUserStorage(purgeClients, uid),
+    deleteProfile: (uid) => deleteUserProfile(purgeClients, uid),
+    deleteAuthUser: async (uid) => {
+      const { error } = await admin.auth.admin.deleteUser(uid);
+      // A retry after the identity was already removed must not fail the case.
+      if (error && !isUserNotFound(error)) throw new Error(`auth delete failed: ${error.message}`);
+    },
+  };
+}
+
+/** The body is one request id; bound it before the auth wrapper buffers it. */
+const MAX_BODY_BYTES = 2048;
+
+async function readBodyText(request: Request): Promise<string | null> {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
+/** Reads `request_id` from a body that was already bounded by `readBodyText`. */
+export function parseRequestId(text: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const body = parsed as Record<string, unknown>;
+    // One field only: a body that also carries a uid is not this contract, and
+    // the account is resolved by the database from the request, never here.
+    if (Object.keys(body).length !== 1) return null;
+    return normalizeRequestId(body.request_id);
+  } catch {
+    return null;
+  }
+}
+
+export function createStaffDeleteHandler(
+  store: (user: SupabaseClient, admin: SupabaseClient) => StaffPurgeStore = staffPurgeStore,
+) {
+  return async (request: Request): Promise<Response> => {
+    // Preflight and method run before the auth wrapper: an OPTIONS request has
+    // no JWT, and the wrapper rejects before the callback.
+    const options = preflight(request);
+    if (options) return options;
+    if (request.method !== "POST") return corsJson({ error: "method not allowed" }, 405);
+
+    let text: string | null;
+    try {
+      text = await readBodyText(request);
+    } catch {
+      return corsJson({ error: "invalid request" }, 422);
+    }
+    const requestId = text === null ? null : parseRequestId(text);
+    if (text === null || requestId === null) return corsJson({ error: "invalid request" }, 422);
+    const verifiedRequestId = requestId;
+
+    const handler = withSupabase({ auth: "user", cors: "disabled", errors: { detailed: false } }, async (_req, ctx) => {
+      // The gateway verifies the JWT before this callback; a caller without
+      // claims is refused here so the database never sees an unauthenticated
+      // RPC, and the database re-checks `data_delete` and the case holder.
+      if (!ctx.userClaims?.id) return corsJson({ error: "missing credentials" }, 401);
+      try {
+        const result = await handleStaffPurge(store(ctx.supabase, ctx.supabaseAdmin), verifiedRequestId);
+        return corsJson(result.body, result.status);
+      } catch {
+        return corsJson({ error: "account deletion unavailable" }, 503);
+      }
+    });
+
+    const response = await handler(
+      new Request(request.url, { method: "POST", headers: request.headers, body: text, signal: request.signal }),
+    );
+    // The auth wrapper rejects before the callback, so those responses carry no
+    // browser contract. Without it Chromium reports an opaque network failure
+    // instead of the real 401.
+    if (response.headers.has("access-control-allow-origin")) return response;
+    const headers = new Headers(response.headers);
+    for (const [name, value] of Object.entries(corsHeaders())) headers.set(name, value);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  };
+}
+
+export default { fetch: createStaffDeleteHandler() };

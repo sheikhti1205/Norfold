@@ -112,6 +112,7 @@ export const EDGE_FUNCTIONS = [
   "device-enroll",
   "push-dispatch",
   "reply-comment",
+  "staff-delete-account",
   "telegram-auth-webhook",
   "trust-maintenance",
 ];

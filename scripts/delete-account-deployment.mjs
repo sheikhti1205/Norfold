@@ -1,11 +1,17 @@
-// Deploy-path guard for the account-deletion worker.
+// Deploy-path guard for the account-deletion workers.
 //
-// This is the one Edge Function that can destroy an account and every bucket it
-// owns, so it deliberately does not ride the general backend deploy: it is
+// These are the Edge Functions that can destroy an account and every bucket it
+// owns, so they deliberately do not ride the general backend deploy: each is
 // deployed alone, and the operator must paste the source digest they reviewed.
 // After the deploy the script reads the function back from the Management API
 // and confirms the live definition matches that deploy. No credential or token
 // is ever printed.
+//
+// Two workers share this guard because they share the blast radius:
+//   delete-account        takes no account parameter; it deletes only the uid
+//                         in the caller's own session.
+//   staff-delete-account  takes a verified request id; the database resolves
+//                         the account and checks data_delete.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
@@ -13,8 +19,28 @@ import { fileURLToPath } from "node:url";
 
 export const DELETE_ACCOUNT_SLUG = "delete-account";
 export const DELETE_ACCOUNT_ENTRY = "supabase/functions/delete-account/index.ts";
+export const STAFF_DELETE_ACCOUNT_SLUG = "staff-delete-account";
+export const STAFF_DELETE_ACCOUNT_ENTRY = "supabase/functions/staff-delete-account/index.ts";
 /** A readback older than this did not come from the run that just deployed. */
 export const READBACK_WINDOW_MS = 15 * 60 * 1000;
+
+/** Per-worker deploy facts. The reviewed digest env name is per worker. */
+export const FUNCTION_SPECS = Object.freeze({
+  [DELETE_ACCOUNT_SLUG]: {
+    entry: DELETE_ACCOUNT_ENTRY,
+    digestEnv: "DELETE_ACCOUNT_DIGEST",
+  },
+  [STAFF_DELETE_ACCOUNT_SLUG]: {
+    entry: STAFF_DELETE_ACCOUNT_ENTRY,
+    digestEnv: "STAFF_DELETE_ACCOUNT_DIGEST",
+  },
+});
+
+function specFor(slug) {
+  const spec = FUNCTION_SPECS[slug];
+  if (!spec) throw Error(`unknown deletion worker: ${slug}`);
+  return spec;
+}
 
 function readSource(relativePath) {
   return readFileSync(new URL(`../${relativePath}`, import.meta.url), "utf8");
@@ -37,14 +63,15 @@ function resolveLocal(fromPath, spec, read) {
       // Try the next resolution shape.
     }
   }
-  throw Error(`delete-account imports ${spec}, which is not in the deployable source tree`);
+  throw Error(`a deletion worker imports ${spec}, which is not in the deployable source tree`);
 }
 
 /**
  * sha256 over the entrypoint and every local module it bundles, in import
  * order. Paths and sources are separated by NUL so no concatenation collides.
  */
-export function sourceDigest(read = readSource) {
+export function sourceDigest(read = readSource, slug = DELETE_ACCOUNT_SLUG) {
+  const { entry } = specFor(slug);
   const hash = createHash("sha256");
   const seen = new Set();
   const visit = (path, source) => {
@@ -59,17 +86,17 @@ export function sourceDigest(read = readSource) {
       visit(resolved.path, resolved.source);
     }
   };
-  visit(DELETE_ACCOUNT_ENTRY, read(DELETE_ACCOUNT_ENTRY));
+  visit(entry, read(entry));
   return hash.digest("hex");
 }
 
 /** The reviewed digest must be the current digest; a stale paste is a refusal. */
 export function assertReviewed(computed, reviewed) {
   if (!/^[0-9a-f]{64}$/.test(reviewed ?? "")) {
-    throw Error("DELETE_ACCOUNT_DIGEST must be the sha256 printed by --digest");
+    throw Error("the reviewed digest must be the sha256 printed by --digest");
   }
   if (computed !== reviewed) {
-    throw Error("the reviewed digest does not match the current delete-account source");
+    throw Error("the reviewed digest does not match the current worker source");
   }
   return computed;
 }
@@ -97,14 +124,14 @@ export function readbackTime(value) {
  * status ACTIVE, the gateway JWT check on, the expected entrypoint, and an
  * updated_at inside the deploy window.
  */
-export function assertDeployedFunction(fn, { now = Date.now() } = {}) {
+export function assertDeployedFunction(fn, { now = Date.now(), slug = DELETE_ACCOUNT_SLUG } = {}) {
   if (!fn || typeof fn !== "object") throw Error("deployed function readback is empty");
-  if (fn.slug !== DELETE_ACCOUNT_SLUG) throw Error("readback is for a different function");
+  if (fn.slug !== slug) throw Error("readback is for a different function");
   if (fn.status !== "ACTIVE") throw Error(`deployed function status is ${fn.status ?? "missing"}`);
   const verifyJwt = fn.verify_jwt ?? fn.verifyJwt;
   if (verifyJwt !== true) throw Error("deployed function must keep the gateway JWT check");
-  if (typeof fn.entrypoint_path !== "string" || !fn.entrypoint_path.endsWith(`${DELETE_ACCOUNT_SLUG}/index.ts`)) {
-    throw Error("deployed entrypoint is not delete-account/index.ts");
+  if (typeof fn.entrypoint_path !== "string" || !fn.entrypoint_path.endsWith(`${slug}/index.ts`)) {
+    throw Error(`deployed entrypoint is not ${slug}/index.ts`);
   }
   const updated = readbackTime(fn.updated_at);
   if (!Number.isFinite(updated)) throw Error("readback has no parseable updated_at");
@@ -114,8 +141,10 @@ export function assertDeployedFunction(fn, { now = Date.now() } = {}) {
 
 async function main(args) {
   const flag = args[0];
+  const slug = args[1] ?? DELETE_ACCOUNT_SLUG;
+  const spec = specFor(slug);
   if (flag === "--digest") {
-    console.log(`delete-account source digest: ${sourceDigest()}`);
+    console.log(`${slug} source digest: ${sourceDigest(readSource, slug)}`);
     return;
   }
   if (flag !== "--verify") throw Error("expected --digest or --verify");
@@ -124,18 +153,18 @@ async function main(args) {
   const token = process.env.SUPABASE_ACCESS_TOKEN;
   if (!/^[a-z]{20}$/.test(ref ?? "") || !token) throw Error("missing broker configuration");
 
-  const digest = assertReviewed(sourceDigest(), process.env.DELETE_ACCOUNT_DIGEST);
+  const digest = assertReviewed(sourceDigest(readSource, slug), process.env[spec.digestEnv]);
 
   const readback = await fetch(
-    `https://api.supabase.com/v1/projects/${ref}/functions/${DELETE_ACCOUNT_SLUG}`,
+    `https://api.supabase.com/v1/projects/${ref}/functions/${slug}`,
     { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) },
   );
   if (!readback.ok) throw Error(`function readback failed with HTTP ${readback.status}`);
-  const deployed = assertDeployedFunction(await readback.json());
+  const deployed = assertDeployedFunction(await readback.json(), { slug });
 
   // With verify_jwt on, the gateway must reject an unauthenticated POST before
   // the worker runs. 401 is the only acceptable answer.
-  const probe = await fetch(`https://${ref}.supabase.co/functions/v1/${DELETE_ACCOUNT_SLUG}`, {
+  const probe = await fetch(`https://${ref}.supabase.co/functions/v1/${slug}`, {
     method: "POST",
     signal: AbortSignal.timeout(30_000),
   });
@@ -149,14 +178,14 @@ async function main(args) {
   }
 
   console.log(
-    `PASS delete-account deployed: digest=${digest} version=${deployed.version ?? "unknown"} ` +
+    `PASS ${slug} deployed: digest=${digest} version=${deployed.version ?? "unknown"} ` +
       `updated_at=${deployed.updatedAt} verify_jwt=true unauthenticated=401`,
   );
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).catch((error) => {
-    console.error(`delete-account deployment guard failed: ${error.message}`);
+    console.error(`deletion worker deployment guard failed: ${error.message}`);
     process.exitCode = 1;
   });
 }
