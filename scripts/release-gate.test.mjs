@@ -4,34 +4,46 @@
 // let the gate proceed after a failed Edge job, and `prepare` could rebuild on
 // a newer `main` that no Edge suite or gate had seen.
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const require = createRequire(import.meta.url);
-const { load } = require("js-yaml");
-const workflow = load(readFileSync(".github/workflows/release.yml", "utf8"));
+const text = readFileSync(".github/workflows/release.yml", "utf8").replace(/\r\n/g, "\n");
+
+/** The `if:` condition of one top-level job, matched at its own indentation. */
+function jobIf(job) {
+  const start = text.indexOf(`\n  ${job}:\n`);
+  assert.ok(start >= 0, `${job} job exists`);
+  const match = /\n    if: (.+)\n/.exec(text.slice(start));
+  assert.ok(match, `${job} has an if condition`);
+  return match[1];
+}
+
+/** One job's whole block, up to the next top-level job. */
+function jobBlock(job, nextJob) {
+  const start = text.indexOf(`\n  ${job}:\n`);
+  const end = text.indexOf(`\n  ${nextJob}:\n`);
+  assert.ok(start >= 0 && end > start, `${job} precedes ${nextJob}`);
+  return text.slice(start, end);
+}
 
 test("a failed or skipped Edge suite stops the release gate", () => {
-  const gate = workflow.jobs.gate;
-  assert.ok(gate.needs.includes("edge-gate"), "the gate must depend on the Edge suite");
-  assert.match(gate.if, /needs\.edge-gate\.result == 'success'/);
+  assert.match(jobBlock("gate", "prepare"), /needs: \[decide, edge-gate\]/);
+  assert.match(jobIf("gate"), /needs\.edge-gate\.result == 'success'/);
   // The build consumes the gate only on success; keep that explicit too.
-  assert.match(workflow.jobs.build.if, /needs\.gate\.result == 'success'/);
+  assert.match(jobIf("build"), /needs\.gate\.result == 'success'/);
 });
 
 test("prepare starts from the commit this run tested, never a newer main", () => {
-  const prepare = workflow.jobs.prepare;
-  assert.equal(prepare.env.TESTED_SHA, "${{ needs.decide.outputs.pinned_commit }}");
-  const commit = prepare.steps.find((step) => step.id === "commit");
-  assert.match(commit.run, /"\$BASE_SHA" != "\$TESTED_SHA"/);
+  const prepare = jobBlock("prepare", "build");
+  assert.match(prepare, /TESTED_SHA: \$\{\{ needs\.decide\.outputs\.pinned_commit \}\}/);
+  assert.match(prepare, /if \[ "\$BASE_SHA" != "\$TESTED_SHA" \]; then/);
   // Rebuilding on the moved tip is exactly what shipped an untested tree.
-  assert.doesNotMatch(commit.run, /git reset --hard "\$NEW_MAIN"/);
-  assert.match(commit.run, /git push origin HEAD:main/);
+  assert.doesNotMatch(prepare, /git reset --hard "\$NEW_MAIN"/);
+  assert.match(prepare, /git push origin HEAD:main/);
 });
 
 test("publish still requires the signed build and the prepared commit", () => {
-  const publish = workflow.jobs.publish;
-  assert.match(publish.if, /needs\.build\.result == 'success'/);
-  assert.match(publish.if, /needs\.prepare\.result == 'success'/);
+  const condition = jobIf("publish");
+  assert.match(condition, /needs\.build\.result == 'success'/);
+  assert.match(condition, /needs\.prepare\.result == 'success'/);
 });

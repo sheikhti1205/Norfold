@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import {
   DELETE_ACCOUNT_ENTRY,
   READBACK_WINDOW_MS,
@@ -13,9 +12,38 @@ import {
   sourceDigest,
 } from "./delete-account-deployment.mjs";
 
-const require = createRequire(import.meta.url);
-const { load } = require("js-yaml");
-const deployWorkflow = load(readFileSync(".github/workflows/backend-deploy.yml", "utf8"));
+const deployText = readFileSync(".github/workflows/backend-deploy.yml", "utf8").replace(/\r\n/g, "\n");
+
+/** One workflow step's text, from its `- name:` to the next step. */
+function stepText(name) {
+  const start = deployText.indexOf(`      - name: ${name}\n`);
+  assert.ok(start >= 0, `${name} step exists`);
+  const next = deployText.indexOf("\n      - ", start + 1);
+  return deployText.slice(start, next === -1 ? undefined : next);
+}
+
+/** Every `run:` script body in the workflow, so interpolation can be refused. */
+function runBodies() {
+  const bodies = [];
+  const lines = deployText.split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    const opener = /^(\s*)run:\s*\|$/.exec(lines[i]);
+    if (!opener) continue;
+    const indent = opener[1].length;
+    const body = [];
+    for (i += 1; i < lines.length; i += 1) {
+      const line = lines[i];
+      const lead = line.length - line.trimStart().length;
+      if (line.trim() !== "" && lead <= indent) {
+        i -= 1;
+        break;
+      }
+      body.push(line);
+    }
+    bodies.push(body.join("\n"));
+  }
+  return bodies;
+}
 
 const ENTRY_SOURCE = 'import { a } from "./helper.ts";\nimport { x } from "npm:pkg@1.0.0";\nexport const y = a;\n';
 
@@ -138,25 +166,23 @@ test("the reviewed digest is checked before either worker is deployed", () => {
     ["Deploy delete-account", "delete-account"],
     ["Deploy staff-delete-account", "staff-delete-account"],
   ]) {
-    const step = deployWorkflow.jobs.deploy.steps.find((candidate) => candidate.name === name);
-    assert.ok(step, `${name} step is missing`);
-    const checkAt = step.run.indexOf(`--check${slug === "delete-account" ? "" : ` ${slug}`}`);
-    const deployAt = step.run.indexOf(`supabase functions deploy ${slug} `);
+    const step = stepText(name);
+    const checkAt = step.indexOf(`--check${slug === "delete-account" ? "" : ` ${slug}`}`);
+    const deployAt = step.indexOf(`supabase functions deploy ${slug} `);
     assert.ok(checkAt >= 0, `${name}: no --check before the deploy`);
     assert.ok(deployAt > checkAt, `${name}: deploys before the digest is compared`);
   }
 });
 
 test("dispatch digests reach the shell as environment data, never as script text", () => {
-  for (const step of deployWorkflow.jobs.deploy.steps) {
+  for (const body of runBodies()) {
     assert.doesNotMatch(
-      step.run ?? "",
+      body,
       /\$\{\{\s*inputs\.(delete_account_digest|staff_delete_account_digest)\s*\}\}/,
-      step.name,
+      "a dispatch digest is interpolated into a run script",
     );
   }
-  const validate = deployWorkflow.jobs.deploy.steps.find((step) => step.name === "Validate dispatch selection");
-  assert.equal(validate.env.DELETE_ACCOUNT_DIGEST, "${{ inputs.delete_account_digest }}");
-  assert.equal(validate.env.STAFF_DELETE_ACCOUNT_DIGEST, "${{ inputs.staff_delete_account_digest }}");
-  assert.match(validate.run, /\^\[0-9a-f\]\{64\}\$/);
+  assert.match(deployText, /DELETE_ACCOUNT_DIGEST: \$\{\{ inputs\.delete_account_digest \}\}/);
+  assert.match(deployText, /STAFF_DELETE_ACCOUNT_DIGEST: \$\{\{ inputs\.staff_delete_account_digest \}\}/);
+  assert.match(deployText, /\^\[0-9a-f\]\{64\}\$/);
 });
