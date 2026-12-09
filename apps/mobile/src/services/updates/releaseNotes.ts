@@ -30,6 +30,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.21.1",
+    about:
+      "This release fixes the crashes and dead ends around maps, Google sign-in and chat files.",
+    changes: [
+      "Opening a map no longer crashes the screen on Android.",
+      "If the Google account sheet cannot list an account, sign-in now offers Google's own page in your browser and says why. Cancelling ends the flow instead of opening a browser tab behind you.",
+      "The app checks what a file actually contains before playing it inline, not only what its name claims.",
+      "A reply that reaches the screen but cannot be saved to this device now says so instead of looking saved.",
+      "When you change who can contact you more than once, your newest choice is the one that stays.",
+    ],
+    features: [],
+  },
+  {
     versionName: "0.21.0",
     about:
       "This release lets you take the Insights page with you, and messages send reliably again.",
