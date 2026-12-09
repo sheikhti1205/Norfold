@@ -39,8 +39,11 @@ const FORMAT = `%H${SEP}%s${SEP}%b${END}`;
 
 // Merge, generated revert and release-automation commits are accepted without
 // further checks. A generated revert is machine-written, so contributors
-// cannot reshape its subject.
-const MERGE_SUBJECT_RE = /^Merge (?:pull request|branch|remote-tracking branch)\b/;
+// cannot reshape its subject. The third merge form is the commit GitHub builds
+// on the `pull/N/merge` ref: "Merge <sha> into <sha>". It never reaches main,
+// so checking it only rejects pull requests over text nobody wrote.
+const MERGE_SUBJECT_RE =
+  /^Merge (?:pull request|branch|remote-tracking branch)\b|^Merge [0-9a-f]{7,40} into [0-9a-f]{7,40}$/;
 const REVERT_SUBJECT_RE = /^Revert ".+"$/;
 const RELEASE_SUBJECT_RE = /^(?:chore\(release\): v\d+\.\d+\.\d+|Bump\b)/;
 
