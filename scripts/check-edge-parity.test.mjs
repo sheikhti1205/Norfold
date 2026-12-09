@@ -47,6 +47,7 @@ const FIXTURE_SOURCE = {
   "device-enroll": "device-enroll source v1",
   "push-dispatch": "push-dispatch source v1",
   "reply-comment": "reply-comment source v1",
+  "staff-delete-account": "staff-delete-account source v1",
   "telegram-auth-webhook": "telegram-auth-webhook source v1",
   "trust-maintenance": "trust-maintenance source v1",
 };

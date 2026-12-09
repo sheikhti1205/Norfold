@@ -224,7 +224,7 @@ begin
       if sqlstate <> '42501' then raise; end if;
       perform pg_temp.hp_assert(
         sqlerrm = 'account deletion prevents storage writes',
-        format('the fence refusal in % said the wrong thing: %s', v_bucket, sqlerrm));
+        format('the fence refusal in %s said the wrong thing: %s', v_bucket, sqlerrm));
     end;
   end loop;
 
@@ -242,7 +242,7 @@ begin
       if sqlstate <> '42501' then raise; end if;
       perform pg_temp.hp_assert(
         sqlerrm = 'account required for storage write',
-        format('the bare-key refusal in % said the wrong thing: %s', v_bucket, sqlerrm));
+        format('the bare-key refusal in %s said the wrong thing: %s', v_bucket, sqlerrm));
     end;
   end loop;
 

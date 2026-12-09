@@ -1063,7 +1063,7 @@ export function AuthProvider({ children, boot = true }: { children: ReactNode; b
       setUser,
       signInWithGoogle,
       needsProfile,
-      accountDeletionPending: deletionPending,
+      deletionPending,
       resumeAccountDeletion,
       clearNeedsProfile,
       adoptExternalAuthOutcome,

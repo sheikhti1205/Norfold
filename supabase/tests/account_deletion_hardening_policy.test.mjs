@@ -25,6 +25,15 @@ const RETENTION_PATH = join(MIGRATIONS, "20261210040000_deletion_request_retenti
 const hardening = readFileSync(HARDENING_PATH, "utf8");
 const retention = readFileSync(RETENTION_PATH, "utf8");
 
+/** Executable lines only: a `--` comment that mentions a call must not count as
+ * one, so these counts describe what the migration runs. */
+function executable(sql) {
+  return sql
+    .split(/\r?\n/)
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n");
+}
+
 /** The declaration block of one function, up to its closing `$$;`. */
 function functionBody(sql, name) {
   const start = sql.indexOf(`function public.${name}`);
@@ -190,14 +199,15 @@ describe("A08 retention jobs are re-registered atomically", () => {
   });
 
   it("upserts each job by name and reads the registration back", () => {
-    assert.equal((retention.match(/cron\.schedule\(/g) ?? []).length, 4, "two names, each scheduled twice");
+    const sql = executable(retention);
+    assert.equal((sql.match(/cron\.schedule\(/g) ?? []).length, 4, "two names, each scheduled twice");
     assert.equal(
-      (retention.match(/'norfold-expire-deletion-requests'/g) ?? []).length,
+      (sql.match(/'norfold-expire-deletion-requests'/g) ?? []).length,
       2,
       "the expiry job is scheduled and read back",
     );
     assert.equal(
-      (retention.match(/'norfold-prune-deletion-requests'/g) ?? []).length,
+      (sql.match(/'norfold-prune-deletion-requests'/g) ?? []).length,
       2,
       "the prune job is scheduled and read back",
     );
@@ -207,12 +217,13 @@ describe("A08 retention jobs are re-registered atomically", () => {
   });
 
   it("registers the same commands the runbook describes", () => {
+    const sql = executable(retention);
     assert.equal(
-      (retention.match(/select public\.norfold_staff_expire_deletion_requests\(90\)/g) ?? []).length,
+      (sql.match(/select public\.norfold_staff_expire_deletion_requests\(90\)/g) ?? []).length,
       2,
     );
     assert.equal(
-      (retention.match(/select public\.norfold_staff_prune_deletion_requests\(365\)/g) ?? []).length,
+      (sql.match(/select public\.norfold_staff_prune_deletion_requests\(365\)/g) ?? []).length,
       2,
     );
   });
