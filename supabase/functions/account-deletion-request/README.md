@@ -11,6 +11,10 @@ Public intake for a deletion request. It files a request; it never deletes.
 ```
 
 - No user JWT is required or read. Deploy with `--no-verify-jwt`.
+- The body is read as a stream and cut off one byte past 4 KiB, so a chunked
+  upload with no `content-length` is refused with `413` before it can be
+  buffered. A body that stops arriving is ended after 5 seconds with `408`, and
+  a body that is not valid UTF-8 is `400`.
 - The address is trimmed, lower-cased, limited to 254 characters and must look
   like one email address.
 - A well-formed request always answers `202 { "ok": true }`, whether or not the

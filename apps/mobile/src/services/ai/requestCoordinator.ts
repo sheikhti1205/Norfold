@@ -5,9 +5,15 @@
  * The coordinator owns observable phase reporting (`queued`, `sending`,
  * `first-token`, `streaming`, `retrying`, `complete`, `failed`, `cancelled`
  * per the frozen contract), `AbortSignal` cancellation including late
- * chunks after abort, bounded overall/first-token/idle limits, `Retry-After`
- * honoring between attempts, and separately labelled attempts so a retry
- * never silently blends into the previous partial output.
+ * chunks after abort and during the retry wait, one monotonic overall deadline
+ * that also bounds the backoff, `Retry-After` honoring between attempts, and
+ * separately labelled attempts so a retry never silently blends into the
+ * previous partial output.
+ *
+ * A provider stream must end with an explicit `done` (or an `error`). A stream
+ * that just stops is reported as a normalized `response-incomplete` failure,
+ * never as a silent success, and an attempt that emitted an error can never be
+ * reported as complete even if the adapter forgets its terminal event.
  *
  * One adapter serves every attempt: there is no fallback to another route
  * and approved photos are never forwarded anywhere except inside the same
@@ -68,6 +74,35 @@ function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/**
+ * Wait out a retry delay, but give up the moment the caller cancels.
+ *
+ * A plain `setTimeout` promise ignores the signal, so a cancel during backoff
+ * sat until the delay expired before the next loop iteration noticed. The
+ * signal now ends the wait early; the abandoned timer is harmless because
+ * nothing awaits it.
+ */
+async function sleepUntilAborted(
+  sleep: (ms: number) => Promise<void>,
+  ms: number,
+  signal: AbortSignal,
+): Promise<void> {
+  if (ms <= 0 || signal.aborted) return;
+  let removeAbort: (() => void) | undefined;
+  const aborted = new Promise<void>((resolve) => {
+    const onAbort = () => resolve();
+    signal.addEventListener("abort", onAbort, { once: true });
+    removeAbort = () => signal.removeEventListener("abort", onAbort);
+    // Abort may land between the check above and the listener being attached.
+    if (signal.aborted) resolve();
+  });
+  try {
+    await Promise.race([sleep(ms), aborted]);
+  } finally {
+    removeAbort?.();
+  }
 }
 
 /** Honor a `retry-after <seconds>` interval surfaced on an error event. */
@@ -152,6 +187,21 @@ export async function* coordinate(
       reportTerminalProvenance(options);
       return;
     }
+    // Never start an attempt the overall budget cannot cover: a retry that began
+    // just under the bound would otherwise send a request only to time it out.
+    if (Date.now() >= overallDeadline) {
+      yield* emit({
+        kind: "error",
+        attempt,
+        code: "timeout-overall",
+        message: timeoutMessage("timeout-overall"),
+        retryable: false,
+      });
+      yield* emit({ kind: "phase", phase: "failed", attempt });
+      yield* emit({ kind: "done", attempt, stopReason: "error" });
+      reportTerminalProvenance(options);
+      return;
+    }
     const emittedPhases = new Set<StreamPhase>();
     const emitPhase = function* (phase: StreamPhase): Generator<StreamEvent> {
       if (emittedPhases.has(phase)) return;
@@ -165,6 +215,8 @@ export async function* coordinate(
     let seenText = false;
     let streamingAnnounced = false;
     let lastError: Extract<StreamEvent, { kind: "error" }> | undefined;
+    /** The event was already handed downstream; do not hand it over twice. */
+    let lastErrorEmitted = false;
     let sawDone = false;
     let attemptFailed = false;
     const firstTokenDeadline = Date.now() + firstTokenMs;
@@ -261,6 +313,10 @@ export async function* coordinate(
       }
       if (event.kind === "error") {
         lastError = event;
+        lastErrorEmitted = true;
+        // An explicit error is a failed attempt even if the stream then ends
+        // without a `done`: that combination used to be reported as success.
+        attemptFailed = true;
         yield* emit(lastError);
         continue;
       }
@@ -282,18 +338,26 @@ export async function* coordinate(
     await closeIterator(iterator);
 
     if (!sawDone) {
-      if (attemptFailed && lastError !== undefined) {
+      if (!attemptFailed) {
+        // The adapter ended without a terminal event. A stream that just stops
+        // is a truncated reply, never a success: emit the normalized error the
+        // consumer already knows how to explain.
+        lastError = {
+          kind: "error",
+          attempt,
+          code: "response-incomplete",
+          message: "The reply stopped early. Try again.",
+          retryable: true,
+        };
+        lastErrorEmitted = false;
+        attemptFailed = true;
+      }
+      if (lastError !== undefined && !lastErrorEmitted) {
+        lastErrorEmitted = true;
         yield* emit(lastError);
       }
-      if (attemptFailed) {
-        yield* emitPhase("failed");
-        yield* emit({ kind: "done", attempt, stopReason: "error" });
-      } else {
-        yield* emitPhase("complete");
-        yield* emit({ kind: "done", attempt, stopReason: "complete" });
-        reportTerminalProvenance(options);
-        return;
-      }
+      yield* emitPhase("failed");
+      yield* emit({ kind: "done", attempt, stopReason: "error" });
     } else if (!attemptFailed) {
       reportTerminalProvenance(options);
       return;
@@ -301,8 +365,34 @@ export async function* coordinate(
 
     const retryable = lastError?.retryable === true;
     if (retryable && attempt < maxAttempts) {
+      // The retry wait comes out of the same monotonic budget as every attempt.
+      // A long `retry-after` may not push the operation past its overall bound.
+      const remaining = overallDeadline - Date.now();
+      if (remaining <= 0) {
+        yield* emit({
+          kind: "error",
+          attempt,
+          code: "timeout-overall",
+          message: timeoutMessage("timeout-overall"),
+          retryable: false,
+        });
+        yield* emitPhase("failed");
+        yield* emit({ kind: "done", attempt, stopReason: "error" });
+        reportTerminalProvenance(options);
+        return;
+      }
       yield* emitPhase("retrying");
-      await sleep(getRetryDelayMs(lastError!, attempt));
+      await sleepUntilAborted(
+        sleep,
+        Math.min(getRetryDelayMs(lastError!, attempt), remaining),
+        request.signal,
+      );
+      if (request.signal.aborted) {
+        yield* emitPhase("cancelled");
+        yield* emit({ kind: "done", attempt, stopReason: "cancelled" });
+        reportTerminalProvenance(options);
+        return;
+      }
       continue;
     }
     reportTerminalProvenance(options);

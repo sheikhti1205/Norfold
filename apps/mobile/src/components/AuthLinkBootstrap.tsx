@@ -10,7 +10,7 @@ import {
 } from "../utils/externalAuthEntry";
 import { consumeAuthReturnTo } from "../utils/authReturnTo";
 import { exchangeRecoveryCode } from "../services/auth";
-import { completeGoogleWebCallback } from "../services/auth/googleSignIn";
+import { closeGoogleBrowserTab, completeGoogleWebCallback } from "../services/auth/googleSignIn";
 import { getPendingReportRoute } from "../utils/pendingReportLink";
 
 /**
@@ -89,6 +89,9 @@ export function AuthLinkBootstrap() {
         navigateRef.current("/auth", { replace: true, state: { googleError: "failed" } });
       } finally {
         setProcessing(false);
+        // The callback owns the flow now. Dismiss the Custom Tab so it cannot
+        // stay in this task holding the web session after the app has moved on.
+        if (Capacitor.isNativePlatform()) void closeGoogleBrowserTab();
       }
     };
 

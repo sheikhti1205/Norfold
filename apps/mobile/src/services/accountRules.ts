@@ -70,3 +70,74 @@ export async function saveContactRules(next: AccountContactRules): Promise<Accou
   if (error) throw new ApiError(error.message, 400, error.code);
   return readRow(((data ?? []) as Record<string, unknown>[])[0]);
 }
+
+/** What the queue reports back: the row to show, and a problem to explain. */
+export type ContactRuleResult = (
+  next: AccountContactRules,
+  problem: string | null,
+) => void;
+
+export interface ContactRuleWriter {
+  /** Record the newest choice and make sure it is the last one written. */
+  choose(next: AccountContactRules): void;
+  /** Resolves when every queued write has finished. */
+  idle(): Promise<void>;
+}
+
+/**
+ * Serialise contact-rule writes so the server ends on the last thing chosen.
+ *
+ * Two clicks in a row used to fire two independent requests and apply whatever
+ * came back first, so a slow `NOBODY` could land after a fast `ANYONE` and leave
+ * the account more restricted than the person asked (or the screen more open
+ * than the server). Rollback had the same defect: it restored the value from
+ * when the *failed* request started, not the value the server confirmed.
+ *
+ * Here the writes form a chain, and a choice only keeps its identity while it is
+ * the newest one:
+ *   - a choice superseded before its turn is not sent at all;
+ *   - a choice that was already in flight still finishes, but a stale success or
+ *     failure is discarded instead of repainting a newer choice;
+ *   - a current failure restores the last row the server confirmed, and says so.
+ *
+ * `confirmed` is the server's row and is only ever replaced by a read-back.
+ */
+export function createContactRuleWriter(
+  initial: AccountContactRules,
+  save: (next: AccountContactRules) => Promise<AccountContactRules>,
+  report: ContactRuleResult,
+): ContactRuleWriter {
+  let confirmed = initial;
+  let revision = 0;
+  let chain: Promise<void> = Promise.resolve();
+
+  return {
+    choose(next) {
+      revision += 1;
+      const mine = revision;
+      chain = chain.then(async () => {
+        // A newer click arrived while this one waited: only the newest intent is
+        // written, so the server never has two competing values to settle.
+        if (mine !== revision) return;
+        let saved: AccountContactRules;
+        try {
+          saved = await save(next);
+        } catch {
+          // A superseded failure must not undo the newer choice.
+          if (mine !== revision) return;
+          report(confirmed, "That rule was not saved. Try again.");
+          return;
+        }
+        confirmed = saved;
+        if (mine !== revision) return;
+        const applied = saved.messageFrom === next.messageFrom
+          && saved.connectFrom === next.connectFrom;
+        // The read-back is the truth: if the server kept something else, the
+        // screen shows that and the person is told, rather than a value that
+        // did not stick.
+        report(saved, applied ? null : "The server kept a different rule. Reload to see it.");
+      });
+    },
+    idle: () => chain,
+  };
+}

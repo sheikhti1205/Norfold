@@ -8,6 +8,7 @@
     "packages/shared"
   ],
   "scripts": {
+    "postinstall": "node scripts/patch-sentry-capacitor.mjs",
     "prepare": "npm run build -w packages/shared",
     "dev:mobile": "npm run dev -w apps/mobile",
     "build": "npm run build -w packages/shared && npm run build -w apps/mobile",
@@ -16,12 +17,13 @@
     "test": "npm run build -w packages/shared && npm run test -w apps/mobile",
     "cap:add:android": "npm run cap:add:android -w apps/mobile",
     "apk": "node scripts/build-apk.mjs",
-    "scan:secrets": "node scripts/scan-secrets.mjs",
+    "scan:secrets": "node scripts/scan-secrets.mjs --history",
+    "scan:secrets:tree": "node scripts/scan-secrets.mjs",
     "scan:apk": "node scripts/scan-apk.mjs",
     "release:resolve": "node scripts/release/resolve-release.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24.5.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.1",

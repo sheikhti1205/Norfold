@@ -1,5 +1,19 @@
 apply plugin: 'com.android.application'
-apply plugin: 'kotlin-android'
+// Kotlin is built into AGP 9. Do not apply `kotlin-android`: it conflicts with
+// the bundled Kotlin support and its legacy DSL is gone.
+
+// Gradle 9.6 deprecates implicit project-property lookup, so every version this
+// script reads is declared explicitly (Capacitor 9 upgrade guide).
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+def androidxExifInterfaceVersion = rootProject.ext.androidxExifInterfaceVersion
+def cameraCoreVersion = rootProject.ext.cameraCoreVersion
+def datastoreVersion = rootProject.ext.datastoreVersion
+def mapLibreVersion = rootProject.ext.mapLibreVersion
 
 def appVersionName() {
     def pkg = new groovy.json.JsonSlurper().parse(file('../../package.json'))
@@ -105,25 +119,23 @@ def gitCommitSha() {
         return override.trim()
     }
     try {
-        def out = new ByteArrayOutputStream()
-        exec {
+        // Gradle 9 removed Project.exec; providers.exec is the configuration-safe
+        // form and still runs when the value is first requested.
+        def result = providers.exec {
             commandLine "git", "rev-parse", "--short=12", "HEAD"
-            standardOutput = out
             workingDir = rootProject.projectDir
         }
-        return out.toString().trim()
+        return result.standardOutput.asText.get().trim()
     } catch (Exception e) {
         return "unknown"
     }
 }
 
 def shareLinkHostname() {
-    def out = new ByteArrayOutputStream()
-    exec {
+    def result = providers.exec {
         commandLine "node", new File(rootProject.projectDir, "../../../scripts/check-share-config.mjs").canonicalPath, "--hostname"
-        standardOutput = out
     }
-    return out.toString().trim()
+    return result.standardOutput.asText.get().trim()
 }
 
 // FBX-025: signeddev may ONLY carry the canonical norfoldRelease signer.
@@ -200,12 +212,12 @@ android {
         // Pinned NDK + CMake for the retained Needle engine (libnorfold_needle.so)
         // and the MediaPipe embedding JNI. Pinned exact in variables.gradle —
         // never floating.
-        ndkVersion rootProject.ext.ndkPinnedVersion
+        ndkVersion = rootProject.ext.ndkPinnedVersion
         // Release metadata is DERIVED, never duplicated: minSdk/target come
         // from rootProject.ext (variables.gradle), compileSdk likewise, and
         // versionName from apps/mobile/package.json (appVersionName below).
         minSdkVersion rootProject.ext.minSdkVersion
-        targetSdkVersion rootProject.ext.targetSdkVersion
+        targetSdk = rootProject.ext.targetSdkVersion
         // Version sources (audit #29). versionName comes from the SemVer
         // "version" in apps/mobile/package.json (generated, never a duplicated
         // literal). versionCode is the monotonic release counter:
@@ -271,17 +283,17 @@ android {
     //            updates). The installer engine is not even compiled into it.
     // applicationId stays in defaultConfig and is never overridden: both
     // flavours are com.norfold.app, the Play listing identity.
-    flavorDimensions "distribution"
+    flavorDimensions.add("distribution")
     productFlavors {
         direct {
-            dimension "distribution"
+            dimension = "distribution"
             // One buildConfigField drives the whole JS/native decision; no
             // runtime guess from plugin availability.
             buildConfigField "boolean", "SELF_UPDATE_ENABLED", "true"
             buildConfigField "String", "DISTRIBUTION", '"direct"'
         }
         play {
-            dimension "distribution"
+            dimension = "distribution"
             buildConfigField "boolean", "SELF_UPDATE_ENABLED", "false"
             buildConfigField "String", "DISTRIBUTION", '"play"'
         }
@@ -314,10 +326,10 @@ android {
             def tasks = gradle.startParameter.taskNames.collect { it.toLowerCase() }
             def buildingBundle = tasks.any { it.contains("bundle") }
             def buildingReleaseApks = tasks.any { it.contains("assemble") && it.contains("release") }
-            enable buildingReleaseApks && !buildingBundle
+            enable = buildingReleaseApks && !buildingBundle
             reset()
             include "armeabi-v7a", "arm64-v8a", "x86_64"
-            universalApk true
+            universalApk = true
         }
     }
     buildTypes {
@@ -338,7 +350,7 @@ android {
             // Keep rules that the R8 full-mode bridge and the JNI boundary
             // depend on live in proguard-rules.pro.
             minifyEnabled true
-            shrinkResources true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         signeddev {
@@ -353,9 +365,10 @@ android {
             // (FBX-025). No new secret paths, no committed keystore/passwords.
             initWith debug
             buildConfigField "String", "UPDATE_CHANNEL", '"beta"'
-            // Library modules (:capacitor-android,
-            // :capacitor-cordova-android-plugins) ship only debug/release
-            // variants: resolve their debug variant for this build type.
+            // Library modules (e.g. :capacitor-android) ship only
+            // debug/release variants: resolve the debug variant for this build
+            // type. Capacitor 9 has no Cordova module unless a Cordova plugin
+            // is installed, which this app has none of.
             matchingFallbacks = ['debug']
             if (signeddevSigningReady()) {
                 signingConfig signingConfigs.norfoldRelease
@@ -373,17 +386,28 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
-    kotlinOptions {
-        jvmTarget = '21'
-    }
     externalNativeBuild {
         cmake {
             path "src/main/cpp/CMakeLists.txt"
-            version "3.31.6"
+            // Single pin source: variables.gradle cmakePinnedVersion, which
+            // check-toolchain-pins also holds the runner's sdkmanager install to.
+            version = rootProject.ext.cmakePinnedVersion
         }
     }
     buildFeatures {
         buildConfig = true
+        // AGP 9 disables resValues by default; this module emits
+        // norfold_build_git_sha via resValue below.
+        resValues = true
+    }
+}
+
+// Built-in Kotlin: the old `android.kotlinOptions` block is removed in AGP 9,
+// so the JVM target lives in the Kotlin extension. Fully qualified because
+// AGP owns the Kotlin Gradle plugin classpath, not this build script.
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
     }
 }
 
@@ -500,13 +524,13 @@ tasks.register("printVersionInfo") {
 
 repositories {
     mavenCentral()
-    flatDir{
-        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
-    }
+    // No flatDir: app/libs is empty and a flat repository cannot carry
+    // metadata (Gradle warns on every configuration). Local jars still resolve
+    // through the fileTree entry below.
 }
 
 dependencies {
-    implementation "com.android.tools.build:apksig:8.13.0"
+    implementation "com.android.tools.build:apksig:9.5.3"
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
@@ -515,7 +539,6 @@ dependencies {
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
-    implementation project(':capacitor-cordova-android-plugins')
     implementation "com.google.mediapipe:tasks-text:1.0.0"
     // FCM runtime for the data-only notification service + RemoteInput reply
     // action. The Capacitor push plugin brings this transitively; depended on
@@ -541,13 +564,16 @@ dependencies {
     implementation "com.google.android.gms:play-services-maps:20.1.0"
     // Google Sign-In (W0-A S1): Android Credential Manager + Google ID option.
     // Pinned exact — never floating. Stable 1.6.0 line (April 2026) +
-    // googleid 1.2.1 (Sept 2026, carries GetGoogleIdOption incl.
-    // setRequestVerifiedPhoneNumber used by GoogleAuthPlugin).
+    // googleid 1.2.0, not 1.2.1: 1.2.1 is compiled with Kotlin 2.4 metadata,
+    // which AGP 9.5's built-in Kotlin (2.2.10) refuses to read. 1.2.0 exposes
+    // the same public API (GetGoogleIdOption incl. setRequestVerifiedPhoneNumber
+    // and GetSignInWithGoogleOption) and ships metadata 2.1.0, which 2.2 reads.
+    // Revisit when AGP 9.6 ships KGP 2.4.20.
     implementation "androidx.credentials:credentials:1.6.0"
     implementation "androidx.credentials:credentials-play-services-auth:1.6.0"
-    implementation "com.google.android.libraries.identity.googleid:googleid:1.2.1"
+    implementation "com.google.android.libraries.identity.googleid:googleid:1.2.0"
     implementation "androidx.exifinterface:exifinterface:$androidxExifInterfaceVersion"
-    testImplementation "org.jetbrains.kotlin:kotlin-test-junit:2.4.0"
+    testImplementation "org.jetbrains.kotlin:kotlin-test-junit:2.2.10"
     // Real org.json so Capacitor JSObject/JSArray serialization is exercised on
     // the JVM instead of the throwing mockable android.jar stubs.
     testImplementation "org.json:json:20240303"

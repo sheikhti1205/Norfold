@@ -25,7 +25,9 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
+      - name: Toolchain pins (Node LTS, Supabase CLI, Deno)
+        run: node scripts/check-toolchain-pins.mjs
       - name: Version sync (root == mobile) + clean tree
         run: node scripts/check-version-sync.mjs
       - name: Canonical brand provenance and reference gate (no APK)
@@ -78,7 +80,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           # Full messaging tests use native Web Locks (added in Node 24.5).
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - name: Build shared package (client schemas and contracts)
@@ -87,7 +89,7 @@ jobs:
         run: npm run typecheck
       - name: Lint
         run: npm run lint
-      - name: Secret scan
+      - name: Secret scan (working tree + all history)
         run: npm run scan:secrets
       - name: Dependency security baseline (deterministic CVE tripwire)
         # Fails offline if any installed copy regresses below a patched
@@ -112,7 +114,7 @@ jobs:
         # inputs fails CI. Also the commit-message checker (range checks). Local
         # tools are covered by behavioral mobile tests plus the retained
         # native/package gate below.
-        run: node --test scripts/verify-release-apks.test.mjs scripts/generate-release-manifest.test.mjs scripts/derive-publish-type.test.mjs scripts/check-commit-messages.test.mjs scripts/beta-claims.test.mjs scripts/audit-gate.test.mjs scripts/check-security-baseline.test.mjs scripts/check-map-provider.test.mjs scripts/check-map-config.test.mjs scripts/check-distribution-flavours.test.mjs scripts/legacy-api-retirement.test.mjs scripts/ci-test-runtime.test.mjs scripts/public-screenshots.test.mjs scripts/decide-android-build.test.mjs scripts/android-chat-candidate.test.mjs scripts/elf-page-size.test.mjs scripts/release/semver.test.mjs scripts/release/state.test.mjs scripts/release/classify.test.mjs scripts/release/next-version.test.mjs scripts/release/resolve-release.test.mjs scripts/release/sync-version.test.mjs scripts/release/verify-consistency.test.mjs scripts/release/verify-release-note.test.mjs apps/share-preview/android-updates/index.test.cjs supabase/tests/delete_account_bucket_coverage.test.mjs
+        run: node --test scripts/verify-release-apks.test.mjs scripts/generate-release-manifest.test.mjs scripts/derive-publish-type.test.mjs scripts/check-commit-messages.test.mjs scripts/beta-claims.test.mjs scripts/audit-gate.test.mjs scripts/check-security-baseline.test.mjs scripts/check-map-provider.test.mjs scripts/check-map-config.test.mjs scripts/check-distribution-flavours.test.mjs scripts/legacy-api-retirement.test.mjs scripts/ci-test-runtime.test.mjs scripts/public-screenshots.test.mjs scripts/decide-android-build.test.mjs scripts/android-chat-candidate.test.mjs scripts/elf-page-size.test.mjs scripts/release/semver.test.mjs scripts/release/state.test.mjs scripts/release/classify.test.mjs scripts/release/next-version.test.mjs scripts/release/resolve-release.test.mjs scripts/release/sync-version.test.mjs scripts/release/verify-consistency.test.mjs scripts/release/verify-release-note.test.mjs apps/share-preview/android-updates/index.test.cjs supabase/tests/delete_account_bucket_coverage.test.mjs scripts/check-toolchain-pins.test.mjs scripts/scan-secrets.test.mjs scripts/patch-sentry-capacitor.test.mjs
       - name: Sharing and server credential config tests
         run: node --test scripts/check-share-config.test.mjs scripts/share-preview.test.mjs scripts/link-preview.test.mjs scripts/link-preview-metadata.test.mjs scripts/prepare-share-preview.test.mjs scripts/check-mobile-build-config.test.mjs scripts/sync-fcm-secrets.test.mjs scripts/check-google-config.test.mjs scripts/check-signeddev-config.test.mjs scripts/check-web-association.test.mjs scripts/check-push-config.test.mjs scripts/deploy-required-edge-functions.test.mjs scripts/check-edge-parity.test.mjs scripts/check-sentry-release-parity.test.mjs scripts/check-edge-cors.test.mjs
       - name: Deployed identity and auth email template tests
@@ -243,7 +245,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Ensure psql client
         run: command -v psql >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y postgresql-client; }
       - name: SQL runner unit and live failure-path regressions
@@ -310,7 +312,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Ensure psql client
         run: command -v psql >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y postgresql-client; }
       - name: SQL runner unit and live failure-path regressions
@@ -381,7 +383,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - uses: actions/setup-java@v6
         with:
@@ -523,9 +525,53 @@ jobs:
           (cd apps/mobile/android && ./gradlew :app:verifyBundledClientConfig)
           echo "packaging gate refuses stale assets and accepts restored ones"
       - name: Android JVM tests + debug APKs (direct + play)
-        run: cd apps/mobile/android && ./gradlew :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:assembleDirectDebug :app:assemblePlayDebug
+        # --warning-mode all prints the deprecation inventory (NF-FRESH-017
+        # acceptance) instead of the one-line summary, so a Gradle 10 blocker
+        # is visible in the log rather than inferred.
+        run: cd apps/mobile/android && ./gradlew --warning-mode all :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:assembleDirectDebug :app:assemblePlayDebug
       - name: Log versionName/versionCode
         run: cd apps/mobile/android && ./gradlew :app:printVersionInfo
+      - name: Record resolved native dependency graph
+        # NF-FRESH-022: the 16 KiB constraints and the native-runtime pins are
+        # only real if the resolved graph matches variables.gradle. Print the
+        # selection for each and fail when a resolved version differs from its
+        # pin, so a single pin change can never drift from what ships.
+        run: |
+          set -uo pipefail
+          vars=apps/mobile/android/variables.gradle
+          pin() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*'\([^']*\)'.*/\1/p" "$vars" | head -1; }
+          resolved() {
+            (cd apps/mobile/android && ./gradlew -q :app:dependencyInsight \
+              --configuration directDebugRuntimeClasspath --dependency "$1") \
+              | sed -n "s/^$2:\([0-9][0-9.]*\).*/\1/p" | head -1
+          }
+          fail=0
+          report="$(mktemp)"
+          check() { # coords, module regex, variables.gradle key
+            local got want
+            want="$(pin "$3")"
+            got="$(resolved "$1" "$2")"
+            echo "$1 resolved ${got:-<none>} (variables.gradle $3=$want)" | tee -a "$report"
+            if [ -z "$got" ]; then
+              echo "::error::$1 did not resolve in directDebugRuntimeClasspath"; fail=1
+            elif [ "$got" != "$want" ]; then
+              echo "::error::$1 resolved $got but $3 pins $want"; fail=1
+            fi
+          }
+          record() { # coords, module regex (no local pin; recorded only)
+            local got
+            got="$(resolved "$1" "$2")"
+            echo "$1 resolved ${got:-<none>}" | tee -a "$report"
+          }
+          check 'androidx.camera:camera-core' 'androidx\.camera:camera-core' cameraCoreVersion
+          check 'androidx.datastore:datastore-preferences' 'androidx\.datastore:datastore-preferences' datastoreVersion
+          check 'androidx.datastore:datastore-core' 'androidx\.datastore:datastore-core' datastoreVersion
+          check 'org.maplibre.gl:android-sdk-opengl' 'org\.maplibre\.gl:android-sdk-opengl' mapLibreVersion
+          record 'io.sentry:sentry-android' 'io\.sentry:sentry-android'
+          record 'com.google.mediapipe:tasks-text' 'com\.google\.mediapipe:tasks-text'
+          { echo "### Resolved native dependency graph"; echo '```'; cat "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$report"
+          exit "$fail"
       # Failure-only evidence for the Android job: three fixed public POM GETs
       # matching the root buildscript pins (AGP / google-services / KGP). The
       # bodies are discarded; only HTTP status, elapsed time and curl's exit
@@ -548,12 +594,12 @@ jobs:
             fi
             echo "$label: ${result:-no response} (curl exit $code)"
           }
-          probe "com.android.tools.build:gradle:8.13.0" \
-            "https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/8.13.0/gradle-8.13.0.pom"
-          probe "com.google.gms:google-services:4.4.4" \
-            "https://dl.google.com/dl/android/maven2/com/google/gms/google-services/4.4.4/google-services-4.4.4.pom"
-          probe "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.0" \
-            "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-gradle-plugin/2.4.0/kotlin-gradle-plugin-2.4.0.pom"
+          probe "com.android.tools.build:gradle:9.5.3" \
+            "https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/9.5.3/gradle-9.5.3.pom"
+          probe "com.google.gms:google-services:4.5.0" \
+            "https://dl.google.com/dl/android/maven2/com/google/gms/google-services/4.5.0/google-services-4.5.0.pom"
+          probe "com.android.tools.build:apksig:9.5.3" \
+            "https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/9.5.3/apksig-9.5.3.pom"
           echo "probe complete; this step does not change the job result"
       - name: Strict APK scan (DEX/assets secrets, forbidden weights, JNI, 16 KiB)
         run: npm run scan:apk -- --strict

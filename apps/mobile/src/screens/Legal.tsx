@@ -109,10 +109,11 @@ export function PrivacyPolicy({ publicView = false }: { publicView?: boolean }) 
       backLabel={publicView ? "Back to Norfold" : "Back to Settings"}
     >
       <Paragraph>
-        Revised 8 December 2026. Norfold was previously known as FindBack; findbackapp.social
+        Revised 9 December 2026. Norfold was previously known as FindBack; findbackapp.social
         remains the current service address. This revision adds who runs Norfold, how to reach us,
-        crash diagnostics, photos and voice notes, maps, GIF search and link previews to the flows
-        already described here, and names the map and embed providers each one contacts.
+        crash diagnostics, photos and voice notes, maps, GIF search, link previews, and support
+        feedback with its attachments to the flows already described here, and names the map and
+        embed providers each one contacts.
       </Paragraph>
       <SettingsGroup title="Who runs Norfold and how to reach us">
         <Paragraph>
@@ -142,6 +143,15 @@ export function PrivacyPolicy({ publicView = false }: { publicView?: boolean }) 
           for your account only. The list of reports you save is stored with your account when you
           are online, so you can open it on another device; it stays with your account, and no other
           reader can see it.
+        </Paragraph>
+      </SettingsGroup>
+
+      <SettingsGroup title="Support feedback you send">
+        <Paragraph>
+          When you use Settings → Send feedback, we store the kind you chose, what you wrote, any
+          files you attached, and the technical details you switched on. Attached files go to a
+          private bucket that only the reviewer of that feedback can open; there is no public link.
+          Feedback and its files are deleted with your account, and no aggregate is kept.
         </Paragraph>
       </SettingsGroup>
 

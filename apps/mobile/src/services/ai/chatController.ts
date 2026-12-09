@@ -264,6 +264,12 @@ export type SendResult = {
   layers: WireLayer[];
   answer: string;
   notice: CompactionNotice;
+  /**
+   * Set only when the provider answered but writing the turns to this device
+   * failed. The answer is still delivered; the caller must say it is unsaved
+   * instead of treating the send as ordinary success.
+   */
+  storageError?: string;
 };
 
 function resolveText(source: VersionedText | (() => VersionedText)): VersionedText {
@@ -645,10 +651,13 @@ export class ChatController {
     this.generation += 1;
     const generation = this.generation;
     const linked = new AbortController();
+    const forwardAbort = () => linked.abort();
     if (options.signal !== undefined) {
       if (options.signal.aborted) linked.abort();
-      else options.signal.addEventListener("abort", () => linked.abort(), { once: true });
+      else options.signal.addEventListener("abort", forwardAbort, { once: true });
     }
+    /** The caller's signal can outlive one send: never leave our listener on it. */
+    const releaseAbort = () => options.signal?.removeEventListener("abort", forwardAbort);
     this.inFlightAbort = linked;
 
     this.update({
@@ -667,6 +676,7 @@ export class ChatController {
         signal: linked.signal,
       });
     } catch (error) {
+      releaseAbort();
       if (generation !== this.generation) throw new ControllerError("cancelled", "Superseded by a newer send.");
       const message = error instanceof Error ? error.message : "Context build failed.";
       this.update({ phase: "failed", partialText: "", lastError: sanitizeControllerError(message, [text]) });
@@ -742,6 +752,7 @@ export class ChatController {
       this.update({ phase: "failed", partialText: "", lastError: sanitizeControllerError(message, [text]) });
       throw error;
     } finally {
+      releaseAbort();
       monitoring.finish(linked.signal.aborted || generation !== this.generation ? "cancelled" : stopReason, { inputTokens, outputTokens });
     }
 
@@ -771,12 +782,12 @@ export class ChatController {
     }
 
     if (!built.transient) {
+      const accountId = effective.selection.accountId;
       try {
-        const accountId = effective.selection.accountId;
-        this.store.appendTurn(accountId, chatId, { role: "user", text });
-        if (answer.trim() !== "") {
-          this.store.appendTurn(accountId, chatId, { role: "assistant", text: answer });
-        }
+        this.store.appendTurns(accountId, chatId, [
+          { role: "user", text },
+          { role: "assistant", text: answer },
+        ]);
         if (this.store.getDraft(accountId, chatId) === text) {
           this.store.takeDraftForSend(accountId, chatId);
         }
@@ -785,10 +796,25 @@ export class ChatController {
         if (error instanceof HistoryDisabledError) {
           // History off: the send already succeeded transiently.
         } else {
+          // The provider answered and both turns are in memory; only the disk
+          // write failed. Reporting a send failure would invite a second,
+          // billed request for an answer that was already delivered, so the
+          // answer is returned as complete with the storage problem stated.
           const message = error instanceof Error ? error.message : "Persist failed.";
-          this.update({ phase: "failed", partialText: "", lastError: sanitizeControllerError(message, [text]) });
-          throw error;
+          const storageError = `This reply could not be saved to this device. ${sanitizeControllerError(message, [text])}`;
+          this.update({
+            phase: "complete",
+            partialText: "",
+            attempt,
+            lastError: storageError,
+          });
+          return { request: built.request, layers: built.layers, answer, notice: built.notice, storageError };
         }
+      }
+      if (generation !== this.generation) {
+        // A newer send started while the flush was in flight. It owns the
+        // controller state now, so this completion must not repaint it.
+        throw new ControllerError("cancelled", "Superseded by a newer send.");
       }
     }
     this.update({

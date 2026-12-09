@@ -37,6 +37,7 @@ function configureAvailable(seams?: {
   }>;
   signIn?: (idToken: string, nonce: string) => Promise<GoogleSignInOutcome>;
   fallback?: () => Promise<void>;
+  closeBrowser?: () => Promise<void>;
   onBrowserFinished?: (callback: () => void) => Promise<() => void>;
 }) {
   __setGoogleSignInSeams({
@@ -56,6 +57,7 @@ function configureAvailable(seams?: {
       (async () => {
         throw Object.assign(new Error("no browser fallback in this test"), { kind: "try_again" });
       }),
+    closeBrowser: seams?.closeBrowser ?? (async () => {}),
     onBrowserFinished: seams?.onBrowserFinished ?? (async () => () => {}),
   });
 }
@@ -73,28 +75,105 @@ describe("GoogleSignInButton (S3)", () => {
     render(<GoogleSignInButton mode="signin" onDone={() => {}} />);
     const button = screen.getByRole("button", { name: "Continue with Google" });
     fireEvent.click(button);
+    fireEvent.click(await screen.findByRole("button", { name: "Continue in browser" }));
     await waitFor(() => expect(fallback).toHaveBeenCalledTimes(1));
     expect(button.hasAttribute("disabled")).toBe(true);
     act(() => finish());
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
     expect(remove).toHaveBeenCalledTimes(1);
+    // The tab closed without an App-Link callback: the user is told and the
+    // button is usable again.
+    expect(screen.getByText(/didn't complete/i)).toBeTruthy();
     fireEvent.click(button);
+    fireEvent.click(await screen.findByRole("button", { name: "Continue in browser" }));
     await waitFor(() => expect(fallback).toHaveBeenCalledTimes(2));
   });
 
-  it("removes the fallback listener when the callback flow unmounts the button", async () => {
-    const remove = vi.fn();
+  it("explains the browser fallback before opening it, and can be cancelled", async () => {
     const fallback = vi.fn(async () => {});
     configureAvailable({
       start: async () => { throw Object.assign(new Error(), { kind: "unavailable" }); },
       fallback,
+    });
+    render(<GoogleSignInButton mode="signin" onDone={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    const offer = await screen.findByRole("status");
+    expect(offer.textContent).toMatch(/finish in your browser/i);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(fallback).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(fallback).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Continue with Google" }).hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
+  it("closes the Custom Tab when the user cancels while the browser is open", async () => {
+    const closeBrowser = vi.fn(async () => {});
+    const remove = vi.fn();
+    configureAvailable({
+      start: async () => { throw Object.assign(new Error(), { kind: "unavailable" }); },
+      fallback: async () => {},
+      closeBrowser,
+      onBrowserFinished: async () => remove,
+    });
+    render(<GoogleSignInButton mode="signin" onDone={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue in browser" }));
+    expect(await screen.findByText(/finish signing in with google/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(closeBrowser).toHaveBeenCalledTimes(1));
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/finish signing in with google/i)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Continue with Google" }).hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
+  it("invalidates a pending browser attempt when the user cancels before the tab opens", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const fallback = vi.fn(async () => { await gate; });
+    const closeBrowser = vi.fn(async () => {});
+    configureAvailable({
+      start: async () => { throw Object.assign(new Error(), { kind: "unavailable" }); },
+      fallback,
+      closeBrowser,
+      onBrowserFinished: async () => () => {},
+    });
+    render(<GoogleSignInButton mode="signin" onDone={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue in browser" }));
+    await waitFor(() => expect(fallback).toHaveBeenCalledTimes(1));
+    const guard = (fallback.mock.calls[0] as unknown as [{ isCancelled?: () => boolean }])[0];
+    expect(guard?.isCancelled?.()).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    // Provider preparation may still be in flight; it has to see the cancel
+    // instead of opening a tab with no listener.
+    expect(guard?.isCancelled?.()).toBe(true);
+    expect(closeBrowser).toHaveBeenCalledTimes(1);
+    release();
+    await waitFor(() => expect(screen.queryByText(/finish signing in with google/i)).toBeNull());
+  });
+
+  it("removes the fallback listener and closes the tab when the callback flow unmounts the button", async () => {
+    const remove = vi.fn();
+    const closeBrowser = vi.fn(async () => {});
+    const fallback = vi.fn(async () => {});
+    configureAvailable({
+      start: async () => { throw Object.assign(new Error(), { kind: "unavailable" }); },
+      fallback,
+      closeBrowser,
       onBrowserFinished: async () => remove,
     });
     const view = render(<GoogleSignInButton mode="signin" onDone={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue in browser" }));
     await waitFor(() => expect(fallback).toHaveBeenCalledTimes(1));
     view.unmount();
     expect(remove).toHaveBeenCalledTimes(1);
+    expect(closeBrowser).toHaveBeenCalledTimes(1);
   });
   it("renders NOTHING when Google auth is unavailable (fail closed)", () => {
     __setGoogleSignInSeams({ strategy: () => "unavailable" });
@@ -215,6 +294,11 @@ describe("GoogleSignInButton (S3)", () => {
     });
     render(<GoogleSignInButton mode="signin" onDone={onDone} />);
     fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    // No-credential classes offer the browser first; the copy is judged on the
+    // failure that attempt actually returns.
+    if (kind === "unavailable" || kind === "misconfigured") {
+      fireEvent.click(await screen.findByRole("button", { name: "Continue in browser" }));
+    }
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(pattern);
     // Raw internals must never surface.
@@ -241,6 +325,7 @@ describe("GoogleSignInButton (S3)", () => {
     });
     render(<GoogleSignInButton mode="signin" onDone={onDone} />);
     fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue in browser" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/isn't set up yet/i);
     expect(alert.textContent).not.toMatch(/device/i);
@@ -292,7 +377,7 @@ describe("GoogleSignInButton (S3)", () => {
     }
   });
 
-  it("continues in the system browser when Credential Manager has no usable account", async () => {
+  it("offers the system browser when Credential Manager has no usable account", async () => {
     const fallback = vi.fn(async () => {});
     const onDone = vi.fn();
     configureAvailable({
@@ -305,6 +390,7 @@ describe("GoogleSignInButton (S3)", () => {
     });
     render(<GoogleSignInButton mode="signin" onDone={onDone} />);
     fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue in browser" }));
     await waitFor(() => expect(fallback).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(onDone).not.toHaveBeenCalled();

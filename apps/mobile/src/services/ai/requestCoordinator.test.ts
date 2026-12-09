@@ -152,6 +152,130 @@ describe("requestCoordinator orchestration", () => {
     expect(delays[0]?.[0]).toBe(2000);
   });
 
+  it("clamps a retry wait to the remaining overall budget", async () => {
+    const adapter = adapterFor([
+      [
+        { kind: "error", attempt: 1, code: "rate-limited", message: "retry-after 600", retryable: true },
+        { kind: "done", attempt: 1, stopReason: "error" },
+      ],
+      [{ kind: "done", attempt: 2, stopReason: "complete" }],
+    ]);
+    const sleep = vi.fn(async () => undefined);
+    await collect(
+      coordinate(requestWithSignal(new AbortController().signal), {
+        adapter,
+        maxAttempts: 2,
+        sleep,
+        getRetryDelayMs: () => 600_000,
+      }),
+    );
+    const delay = (sleep.mock.calls as unknown as Array<[number]>)[0]?.[0] ?? 0;
+    // A ten-minute wait is not allowed to outlive the operation's own bound.
+    expect(delay).toBeGreaterThan(0);
+    expect(delay).toBeLessThanOrEqual(120_000);
+    expect(delay).toBeLessThan(600_000);
+  });
+
+  it("reports the overall timeout instead of retrying past the budget", async () => {
+    vi.useFakeTimers();
+    try {
+      const adapter = adapterFor([
+        [
+          { kind: "error", attempt: 1, code: "provider-error", message: "HTTP 503", retryable: true },
+          { kind: "done", attempt: 1, stopReason: "error" },
+        ],
+        [{ kind: "done", attempt: 2, stopReason: "complete" }],
+      ]);
+      const sleep = vi.fn((ms: number) => new Promise<void>((resolve) => {
+        setTimeout(resolve, ms);
+      }));
+      const collecting = collect(
+        coordinate(requestWithSignal(new AbortController().signal), {
+          adapter,
+          maxAttempts: 3,
+          overallMs: 100,
+          sleep,
+        }),
+      );
+
+      // The wait is clamped to the budget, and crossing the budget ends the
+      // operation without sending the next request.
+      await vi.advanceTimersByTimeAsync(500);
+      const events = await collecting;
+
+      expect(sleep).toHaveBeenCalledTimes(1);
+      const delay = (sleep.mock.calls as unknown as Array<[number]>)[0]?.[0] ?? 0;
+      expect(delay).toBeLessThanOrEqual(100);
+      expect(adapter.calls).toHaveLength(1);
+      expect(events.some((event) => event.kind === "error" && event.code === "timeout-overall")).toBe(true);
+      expect(events.some((event) => event.kind === "phase" && event.phase === "failed")).toBe(true);
+      expect(events.at(-1)).toMatchObject({ kind: "done", stopReason: "error" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ends an abort during backoff instead of waiting out the delay", async () => {
+    const controller = new AbortController();
+    const adapter = adapterFor([
+      [
+        { kind: "error", attempt: 1, code: "rate-limited", message: "retry-after 300", retryable: true },
+        { kind: "done", attempt: 1, stopReason: "error" },
+      ],
+      [{ kind: "done", attempt: 2, stopReason: "complete" }],
+    ]);
+    // Only an abort can end this wait; a plain `sleep` would hang the test.
+    const sleep = vi.fn(() => new Promise<void>(() => undefined));
+    const collecting = collect(
+      coordinate(requestWithSignal(controller.signal), { adapter, maxAttempts: 2, sleep }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sleep).toHaveBeenCalledTimes(1);
+
+    controller.abort();
+    const events = await collecting;
+
+    expect(adapter.calls).toHaveLength(1);
+    expect(events.some((event) => event.kind === "phase" && event.phase === "cancelled")).toBe(true);
+    expect(events.at(-1)).toEqual({ kind: "done", attempt: 1, stopReason: "cancelled" });
+  });
+
+  it("treats a stream that ends without a terminal event as a truncated reply", async () => {
+    const adapter = adapterFor([
+      [
+        { kind: "text", attempt: 1, delta: "half an ans" },
+        // No done, no error: the connection simply stopped.
+      ],
+    ]);
+    const events = await collect(
+      coordinate(requestWithSignal(new AbortController().signal), { adapter, maxAttempts: 1 }),
+    );
+    const errors = events.filter((event) => event.kind === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ code: "response-incomplete", retryable: true });
+    expect(events.some((event) => event.kind === "phase" && event.phase === "complete")).toBe(false);
+    expect(events.some((event) => event.kind === "phase" && event.phase === "failed")).toBe(true);
+    expect(events.at(-1)).toMatchObject({ kind: "done", stopReason: "error" });
+  });
+
+  it("does not report success when an error event is followed by EOF", async () => {
+    const adapter = adapterFor([
+      [
+        { kind: "error", attempt: 1, code: "refused", message: "refused", retryable: false },
+        // The adapter forgot its terminal done. The error still decides.
+      ],
+    ]);
+    const events = await collect(
+      coordinate(requestWithSignal(new AbortController().signal), { adapter, maxAttempts: 3 }),
+    );
+    // One error, not the same error twice.
+    expect(events.filter((event) => event.kind === "error")).toHaveLength(1);
+    expect(events.some((event) => event.kind === "phase" && event.phase === "complete")).toBe(false);
+    expect(events.some((event) => event.kind === "phase" && event.phase === "failed")).toBe(true);
+    expect(events.at(-1)).toMatchObject({ kind: "done", stopReason: "error" });
+    expect(adapter.calls).toHaveLength(1);
+  });
+
   it("cancels mid-stream and ignores late chunks after abort", async () => {
     const controller = new AbortController();
     const adapter: ProviderAdapter = {

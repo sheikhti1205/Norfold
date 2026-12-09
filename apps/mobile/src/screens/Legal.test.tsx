@@ -162,6 +162,15 @@ describe("legal documents", () => {
     expect(copy).toMatch(/does not transcribe them/i);
   });
 
+  it("describes support feedback and its attachments", () => {
+    const { container } = render(<MemoryRouter><PrivacyPolicy /></MemoryRouter>);
+    const copy = container.textContent ?? "";
+    expect(copy).toMatch(/Support feedback you send/i);
+    expect(copy).toMatch(/Attached files go to a private bucket/i);
+    expect(copy).toMatch(/no public link/i);
+    expect(copy).toMatch(/Feedback and its files are deleted with your account/i);
+  });
+
   it("discloses the optional account links and the AI report boundary", () => {
     const { container } = render(<MemoryRouter><PrivacyPolicy /></MemoryRouter>);
     const copy = container.textContent ?? "";

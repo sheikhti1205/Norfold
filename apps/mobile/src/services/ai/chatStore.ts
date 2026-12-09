@@ -376,42 +376,57 @@ export class ChatStore {
   }
 
   appendTurn(accountId: string, chatId: string, input: NewTurnInput): ChatTurn {
+    return this.appendTurns(accountId, chatId, [input])[0]!;
+  }
+
+  /**
+   * Append a group of turns as one change. The controller sends a question and
+   * its reply together: validating every input before the chat is touched means
+   * a bad second turn can never leave the first one persisted on its own.
+   */
+  appendTurns(accountId: string, chatId: string, inputs: readonly NewTurnInput[]): ChatTurn[] {
     this.requireHistory(accountId);
-    if (input.role !== "user" && input.role !== "assistant") {
-      throw new ChatStoreError("invalid-turn", "Turn role must be user or assistant.");
-    }
-    if (typeof input.text !== "string") {
-      throw new ChatStoreError("invalid-turn", "Turn text must be a string.");
-    }
-    const attachmentIds = [...(input.attachmentIds ?? [])];
-    for (const id of attachmentIds) {
-      if (!isReferenceId(id)) {
-        throw new ChatStoreError(
-          "invalid-image-id",
-          "Turn attachments must be local reference ids, never inline bytes.",
-        );
+    const pending = inputs.map((input) => {
+      if (input.role !== "user" && input.role !== "assistant") {
+        throw new ChatStoreError("invalid-turn", "Turn role must be user or assistant.");
       }
-    }
-    const chat = this.findChat(accountId, chatId);
-    if (input.id !== undefined) {
-      if (input.id.trim() === "") {
+      if (typeof input.text !== "string") {
+        throw new ChatStoreError("invalid-turn", "Turn text must be a string.");
+      }
+      const attachmentIds = [...(input.attachmentIds ?? [])];
+      for (const id of attachmentIds) {
+        if (!isReferenceId(id)) {
+          throw new ChatStoreError(
+            "invalid-image-id",
+            "Turn attachments must be local reference ids, never inline bytes.",
+          );
+        }
+      }
+      if (input.id !== undefined && input.id.trim() === "") {
         throw new ChatStoreError("invalid-turn", "Turn id must not be empty.");
       }
-      if (chat.turns.some((turn) => turn.id === input.id)) {
-        throw new ChatStoreError("invalid-turn", `Duplicate turn id ${input.id}.`);
+      return { input, attachmentIds };
+    });
+    const chat = this.findChat(accountId, chatId);
+    const taken = new Set(chat.turns.map((existing) => existing.id));
+    const turns = pending.map(({ input, attachmentIds }) => {
+      const id = input.id ?? this.makeId("turn");
+      if (taken.has(id)) {
+        throw new ChatStoreError("invalid-turn", `Duplicate turn id ${id}.`);
       }
-    }
-    const turn: ChatTurn = {
-      id: input.id ?? this.makeId("turn"),
-      role: input.role,
-      text: input.text,
-      attachmentIds,
-      createdAt: this.now(),
-    };
-    chat.turns.push(turn);
+      taken.add(id);
+      return {
+        id,
+        role: input.role,
+        text: input.text,
+        attachmentIds,
+        createdAt: this.now(),
+      } satisfies ChatTurn;
+    });
+    chat.turns.push(...turns);
     this.touch(chat);
     this.schedulePersist(accountId);
-    return clone(turn);
+    return turns.map((appended) => clone(appended));
   }
 
   setDraft(accountId: string, chatId: string, text: string): void {

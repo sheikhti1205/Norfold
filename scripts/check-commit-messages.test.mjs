@@ -85,6 +85,18 @@ describe("classifyCommit", () => {
     assert.equal(classifyCommit("Merge remote-tracking branch 'origin/main'"), "skip");
   });
 
+  it("skips the merge commit GitHub builds for a pull request", () => {
+    assert.equal(
+      classifyCommit(
+        "Merge 27e2792597c179a6cb21c0d3ba68511f180d024f into 4802ae86b8ee791407f6ff5c9b52729ff60082c4",
+      ),
+      "skip",
+    );
+    // The sha shas alone are not enough; prose that merely starts with Merge
+    // still has to follow the convention.
+    assert.equal(classifyCommit("Merge two upload queues into one"), "normal");
+  });
+
   it("skips release automation commits", () => {
     assert.equal(classifyCommit("chore(release): v0.16.0-beta.4"), "skip");
     assert.equal(classifyCommit("Bump lodash from 4.0.0 to 4.1.0"), "skip");

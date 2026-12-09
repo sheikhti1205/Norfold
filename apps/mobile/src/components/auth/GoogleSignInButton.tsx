@@ -16,6 +16,7 @@ import {
 } from "../../services/auth/googleFailureClasses";
 import {
   googleAuthStrategy,
+  closeGoogleBrowserTab,
   signInWithGoogleBrowserFallback,
   signInWithGoogleIdToken,
   signInWithGoogleWebOAuth,
@@ -60,8 +61,12 @@ export interface GoogleSignInSeams {
   signInWithGoogleIdToken: (idToken: string, nonce: string) => Promise<GoogleSignInOutcome>;
   startWebOAuth: (opts?: { returnTo?: string | null }) => Promise<void>;
   /** Android only: complete the same provider in the system browser when
-   * Credential Manager has no usable credential. */
-  startBrowserFallback: () => Promise<void>;
+   * Credential Manager has no usable credential. The guard is read right
+   * before the tab opens: a cancel during provider preparation must not open
+   * a tab that has no completion listener. */
+  startBrowserFallback: (opts?: { isCancelled?: () => boolean }) => Promise<void>;
+  /** Android only: close the Custom Tab an attempt left behind. Never throws. */
+  closeBrowser: () => Promise<void>;
   onBrowserFinished: (callback: () => void) => Promise<() => void>;
 }
 
@@ -71,6 +76,7 @@ const WIRED_SEAMS: GoogleSignInSeams = {
   signInWithGoogleIdToken,
   startWebOAuth: signInWithGoogleWebOAuth,
   startBrowserFallback: signInWithGoogleBrowserFallback,
+  closeBrowser: closeGoogleBrowserTab,
   onBrowserFinished: async (callback) => {
     const listener = await Browser.addListener("browserFinished", callback);
     return () => { void listener.remove(); };
@@ -130,15 +136,38 @@ export function GoogleSignInButton({
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  /**
+   * Set when Credential Manager cannot serve this account. The browser is a
+   * different sign-in surface (it also works where the in-app sheet does not),
+   * so it is offered with an explanation instead of being opened silently.
+   */
+  const [fallbackOffer, setFallbackOffer] = useState(false);
+  /** True while the Custom Tab owns the flow; the screen stays cancellable. */
+  const [browserRunning, setBrowserRunning] = useState(false);
   const browserCleanup = useRef<(() => void) | null>(null);
+  const browserFlow = useRef(false);
+  /**
+   * Bumped whenever an attempt stops being the current one. The browser
+   * fallback awaits provider preparation before it opens a tab, so an attempt
+   * that was cancelled in that window has to find its guard stale.
+   */
+  const browserAttempt = useRef(0);
   const mounted = useRef(true);
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      browserAttempt.current += 1;
       browserCleanup.current?.();
       browserCleanup.current = null;
+      // Leaving the screen mid-flow must not strand an authenticated Custom
+      // Tab in this task. A finished flow already cleared the flag.
+      if (browserFlow.current) {
+        browserFlow.current = false;
+        void activeSeams.closeBrowser().catch(() => {});
+      }
     };
   }, []);
 
@@ -155,6 +184,8 @@ export function GoogleSignInButton({
   async function onPress() {
     if (pending) return;
     setError(null);
+    setNotice(null);
+    setFallbackOffer(false);
     setPending(true);
 
     // Web: hand off to the browser OAuth redirect. The page navigates away and
@@ -192,31 +223,13 @@ export function GoogleSignInButton({
       // Credential Manager has no usable credential on this device: no
       // authorized account, an older Play Services, or a package/signing
       // certificate that the Android OAuth client does not cover. The same
-      // Supabase Google provider works in the system browser, so continue
-      // there instead of dead-ending a fully configured Google account.
+      // Supabase Google provider works in the system browser, so offer that
+      // path instead of dead-ending a fully configured Google account. The
+      // offer is explained and cancellable; the browser never opens on its own.
       if (cls === "no_account" || cls === "device_unsupported" || cls === "setup_unavailable") {
-        try {
-          const remove = await activeSeams.onBrowserFinished(() => {
-            browserCleanup.current?.();
-            browserCleanup.current = null;
-            if (mounted.current) setPending(false);
-          });
-          if (!mounted.current) {
-            remove();
-            return;
-          }
-          browserCleanup.current = remove;
-          await activeSeams.startBrowserFallback();
-          // Keep pending=true: the Custom Tab is now the active flow and the
-          // App-Link callback will finish it.
-          return;
-        } catch (fallbackErr) {
-          browserCleanup.current?.();
-          browserCleanup.current = null;
-          setError(humanMessageFor(fallbackErr));
-          setPending(false);
-          return;
-        }
+        setPending(false);
+        setFallbackOffer(true);
+        return;
       }
       setError(humanMessageFor(err));
       setPending(false);
@@ -224,6 +237,63 @@ export function GoogleSignInButton({
     }
     setPending(false);
     await onDone(outcome);
+  }
+
+  function clearBrowserFlow() {
+    browserCleanup.current?.();
+    browserCleanup.current = null;
+    browserFlow.current = false;
+  }
+
+  /** Close the Custom Tab without treating its `browserFinished` as the answer. */
+  async function cancelBrowserFlow() {
+    browserAttempt.current += 1;
+    clearBrowserFlow();
+    if (mounted.current) {
+      setBrowserRunning(false);
+      setPending(false);
+      setNotice(null);
+    }
+    await activeSeams.closeBrowser().catch(() => {});
+  }
+
+  async function onContinueInBrowser() {
+    if (pending) return;
+    const attempt = ++browserAttempt.current;
+    setFallbackOffer(false);
+    setError(null);
+    setNotice(null);
+    setPending(true);
+    try {
+      const remove = await activeSeams.onBrowserFinished(() => {
+        clearBrowserFlow();
+        if (mounted.current) {
+          setBrowserRunning(false);
+          setPending(false);
+          // No App-Link callback arrived: the tab was closed or the return
+          // path never fired. Say so and let the button go idle.
+          setNotice("Google sign-in didn't complete. Try again.");
+        }
+      });
+      if (!mounted.current) {
+        remove();
+        return;
+      }
+      browserCleanup.current = remove;
+      browserFlow.current = true;
+      setBrowserRunning(true);
+      await activeSeams.startBrowserFallback({
+        isCancelled: () => browserAttempt.current !== attempt || !mounted.current,
+      });
+    } catch (fallbackErr) {
+      clearBrowserFlow();
+      await activeSeams.closeBrowser().catch(() => {});
+      if (mounted.current) {
+        setBrowserRunning(false);
+        setError(humanMessageFor(fallbackErr));
+        setPending(false);
+      }
+    }
   }
 
   return (
@@ -258,6 +328,44 @@ export function GoogleSignInButton({
         </span>
         Continue with Google
       </Button>
+      {fallbackOffer && (
+        <div
+          className="rounded-m3-sm border border-outline-variant bg-surface-container px-3 py-2 text-sm text-on-surface-variant"
+          role="status"
+        >
+          <p>
+            Google sign-in will finish in your browser. You'll come back to the app when it's done.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button type="button" size="md" variant="outline" onClick={onContinueInBrowser}>
+              Continue in browser
+            </Button>
+            <Button
+              type="button"
+              size="md"
+              variant="text"
+              onClick={() => setFallbackOffer(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+      {browserRunning && (
+        <div className="flex flex-col gap-2" role="status">
+          <p className="text-sm text-on-surface-variant">
+            Finish signing in with Google in your browser, then come back here.
+          </p>
+          <Button type="button" size="md" variant="text" onClick={() => void cancelBrowserFlow()}>
+            Cancel
+          </Button>
+        </div>
+      )}
+      {notice && !error && (
+        <p className="text-sm text-on-surface-variant" role="status">
+          {notice}
+        </p>
+      )}
       {error && (
         <p
           className="rounded-m3-sm border border-error px-3 py-2 text-sm text-error"

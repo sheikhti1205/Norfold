@@ -162,7 +162,7 @@ jobs:
         run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Resolve the release decision
         id: resolve
         run: |
@@ -379,7 +379,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           # Full messaging tests use native Web Locks (added in Node 24.5).
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
       - uses: actions/setup-java@v6
         with:
@@ -394,14 +394,17 @@ jobs:
         run: npm run typecheck
       - name: Lint
         run: npm run lint
-      - name: Secret scan
+      - name: Secret scan (working tree + all history)
         run: npm run scan:secrets
       - name: Dependency security baseline (deterministic CVE tripwire)
         run: node scripts/check-security-baseline.mjs
       - name: Dependency audit (0 high / 0 critical)
+        # Same gate as CI: npm audit is still the authority, and the wrapper's
+        # reviewed, expiring exceptions apply here too. Keeping two policies
+        # would let a release fail on an advisory CI already accepted.
         run: |
-          npm audit --audit-level=high
-          npm audit --omit=dev --audit-level=high
+          node scripts/audit-gate.mjs
+          node scripts/audit-gate.mjs --omit=dev
       - name: Keyless map provider gate (no Google Maps/Places, MapLibre pin intact)
         run: node scripts/check-map-provider.mjs
       - name: Mobile tests
@@ -464,7 +467,7 @@ jobs:
           token: ${{ github.token }}
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Download the shared release-preparation script
         uses: actions/download-artifact@v8
         with:
@@ -703,7 +706,7 @@ jobs:
           path: ${{ runner.temp }}
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - name: Write the pending release into the workspace (never committed)
         # Commit A, the pinned tree, predates commit B that records
@@ -1165,7 +1168,7 @@ jobs:
           fetch-tags: true
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - uses: actions/download-artifact@v8
         with:
           name: norfold-signed-${{ github.run_id }}
@@ -1424,7 +1427,7 @@ jobs:
           token: ${{ github.token }}
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Configure git identity
         run: |
           git config user.name "github-actions[bot]"

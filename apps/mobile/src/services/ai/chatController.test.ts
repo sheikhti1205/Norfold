@@ -530,3 +530,105 @@ describe("consumerSendErrorCopy", () => {
     expect(consumerSendErrorCopy(new ControllerError("cancelled", "stopped"))).toMatch(/kept/i);
   });
 });
+
+describe("chatController persistence settlement (NF-FRESH-023)", () => {
+  it("reports the answer as complete when only the disk write fails", async () => {
+    const { store, chatId } = await seedStore();
+    const adapter = fakeAdapter("Rayleigh scattering.");
+    const controller = new ChatController({
+      store,
+      selection,
+      adapter,
+      systemPolicy: policy,
+      knowledge,
+      budget: budgetTerms(),
+    });
+    vi.spyOn(store, "flushDrafts").mockRejectedValueOnce(new Error("disk full"));
+
+    const result = await controller.send(chatId, "why is the sky blue?");
+
+    // The provider answered and both turns are in memory. Calling this a send
+    // failure would invite a second, billed request for an answer the person
+    // can already read.
+    expect(result.answer).toBe("Rayleigh scattering.");
+    expect(controller.getState().phase).toBe("complete");
+    expect(controller.getState().partialText).toBe("");
+    expect(controller.getState().lastError).toMatch(/could not be saved/i);
+    const turns = store.listChats("acct-a")[0]!.turns;
+    expect(turns.at(-2)!.text).toBe("why is the sky blue?");
+    expect(turns.at(-1)!.text).toBe("Rayleigh scattering.");
+  });
+
+  it("returns the answer with a storage warning when the reply cannot be written", async () => {
+    const { store, chatId } = await seedStore();
+    vi.spyOn(store, "flushDrafts").mockRejectedValueOnce(new Error("No space left on device"));
+    const controller = new ChatController({
+      store,
+      selection,
+      adapter: fakeAdapter("cached answer"),
+      systemPolicy: policy,
+      knowledge,
+      budget: budgetTerms(),
+    });
+    const result = await controller.send(chatId, "why is the sky blue?");
+    // The answer is delivered; only the disk copy failed, and the caller needs
+    // to say so instead of treating this as an ordinary success.
+    expect(result.answer).toBe("cached answer");
+    expect(result.storageError).toMatch(/could not be saved to this device/i);
+    expect(controller.getState().phase).toBe("complete");
+  });
+
+  it("never publishes completion after a newer send superseded it mid-flush", async () => {
+    const { store, chatId } = await seedStore();
+    const adapter = fakeAdapter("first answer");
+    const controller = new ChatController({
+      store,
+      selection,
+      adapter,
+      systemPolicy: policy,
+      knowledge,
+      budget: budgetTerms(),
+    });
+    let releaseFlush!: () => void;
+    const flushEntered = new Promise<void>((resolveEntered) => {
+      vi.spyOn(store, "flushDrafts").mockImplementationOnce(
+        () =>
+          new Promise<void>((resolveFlush) => {
+            releaseFlush = resolveFlush;
+            resolveEntered();
+          }),
+      );
+    });
+
+    const sending = controller.send(chatId, "first question");
+    await flushEntered;
+
+    // The first send finished streaming and is waiting on disk. A newer send
+    // takes ownership of the controller state while that flush is held open.
+    let openGate!: () => void;
+    const gate = new Promise<void>((resolveGate) => {
+      openGate = resolveGate;
+    });
+    const gated: ProviderAdapter = {
+      id: "openrouter",
+      capabilities: fakeAdapter().capabilities,
+      async *complete() {
+        await gate;
+        yield { kind: "text", attempt: 1, delta: "second answer" };
+        yield { kind: "done", attempt: 1, stopReason: "complete" };
+      },
+    };
+    const second = controller.send(chatId, "second question", { adapter: gated });
+
+    releaseFlush();
+    await expect(sending).rejects.toThrow(/superseded/i);
+    // The stale completion must not repaint the newer send as complete.
+    expect(controller.getState().phase).toBe("sending");
+    // The answer itself was persisted before the supersede: the turn is real.
+    expect(store.listChats("acct-a")[0]!.turns.some((entry) => entry.text === "first answer")).toBe(true);
+
+    openGate();
+    await expect(second).resolves.toMatchObject({ answer: "second answer" });
+    expect(controller.getState().phase).toBe("complete");
+  });
+});

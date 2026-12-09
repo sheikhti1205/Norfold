@@ -666,3 +666,45 @@ describe("message frame declarations", () => {
     expect(block(".fb-chat-video-tile-button:focus-visible")).toContain("var(--fb-focus)");
   });
 });
+
+describe("bytes that do not match the declared media", () => {
+  it("never hands a declared video that is really a page to the player", async () => {
+    m.download.mockResolvedValue(new Blob(["<!DOCTYPE html><html>synthetic</html>"], { type: "video/mp4" }));
+    renderVideo();
+
+    fireEvent.click(screen.getByRole("button", { name: "Play clip.mp4" }));
+
+    expect(await screen.findByText(/contents don't match its name/i)).toBeTruthy();
+    expect(screen.getByText(/trust the sender/i)).toBeTruthy();
+    expect(playSpy).not.toHaveBeenCalled();
+    expect(m.create).not.toHaveBeenCalled();
+    expect(document.querySelector("video")).toBeNull();
+  });
+
+  it("never plays a declared audio file whose bytes are a document", async () => {
+    m.download.mockResolvedValue(new Blob(["%PDF-1.7\nsynthetic"], { type: "audio/mp4" }));
+    render(<VideoPlayerProvider><ChatFile meta={audio} /></VideoPlayerProvider>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Play voice.m4a" }));
+
+    expect(await screen.findByText(/contents don't match its name/i)).toBeTruthy();
+    expect(playSpy).not.toHaveBeenCalled();
+    expect(m.create).not.toHaveBeenCalled();
+    expect(document.querySelector("audio")?.getAttribute("src")).toBeNull();
+  });
+
+  it("still saves a refused audio file through the export service", async () => {
+    m.download.mockResolvedValue(new Blob(["<!DOCTYPE html>"], { type: "audio/mp4" }));
+    m.saveMedia.mockImplementation(async (_meta: unknown, options?: { objectUrl?: () => Promise<string | null> }) => {
+      const url = await options?.objectUrl?.();
+      return { status: "download-started", url: url ?? null };
+    });
+    render(<VideoPlayerProvider><ChatFile meta={audio} /></VideoPlayerProvider>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Download voice.m4a" }));
+
+    await waitFor(() => expect(m.saveMedia).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Download started.")).toBeTruthy();
+    expect(document.querySelector("audio")?.getAttribute("src")).toBeNull();
+  });
+});

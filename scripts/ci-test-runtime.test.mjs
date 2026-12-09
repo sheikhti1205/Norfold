@@ -18,8 +18,22 @@ test("CI defaults to read-only contents with no unnecessary job token grants", (
 
 // Native Web Locks (including pending-query and abort semantics) arrived in
 // Node 24.5. Do not replace the real messaging lock tests with a mutex mock.
+//
+// The version lives in exactly one place, .nvmrc, so this guard checks the
+// single source of truth instead of a literal in each workflow.
+const nvmrc = readFileSync(".nvmrc", "utf8").trim();
+const [nvmrcMajor, nvmrcMinor, nvmrcPatch] = nvmrc.split(".").map(Number);
+assert.ok(
+  Number.isInteger(nvmrcMajor) && Number.isInteger(nvmrcMinor) && Number.isInteger(nvmrcPatch),
+  `.nvmrc must pin an exact x.y.z Node patch, got ${JSON.stringify(nvmrc)}`,
+);
+assert.ok(
+  nvmrcMajor > 24 || (nvmrcMajor === 24 && nvmrcMinor >= 5),
+  `.nvmrc pins Node ${nvmrc}, but the full suite needs 24.5+ for navigator.locks`,
+);
+
 for (const [file, job] of [["ci.yml", "check"], ["release.yml", "gate"]]) {
-  test(`${file} full mobile test job uses Node 24 with native Web Locks`, () => {
+  test(`${file} full mobile test job uses the pinned Node with native Web Locks`, () => {
     const workflow = readFileSync(`.github/workflows/${file}`, "utf8");
     const jobs = workflow.split(/(?=^ {2}[a-zA-Z0-9_-]+:\s*$)/m);
     const lane = jobs.find((part) => part.startsWith(`  ${job}:`));
@@ -27,8 +41,10 @@ for (const [file, job] of [["ci.yml", "check"], ["release.yml", "gate"]]) {
     const mobilePackage = JSON.parse(readFileSync("apps/mobile/package.json", "utf8")).name;
     assert.ok(lane.includes(`npm test -w ${mobilePackage}`),
       "the full suite must target the current mobile workspace");
-    assert.ok(/node-version: 24\b/.test(lane),
-      "the full suite requires Node 24.5+ navigator.locks and worker_threads.locks");
+    assert.ok(/node-version-file: \.nvmrc/.test(lane),
+      "the full suite must read the single Node pin in .nvmrc, never a literal");
+    assert.ok(!/node-version:/.test(lane),
+      "a literal node-version would drift from .nvmrc");
   });
 }
 

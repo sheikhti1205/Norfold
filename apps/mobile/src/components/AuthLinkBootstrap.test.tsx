@@ -16,16 +16,22 @@ const hoisted = vi.hoisted(() => ({
   exchangeRecoveryCode: vi.fn(),
   adopt: vi.fn(),
   getPendingReportRoute: vi.fn((): string | null => null),
+  closeBrowserTab: vi.fn(),
+  getLaunchUrl: vi.fn(),
 }));
 
 vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => hoisted.isNativePlatform() } }));
 vi.mock("@capacitor/app", () => ({
-  App: { addListener: vi.fn(async () => ({ remove: vi.fn() })), getLaunchUrl: vi.fn(async () => undefined) },
+  App: {
+    addListener: vi.fn(async () => ({ remove: vi.fn() })),
+    getLaunchUrl: () => hoisted.getLaunchUrl(),
+  },
 }));
 vi.mock("../auth", () => ({ useAuth: () => ({ adoptExternalAuthOutcome: hoisted.adopt }) }));
 vi.mock("../services/auth", () => ({ exchangeRecoveryCode: (...a: unknown[]) => hoisted.exchangeRecoveryCode(...a) }));
 vi.mock("../services/auth/googleSignIn", () => ({
   completeGoogleWebCallback: (...a: unknown[]) => hoisted.completeGoogleWebCallback(...a),
+  closeGoogleBrowserTab: (...a: unknown[]) => hoisted.closeBrowserTab(...a),
 }));
 vi.mock("../utils/pendingReportLink", () => ({
   getPendingReportRoute: () => hoisted.getPendingReportRoute(),
@@ -58,8 +64,9 @@ function renderWith(entry: Parameters<typeof __setPendingExternalAuthEntry>[0]) 
 
 beforeEach(() => {
   hoisted.isNativePlatform.mockReturnValue(false);
-  for (const fn of [hoisted.completeGoogleWebCallback, hoisted.exchangeRecoveryCode, hoisted.adopt]) fn.mockReset();
+  for (const fn of [hoisted.completeGoogleWebCallback, hoisted.exchangeRecoveryCode, hoisted.adopt, hoisted.closeBrowserTab]) fn.mockReset();
   hoisted.getPendingReportRoute.mockReturnValue(null);
+  hoisted.getLaunchUrl.mockResolvedValue(undefined);
   sessionStorage.clear();
 });
 
@@ -152,5 +159,30 @@ describe("AuthLinkBootstrap", () => {
       expect(document.querySelector('[data-testid="probe"]')?.textContent).toContain("/auth"),
     );
     expect(document.body.textContent).not.toContain("code-fail");
+  });
+
+  it("dismisses the Custom Tab after a native App-Link callback", async () => {
+    hoisted.isNativePlatform.mockReturnValue(true);
+    hoisted.getLaunchUrl.mockResolvedValue({
+      url: "https://findbackapp.social/auth/callback?code=native-code",
+    });
+    hoisted.completeGoogleWebCallback.mockResolvedValue({
+      status: "authenticated",
+      user: { id: "u1", username: "u", email: "e", phone: "", emailVerified: true, phoneVerified: false, avatarUrl: null, createdAt: "" },
+    });
+    renderWith({ kind: "auth-callback", code: "native-code", error: "", path: "/auth/callback?code=native-code" });
+
+    await waitFor(() => expect(hoisted.completeGoogleWebCallback).toHaveBeenCalledWith("native-code"));
+    await waitFor(() => expect(hoisted.closeBrowserTab).toHaveBeenCalledTimes(1));
+  });
+
+  it("never touches the browser on the web lane", async () => {
+    hoisted.completeGoogleWebCallback.mockResolvedValue({
+      status: "authenticated",
+      user: { id: "u1", username: "u", email: "e", phone: "", emailVerified: true, phoneVerified: false, avatarUrl: null, createdAt: "" },
+    });
+    renderWith({ kind: "auth-callback", code: "web-code", error: "", path: "/auth/callback?code=web-code" });
+    await waitFor(() => expect(hoisted.completeGoogleWebCallback).toHaveBeenCalledWith("web-code"));
+    expect(hoisted.closeBrowserTab).not.toHaveBeenCalled();
   });
 });

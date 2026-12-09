@@ -113,7 +113,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v5
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
       - uses: actions/setup-java@v6
         with:
@@ -231,14 +231,14 @@ jobs:
         # both flavours read the Capacitor assets staged in the main source set.
         run: |
           set -euo pipefail
-          (cd apps/mobile/android && ./gradlew --max-workers=2 :app:assembleDirectRelease)
+          (cd apps/mobile/android && ./gradlew --max-workers=2 --stacktrace :app:assembleDirectRelease)
           if [ "${BUILD_AAB:-false}" = "true" ]; then
             export VITE_SENTRY_DIST="${VITE_SENTRY_DIST}-play"
             NORFOLD_PLAY_BUILD=true SENTRY_UPLOAD_SOURCEMAPS=true npm run build -w @norfold/mobile
             npx -y @sentry/cli@3.8.0 sourcemaps upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" --release "$VITE_SENTRY_RELEASE" --dist "$VITE_SENTRY_DIST" apps/mobile/dist
             find apps/mobile/dist -name '*.map' -delete
             npm run cap:sync -w @norfold/mobile
-            (cd apps/mobile/android && ./gradlew --max-workers=2 :app:bundlePlayRelease)
+            (cd apps/mobile/android && ./gradlew --max-workers=2 --stacktrace :app:bundlePlayRelease)
           fi
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}

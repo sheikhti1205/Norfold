@@ -13,8 +13,10 @@
  * Contract:
  *   - No user JWT is required or read. The handler ignores `Authorization`;
  *     deploy with `--no-verify-jwt` so the gateway does not demand a session.
- *   - The body is `{ email: string, reason?: string | null }`.
- *   - The address is trimmed, lower-cased, length-bounded and shape-checked.
+ *   - The body is `{ email: string, reason?: string | null }`, read as a
+ *     stream and cut off one byte past 4 KiB rather than buffered first. The
+ *     read also has a deadline, so a stalled upload cannot pin a worker. The
+ *     address is trimmed, lower-cased, length-bounded and shape-checked.
  *     The optional reason is trimmed and bounded to 500 characters.
  *   - The function returns the SAME 202 response for every well-formed
  *     request. It never looks up an account, so it cannot be used to learn
@@ -43,6 +45,85 @@ import { corsJson, preflight } from "../_shared/cors.js";
 export const MAX_EMAIL_LENGTH = 254;
 export const MAX_REASON_LENGTH = 500;
 export const MAX_BODY_BYTES = 4096;
+/**
+ * How long a body may keep arriving. A caller that opens a chunked upload and
+ * then stalls holds a worker slot until the platform kills it; this ends the
+ * read on our own terms instead.
+ */
+export const BODY_READ_DEADLINE_MS = 5000;
+
+type BoundedBody =
+  | { kind: "ok"; text: string }
+  | { kind: "too-large" }
+  | { kind: "timeout" }
+  | { kind: "unreadable" };
+
+/**
+ * Read the request body as a stream and stop at the first byte past the cap.
+ *
+ * `await req.text()` buffers the whole body before any length check runs, so a
+ * chunked request with no `content-length` can make the function hold far more
+ * memory than the contract allows. Counting each chunk as it arrives keeps the
+ * peak at the cap plus one chunk, and cancelling the reader hands the rest of
+ * the upload back to the platform instead of draining it here.
+ *
+ * The deadline covers a body that trickles or stalls: the race resolves on the
+ * timer, the reader is cancelled, and the caller gets a definite answer. Bytes
+ * are decoded once at the end with a fatal decoder, so invalid UTF-8 is refused
+ * as malformed rather than silently replaced.
+ */
+async function readBoundedBody(
+  req: Request,
+  maxBytes: number,
+  deadlineMs: number,
+): Promise<BoundedBody> {
+  const body = req.body;
+  if (!body) return { kind: "ok", text: "" };
+
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined = undefined;
+  const deadline = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), deadlineMs);
+  });
+
+  try {
+    for (;;) {
+      const step = await Promise.race([reader.read(), deadline]);
+      if (step === "timeout") {
+        await reader.cancel().catch(() => {});
+        return { kind: "timeout" };
+      }
+      if (step.done) break;
+      const chunk = step.value;
+      if (!chunk) continue;
+      total += chunk.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { kind: "too-large" };
+      }
+      chunks.push(chunk);
+    }
+  } catch {
+    await reader.cancel().catch(() => {});
+    return { kind: "unreadable" };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return { kind: "ok", text: new TextDecoder("utf-8", { fatal: true }).decode(merged) };
+  } catch {
+    return { kind: "unreadable" };
+  }
+}
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -142,6 +223,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export interface DeletionRequestOptions {
+  /** Override the body-read deadline (tests use a short one). */
+  bodyDeadlineMs?: number;
+}
+
 /**
  * The whole HTTP contract, independent of how the store was constructed.
  *
@@ -152,6 +238,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export async function handleDeletionRequest(
   req: Request,
   store: DeletionRequestStore,
+  options: DeletionRequestOptions = {},
 ): Promise<Response> {
   const options = preflight(req);
   if (options) return options;
@@ -169,15 +256,15 @@ export async function handleDeletionRequest(
     return corsJson({ error: "unsupported media type" }, 415);
   }
 
-  let raw: string;
-  try {
-    raw = await req.text();
-  } catch {
-    return corsJson({ error: "invalid request" }, 400);
-  }
-  if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) {
-    return corsJson({ error: "request too large" }, 413);
-  }
+  const body = await readBoundedBody(
+    req,
+    MAX_BODY_BYTES,
+    options.bodyDeadlineMs ?? BODY_READ_DEADLINE_MS,
+  );
+  if (body.kind === "too-large") return corsJson({ error: "request too large" }, 413);
+  if (body.kind === "timeout") return corsJson({ error: "invalid request" }, 408);
+  if (body.kind === "unreadable") return corsJson({ error: "invalid request" }, 400);
+  const raw = body.text;
 
   let payload: unknown;
   try {
