@@ -75,12 +75,15 @@ on:
         description: "Deploy the cleanup-chat-media sweeper Edge Function"
         type: boolean
         default: false
+      # The one deploy input that defaults on. A dispatch that forgot it would
+      # leave the sweeper behind repository source, which is the stale-worker
+      # failure the 9 December audit found in cleanup-feedback-attachments.
+      # Redeploying it is idempotent and its claim path fails closed until the
+      # 20261115140000 budget is live.
       deploy_cleanup_chat_files:
         description: "Deploy the cleanup-chat-files sweeper Edge Function (after 20261115140000 chat file budget)"
         type: boolean
-        # Explicit opt-in like every other function: an unrelated backend
-        # dispatch must not redeploy this sweeper by accident.
-        default: false
+        default: true
       deploy_copy_chat_evidence:
         description: "Deploy the copy-chat-evidence worker Edge Function"
         type: boolean
