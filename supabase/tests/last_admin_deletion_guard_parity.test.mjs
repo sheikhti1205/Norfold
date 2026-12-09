@@ -41,9 +41,17 @@ const edgeFunctionPath = join(
   "delete-account",
   "index.ts",
 );
+const staffFunctionPath = join(
+  repoRoot,
+  "supabase",
+  "functions",
+  "staff-delete-account",
+  "index.ts",
+);
 
 const sql = readFileSync(migrationPath, "utf8");
 const edgeFunction = readFileSync(edgeFunctionPath, "utf8");
+const staffFunction = readFileSync(staffFunctionPath, "utf8");
 
 /** The body of the guard function, between its `as $$` and the closing `$$;`. */
 function guardBody() {
@@ -243,6 +251,36 @@ describe("last-admin deletion guard — the sentence the user reads", () => {
       sqlSentence,
       "the database and the Edge Function disagree about the refusal sentence",
     );
+  });
+
+  it("gives the staff purge path the same sentence and the same code", () => {
+    const sqlSentence = sql.match(/raise exception '([^']+)'/)?.[1];
+    const staffSentence = staffFunction.match(
+      /LAST_ADMIN_DELETION_REFUSAL\s*=\s*\n?\s*"([^"]+)"/,
+    )?.[1];
+    assert.ok(staffSentence, "the staff function has no refusal sentence");
+    assert.equal(staffSentence, sqlSentence, "the staff path's sentence drifted");
+    assert.match(staffFunction, /LAST_ADMIN_DELETION_CODE = "LAST_ADMIN_DELETION_BLOCKED"/);
+    assert.match(sql, /detail='LAST_ADMIN_DELETION_BLOCKED'/);
+  });
+
+  it("starts a staff purge only after the database admission, and completes only after the deletes", () => {
+    // The orchestration order, not the file order of the adapters: each step
+    // is the `store.*` call inside handleStaffPurge.
+    const begin = staffFunction.indexOf("await store.begin(requestId)");
+    const sweep = staffFunction.indexOf("await store.sweep(uid)");
+    const profile = staffFunction.indexOf("await store.deleteProfile(uid)");
+    const auth = staffFunction.indexOf("await store.deleteAuthUser(uid)");
+    const finish = staffFunction.indexOf("await store.finish(requestId, storageRemoved)");
+    for (const [name, at] of [["begin", begin], ["sweep", sweep], ["profile", profile], ["auth", auth], ["finish", finish]]) {
+      assert.notEqual(at, -1, `the staff ${name} step is missing`);
+    }
+    assert.ok(begin < sweep, "admission must run before the storage sweep");
+    assert.ok(sweep < profile, "storage must be swept before the profile row");
+    assert.ok(profile < auth, "the profile row must go before the Auth identity");
+    assert.ok(auth < finish, "completion must follow the absence-producing deletes");
+    assert.match(staffFunction, /user\.rpc\("norfold_staff_begin_deletion_purge"/);
+    assert.match(staffFunction, /user\.rpc\("norfold_staff_finish_deletion_purge"/);
   });
 
   it("validates committed admission and handles refusal before the sweep or any delete", () => {

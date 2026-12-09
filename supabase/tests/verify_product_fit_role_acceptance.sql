@@ -106,10 +106,12 @@ update public.users set email='ordinary@role.invalid' where id='00000000-0000-40
 select 'R18 bootstrap marked claimed; no old auto-consume triggers remain' as probe where
  (select claimed_at is not null and claimed_by='00000000-0000-4000-8000-00000000f801' from public.bootstrap_admins where email='admin@role.invalid')
  and not exists(select 1 from pg_trigger where tgname in ('on_role_invitation_auth_user_created','on_role_invitation_auth_user_confirmed','on_role_invitation_profile_created'));
--- A live offer still cannot cross an account-deletion fence.
-insert into public.account_deletion_fences(user_id) values('00000000-0000-4000-8000-00000000f804');
+-- A live offer still cannot cross an account-deletion fence. The profile row is
+-- created BEFORE the fence: deletion admission only runs for an existing
+-- profile, and the new insert guard correctly refuses to recreate one after it.
 insert into public.users(id,username,email,email_verified,phone,created_at,updated_at) values
  ('00000000-0000-4000-8000-00000000f804','offer_incomplete','incomplete@role.invalid',1,'+1555f804','2026-11-01','2026-11-01');
+insert into public.account_deletion_fences(user_id) values('00000000-0000-4000-8000-00000000f804');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-00000000f804',true);
 select 'R19 deleting account cannot discover its live offer' as probe where public.norfold_my_role_offer() is null;

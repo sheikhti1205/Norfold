@@ -1,0 +1,219 @@
+/**
+ * Static guard for the 10 December account-deletion hardening
+ * (20261210030000_account_deletion_hardening.sql, findings A01/A02/A03/A09)
+ * and the retention re-registration
+ * (20261210040000_deletion_request_retention_atomic.sql, finding A08).
+ *
+ * It asserts EXECUTABLE shape, not prose. The behavioural proof lives in
+ * supabase/tests/verify_20261210030000_account_deletion_hardening.sql on the
+ * disposable chain; this file runs everywhere, including where no engine does.
+ *
+ * Run: node --test supabase/tests/account_deletion_hardening_policy.test.mjs
+ */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const MIGRATIONS = join(HERE, "..", "migrations");
+
+const HARDENING_PATH = join(MIGRATIONS, "20261210030000_account_deletion_hardening.sql");
+const RETENTION_PATH = join(MIGRATIONS, "20261210040000_deletion_request_retention_atomic.sql");
+
+const hardening = readFileSync(HARDENING_PATH, "utf8");
+const retention = readFileSync(RETENTION_PATH, "utf8");
+
+/** The declaration block of one function, up to its closing `$$;`. */
+function functionBody(sql, name) {
+  const start = sql.indexOf(`function public.${name}`);
+  assert.ok(start >= 0, `${name} is declared`);
+  const end = sql.indexOf("$$;", start);
+  assert.ok(end > start, `${name} is closed`);
+  return sql.slice(start, end);
+}
+
+const beginPurge = functionBody(hardening, "norfold_staff_begin_deletion_purge");
+const finishPurge = functionBody(hardening, "norfold_staff_finish_deletion_purge");
+const complete = functionBody(hardening, "norfold_staff_complete_deletion_request");
+const reject = functionBody(hardening, "norfold_staff_reject_deletion_request");
+const storageAccount = functionBody(hardening, "norfold_storage_account");
+const storageGuard = functionBody(hardening, "norfold_guard_storage_account_write");
+const profileGuard = functionBody(hardening, "norfold_guard_profile_insert");
+const pendingReader = functionBody(hardening, "norfold_account_deletion_pending");
+
+describe("A03 the final-write fence covers every swept namespace", () => {
+  it("maps all six key regimes and refuses a key with no owner", () => {
+    for (const bucket of [
+      "norfold-images",
+      "norfold-comment-media",
+      "norfold-report-media",
+      "norfold-chat-files",
+      "norfold-feedback-attachments",
+    ]) {
+      assert.ok(storageAccount.includes(`'${bucket}'`), `the owner mapping sees ${bucket}`);
+      assert.match(storageGuard, new RegExp(`'${bucket}'`), `the fail-closed list sees ${bucket}`);
+    }
+    assert.match(storageAccount, /split_part\(p_name, '\/', 2\)/, "the avatar and chat-file regimes read segment 2");
+    assert.match(storageGuard, /new_account is null/, "an unmapped key inside a fenced bucket fails closed");
+    assert.match(storageGuard, /account required for storage write/, "the fail-closed sentence");
+  });
+
+  it("still lets a removal through, so the sweep itself can finish", () => {
+    assert.match(storageGuard, /is_delete_marker/);
+    assert.match(storageGuard, /archived_at/);
+    assert.ok(
+      storageGuard.indexOf("is_delete_marker") < storageGuard.indexOf("account deletion prevents storage writes"),
+      "the removal exit runs before the fence check",
+    );
+  });
+
+  it("keeps the mapping and the trigger away from clients", () => {
+    assert.match(hardening, /revoke all on function public\.norfold_storage_account\(text, text\) from public, anon, authenticated;/);
+    assert.match(hardening, /revoke all on function public\.norfold_guard_storage_account_write\(\) from public, anon, authenticated;/);
+    assert.match(storageAccount, /set search_path = ''/);
+    assert.match(storageGuard, /security definer set search_path = ''/);
+  });
+});
+
+describe("A02 a signed-in account mid-deletion is detectable and cannot regain a profile", () => {
+  it("answers only for the caller", () => {
+    assert.match(pendingReader, /auth\.uid\(\)/);
+    assert.match(pendingReader, /from public\.account_deletion_fences/);
+    assert.match(pendingReader, /security definer/);
+    assert.match(pendingReader, /set search_path = public, pg_temp/);
+    assert.match(hardening, /revoke all on function public\.norfold_account_deletion_pending\(\) from public, anon;/);
+    assert.match(hardening, /grant execute on function public\.norfold_account_deletion_pending\(\) to authenticated;/);
+  });
+
+  it("guards the profile INSERT boundary, not just the client RPC", () => {
+    assert.match(profileGuard, /pg_advisory_xact_lock/);
+    assert.match(profileGuard, /exists \(select 1 from public\.account_deletion_fences f where f\.user_id = new\.id\)/);
+    assert.match(profileGuard, /raise exception 'account deletion is pending' using errcode = '42501'/);
+    assert.match(profileGuard, /security definer set search_path = public, pg_temp/);
+    assert.match(hardening, /create trigger norfold_guard_profile_insert\s+before insert on public\.users/);
+    assert.match(hardening, /revoke all on function public\.norfold_guard_profile_insert\(\) from public, anon, authenticated;/);
+  });
+});
+
+describe("A01 a verified web request can be purged by staff, with receipts", () => {
+  it("resolves the account through the same admission as self-service", () => {
+    assert.match(beginPurge, /for update/);
+    assert.match(beginPurge, /status <> 'IN_PROGRESS'/);
+    assert.match(beginPurge, /v_assigned is distinct from v_actor/);
+    assert.match(beginPurge, /v_verified is null/);
+    assert.match(beginPurge, /perform public\.norfold_begin_account_deletion\(v_uid\)/);
+    assert.match(beginPurge, /purge_account_id = v_uid/);
+    assert.match(beginPurge, /'DELETION_REQUEST_PURGE_STARTED'/);
+    assert.match(beginPurge, /'already_deleted'/);
+  });
+
+  it("fails closed when the profile is gone without a reservation", () => {
+    assert.match(
+      beginPurge,
+      /not exists \(select 1 from public\.users u where u\.id = v_uid\)[\s\S]*not exists \(select 1 from public\.account_deletion_fences/,
+    );
+    assert.match(beginPurge, /account profile is already gone and no deletion reservation exists/);
+  });
+
+  it("completes only when BOTH rows are absent, and records the proof", () => {
+    assert.match(finishPurge, /exists \(select 1 from public\.users u where u\.id = v_uid\)/);
+    assert.match(finishPurge, /exists \(select 1 from auth\.users a where a\.id::text = v_uid\)/);
+    assert.match(finishPurge, /raise exception 'account deletion is not complete' using errcode = '55000'/);
+    assert.ok(
+      finishPurge.indexOf("account deletion is not complete") < finishPurge.indexOf("status = 'COMPLETED'"),
+      "the absence check runs before the case is closed",
+    );
+    assert.match(finishPurge, /purge_storage_removed = p_storage_removed/);
+    assert.match(finishPurge, /purge_profile_deleted = true/);
+    assert.match(finishPurge, /purge_auth_deleted = true/);
+    assert.match(finishPurge, /purge_finished_at = clock_timestamp\(\)/);
+  });
+
+  it("keeps the self-service completion honest too", () => {
+    assert.match(complete, /lower\(btrim\(coalesce\(a\.email, ''\)\)\) = v_email_key/);
+    assert.match(complete, /lower\(btrim\(coalesce\(u\.email, ''\)\)\) = v_email_key/);
+    assert.match(complete, /account still exists; purge it before completing the request/);
+  });
+
+  it("grants each RPC to authenticated only, over a pinned search_path", () => {
+    for (const [signature, body] of [
+      ["norfold_staff_begin_deletion_purge(uuid)", beginPurge],
+      ["norfold_staff_finish_deletion_purge(uuid, integer)", finishPurge],
+      ["norfold_staff_complete_deletion_request(uuid, text)", complete],
+      ["norfold_staff_reject_deletion_request(uuid, text)", reject],
+    ]) {
+      assert.match(body, /security definer/);
+      assert.match(body, /set search_path = public, pg_temp/);
+      assert.ok(
+        hardening.includes(`revoke all on function public.${signature} from public, anon;`),
+        `${signature}: anon revoked`,
+      );
+      assert.ok(
+        hardening.includes(`grant execute on function public.${signature} to authenticated;`),
+        `${signature}: authenticated granted`,
+      );
+    }
+  });
+});
+
+describe("A09 closure never copies operator free text into the audit log", () => {
+  it("completion writes a fixed code", () => {
+    assert.match(
+      complete,
+      /'DELETION_REQUEST_COMPLETED',\s*'account_deletion_request',\s*p_id::text,\s*'deletion_request_completed'/,
+    );
+    assert.doesNotMatch(complete, /p_note\)/);
+  });
+
+  it("rejection writes a fixed code and clears any reason", () => {
+    assert.match(
+      reject,
+      /'DELETION_REQUEST_REJECTED',\s*'account_deletion_request',\s*p_id::text,\s*'deletion_request_rejected'/,
+    );
+    assert.match(reject, /resolution_note = null/);
+    assert.doesNotMatch(reject, /p_reason\)/);
+  });
+
+  it("minimises the terminal row in the same transaction", () => {
+    assert.ok(complete.indexOf("norfold_minimise_deletion_request(p_id)") > complete.indexOf("status = 'COMPLETED'"));
+    assert.ok(reject.indexOf("norfold_minimise_deletion_request(p_id)") > reject.indexOf("status = 'REJECTED'"));
+  });
+});
+
+describe("A08 retention jobs are re-registered atomically", () => {
+  it("never unschedules first, so a failure leaves the live jobs alone", () => {
+    assert.doesNotMatch(retention, /cron\.unschedule/i);
+    assert.match(retention, /if to_regclass\('cron\.job'\) is null then/);
+    assert.match(retention, /raise warning 'cron\.job is not visible/);
+  });
+
+  it("upserts each job by name and reads the registration back", () => {
+    assert.equal((retention.match(/cron\.schedule\(/g) ?? []).length, 4, "two names, each scheduled twice");
+    assert.equal(
+      (retention.match(/'norfold-expire-deletion-requests'/g) ?? []).length,
+      2,
+      "the expiry job is scheduled and read back",
+    );
+    assert.equal(
+      (retention.match(/'norfold-prune-deletion-requests'/g) ?? []).length,
+      2,
+      "the prune job is scheduled and read back",
+    );
+    assert.match(retention, /v_expire_again is distinct from v_expire/);
+    assert.match(retention, /v_prune_again is distinct from v_prune/);
+    assert.match(retention, /v_expire = v_prune/);
+  });
+
+  it("registers the same commands the runbook describes", () => {
+    assert.equal(
+      (retention.match(/select public\.norfold_staff_expire_deletion_requests\(90\)/g) ?? []).length,
+      2,
+    );
+    assert.equal(
+      (retention.match(/select public\.norfold_staff_prune_deletion_requests\(365\)/g) ?? []).length,
+      2,
+    );
+  });
+});
