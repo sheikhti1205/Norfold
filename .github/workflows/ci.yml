@@ -218,6 +218,10 @@ jobs:
         # Static shape only; the state machine and retention passes are proved on
         # the real chain in the candidate-reader-sql job below.
         run: node --test supabase/tests/deletion_request_workflow_policy.test.mjs
+      - name: Run account deletion hardening guard
+        # Static shape only; the fence, pending reader, staff receipts and the
+        # fixed closure codes are proved on the real chain below.
+        run: node --test supabase/tests/account_deletion_hardening_policy.test.mjs
 
   candidate-reader-sql:
     name: Full-chain candidate reader SQL behavior
@@ -282,7 +286,7 @@ jobs:
         # address forever. The probe proves the capability gates, the holder-only
         # verification, the address-free audit, the 90-day expiry and the
         # one-year prune on the real chain.
-        run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_20261207170000_deletion_request_workflow.sql
+        run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_20261207170000_deletion_request_workflow.sql --probe supabase/tests/verify_20261210030000_account_deletion_hardening.sql
       - name: Standing UTC-day rollover under real actor-lock waits
         run: node --test --test-concurrency=1 scripts/standing-time.engine.test.mjs
 

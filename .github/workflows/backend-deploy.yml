@@ -112,13 +112,29 @@ on:
         description: "sha256 printed by node scripts/delete-account-deployment.mjs --digest, reviewed by hand"
         type: string
         default: ""
+      deploy_staff_delete_account:
+        description: "Deploy the staff-delete-account worker for verified requests (requires staff_delete_account_digest)"
+        type: boolean
+        default: false
+      staff_delete_account_digest:
+        description: "sha256 printed by node scripts/delete-account-deployment.mjs --digest staff-delete-account, reviewed by hand"
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
+  edge-gate:
+    name: Edge suite for this commit
+    # A04: a green Deno suite and entrypoint inventory for the exact commit is
+    # required before any migration push or function deploy. Same-SHA by
+    # construction: a reusable workflow runs on the caller's checked-out ref.
+    uses: ./.github/workflows/edge-tests.yml
+
   deploy:
     name: Migrations + Edge Functions
+    needs: edge-gate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: backend
@@ -142,6 +158,47 @@ jobs:
           if ! grep -q '2\.117\.0' <<< "$recorded"; then
             echo "::error::Supabase CLI reported '$recorded', expected 2.117.0"
             exit 1
+          fi
+      - name: Validate dispatch selection
+        # Decide every action BEFORE the first mutation. A destructive deletion
+        # deploy must be alone, and its reviewed digest present, or an earlier
+        # step could push a migration or redeploy a sweeper and only then reject
+        # the combination (10 December audit, A06).
+        run: |
+          set -euo pipefail
+          del='${{ inputs.deploy_delete_account }}'
+          staff='${{ inputs.deploy_staff_delete_account }}'
+          if [ "$del" = 'true' ] && [ "$staff" = 'true' ]; then
+            echo '::error::delete-account and staff-delete-account cannot be dispatched together'
+            exit 1
+          fi
+          selected=''
+          [ "$del" = 'true' ] && selected='delete-account'
+          [ "$staff" = 'true' ] && selected='staff-delete-account'
+          if [ -n "$selected" ]; then
+            if [ "$del" = 'true' ] && [ -z '${{ inputs.delete_account_digest }}' ]; then
+              echo '::error::delete-account requires delete_account_digest'
+              exit 1
+            fi
+            if [ "$staff" = 'true' ] && [ -z '${{ inputs.staff_delete_account_digest }}' ]; then
+              echo '::error::staff-delete-account requires staff_delete_account_digest'
+              exit 1
+            fi
+            # `deploy_cleanup_chat_files` is deliberately absent: it defaults to
+            # true and its own step is skipped whenever a deletion deploy runs.
+            for other in \
+              '${{ inputs.push_migrations }}' '${{ inputs.deploy_device_list }}' \
+              '${{ inputs.deploy_chat_media_ack }}' '${{ inputs.deploy_history_peers }}' \
+              '${{ inputs.deploy_push_dispatch }}' '${{ inputs.deploy_telegram_webhook }}' \
+              '${{ inputs.deploy_reply_comment }}' '${{ inputs.deploy_cleanup_comment_media }}' \
+              '${{ inputs.deploy_cleanup_report_media }}' '${{ inputs.deploy_feedback_cleanup }}' \
+              '${{ inputs.deploy_chat_media }}' '${{ inputs.deploy_device_enroll }}' \
+              '${{ inputs.deploy_cleanup_chat_media }}' '${{ inputs.deploy_copy_chat_evidence }}' \
+              '${{ inputs.deploy_trust_maintenance }}' '${{ inputs.deploy_account_deletion_request }}' \
+              '${{ inputs.deploy_chat_wake }}' '${{ inputs.deploy_chat_reply }}' \
+              '${{ inputs.enable_leaked_password_protection }}'; do
+              [ "$other" = 'false' ] || { echo "::error::$selected deploys alone; do not combine it with other actions"; exit 1; }
+            done
           fi
       - name: Push pending migrations
         if: inputs.push_migrations && !inputs.deploy_device_list && !inputs.deploy_chat_media_ack && !inputs.deploy_history_peers
@@ -354,7 +411,8 @@ jobs:
             '${{ inputs.deploy_cleanup_chat_media }}' \
             '${{ inputs.deploy_copy_chat_evidence }}' '${{ inputs.deploy_trust_maintenance }}' \
             '${{ inputs.deploy_account_deletion_request }}' '${{ inputs.deploy_chat_wake }}' \
-            '${{ inputs.deploy_chat_reply }}' '${{ inputs.enable_leaked_password_protection }}'; do
+            '${{ inputs.deploy_chat_reply }}' '${{ inputs.enable_leaked_password_protection }}' \
+            '${{ inputs.deploy_staff_delete_account }}'; do
             [ "$other" = 'false' ] || { echo 'delete-account deploys alone; do not combine it with other actions'; exit 1; }
           done
           supabase link --project-ref "$PROJECT_REF"
@@ -363,6 +421,24 @@ jobs:
           # session, and the function re-checks it against the account row.
           supabase functions deploy delete-account --project-ref "$PROJECT_REF" --yes
           node scripts/delete-account-deployment.mjs --verify
+      - name: Deploy staff-delete-account
+        if: inputs.deploy_staff_delete_account
+        env:
+          STAFF_DELETE_ACCOUNT_DIGEST: ${{ inputs.staff_delete_account_digest }}
+        run: |
+          set -euo pipefail
+          # The other account-destroying worker is never in the same dispatch.
+          for other in '${{ inputs.deploy_delete_account }}'; do
+            [ "$other" = 'false' ] || { echo 'staff-delete-account deploys alone; do not combine it with other actions'; exit 1; }
+          done
+          supabase link --project-ref "$PROJECT_REF"
+          node scripts/delete-account-deployment.mjs --digest staff-delete-account
+          # Completes a verified public request for a person who cannot sign in.
+          # Gateway JWT verification stays ON: the caller is a staff session, and
+          # the database re-checks data_delete plus the claimed, verified case.
+          # Deploy only after 20261210030000 is live; its RPCs fail closed before.
+          supabase functions deploy staff-delete-account --project-ref "$PROJECT_REF" --yes
+          node scripts/delete-account-deployment.mjs --verify staff-delete-account
       - name: Deploy chat-media
         if: inputs.deploy_chat_media
         run: |
@@ -402,7 +478,7 @@ jobs:
       - name: Deploy cleanup-chat-files
         # Routine sweeper: on by default so ordinary backend runs keep it
         # current, but never alongside delete-account, which deploys alone.
-        if: inputs.deploy_cleanup_chat_files && !inputs.deploy_delete_account
+        if: inputs.deploy_cleanup_chat_files && !inputs.deploy_delete_account && !inputs.deploy_staff_delete_account
         run: |
           supabase link --project-ref "$PROJECT_REF"
           # Internal sweeper only: the canonical wrapper enforces the server

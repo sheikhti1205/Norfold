@@ -1,21 +1,28 @@
 name: Edge tests
 
-# The Deno suite under supabase/functions. It lives in its own workflow, not in
-# CI, so it can never hold a Web deploy: `.github/workflows/web.yml` waits on the
-# workflow named `CI` and on nothing else. A red run here is a red signal about
-# the functions, not a gate on anything that ships. It reports on pull requests
-# as well, so the same signal arrives before a merge instead of after one.
+# The Deno suite under supabase/functions. It lives in its own workflow so a
+# retrigger on a push can run it independently of CI, and it reports on pull
+# requests so the same signal arrives before a merge. Since the 10 December
+# audit (A04) it is ALSO a reusable gate: Backend deploy and the numbered
+# Release gate call it with `uses:` so a red Deno suite for the exact commit
+# blocks a ship instead of being an ignorable second signal.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Reusable: Backend deploy (A04/A06) and the numbered Release gate call this
+  # so a green Deno suite + entrypoint inventory for the exact commit is a
+  # prerequisite, not a separate signal that can be ignored.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: edge-tests-${{ github.ref }}
+  # `github.workflow` is the caller's name inside a reusable call, so a gate
+  # run cannot cancel (or be cancelled by) the standalone push/PR run.
+  group: edge-tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -90,3 +97,13 @@ jobs:
           mapfile -t tests < <(find supabase/functions -name '*_test.ts' -o -name '*.test.ts' \
             | grep -vE '^supabase/functions/(chat-media|cleanup-chat-files|cleanup-chat-media|copy-chat-evidence)/')
           deno check --no-lock --node-modules-dir=none "${tests[@]}"
+      # The deployable entrypoint inventory and gateway JWT contract are a Node
+      # guard, not a Deno test: it reads every `supabase/functions/<name>/`
+      # directory and scripts/edge-jwt-expectations.json, and fails when they
+      # disagree. Backend deploy deploys exactly this inventory, so it runs in
+      # the same gate (A04).
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - name: Entrypoint + JWT inventory parity
+        run: node --test scripts/check-edge-parity.test.mjs

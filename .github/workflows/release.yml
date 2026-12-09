@@ -314,9 +314,18 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  edge-gate:
+    name: Edge suite for this commit
+    needs: decide
+    # A04: the numbered Release gate must not consume a backend it did not
+    # prove. Same `if` as `gate`, so a run that will not build does not pay for
+    # the Deno suite either.
+    if: ${{ !cancelled() && needs.decide.result == 'success' && needs.decide.outputs.version != '' && (needs.decide.outputs.release_required == 'true' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'publish')) }}
+    uses: ./.github/workflows/edge-tests.yml
+
   gate:
     name: Full release gate
-    needs: decide
+    needs: [decide, edge-gate]
     # A build is consumed only when this run can use it: it will publish
     # (`release_required`), or it is a dry run for an existing candidate. A
     # publish-mode run the resolver did not arm (publication disabled, or the
