@@ -58,11 +58,12 @@ dispatch, with the matching option and nothing else selected:
 3. Dispatch `Backend deploy` with that worker selected and paste its digest into
    the matching input.
 
-The step fails closed unless the source still hashes to the digest you reviewed.
-After the deploy it reads the function back from the Management API and requires
-`status=ACTIVE`, the gateway JWT check on, the reviewed entrypoint, an
-`updated_at` inside the last 15 minutes, and no-credentials `POST` answering
-`401`. It prints the digest, version and `updated_at` as the deployment record.
+The step compares the digest with the checked-out source **before** it deploys,
+so a stale paste changes nothing. After the deploy it reads the function back
+from the Management API and requires `status=ACTIVE`, the gateway JWT check on,
+the reviewed entrypoint, an `updated_at` inside the last 15 minutes, and
+no-credentials `POST` answering `401`. It prints the digest, version and
+`updated_at` as the deployment record.
 
 ## Daily check
 

@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import {
   DELETE_ACCOUNT_ENTRY,
   READBACK_WINDOW_MS,
@@ -10,6 +12,10 @@ import {
   localImports,
   sourceDigest,
 } from "./delete-account-deployment.mjs";
+
+const require = createRequire(import.meta.url);
+const { load } = require("js-yaml");
+const deployWorkflow = load(readFileSync(".github/workflows/backend-deploy.yml", "utf8"));
 
 const ENTRY_SOURCE = 'import { a } from "./helper.ts";\nimport { x } from "npm:pkg@1.0.0";\nexport const y = a;\n';
 
@@ -123,4 +129,34 @@ test("the staff readback checks the staff slug and entrypoint", () => {
     () => assertDeployedFunction({ ...staff, slug: "delete-account" }, { now, slug: STAFF_DELETE_ACCOUNT_SLUG }),
     /different function/,
   );
+});
+
+// The 10 December re-audit found the digest compared only after the deploy, so
+// a stale paste replaced the live worker and then turned the job red.
+test("the reviewed digest is checked before either worker is deployed", () => {
+  for (const [name, slug] of [
+    ["Deploy delete-account", "delete-account"],
+    ["Deploy staff-delete-account", "staff-delete-account"],
+  ]) {
+    const step = deployWorkflow.jobs.deploy.steps.find((candidate) => candidate.name === name);
+    assert.ok(step, `${name} step is missing`);
+    const checkAt = step.run.indexOf(`--check${slug === "delete-account" ? "" : ` ${slug}`}`);
+    const deployAt = step.run.indexOf(`supabase functions deploy ${slug} `);
+    assert.ok(checkAt >= 0, `${name}: no --check before the deploy`);
+    assert.ok(deployAt > checkAt, `${name}: deploys before the digest is compared`);
+  }
+});
+
+test("dispatch digests reach the shell as environment data, never as script text", () => {
+  for (const step of deployWorkflow.jobs.deploy.steps) {
+    assert.doesNotMatch(
+      step.run ?? "",
+      /\$\{\{\s*inputs\.(delete_account_digest|staff_delete_account_digest)\s*\}\}/,
+      step.name,
+    );
+  }
+  const validate = deployWorkflow.jobs.deploy.steps.find((step) => step.name === "Validate dispatch selection");
+  assert.equal(validate.env.DELETE_ACCOUNT_DIGEST, "${{ inputs.delete_account_digest }}");
+  assert.equal(validate.env.STAFF_DELETE_ACCOUNT_DIGEST, "${{ inputs.staff_delete_account_digest }}");
+  assert.match(validate.run, /\^\[0-9a-f\]\{64\}\$/);
 });

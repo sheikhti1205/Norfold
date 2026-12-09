@@ -3,8 +3,9 @@
 // These are the Edge Functions that can destroy an account and every bucket it
 // owns, so they deliberately do not ride the general backend deploy: each is
 // deployed alone, and the operator must paste the source digest they reviewed.
-// After the deploy the script reads the function back from the Management API
-// and confirms the live definition matches that deploy. No credential or token
+// `--check` asserts that digest against the checked-out source BEFORE the
+// deploy; `--verify` then reads the function back from the Management API and
+// confirms the live definition was updated by this run. No credential or token
 // is ever printed.
 //
 // Two workers share this guard because they share the blast radius:
@@ -147,7 +148,16 @@ async function main(args) {
     console.log(`${slug} source digest: ${sourceDigest(readSource, slug)}`);
     return;
   }
-  if (flag !== "--verify") throw Error("expected --digest or --verify");
+  if (flag === "--check") {
+    // Pre-deploy gate: the pasted digest must match the checked-out source
+    // before the worker is replaced. No network call and no credential: the
+    // check is a local hash comparison, so running it first cannot mutate
+    // anything.
+    const digest = assertReviewed(sourceDigest(readSource, slug), process.env[spec.digestEnv]);
+    console.log(`${slug}: reviewed digest matches the source tree (${digest})`);
+    return;
+  }
+  if (flag !== "--verify") throw Error("expected --digest, --check or --verify");
 
   const ref = process.env.PROJECT_REF;
   const token = process.env.SUPABASE_ACCESS_TOKEN;

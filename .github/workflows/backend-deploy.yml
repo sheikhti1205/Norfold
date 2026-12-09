@@ -164,10 +164,22 @@ jobs:
         # deploy must be alone, and its reviewed digest present, or an earlier
         # step could push a migration or redeploy a sweeper and only then reject
         # the combination (10 December audit, A06).
+        env:
+          # Never interpolated into the script text: the dispatch values reach
+          # the shell as data, so a crafted "digest" cannot inject a command
+          # into a job that holds the deploy credentials.
+          DELETE_ACCOUNT_DIGEST: ${{ inputs.delete_account_digest }}
+          STAFF_DELETE_ACCOUNT_DIGEST: ${{ inputs.staff_delete_account_digest }}
         run: |
           set -euo pipefail
           del='${{ inputs.deploy_delete_account }}'
           staff='${{ inputs.deploy_staff_delete_account }}'
+          for digest in "$DELETE_ACCOUNT_DIGEST" "$STAFF_DELETE_ACCOUNT_DIGEST"; do
+            if [ -n "$digest" ] && [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+              echo '::error::a reviewed digest must be exactly 64 lowercase hex characters'
+              exit 1
+            fi
+          done
           if [ "$del" = 'true' ] && [ "$staff" = 'true' ]; then
             echo '::error::delete-account and staff-delete-account cannot be dispatched together'
             exit 1
@@ -176,11 +188,11 @@ jobs:
           [ "$del" = 'true' ] && selected='delete-account'
           [ "$staff" = 'true' ] && selected='staff-delete-account'
           if [ -n "$selected" ]; then
-            if [ "$del" = 'true' ] && [ -z '${{ inputs.delete_account_digest }}' ]; then
+            if [ "$del" = 'true' ] && [ -z "$DELETE_ACCOUNT_DIGEST" ]; then
               echo '::error::delete-account requires delete_account_digest'
               exit 1
             fi
-            if [ "$staff" = 'true' ] && [ -z '${{ inputs.staff_delete_account_digest }}' ]; then
+            if [ "$staff" = 'true' ] && [ -z "$STAFF_DELETE_ACCOUNT_DIGEST" ]; then
               echo '::error::staff-delete-account requires staff_delete_account_digest'
               exit 1
             fi
@@ -415,8 +427,12 @@ jobs:
             '${{ inputs.deploy_staff_delete_account }}'; do
             [ "$other" = 'false' ] || { echo 'delete-account deploys alone; do not combine it with other actions'; exit 1; }
           done
+          # The reviewed digest is asserted against the checked-out source
+          # BEFORE the first mutation. A stale paste therefore changes nothing:
+          # the earlier order deployed first and only then failed the check,
+          # replacing a live worker with a tree nobody reviewed (re-audit, P1).
+          node scripts/delete-account-deployment.mjs --check
           supabase link --project-ref "$PROJECT_REF"
-          node scripts/delete-account-deployment.mjs --digest
           # JWT verification stays ON: the app calls this with the user's own
           # session, and the function re-checks it against the account row.
           supabase functions deploy delete-account --project-ref "$PROJECT_REF" --yes
@@ -431,8 +447,10 @@ jobs:
           for other in '${{ inputs.deploy_delete_account }}'; do
             [ "$other" = 'false' ] || { echo 'staff-delete-account deploys alone; do not combine it with other actions'; exit 1; }
           done
+          # Reviewed digest first: a stale paste must not replace the live worker
+          # (same pre-deploy order as delete-account).
+          node scripts/delete-account-deployment.mjs --check staff-delete-account
           supabase link --project-ref "$PROJECT_REF"
-          node scripts/delete-account-deployment.mjs --digest staff-delete-account
           # Completes a verified public request for a person who cannot sign in.
           # Gateway JWT verification stays ON: the caller is a staff session, and
           # the database re-checks data_delete plus the claimed, verified case.
