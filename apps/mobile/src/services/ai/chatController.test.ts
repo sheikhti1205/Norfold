@@ -559,6 +559,25 @@ describe("chatController persistence settlement (NF-FRESH-023)", () => {
     expect(turns.at(-1)!.text).toBe("Rayleigh scattering.");
   });
 
+  it("returns the answer with a storage warning when the reply cannot be written", async () => {
+    const { store, chatId } = await seedStore();
+    vi.spyOn(store, "flushDrafts").mockRejectedValueOnce(new Error("No space left on device"));
+    const controller = new ChatController({
+      store,
+      selection,
+      adapter: fakeAdapter("cached answer"),
+      systemPolicy: policy,
+      knowledge,
+      budget: budgetTerms(),
+    });
+    const result = await controller.send(chatId, "why is the sky blue?");
+    // The answer is delivered; only the disk copy failed, and the caller needs
+    // to say so instead of treating this as an ordinary success.
+    expect(result.answer).toBe("cached answer");
+    expect(result.storageError).toMatch(/could not be saved to this device/i);
+    expect(controller.getState().phase).toBe("complete");
+  });
+
   it("never publishes completion after a newer send superseded it mid-flush", async () => {
     const { store, chatId } = await seedStore();
     const adapter = fakeAdapter("first answer");

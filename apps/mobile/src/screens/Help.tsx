@@ -237,6 +237,9 @@ function AccountHelp({ accountId, store, deps }: { accountId: string; store: Cha
       if (!current()) return;
       if (!result.answer.trim()) throw new Error("empty answer");
       if (result.notice.summarized || result.notice.fallbackRecentOnly) setNotice(result.notice.message);
+      // A reply that reached the screen but not the disk has to say so: the
+      // turns below are in memory only and will not survive a restart.
+      if (result.storageError) setNotice(result.storageError);
       // The controller persists the turns when the chat is savable. If the
       // chat was not (history off, or the chat vanished mid-send), the answer
       // would otherwise have nowhere to live: show it ephemerally instead of
@@ -270,7 +273,11 @@ function AccountHelp({ accountId, store, deps }: { accountId: string; store: Cha
       }
       try { recordCloudModelUsed(accountId, selected); } catch { /* A saved answer must survive a preference write failure. */ }
       inflightRef.current = "";
-      announce("Response received.");
+      announce(
+        result.storageError
+          ? "Response received. This reply could not be saved to this device."
+          : "Response received.",
+      );
     } catch (error) {
       if (!current()) return;
       setInput(question); setFailedSend({ text: question });

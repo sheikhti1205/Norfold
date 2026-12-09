@@ -264,6 +264,12 @@ export type SendResult = {
   layers: WireLayer[];
   answer: string;
   notice: CompactionNotice;
+  /**
+   * Set only when the provider answered but writing the turns to this device
+   * failed. The answer is still delivered; the caller must say it is unsaved
+   * instead of treating the send as ordinary success.
+   */
+  storageError?: string;
 };
 
 function resolveText(source: VersionedText | (() => VersionedText)): VersionedText {
@@ -795,13 +801,14 @@ export class ChatController {
           // billed request for an answer that was already delivered, so the
           // answer is returned as complete with the storage problem stated.
           const message = error instanceof Error ? error.message : "Persist failed.";
+          const storageError = `This reply could not be saved to this device. ${sanitizeControllerError(message, [text])}`;
           this.update({
             phase: "complete",
             partialText: "",
             attempt,
-            lastError: `This reply could not be saved to this device. ${sanitizeControllerError(message, [text])}`,
+            lastError: storageError,
           });
-          return { request: built.request, layers: built.layers, answer, notice: built.notice };
+          return { request: built.request, layers: built.layers, answer, notice: built.notice, storageError };
         }
       }
       if (generation !== this.generation) {
