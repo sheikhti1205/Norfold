@@ -452,6 +452,95 @@ begin
     'a refused purge left a fence');
 end $$;
 
+-- 6b. Re-audit: verification binds the account it resolved, and admission
+--     refuses when the same address now resolves to a different account.
+do $$
+declare
+  v_id uuid;
+  v_message text;
+begin
+  perform public.norfold_file_account_deletion_request('hp_moved@example.invalid', 'delete');
+  select r.id into v_id from public.account_deletion_requests r
+   where r.email_key = 'hp_moved@example.invalid' and r.status = 'PENDING';
+  perform pg_temp.hp_act_as('00000000-0000-4000-9a08-000000000001', 'authenticated');
+  perform public.norfold_staff_claim_deletion_request(v_id);
+
+  insert into auth.users (id, email, created_at, updated_at)
+  values ('00000000-0000-4000-9a08-000000000015', 'hp_moved@example.invalid', now(), now());
+  perform public.norfold_staff_verify_deletion_request(v_id, 'ACCOUNT_EMAIL_REPLY');
+  perform pg_temp.hp_assert(
+    (select r.verified_user_id from public.account_deletion_requests r where r.id = v_id)
+      = '00000000-0000-4000-9a08-000000000015',
+    'verification did not bind the account it resolved');
+
+  -- Before admission, the address moves to a different account.
+  update auth.users set email = 'hp_moved_old@example.invalid'
+   where id = '00000000-0000-4000-9a08-000000000015';
+  insert into auth.users (id, email, created_at, updated_at)
+  values ('00000000-0000-4000-9a08-000000000016', 'hp_moved@example.invalid', now(), now());
+
+  begin
+    perform public.norfold_staff_begin_deletion_purge(v_id);
+    raise exception 'an address that moved after verification still reached a purge';
+  exception when others then
+    if sqlstate not in ('22023') then raise; end if;
+    v_message := sqlerrm;
+  end;
+  perform pg_temp.hp_assert(
+    v_message = 'the verified account no longer matches this address; verify the request again',
+    'the moved-address refusal was not the server sentence');
+  perform pg_temp.hp_assert(
+    (select r.purge_account_id from public.account_deletion_requests r where r.id = v_id) is null,
+    'a refused moved-address purge recorded an account');
+  perform pg_temp.hp_assert(
+    not exists (select 1 from public.account_deletion_fences f
+                 where f.user_id in ('00000000-0000-4000-9a08-000000000015',
+                                     '00000000-0000-4000-9a08-000000000016')),
+    'a refused moved-address purge left a fence');
+
+  -- Completion is about the bound account too: the address may now belong to
+  -- someone else while the verified account still exists.
+  begin
+    perform public.norfold_staff_complete_deletion_request(v_id, null);
+    raise exception 'completion accepted a surviving verified account';
+  exception when others then
+    if sqlstate not in ('55000') then raise; end if;
+    v_message := sqlerrm;
+  end;
+  perform pg_temp.hp_assert(
+    v_message = 'account still exists; purge it before completing the request',
+    'the bound-account completion refusal was not the server sentence');
+end $$;
+
+-- 6c. Re-audit: an address that matches no account is left unbound, and
+--     admission refuses to guess instead of purging something else.
+do $$
+declare
+  v_id uuid;
+  v_message text;
+begin
+  perform public.norfold_file_account_deletion_request('hp_gone@example.invalid', 'delete');
+  select r.id into v_id from public.account_deletion_requests r
+   where r.email_key = 'hp_gone@example.invalid' and r.status = 'PENDING';
+  perform pg_temp.hp_act_as('00000000-0000-4000-9a08-000000000001', 'authenticated');
+  perform public.norfold_staff_claim_deletion_request(v_id);
+  perform public.norfold_staff_verify_deletion_request(v_id, 'ACCOUNT_EMAIL_REPLY');
+  perform pg_temp.hp_assert(
+    (select r.verified_user_id from public.account_deletion_requests r where r.id = v_id) is null,
+    'an unmatched address was bound to an account');
+
+  begin
+    perform public.norfold_staff_begin_deletion_purge(v_id);
+    raise exception 'an unbound request reached a purge';
+  exception when others then
+    if sqlstate not in ('22023') then raise; end if;
+    v_message := sqlerrm;
+  end;
+  perform pg_temp.hp_assert(
+    v_message = 'the verified account could not be identified; verify the request again',
+    'the unbound refusal was not the server sentence');
+end $$;
+
 -- 7. A09/A01: the self-service completion path requires absence and writes no
 --    free text; the note is accepted but never durable.
 do $$

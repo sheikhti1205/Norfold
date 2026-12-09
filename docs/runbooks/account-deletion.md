@@ -97,7 +97,12 @@ in an alert, a ticket title or a metric.
    the account), `SECONDARY_CONTACT` (another channel agreed with the
    requester) and `SIGNED_IN_SELF_SERVICE` (the requester signed in and deleted
    through Settings). Only the holder may verify, and a case cannot be
-   completed before this step.
+   completed before this step. Verification also binds the account the address
+   resolves to at that moment. If the address later belongs to a different
+   account, the purge refuses with `the verified account no longer matches this
+   address; verify the request again`; verify again before retrying. When the
+   address matches no account, the case is left unbound and can only be closed
+   by hand, never purged.
 3. **Delete.** If the requester can still sign in (a password reset is enough),
    ask them to use Settings → Account → Delete account. If they cannot
    authenticate but ownership was verified, call the `staff-delete-account`

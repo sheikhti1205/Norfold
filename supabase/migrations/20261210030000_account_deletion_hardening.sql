@@ -32,6 +32,12 @@
 --        immediate minimisation step to remove it, and completion discards its
 --        note after validating it for contract compatibility.
 --
+--   Re-audit. Verification recorded only a timestamp and a method, and
+--        admission resolved the request's address again. An address that moved
+--        to another account between the two steps sent the purge at the wrong
+--        account. Verification now stores the uid it resolved and admission
+--        refuses any other account.
+--
 -- No table is dropped, no column is removed, no row is deleted here. Applied
 -- migrations keep their bytes; every object is replaced additively.
 
@@ -163,7 +169,8 @@ alter table public.account_deletion_requests
   add column if not exists purge_finished_at timestamptz,
   add column if not exists purge_storage_removed integer not null default 0,
   add column if not exists purge_profile_deleted boolean not null default false,
-  add column if not exists purge_auth_deleted boolean not null default false;
+  add column if not exists purge_auth_deleted boolean not null default false,
+  add column if not exists verified_user_id text;
 
 comment on column public.account_deletion_requests.purge_account_id is
   'Account id the staff purge resolved for this verified request. Null until staff begin the purge.';
@@ -173,6 +180,86 @@ comment on column public.account_deletion_requests.purge_profile_deleted is
   'Durable receipt: the public.users row was absent at completion.';
 comment on column public.account_deletion_requests.purge_auth_deleted is
   'Durable receipt: the auth.users row was absent at completion.';
+comment on column public.account_deletion_requests.verified_user_id is
+  'The auth.users id the verified address resolved to at verification. Admission refuses a different match; null means verification could not identify one account and admission refuses to guess.';
+
+-- Verification binds the account it resolved, while the caller is proving
+-- ownership. The verifier used to store only a timestamp and a method, so
+-- admission resolved the address again; if the address had moved to another
+-- account in between, the purge destroyed the wrong account irreversibly.
+-- Exactly one match is recorded. None or several leaves the case unbound, and
+-- admission then refuses instead of guessing; a request whose account is
+-- already gone is completed manually, not purged.
+create or replace function public.norfold_staff_verify_deletion_request(p_id uuid, p_method text)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_status text;
+  v_assigned text;
+  v_verified timestamptz;
+  v_email_key text;
+  v_uid text;
+  v_matches integer;
+  v_actor text := auth.uid()::text;
+begin
+  if not public.norfold_can('data_delete') then
+    raise exception 'not authorised' using errcode = '42501';
+  end if;
+  if p_method is null
+     or p_method not in ('ACCOUNT_EMAIL_REPLY', 'SECONDARY_CONTACT', 'SIGNED_IN_SELF_SERVICE') then
+    raise exception 'invalid verification method' using errcode = '22023';
+  end if;
+
+  select r.status, r.assigned_to, r.verified_at, r.email_key
+    into v_status, v_assigned, v_verified, v_email_key
+    from public.account_deletion_requests r
+   where r.id = p_id
+   for update;
+  if v_status is null then
+    raise exception 'deletion request not found' using errcode = '22023';
+  end if;
+  if v_status <> 'IN_PROGRESS' then
+    raise exception 'claim the request before verifying it' using errcode = '22023';
+  end if;
+  if v_assigned is distinct from v_actor then
+    raise exception 'only the holder can verify this request' using errcode = '42501';
+  end if;
+  if v_verified is not null then
+    raise exception 'deletion request is already verified' using errcode = '22023';
+  end if;
+
+  select count(*), min(a.id::text)
+    into v_matches, v_uid
+    from auth.users a
+   where lower(btrim(coalesce(a.email, ''))) = v_email_key;
+  if v_matches <> 1 then
+    v_uid := null;
+  end if;
+
+  update public.account_deletion_requests
+     set verified_at = clock_timestamp(),
+         verification_method = p_method,
+         verified_user_id = v_uid,
+         updated_at = clock_timestamp()
+   where id = p_id;
+
+  perform public.norfold_write_audit(
+    'DELETION_REQUEST_VERIFIED',
+    'account_deletion_request',
+    p_id::text,
+    null,
+    jsonb_build_object('status', v_status, 'verified', false),
+    jsonb_build_object('status', v_status, 'verified', true, 'method', p_method,
+                       'account_bound', v_uid is not null));
+end;
+$$;
+
+revoke all on function public.norfold_staff_verify_deletion_request(uuid, text) from public, anon;
+grant execute on function public.norfold_staff_verify_deletion_request(uuid, text) to authenticated;
 
 -- Resolve the account a verified request names, through the same admission the
 -- authenticated function uses. Only the holder of a claimed, verified case may
@@ -193,6 +280,7 @@ declare
   v_uid text;
   v_matches integer;
   v_existing text;
+  v_verified_uid text;
   v_actor text := auth.uid()::text;
 begin
   if not public.norfold_can('data_delete') then
@@ -203,8 +291,8 @@ begin
   end if;
 
   select r.status, r.assigned_to, r.verified_at, r.email_key,
-         r.purge_account_id
-    into v_status, v_assigned, v_verified, v_email_key, v_existing
+         r.purge_account_id, r.verified_user_id
+    into v_status, v_assigned, v_verified, v_email_key, v_existing, v_verified_uid
     from public.account_deletion_requests r
    where r.id = p_id
    for update;
@@ -231,6 +319,12 @@ begin
     end if;
     v_uid := v_existing;
   else
+    -- Admission never re-resolves an address it was not pointed at: the uid
+    -- recorded at verification is the only account this case may destroy.
+    if v_verified_uid is null then
+      raise exception 'the verified account could not be identified; verify the request again'
+        using errcode = '22023';
+    end if;
     select count(*), min(a.id::text)
       into v_matches, v_uid
       from auth.users a
@@ -240,6 +334,10 @@ begin
     end if;
     if v_matches > 1 then
       raise exception 'account match is ambiguous' using errcode = '22023';
+    end if;
+    if v_uid is distinct from v_verified_uid then
+      raise exception 'the verified account no longer matches this address; verify the request again'
+        using errcode = '22023';
     end if;
   end if;
 
@@ -278,7 +376,7 @@ revoke all on function public.norfold_staff_begin_deletion_purge(uuid) from publ
 grant execute on function public.norfold_staff_begin_deletion_purge(uuid) to authenticated;
 
 comment on function public.norfold_staff_begin_deletion_purge(uuid) is
-  'Resolves the account a claimed, verified request names and runs the same atomic deletion admission as self-service. Holder-only, data_delete-only, idempotent on retry.';
+  'Runs the same atomic deletion admission as self-service for the account verification bound to this claimed, verified case. Holder-only, data_delete-only, idempotent on retry; refuses an unbound case or an address that now resolves elsewhere.';
 
 -- Completion of a staff purge. Both the profile row and the Auth identity must
 -- be absent; the receipts are written before the case is minimised.
@@ -379,6 +477,7 @@ declare
   v_verified timestamptz;
   v_method text;
   v_email_key text;
+  v_verified_uid text;
   -- Accepted for contract compatibility and validated, never stored: the
   -- terminal row is minimised in this same transaction, and the append-only
   -- audit row must not carry operator free text either.
@@ -392,8 +491,8 @@ begin
     raise exception 'note is too long' using errcode = '22023';
   end if;
 
-  select r.status, r.verified_at, r.verification_method, r.email_key
-    into v_status, v_verified, v_method, v_email_key
+  select r.status, r.verified_at, r.verification_method, r.email_key, r.verified_user_id
+    into v_status, v_verified, v_method, v_email_key, v_verified_uid
     from public.account_deletion_requests r
    where r.id = p_id
    for update;
@@ -407,9 +506,15 @@ begin
     raise exception 'verify the request before completing it' using errcode = '22023';
   end if;
 
-  -- Completion is a statement about deletion, so it must be true: no profile
-  -- and no Auth identity may remain for the verified address.
-  if exists (
+  -- Completion is a statement about deletion, so it must be true for the
+  -- account verification bound. When no account was bound (the address matched
+  -- none or several), the address check is the only available test.
+  if v_verified_uid is not null then
+    if exists (select 1 from auth.users a where a.id::text = v_verified_uid)
+       or exists (select 1 from public.users u where u.id = v_verified_uid) then
+      raise exception 'account still exists; purge it before completing the request' using errcode = '55000';
+    end if;
+  elsif exists (
        select 1 from auth.users a
         where lower(btrim(coalesce(a.email, ''))) = v_email_key
      ) or exists (

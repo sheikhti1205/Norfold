@@ -154,6 +154,8 @@ function classifyRpcError(error: RpcError): PurgeResponse | null {
       "deletion request is closed",
       "no account matches the verified request",
       "account match is ambiguous",
+      "the verified account could not be identified; verify the request again",
+      "the verified account no longer matches this address; verify the request again",
       "invalid removal count",
       "start the staff purge before completing it",
       "verify the request before completing it",

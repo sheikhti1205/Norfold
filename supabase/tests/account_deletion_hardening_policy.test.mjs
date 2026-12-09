@@ -44,6 +44,7 @@ function functionBody(sql, name) {
 }
 
 const beginPurge = functionBody(hardening, "norfold_staff_begin_deletion_purge");
+const verifyRequest = functionBody(hardening, "norfold_staff_verify_deletion_request");
 const finishPurge = functionBody(hardening, "norfold_staff_finish_deletion_purge");
 const complete = functionBody(hardening, "norfold_staff_complete_deletion_request");
 const reject = functionBody(hardening, "norfold_staff_reject_deletion_request");
@@ -138,6 +139,16 @@ describe("A01 a verified web request can be purged by staff, with receipts", () 
     assert.match(finishPurge, /purge_profile_deleted = true/);
     assert.match(finishPurge, /purge_auth_deleted = true/);
     assert.match(finishPurge, /purge_finished_at = clock_timestamp\(\)/);
+  });
+
+  it("binds the account verification resolved and refuses a moved address", () => {
+    assert.match(hardening, /add column if not exists verified_user_id text/);
+    assert.match(verifyRequest, /verified_user_id = v_uid/);
+    assert.match(verifyRequest, /if v_matches <> 1 then\s+v_uid := null;/);
+    assert.match(beginPurge, /r\.verified_user_id/);
+    assert.match(beginPurge, /v_uid is distinct from v_verified_uid/);
+    assert.match(beginPurge, /the verified account could not be identified; verify the request again/);
+    assert.match(beginPurge, /the verified account no longer matches this address; verify the request again/);
   });
 
   it("keeps the self-service completion honest too", () => {
