@@ -13,7 +13,7 @@ const text = readFileSync(".github/workflows/release.yml", "utf8").replace(/\r\n
 function jobIf(job) {
   const start = text.indexOf(`\n  ${job}:\n`);
   assert.ok(start >= 0, `${job} job exists`);
-  const match = /\n    if: (.+)\n/.exec(text.slice(start));
+  const match = /\n[ ]{4}if: (.+)\n/.exec(text.slice(start));
   assert.ok(match, `${job} has an if condition`);
   return match[1];
 }
