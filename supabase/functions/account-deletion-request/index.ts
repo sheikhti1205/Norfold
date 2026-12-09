@@ -240,8 +240,8 @@ export async function handleDeletionRequest(
   store: DeletionRequestStore,
   options: DeletionRequestOptions = {},
 ): Promise<Response> {
-  const options = preflight(req);
-  if (options) return options;
+  const preflightResponse = preflight(req);
+  if (preflightResponse) return preflightResponse;
   if (req.method !== "POST") return corsJson({ error: "method not allowed" }, 405);
 
   const declared = req.headers.get("content-length");
