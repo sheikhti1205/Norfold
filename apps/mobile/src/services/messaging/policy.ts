@@ -1,8 +1,9 @@
 /**
  * R3 chat relationship/safety policy — pure functions, no storage or transport.
  *
- * Authority: Norfold_Agent_Supplement_2026-10-24_R3/04_CHAT_SYNC_BACKUP_DESIGN_R3.md
- * §2 (REQUEST/CONNECTED, BLOCK separate), §3 (status), §11 (reciprocal receipts).
+ * Rules: REQUEST/CONNECTED with BLOCK separate, the status projection, and
+ * reciprocal receipts, as encoded in `20261024070000_r3_chat_foundation.sql`
+ * and `20261029020000_chat_r4_consolidation.sql`.
  *
  * Three deliberate separations this module enforces:
  * 1. BLOCK is a hard boundary flag, never a relationship mode, and every
