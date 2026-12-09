@@ -140,7 +140,7 @@ describe("GoogleSignInButton (S3)", () => {
       start: async () => { throw Object.assign(new Error(), { kind: "unavailable" }); },
       fallback,
       closeBrowser,
-      onBrowserFinished: async () => vi.fn(),
+      onBrowserFinished: async () => () => {},
     });
     render(<GoogleSignInButton mode="signin" onDone={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
