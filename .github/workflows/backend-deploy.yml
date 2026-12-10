@@ -219,6 +219,16 @@ jobs:
               [ "$other" = 'false' ] || { echo "::error::$selected deploys alone; do not combine it with other actions"; exit 1; }
             done
           fi
+      - name: Refuse a migration push with duplicate open deletion cases
+        # D02: 20261210050000's unique partial index cannot be created while a
+        # legacy database holds two open cases bound to one Auth identity, and
+        # the whole migration would roll back late. This read-only preflight
+        # names the account and case ids first. It covers every lane that runs
+        # `supabase db push`, not only the general push.
+        if: inputs.push_migrations || inputs.deploy_device_list || inputs.deploy_chat_media_ack || inputs.deploy_history_peers
+        run: |
+          command -v psql >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y postgresql-client; }
+          node scripts/deletion-duplicate-preflight.mjs
       - name: Push pending migrations
         if: inputs.push_migrations && !inputs.deploy_device_list && !inputs.deploy_chat_media_ack && !inputs.deploy_history_peers
         run: |

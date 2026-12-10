@@ -101,7 +101,11 @@ that. The index then cannot be created, and because the migration is one
 transaction it rolls back whole — nothing is left half-applied, but the push
 fails late.
 
-Run this read-only preflight first. Zero rows means the upgrade is clear:
+Run this read-only preflight first. Zero rows means the upgrade is clear. The
+`backend-deploy` workflow now runs exactly this check
+(`scripts/deletion-duplicate-preflight.mjs`) before every lane that pushes
+migrations, so a duplicate stops the dispatch before `supabase db push` and
+prints the account and case ids.
 
 ```sql
 select purge_account_id,
