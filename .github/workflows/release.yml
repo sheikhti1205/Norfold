@@ -144,6 +144,10 @@ jobs:
       publication_enabled: ${{ steps.resolve.outputs.publication_enabled }}
       breakdown: ${{ steps.resolve.outputs.breakdown }}
       pinned_commit: ${{ steps.pinned.outputs.commit }}
+      # The tree both gates check out: `pendingRelease.commit` when this run is a
+      # continuation, otherwise the event commit this decision was made on.
+      gate_ref: ${{ steps.gate_ref.outputs.ref }}
+      gate_ref_source: ${{ steps.gate_ref.outputs.source }}
     env:
       RELEASE_PUBLICATION_ENABLED: ${{ vars.RELEASE_PUBLICATION_ENABLED }}
       RELEASE_BATCH_INTERVAL_HOURS: ${{ vars.RELEASE_BATCH_INTERVAL_HOURS }}
@@ -273,6 +277,43 @@ jobs:
             echo "**${OUTCOME}**"
             echo
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Resolve the tree the gates must test
+        id: gate_ref
+        # The decision and both gates used to check out the workflow event commit
+        # while `prepare` resumed `pendingRelease.commit`, so a resumed run could
+        # gate one tree and build another (10 December re-audit, B08). The ref is
+        # resolved once here, from the same record `prepare` and `build` use.
+        if: ${{ success() }}
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+          CODE: ${{ steps.resolve.outputs.version_code }}
+          EVENT_SHA: ${{ steps.pinned.outputs.commit }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const state = JSON.parse(fs.readFileSync("release/state.json", "utf8"));
+            const pending = state.pendingRelease;
+            const version = process.env.VERSION || "";
+            const code = process.env.CODE || "";
+            const event = process.env.EVENT_SHA || "";
+            if (!/^[0-9a-f]{40}$/.test(event)) {
+              console.error("no event commit was recorded");
+              process.exit(1);
+            }
+            let ref = event;
+            let source = "the workflow event commit";
+            if (pending && String(pending.version) === version && String(pending.versionCode) === String(code)) {
+              if (!/^[0-9a-f]{40}$/.test(pending.commit || "")) {
+                console.error("pendingRelease " + pending.tag + " has no commit pin; refusing to gate the event commit");
+                process.exit(1);
+              }
+              ref = pending.commit;
+              source = "pendingRelease.commit for " + pending.tag;
+            }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "ref=" + ref + "\nsource=" + source + "\n");
+            console.log("the gates will check out " + ref + " (" + source + ")");
+          '
       - name: Stage the shared release-preparation script
         if: ${{ success() && steps.resolve.outputs.version != '' }}
         # `prepare` (publish) and the dry-run rehearsal in `build` must record the
@@ -324,6 +365,10 @@ jobs:
     # prove. Same `if` as `gate`, so a run that will not build does not pay for
     # the Deno suite either.
     if: ${{ !cancelled() && needs.decide.result == 'success' && needs.decide.outputs.version != '' && (needs.decide.outputs.release_required == 'true' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'publish')) }}
+    # The suite must run on the tree the build will use, not the event commit:
+    # on a resumed release those differ (B08).
+    with:
+      release_ref: ${{ needs.decide.outputs.gate_ref }}
     uses: ./.github/workflows/edge-tests.yml
 
   gate:
@@ -342,6 +387,11 @@ jobs:
     timeout-minutes: 40
     env:
       VERSION: ${{ needs.decide.outputs.version }}
+      # Which tree this gate is looking at, so the version assertion below can
+      # tell the pre-prepare tree from a prepared one (B08).
+      GATE_REF: ${{ needs.decide.outputs.gate_ref }}
+      GATE_REF_SOURCE: ${{ needs.decide.outputs.gate_ref_source }}
+      EVENT_REF: ${{ needs.decide.outputs.pinned_commit }}
       VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
       VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
       VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
@@ -352,6 +402,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          # The tree the build will use. On a fresh release this is the event
+          # commit; on a resumed one it is `pendingRelease.commit` (B08).
+          ref: ${{ needs.decide.outputs.gate_ref }}
           # `classification_base..HEAD` is what the commit-message gate below and
           # the release body both range over.
           fetch-depth: 0
@@ -368,12 +421,19 @@ jobs:
           if [ -n "$(git status --porcelain)" ]; then
             echo "::error::working tree is not clean"; git status --porcelain; exit 1
           fi
-          PENDING_TAG=$(node -e '
-            const state = require("./release/state.json");
-            process.stdout.write(state.pendingRelease ? state.pendingRelease.tag : "");
-          ')
-          if [ -n "$PENDING_TAG" ]; then
-            echo "in-flight release ${PENDING_TAG}: asserting the packages/lock against ${VERSION}"
+          HEAD_SHA=$(git rev-parse HEAD)
+          if [ "$HEAD_SHA" != "${GATE_REF:-}" ]; then
+            echo "::error::gated ${HEAD_SHA} but the decision pinned ${GATE_REF:-none}; refusing to gate an untracked tree"
+            exit 1
+          fi
+          echo "gating ${HEAD_SHA} (${GATE_REF_SOURCE:-see the decide job})"
+          if [ "${GATE_REF:-}" != "${EVENT_REF:-}" ]; then
+            # A resumed release is already at the prepared tree, where the
+            # packages carry VERSION and release/state.json still holds the
+            # previous one. Assert the four written places instead of the
+            # state's `version`, exactly as before, but choose by tree rather
+            # than by whether this commit happens to hold pendingRelease.
+            echo "resumed release tree ${HEAD_SHA}: asserting the packages/lock against ${VERSION}"
             node scripts/release/sync-version.mjs --verify "$VERSION"
           else
             node scripts/check-version-sync.mjs --ref "${{ github.ref }}"
@@ -471,8 +531,9 @@ jobs:
       CODE: ${{ needs.decide.outputs.version_code }}
       # The commit the Edge suite and the full gate ran on. Commit A may add the
       # version bump on top of it, but it must never start from a newer `main`:
-      # those commits were never tested by this run.
-      TESTED_SHA: ${{ needs.decide.outputs.pinned_commit }}
+      # those commits were never tested by this run. On a resumed release this is
+      # `pendingRelease.commit`, which is exactly what the gates checked out.
+      TESTED_SHA: ${{ needs.decide.outputs.gate_ref }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -503,23 +564,12 @@ jobs:
           BASE_SHA=$(git rev-parse HEAD)
 
           # A `pendingRelease` for this exact version/code is a continuation of an
-          # earlier run, and it carries the tree that run pinned. A record without
-          # a commit, or one whose commit is not in this clone, is a hard failure:
-          # substituting HEAD is exactly how an unclassified commit would get
-          # published under an old decision.
-          PENDING=$(node -e '
-            const state = require("./release/state.json");
-            const pending = state.pendingRelease;
-            if (!pending) { process.stdout.write(""); } else {
-              process.stdout.write(`${pending.tag}|${pending.version}|${pending.versionCode}|${pending.commit ?? ""}`);
-            }
-          ')
-          PENDING_TAG=${PENDING%%|*}
-          REST=${PENDING#*|}
-          PENDING_VERSION=${REST%%|*}
-          REST=${REST#*|}
-          PENDING_CODE=${REST%%|*}
-          PENDING_COMMIT=${REST#*|}
+          # earlier run, and it carries the tree that run pinned. The decision
+          # (resume there, or start fresh on the tree this run gated) is one
+          # tested function; a refusal exits before any write (B07).
+          DECISION=$(node scripts/release/prepare-decision.mjs)
+          ACTION=$(printf '%s\n' "$DECISION" | sed -n 's/^action=//p')
+          RELEASE_SHA=$(printf '%s\n' "$DECISION" | sed -n 's/^release_sha=//p')
 
           # Commit A: the four version locations, and nothing else. This exact tree
           # is what the signed build, the catalogue, the manifest and Sentry see.
@@ -541,23 +591,18 @@ jobs:
             git commit -m "chore(release): record pending v${VERSION}"
           }
 
-          if [ "$PENDING_TAG|$PENDING_VERSION|$PENDING_CODE" = "v${VERSION}|${VERSION}|${CODE}" ]; then
-            if [ -z "$PENDING_COMMIT" ]; then
-              echo "::error::release/state.json records pendingRelease ${PENDING_TAG} without a commit pin; refusing to resume at HEAD"
-              exit 1
-            fi
-            if ! git cat-file -e "${PENDING_COMMIT}^{commit}" 2>/dev/null; then
-              echo "::error::release/state.json pins ${PENDING_TAG} at ${PENDING_COMMIT}, which does not exist in this clone; refusing to fall back to HEAD"
-              exit 1
-            fi
-            echo "resuming pendingRelease ${PENDING_TAG} at the pinned commit ${PENDING_COMMIT}"
+          if [ "$ACTION" = "resume" ]; then
+            # Check out the pin itself, not whatever `main` is now: the gates
+            # tested this commit and the build will use it, so the version
+            # assertion below must read the same tree (B08).
+            git checkout --detach "$RELEASE_SHA"
+            echo "resuming pendingRelease at the pinned commit ${RELEASE_SHA}"
             node scripts/release/sync-version.mjs --verify "$VERSION"
             if [ -n "$(git status --porcelain)" ]; then
               echo "::error::pendingRelease is recorded but the checkout is not clean"
               git status --porcelain
               exit 1
             fi
-            RELEASE_SHA="$PENDING_COMMIT"
           else
             # This run's Edge suite and full gate tested `TESTED_SHA`. Commit A
             # may add the version bump on top of that tree and nothing else, so a
@@ -622,10 +667,10 @@ jobs:
       CODE: ${{ needs.decide.outputs.version_code }}
       # The one tree this build is allowed to use: commit A, either produced by
       # `prepare` in this run or resumed from `pendingRelease.commit`. A dry run
-      # has no release commit and publishes nothing, so it pins the commit the
-      # resolver classified instead. The value is never `HEAD` by name, and the
-      # step below proves the checkout is exactly this commit.
-      PINNED_COMMIT: ${{ needs.prepare.outputs.release_sha || needs.decide.outputs.pinned_commit }}
+      # has no release commit and publishes nothing, so it uses the tree the
+      # gates tested. The value is never `HEAD` by name, and the step below
+      # proves the checkout is exactly this commit.
+      PINNED_COMMIT: ${{ needs.prepare.outputs.release_sha || needs.decide.outputs.gate_ref }}
       PREPARED_SHA: ${{ needs.prepare.outputs.release_sha }}
       # build.gradle reads this from the ENVIRONMENT (System.getenv), never a
       # -P property, and refuses any value below release/state.json's floor.
@@ -662,9 +707,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           # Commit A (the pinned prepare commit), or — in a dry run, where no
-          # release commit exists — the commit the resolver classified. Never an
+          # release commit exists — the tree the gates tested, which is the
+          # pending pin when the decision is a continuation (B08). Never an
           # implicit HEAD.
-          ref: ${{ needs.prepare.outputs.release_sha || needs.decide.outputs.pinned_commit }}
+          ref: ${{ needs.prepare.outputs.release_sha || needs.decide.outputs.gate_ref }}
           fetch-depth: 0
           # Read-only job: no write-capable token in .git/config.
           persist-credentials: false

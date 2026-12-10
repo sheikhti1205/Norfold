@@ -15,6 +15,12 @@ on:
   # so a green Deno suite + entrypoint inventory for the exact commit is a
   # prerequisite, not a separate signal that can be ignored.
   workflow_call:
+    inputs:
+      release_ref:
+        description: "Tree to test. Empty uses this run's event commit."
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -35,6 +41,11 @@ jobs:
       # suites cannot run them: they use `Deno.test`, `Deno.env`, `jsr:`/`npm:`
       # specifiers and Deno's permission model.
       - uses: actions/checkout@v5
+        with:
+          # A reusable call may name the exact tree to test (the numbered
+          # Release gates the prepared or pinned tree, not its event commit).
+          # Push, pull-request and dispatch runs leave it empty.
+          ref: ${{ inputs.release_ref || github.sha }}
       - uses: denoland/setup-deno@v2
         with:
           # Pinned, never `latest`: an unannounced runtime change must not be

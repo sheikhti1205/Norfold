@@ -35,11 +35,44 @@ test("a failed or skipped Edge suite stops the release gate", () => {
 
 test("prepare starts from the commit this run tested, never a newer main", () => {
   const prepare = jobBlock("prepare", "build");
-  assert.match(prepare, /TESTED_SHA: \$\{\{ needs\.decide\.outputs\.pinned_commit \}\}/);
+  assert.match(prepare, /TESTED_SHA: \$\{\{ needs\.decide\.outputs\.gate_ref \}\}/);
   assert.match(prepare, /if \[ "\$BASE_SHA" != "\$TESTED_SHA" \]; then/);
+  // A resume verifies the pin it will publish, not whatever main is now.
+  assert.match(prepare, /git checkout --detach "\$RELEASE_SHA"/);
   // Rebuilding on the moved tip is exactly what shipped an untested tree.
   assert.doesNotMatch(prepare, /git reset --hard "\$NEW_MAIN"/);
   assert.match(prepare, /git push origin HEAD:main/);
+});
+
+test("the gates and the build all use the one ref the decision resolved", () => {
+  // B08: the gates checked out the event commit while `prepare` and `build`
+  // resumed the saved pin, so a resumed release could gate one tree and build
+  // another.
+  const decide = jobBlock("decide", "edge-gate");
+  assert.match(decide, /gate_ref: \$\{\{ steps\.gate_ref\.outputs\.ref \}\}/);
+  assert.match(decide, /pending\.commit/);
+  assert.match(
+    jobBlock("edge-gate", "gate"),
+    /release_ref: \$\{\{ needs\.decide\.outputs\.gate_ref \}\}/,
+  );
+  assert.match(
+    jobBlock("gate", "prepare"),
+    /ref: \$\{\{ needs\.decide\.outputs\.gate_ref \}\}/,
+  );
+  assert.match(
+    jobBlock("build", "publish"),
+    /ref: \$\{\{ needs\.prepare\.outputs\.release_sha \|\| needs\.decide\.outputs\.gate_ref \}\}/,
+  );
+  // A resume refuses when the record and this run's gate disagree, and that
+  // decision lives in the tested module rather than inline shell.
+  assert.match(
+    jobBlock("prepare", "build"),
+    /DECISION=\$\(node scripts\/release\/prepare-decision\.mjs\)/,
+  );
+  // The reusable Edge suite honours the ref it is given; push and PR runs use
+  // their own commit.
+  const edge = readFileSync(".github/workflows/edge-tests.yml", "utf8").replace(/\r\n/g, "\n");
+  assert.match(edge, /ref: \$\{\{ inputs\.release_ref \|\| github\.sha \}\}/);
 });
 
 test("publish still requires the signed build and the prepared commit", () => {
