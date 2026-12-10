@@ -98,7 +98,7 @@ function tokenize(expression) {
       rest = rest.slice(space[0].length);
       continue;
     }
-    const operator = /^(&&|\|\||!|\(|\)|==|!=)/.exec(rest);
+    const operator = /^(&&|\|\||==|!=|!|\(|\))/.exec(rest);
     if (operator) {
       tokens.push({ type: "op", value: operator[0] });
       rest = rest.slice(operator[0].length);
