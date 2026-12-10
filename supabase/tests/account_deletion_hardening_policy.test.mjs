@@ -304,9 +304,11 @@ describe("A08 retention jobs are re-registered atomically", () => {
     for (const job of RETENTION_JOBS) {
       const [minute, hour] = job.schedule.split(" ");
       const clock = `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
+      const line = runbook.split(/\r?\n/).find((candidate) => candidate.includes(clock));
       assert.ok(runbook.includes(`\`${job.jobname}\``), `the runbook names ${job.jobname}`);
       assert.ok(runbook.includes(job.command), `the runbook states the command for ${job.jobname}`);
-      assert.ok(runbook.includes(`${clock} UTC`), `the runbook states ${clock} UTC`);
+      assert.ok(line, `the runbook states ${clock}`);
+      assert.match(line, /UTC/, `the runbook states ${clock} in UTC`);
     }
     assert.match(runbook, /node scripts\/cron-retention-health\.mjs --registration/);
     assert.match(runbook, /node scripts\/cron-retention-health\.mjs --execution/);
