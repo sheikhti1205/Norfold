@@ -11,6 +11,7 @@ import {
   assertRevisionAdvanced,
   assertReviewed,
   deployWorker,
+  fetchFunctionReadback,
   localImports,
   sourceDigest,
 } from "./delete-account-deployment.mjs";
@@ -252,6 +253,39 @@ test("a zero, negative or fractional revision is refused before the upload", asy
       /reports no usable revision/,
     );
     assert.deepEqual(calls, [], `version ${JSON.stringify(version)} must not deploy`);
+  }
+});
+
+test("only a 404 readback means no function exists", async () => {
+  // The deploy path receives `{ found, fn }`; this pins the HTTP mapping that
+  // produces it, so a 500 can never become "not deployed yet".
+  const original = globalThis.fetch;
+  try {
+    let requested;
+    globalThis.fetch = async (url) => {
+      requested = String(url);
+      return new Response(null, { status: 404 });
+    };
+    assert.deepEqual(await fetchFunctionReadback("a".repeat(20), "token", "delete-account"), {
+      found: false,
+      fn: null,
+    });
+    assert.match(requested, /\/projects\/a{20}\/functions\/delete-account$/);
+
+    globalThis.fetch = async () => new Response(null, { status: 500 });
+    await assert.rejects(
+      fetchFunctionReadback("a".repeat(20), "token", "delete-account"),
+      /HTTP 500/,
+    );
+
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ version: 7, status: "ACTIVE" }), { status: 200 });
+    assert.deepEqual(await fetchFunctionReadback("a".repeat(20), "token", "delete-account"), {
+      found: true,
+      fn: { version: 7, status: "ACTIVE" },
+    });
+  } finally {
+    globalThis.fetch = original;
   }
 });
 
