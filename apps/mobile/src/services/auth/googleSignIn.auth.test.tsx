@@ -291,6 +291,7 @@ describe("A02 every missing-profile outcome reads the deletion reservation", () 
     expect(capture.current?.needsProfile).toBeNull();
     expect(capture.current?.bootError).toBeNull();
     expect(hoisted.signOut).not.toHaveBeenCalled();
+    expect(hoisted.clearUserScopedLocalState).not.toHaveBeenCalled();
   });
 
   it("boot still fails closed when the service itself throws", async () => {
