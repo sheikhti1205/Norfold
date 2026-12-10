@@ -123,7 +123,7 @@ jobs:
         run: |
           node scripts/check-native-retirement.mjs
           node scripts/check-model-notices.mjs
-          node --test --test-concurrency=1 scripts/check-native-retirement.test.mjs scripts/native-package-policy.test.mjs scripts/check-model-notices.test.mjs scripts/local-intelligence-scope.test.mjs
+          node --test --test-concurrency=1 scripts/check-native-retirement.test.mjs scripts/native-package-policy.test.mjs scripts/check-model-notices.test.mjs scripts/local-intelligence-scope.test.mjs scripts/ci-instrumentation.test.mjs
       - name: Cross-environment auth, KLIPY, cleanup, Sentry, matrix tests
         # New gates: browser-auth config contracts, the KLIPY key
         # wiring, the comment-media cleanup scheduler, the cross-lane Sentry
@@ -382,7 +382,10 @@ jobs:
   android:
     name: Android build & JVM tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # Raised from 40 when the instrumentation gate landed: booting the managed
+    # emulator and running connectedDirectDebugAndroidTest adds ~10 minutes to
+    # the build and dependency-insight work already in this job.
+    timeout-minutes: 55
     env:
       VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
       VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
@@ -647,3 +650,59 @@ jobs:
           if-no-files-found: error
           # Short: this is a manual device-verification artifact, not a release.
           retention-days: 3
+      # NF-FRESH-017 acceptance: the repo ships androidTest sources but nothing
+      # ran them, so an instrumentation or packaging regression could ship green.
+      # The emulator comes from the Android SDK this job already installs — no
+      # third-party action and no extra service — and the job fails when the
+      # instrumented test fails. KVM is opened first because the runner user sits
+      # outside the kvm group; without it the emulator silently runs unaccelerated.
+      - name: Instrumented smoke test on a managed emulator
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          [ -e /dev/kvm ] || { echo "::error::this runner has no /dev/kvm, so the emulator gate cannot run accelerated"; exit 1; }
+          ls -l /dev/kvm
+          SDK="${ANDROID_HOME:?ANDROID_HOME is not set}"
+          ADB="$SDK/platform-tools/adb"
+          IMAGE="system-images;android-34;google_apis;x86_64"
+          # sdkmanager and avdmanager read answers from stdin; `yes` closing the
+          # pipe early is not a failure, so pipefail is off for these two lines.
+          set +o pipefail
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "emulator" "platform-tools" "$IMAGE" >/dev/null
+          echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name norfold_ci --package "$IMAGE" --force
+          set -o pipefail
+          "$SDK/emulator/emulator" -avd norfold_ci -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none \
+            >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          "$ADB" wait-for-device
+          deadline=$((SECONDS + 600))
+          until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::emulator did not finish booting within 600s"
+              tail -n 50 "$RUNNER_TEMP/emulator.log"
+              exit 1
+            fi
+            sleep 5
+          done
+          # Dismiss the lock screen; a keyguard would park the app behind it.
+          "$ADB" shell input keyevent 82 || true
+          # The direct flavour is the installable build this job already produces;
+          # the Play flavour shares the same androidTest source set.
+          cd apps/mobile/android
+          set +e
+          ./gradlew :app:connectedDirectDebugAndroidTest
+          status=$?
+          set -e
+          # Keep the runner's own lines: a red gate must say which test failed.
+          "$ADB" logcat -d |
+            grep -E 'AndroidJUnitRunner|TestRunner' \
+              >"$RUNNER_TEMP/instrumentation-logcat.txt" || true
+          if [ "$status" -ne 0 ]; then
+            echo "::error::instrumented test failed on the managed emulator"
+            cat "$RUNNER_TEMP/instrumentation-logcat.txt" || true
+          fi
+          exit "$status"
