@@ -369,6 +369,14 @@ jobs:
         # revoked while it blocks. Two real sessions; a queued grant must be
         # refused with 42501 and leave no role and no ROLE_GRANTED row.
         run: node scripts/roles-lock-concurrency.mjs
+      - name: Deletion retention registration and run history read from pg_cron
+        # pg_cron cannot be installed here, so its documented tables are stubbed
+        # and the queries the deploy check ships are executed unchanged. A
+        # changed command, schedule, database or role, an inactive job, a
+        # duplicate registration, a failed run and a stale run must all be
+        # named. Hosted proof comes from `--registration` after a deploy and
+        # `--execution` after the 03:41/03:47 UTC window.
+        run: node --test supabase/tests/cron_retention_health.engine.test.mjs
 
   android:
     name: Android build & JVM tests

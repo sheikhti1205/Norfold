@@ -16,14 +16,18 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { RETENTION_JOBS } from "../../scripts/cron-retention-health.mjs";
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS = join(HERE, "..", "migrations");
+const RUNBOOK_PATH = join(HERE, "..", "..", "docs", "runbooks", "account-deletion.md");
 
 const HARDENING_PATH = join(MIGRATIONS, "20261210030000_account_deletion_hardening.sql");
 const RETENTION_PATH = join(MIGRATIONS, "20261210040000_deletion_request_retention_atomic.sql");
 
 const hardening = readFileSync(HARDENING_PATH, "utf8");
 const retention = readFileSync(RETENTION_PATH, "utf8");
+const runbook = readFileSync(RUNBOOK_PATH, "utf8");
 
 /** Executable lines only: a `--` comment that mentions a call must not count as
  * one, so these counts describe what the migration runs. */
@@ -291,5 +295,20 @@ describe("A08 retention jobs are re-registered atomically", () => {
       (sql.match(/select public\.norfold_staff_prune_deletion_requests\(365\)/g) ?? []).length,
       2,
     );
+  });
+
+  it("is proven after the push by a check the runbook documents", () => {
+    // The deploy check compares the scheduler's own rows, so it and the
+    // runbook must not drift apart: the schedule the operator reads and the
+    // schedule the check enforces are the same two strings.
+    for (const job of RETENTION_JOBS) {
+      const [minute, hour] = job.schedule.split(" ");
+      const clock = `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
+      assert.ok(runbook.includes(`\`${job.jobname}\``), `the runbook names ${job.jobname}`);
+      assert.ok(runbook.includes(job.command), `the runbook states the command for ${job.jobname}`);
+      assert.ok(runbook.includes(`${clock} UTC`), `the runbook states ${clock} UTC`);
+    }
+    assert.match(runbook, /node scripts\/cron-retention-health\.mjs --registration/);
+    assert.match(runbook, /node scripts\/cron-retention-health\.mjs --execution/);
   });
 });

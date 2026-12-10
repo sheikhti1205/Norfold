@@ -5,6 +5,14 @@
 -- supabase/tests/account_deletion_hardening_policy.test.mjs ("A08 retention
 -- jobs are re-registered atomically"), which runs on every CI push.
 --
+-- Registration is proven after the push, from the scheduler's own rows, not
+-- from the job id this block receives: `node scripts/cron-retention-health.mjs
+-- --registration` compares command, schedule, database, role and `active` for
+-- both jobs, and `--execution` requires a succeeded run inside 26 hours (10
+-- December audit, cron re-registration). Its queries are executed against
+-- pg_cron-shaped tables on every CI push
+-- (`supabase/tests/cron_retention_health.engine.test.mjs`).
+--
 -- 20261210010000 registered the two daily jobs, but it removed both by name
 -- first and swallowed every error. A rerun could therefore delete two working
 -- jobs, fail to register their replacements and still commit: the promise of a
