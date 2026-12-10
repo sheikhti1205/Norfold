@@ -332,6 +332,7 @@ describe("A08 retention jobs are re-registered atomically", () => {
       assert.match(line, /UTC/, `the runbook states ${clock} in UTC`);
     }
     assert.match(runbook, /node scripts\/cron-retention-health\.mjs --registration/);
+    assert.match(runbook, /node scripts\/cron-retention-health\.mjs --rollout --since/);
     assert.match(runbook, /node scripts\/cron-retention-health\.mjs --execution/);
   });
 });

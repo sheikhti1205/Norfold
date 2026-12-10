@@ -23,6 +23,7 @@ import {
   RETENTION_JOBS,
   evaluateExecutions,
   evaluateRegistration,
+  parseSince,
   psqlJson,
   registrationQuery,
   executionQuery,
@@ -204,5 +205,65 @@ describe("execution is proven from the scheduler's own run history", () => {
   it("refuses a timestamp it cannot read instead of passing", () => {
     const failures = evaluateExecutions({ now: null, jobs: [] });
     assert.deepEqual(failures, ["the server returned no usable timestamp"]);
+  });
+
+  it("accepts a rollout run that started after the deploy window", () => {
+    fixtures({
+      jobs: bothJobs,
+      runs: [
+        { jobid: 1, status: "succeeded", endHoursAgo: 2 },
+        { jobid: 2, status: "succeeded", endHoursAgo: 2 },
+      ],
+    });
+    const since = Date.now() - 6 * 3_600_000;
+    assert.deepEqual(evaluateExecutions(readExecutions(), { since }), []);
+  });
+
+  it("refuses yesterday's run as rollout proof even inside the 26-hour window", () => {
+    // The scheduler re-registers under the same job ids, so a run from before
+    // the push is a real row for the same job. Only its start time separates
+    // the two.
+    fixtures({
+      jobs: bothJobs,
+      runs: [
+        { jobid: 1, status: "succeeded", endHoursAgo: 20 },
+        { jobid: 2, status: "succeeded", endHoursAgo: 20 },
+      ],
+    });
+    const since = Date.now() - 2 * 3_600_000;
+    // The ongoing signal alone would pass; the rollout gate must not.
+    assert.deepEqual(evaluateExecutions(readExecutions()), []);
+    const failures = evaluateExecutions(readExecutions(), { since });
+    assert.equal(failures.length, 2);
+    assert.match(failures[0], /before the deploy window opened at .*; wait for the next scheduled run/);
+  });
+
+  it("refuses a run with no start time in rollout mode", () => {
+    const since = Date.parse("2026-12-10T04:00:00Z");
+    const failures = evaluateExecutions(
+      {
+        now: "2026-12-10T06:00:00Z",
+        jobs: RETENTION_JOBS.map((job) => ({
+          jobname: job.jobname,
+          status: "succeeded",
+          startTime: null,
+          endTime: null,
+        })),
+      },
+      { since },
+    );
+    assert.deepEqual(failures, [
+      "norfold-expire-deletion-requests succeeded but recorded no start time",
+      "norfold-prune-deletion-requests succeeded but recorded no start time",
+    ]);
+  });
+
+  it("parses --since as a timestamp and refuses anything else", () => {
+    assert.equal(parseSince("2026-12-10T04:00:00Z"), Date.parse("2026-12-10T04:00:00Z"));
+    assert.equal(parseSince("1796856000"), 1796856000 * 1000);
+    assert.equal(parseSince("1796856000000"), 1796856000000);
+    assert.throws(() => parseSince(undefined), /--since <ISO timestamp>/);
+    assert.throws(() => parseSince("  "), /--since <ISO timestamp>/);
+    assert.throws(() => parseSince("yesterday"), /not a timestamp: yesterday/);
   });
 });

@@ -375,7 +375,8 @@ jobs:
         # changed command, schedule, database or role, an inactive job, a
         # duplicate registration, a failed run and a stale run must all be
         # named. Hosted proof comes from `--registration` after a deploy and
-        # `--execution` after the 03:41/03:47 UTC window.
+        # `--rollout --since <push start>` after the next 03:41/03:47 UTC window;
+        # `--execution` is the ongoing 26-hour health signal.
         run: node --test supabase/tests/cron_retention_health.engine.test.mjs
 
   android:

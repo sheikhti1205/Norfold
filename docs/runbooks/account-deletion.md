@@ -201,17 +201,31 @@ node scripts/cron-retention-health.mjs --registration
 ```
 
 It fails unless both jobs exist with the exact schedule and statement above, in
-this database, under the scheduler's role, with `active = true`. After the
-first 03:41/03:47 UTC window, run the second check and record it too:
+this database, under the scheduler's role, with `active = true`.
+
+For rollout acceptance, run the same script with `--rollout` and the moment the
+push started. Record the output next to the push:
+
+```bash
+node scripts/cron-retention-health.mjs --rollout --since "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+```
+
+It repeats the registration check and then requires a succeeded run whose
+`start_time` is at or after `--since`. This is the step that proves the new
+registration fired: the 26-hour window below would accept yesterday's run when
+today's 03:41/03:47 UTC tick has not happened yet.
+
+After that first window, the ongoing health signal is:
 
 ```bash
 node scripts/cron-retention-health.mjs --execution
 ```
 
-It fails unless each job's latest completed run in `cron.job_run_details`
-succeeded within 26 hours. A run still in progress is ignored, so the check
-judges the previous result instead of failing mid-run. Both checks are
-read-only and use the ambient `PGHOST`/`PGUSER`/`PGPASSWORD` connection.
+It repeats the registration check, then fails unless each job's latest
+completed run in `cron.job_run_details` succeeded within 26 hours. A run still
+in progress is ignored, so the check judges the previous result instead of
+failing mid-run. Every mode is read-only and uses the ambient
+`PGHOST`/`PGUSER`/`PGPASSWORD` connection.
 
 Both are `service_role`-only and idempotent. Expiry closes the case as
 `REJECTED` with the audit reason `expired without verification`; it does not

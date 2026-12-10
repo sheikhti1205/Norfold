@@ -14,10 +14,13 @@
  *   --registration  every expected job exists with the exact schedule, command,
  *                   database, username and `active = true`. Run right after
  *                   `supabase db push`.
- *   --execution     the scheduler's own `cron.job_run_details` holds a
- *                   succeeded run for each job within the last 26 hours. Run
- *                   after the first 03:41/03:47 UTC window and record the
- *                   output in the deploy notes.
+ *   --execution     the registration check, then the scheduler's own
+ *                   `cron.job_run_details` holds a succeeded run for each job
+ *                   within the last 26 hours. This is the ongoing health signal.
+ *   --rollout       the registration check, then a succeeded run that STARTED at
+ *                   or after `--since <timestamp>`. Use this for rollout
+ *                   acceptance: the 26-hour window would accept yesterday's run
+ *                   if today's 03:41/03:47 UTC tick has not happened yet.
  *
  * Connection comes from the ambient libpq environment (PGHOST, PGPORT,
  * PGUSER, PGDATABASE, PGPASSWORD), the same way the deploy workflow's psql
@@ -25,6 +28,7 @@
  *
  * Run: node scripts/cron-retention-health.mjs --registration
  *      node scripts/cron-retention-health.mjs --execution
+ *      node scripts/cron-retention-health.mjs --rollout --since 2026-12-10T04:00:00Z
  */
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
@@ -173,7 +177,7 @@ export function evaluateRegistration({ database, role, jobs }) {
 }
 
 /** Every way the scheduler's run history can leave the promise unmet. */
-export function evaluateExecutions({ now, jobs }, { maxAgeMs = MAX_RUN_AGE_MS } = {}) {
+export function evaluateExecutions({ now, jobs }, { maxAgeMs = MAX_RUN_AGE_MS, since } = {}) {
   const failures = [];
   const reference = Date.parse(now);
   if (Number.isNaN(reference)) return ["the server returned no usable timestamp"];
@@ -189,6 +193,22 @@ export function evaluateExecutions({ now, jobs }, { maxAgeMs = MAX_RUN_AGE_MS } 
         `${expected.jobname} last completed run ${job.status}: ${job.returnMessage ?? "no message"}`,
       );
       continue;
+    }
+    // Rollout acceptance: the run must have STARTED after the deploy window
+    // opened. A run that finished today at 03:41 but began before the new
+    // registration existed cannot prove anything about the new registration.
+    if (since !== undefined) {
+      const started = Date.parse(job.startTime ?? job.endTime);
+      if (Number.isNaN(started)) {
+        failures.push(`${expected.jobname} succeeded but recorded no start time`);
+        continue;
+      }
+      if (started < since) {
+        failures.push(
+          `${expected.jobname} started at ${new Date(started).toISOString()}, before the deploy window opened at ${new Date(since).toISOString()}; wait for the next scheduled run`,
+        );
+        continue;
+      }
     }
     const finished = Date.parse(job.endTime ?? job.startTime);
     if (Number.isNaN(finished)) {
@@ -206,6 +226,27 @@ export function evaluateExecutions({ now, jobs }, { maxAgeMs = MAX_RUN_AGE_MS } 
   return failures;
 }
 
+/**
+ * The `--since` value for `--rollout`. Accepts an ISO timestamp or an epoch
+ * value in seconds or milliseconds; anything else is a refusal, because a
+ * silently dropped window would accept the previous day's run.
+ */
+export function parseSince(value) {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error("--rollout needs --since <ISO timestamp> for the deploy's scheduler window");
+  }
+  const text = value.trim();
+  let ms = NaN;
+  if (/^\d+$/.test(text)) {
+    const numeric = Number(text);
+    ms = numeric < 1e11 ? numeric * 1000 : numeric;
+  } else {
+    ms = Date.parse(text);
+  }
+  if (!Number.isFinite(ms)) throw new Error(`--since is not a timestamp: ${value}`);
+  return ms;
+}
+
 function report(label, failures, passLines) {
   if (failures.length) {
     for (const failure of failures) console.error(`FAIL ${label}: ${failure}`);
@@ -215,11 +256,19 @@ function report(label, failures, passLines) {
   return 0;
 }
 
+function optionValue(args, name) {
+  const index = args.indexOf(name);
+  if (index === -1) return undefined;
+  return args[index + 1];
+}
+
 export function main(args, { env = process.env } = {}) {
   const mode = args[0] ?? "--registration";
-  if (!["--registration", "--execution", "--all"].includes(mode)) {
-    throw new Error("expected --registration, --execution or --all");
+  if (!["--registration", "--execution", "--all", "--rollout"].includes(mode)) {
+    throw new Error("expected --registration, --execution or --rollout --since <timestamp>");
   }
+  // --all is the earlier name for registration plus the ongoing health signal.
+  const since = mode === "--rollout" ? parseSince(optionValue(args, "--since")) : undefined;
 
   const present = psqlJson(presenceQuery(), { env }).trim();
   if (present !== "t") {
@@ -231,28 +280,35 @@ export function main(args, { env = process.env } = {}) {
 
   let status = 0;
 
-  if (mode !== "--execution") {
-    const registration = JSON.parse(psqlJson(registrationQuery(), { env }));
-    const failures = evaluateRegistration(registration);
-    const passLines = RETENTION_JOBS.filter(
-      (expected) => !failures.some((failure) => failure.startsWith(expected.jobname)),
-    ).map(
-      (expected) =>
-        `${expected.jobname}: "${expected.schedule}" in ${registration.database} as ${registration.role}, active`,
-    );
-    status += report("registration", failures, passLines);
-  }
+  // Registration runs in every mode: a run that belongs to an inactive or
+  // edited job proves nothing about the jobs the runbook promises.
+  const registration = JSON.parse(psqlJson(registrationQuery(), { env }));
+  const registrationFailures = evaluateRegistration(registration);
+  const registrationPassLines = RETENTION_JOBS.filter(
+    (expected) => !registrationFailures.some((failure) => failure.startsWith(expected.jobname)),
+  ).map(
+    (expected) =>
+      `${expected.jobname}: "${expected.schedule}" in ${registration.database} as ${registration.role}, active`,
+  );
+  status += report("registration", registrationFailures, registrationPassLines);
 
   if (mode !== "--registration") {
     const executions = JSON.parse(psqlJson(executionQuery(), { env }));
-    const failures = evaluateExecutions(executions);
+    const failures = evaluateExecutions(executions, { since });
+    // Two checks can name the same job (a stale registration and a stale run);
+    // a pass line needs both to be clean for that job.
     const passLines = RETENTION_JOBS.filter(
-      (expected) => !failures.some((failure) => failure.startsWith(expected.jobname)),
+      (expected) =>
+        !failures.some((failure) => failure.startsWith(expected.jobname)) &&
+        !registrationFailures.some((failure) => failure.startsWith(expected.jobname)),
     ).map((expected) => {
       const run = executions.jobs.find((job) => job.jobname === expected.jobname);
-      return `${expected.jobname}: succeeded at ${run.endTime ?? run.startTime}`;
+      const started = run.startTime ?? run.endTime;
+      return since === undefined
+        ? `${expected.jobname}: succeeded at ${run.endTime ?? run.startTime}`
+        : `${expected.jobname}: succeeded, started ${started} after the deploy window`;
     });
-    status += report("execution", failures, passLines);
+    status += report(since === undefined ? "execution" : "rollout", failures, passLines);
   }
 
   return status ? 1 : 0;
