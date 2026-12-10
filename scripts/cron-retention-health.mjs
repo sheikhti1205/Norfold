@@ -16,11 +16,16 @@
  *                   `supabase db push`.
  *   --execution     the registration check, then the scheduler's own
  *                   `cron.job_run_details` holds a succeeded run for each job
- *                   within the last 26 hours. This is the ongoing health signal.
+ *                   within the last 26 hours, recorded against the registered
+ *                   command. This is the ongoing health signal.
  *   --rollout       the registration check, then a succeeded run that STARTED at
- *                   or after `--since <timestamp>`. Use this for rollout
- *                   acceptance: the 26-hour window would accept yesterday's run
- *                   if today's 03:41/03:47 UTC tick has not happened yet.
+ *                   or after `--since <timestamp>` and executed the registered
+ *                   command. Use this for rollout acceptance and pass the
+ *                   instant `supabase db push` finished (after the migration
+ *                   committed), never the push start: a run that began while
+ *                   the push was in flight proves nothing. The 26-hour window
+ *                   would accept yesterday's run if today's 03:41/03:47 UTC
+ *                   tick has not happened yet.
  *
  * Connection comes from the ambient libpq environment (PGHOST, PGPORT,
  * PGUSER, PGDATABASE, PGPASSWORD), the same way the deploy workflow's psql
@@ -99,11 +104,15 @@ select json_build_object(
       'status', d.status,
       'startTime', d.start_time,
       'endTime', d.end_time,
-      'returnMessage', d.return_message
+      'returnMessage', d.return_message,
+      'command', d.command,
+      'database', d.database,
+      'username', d.username
     ))
     from cron.job j
     join lateral (
-      select r.status, r.start_time, r.end_time, r.return_message
+      select r.status, r.start_time, r.end_time, r.return_message,
+             r.command, r.database, r.username
       from cron.job_run_details r
       where r.jobid = j.jobid
         and r.status in ('succeeded', 'failed')
@@ -195,11 +204,21 @@ export function evaluateExecutions({ now, jobs }, { maxAgeMs = MAX_RUN_AGE_MS, s
       );
       continue;
     }
+    // The job id survives re-registration, so a run row can belong to an older
+    // registration under the same id. The run's own recorded statement is the
+    // proof that it executed this registration's command.
+    if (job.command !== undefined && !sameText(job.command, expected.command)) {
+      failures.push(
+        `${expected.jobname} last completed run executed "${job.command}", not "${expected.command}"`,
+      );
+      continue;
+    }
     // Rollout acceptance: the run must have STARTED after the deploy window
     // opened. A run that finished today at 03:41 but began before the new
-    // registration existed cannot prove anything about the new registration.
+    // registration existed cannot prove anything about the new registration,
+    // and a missing start time is refused rather than replaced by the end time.
     if (since !== undefined) {
-      const started = Date.parse(job.startTime ?? job.endTime);
+      const started = Date.parse(job.startTime);
       if (Number.isNaN(started)) {
         failures.push(`${expected.jobname} succeeded but recorded no start time`);
         continue;

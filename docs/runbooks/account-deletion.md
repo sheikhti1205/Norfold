@@ -80,6 +80,22 @@ the reviewed entrypoint, an `updated_at` inside the last 15 minutes, and
 no-credentials `POST` answering `401`. It prints the digest, version and
 `updated_at` as the deployment record.
 
+The readback is also bound to this dispatch: the script reads the live revision
+before the upload and requires a strictly newer one afterwards. Only a `404` (no
+function yet) is treated as a first deploy; a function that exists but reports no
+revision is refused before the upload, because an unreadable baseline would let
+any later revision pass.
+
+### Storage policy comments
+
+`20261210050000_account_deletion_hardening_forward.sql` tries to describe the two
+`norfold_report_media_*` policies on `storage.objects`. On the hosted project that
+table belongs to `supabase_storage_admin` and the migration role is not a member,
+so the block raises a warning and skips instead of failing the migration. The
+access boundary is written in the migration and in this runbook; it is not read
+from the catalog. Do not treat that warning as a failed deploy, and do not try to
+grant the migration role ownership to make it go away.
+
 ## Daily check
 
 Run as a person holding `data_delete`, through a connection that carries their
@@ -210,19 +226,25 @@ node scripts/cron-retention-health.mjs --registration
 It fails unless both jobs exist with the exact schedule and statement above, in
 this database, under the scheduler's role, with `active = true`.
 
-For rollout acceptance, run the same script with `--rollout` and the moment the
-push started. Record the output next to the push. Copy that timestamp — do not
-use the time you run the check, or nothing can pass until the next tick:
+For rollout acceptance, run the same script with `--rollout` and the instant
+`supabase db push` **finished** — after the migration committed and the
+`--registration` check above passed. Do not use the time the push started: a run
+that began while the push was still in flight proves nothing about the new
+registration. Record the output next to the push, and copy that finish
+timestamp rather than the time you run the check, or nothing can pass until the
+next tick:
 
 ```bash
-# The push started at this UTC instant (example); paste the real one.
+# The push finished at this UTC instant (example); paste the real one.
 node scripts/cron-retention-health.mjs --rollout --since 2026-12-10T04:00:00Z
 ```
 
 It repeats the registration check and then requires a succeeded run whose
-`start_time` is at or after `--since`. This is the step that proves the new
-registration fired: the 26-hour window below would accept yesterday's run when
-today's 03:41/03:47 UTC tick has not happened yet.
+recorded command matches the registration and whose `start_time` is at or after
+`--since`. A missing `start_time` is refused, never replaced by the end time.
+This is the step that proves the new registration fired: the 26-hour window
+below would accept yesterday's run when today's 03:41/03:47 UTC tick has not
+happened yet.
 
 After that first window, the ongoing health signal is:
 

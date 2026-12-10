@@ -62,8 +62,10 @@ create table cron.job_run_details(
   end_time timestamptz
 );
 -- The registration call itself. pg_cron's cron.schedule(name, schedule,
--- command) updates the job registered under that name and returns its id,
--- inserting only when no such row exists; this stub does the same so a
+-- command) inserts, and on a name collision with the calling role it updates
+-- only schedule, command and database — `active` and the owning role are kept.
+-- See src/job_metadata.c (on conflict on constraint jobname_username_uniq do
+-- update set schedule, command, database). This stub does the same so a
 -- migration that registers jobs can be executed, and it can be told to fail on
 -- the nth call to one name. No unique constraint is modelled: the health check
 -- must still be able to see a duplicate registration.
@@ -92,7 +94,7 @@ begin
     end if;
   end if;
   update cron.job
-     set schedule = p_schedule, command = p_command, active = true
+     set schedule = p_schedule, command = p_command, database = current_database()
    where jobname = p_name and username = current_user
   returning jobid into v_id;
   if v_id is null then
@@ -122,18 +124,23 @@ function fixtures({ jobs, runs = [] }) {
       );
     })
     .join(",\n");
+  const jobnamesById = new Map(jobs.map((job) => [String(job.jobid), job.jobname ?? EXPIRE.jobname]));
   const runRows = runs
-    .map(
-      (run, index) =>
+    .map((run, index) => {
+      const jobname = jobnamesById.get(String(run.jobid)) ?? EXPIRE.jobname;
+      const expected = RETENTION_JOBS.find((candidate) => candidate.jobname === jobname) ?? EXPIRE;
+      return (
         `(${run.jobid}, ${index + 1}, ${quote(run.status)}, ${quote(run.returnMessage ?? "")}, ` +
-          `now() - interval '${run.endHoursAgo} hours', now() - interval '${run.endHoursAgo} hours')`,
-    )
+        `now() - interval '${run.endHoursAgo} hours', now() - interval '${run.endHoursAgo} hours', ` +
+        `${quote(run.command ?? expected.command)}, ${quote(run.database ?? DATABASE)}, ${quote(run.username ?? ROLE)})`
+      );
+    })
     .join(",\n");
   runPsql(`
 begin;
 truncate cron.job, cron.job_run_details;
 ${jobRows ? `insert into cron.job (jobid, schedule, command, database, username, active, jobname)\nvalues\n${jobRows};` : ""}
-${runRows ? `insert into cron.job_run_details (jobid, runid, status, return_message, start_time, end_time)\nvalues\n${runRows};` : ""}
+${runRows ? `insert into cron.job_run_details (jobid, runid, status, return_message, start_time, end_time, command, database, username)\nvalues\n${runRows};` : ""}
 commit;
 `);
 }
@@ -235,6 +242,24 @@ describe("execution is proven from the scheduler's own run history", () => {
     assert.match(failures[0], /norfold-expire-deletion-requests last completed run failed: relation does not exist/);
   });
 
+  it("names a run that executed a different statement", () => {
+    // The job id survives re-registration, so a run row can belong to an older
+    // statement. The run's recorded command is what separates the two.
+    fixtures({
+      jobs: bothJobs,
+      runs: [
+        { jobid: 1, status: "succeeded", endHoursAgo: 1, command: "select public.old_retention(90)" },
+        { jobid: 2, status: "succeeded", endHoursAgo: 1 },
+      ],
+    });
+    const failures = evaluateExecutions(readExecutions());
+    assert.equal(failures.length, 1);
+    assert.match(
+      failures[0],
+      /norfold-expire-deletion-requests last completed run executed "select public\.old_retention\(90\)"/,
+    );
+  });
+
   it("names a run older than the window and a job that never ran", () => {
     fixtures({
       jobs: bothJobs,
@@ -282,6 +307,8 @@ describe("execution is proven from the scheduler's own run history", () => {
   });
 
   it("refuses a run with no start time in rollout mode", () => {
+    // A missing start_time must not fall back to end_time: a run that ended
+    // today could have started before the registration.
     const since = Date.parse("2026-12-10T04:00:00Z");
     const failures = evaluateExecutions(
       {
@@ -290,7 +317,8 @@ describe("execution is proven from the scheduler's own run history", () => {
           jobname: job.jobname,
           status: "succeeded",
           startTime: null,
-          endTime: null,
+          endTime: "2026-12-10T05:30:00Z",
+          command: job.command,
         })),
       },
       { since },
@@ -356,6 +384,23 @@ describe("re-registration is atomic against a failing scheduler", () => {
         [41, EXPIRE.jobname],
         [42, PRUNE.jobname],
       ],
+    );
+  });
+
+  it("leaves a paused job paused, which the registration check then names", () => {
+    // Upstream cron.schedule() updates schedule, command and database only, so
+    // a paused job stays paused while the migration's id readback still passes.
+    // The health check is the thing that has to name it; this pins that pairing.
+    seedPrevious();
+    runPsql("update cron.job set active = false where jobid = 41;");
+    assert.doesNotThrow(() => runPsql(MIGRATION));
+    const rows = readRegistration();
+    const expire = rows.jobs.find((job) => job.jobname === EXPIRE.jobname);
+    assert.equal(Number(expire.jobid), 41);
+    assert.equal(expire.active, false);
+    assert.match(
+      evaluateRegistration(rows).join("\n"),
+      /norfold-expire-deletion-requests is inactive/,
     );
   });
 });
