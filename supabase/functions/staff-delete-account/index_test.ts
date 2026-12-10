@@ -102,7 +102,7 @@ function fakeStore(options: FakeOptions = {}): { store: StaffPurgeStore; calls: 
         }
         if (write.phase === "settle" && settleFailures > 0) {
           settleFailures -= 1;
-          return { data: null, error: { message: options.recordError } };
+          return { data: null, error: { message: options.recordError ?? "settle refused" } };
         }
         if (write.phase === "start") return { data: null, error: null };
         if (write.phase === "uncertain") uncertain = true;
