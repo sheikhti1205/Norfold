@@ -72,6 +72,11 @@ function fakeStore(options: FakeOptions = {}): { store: StaffPurgeStore; calls: 
   let recorded =
     typeof begunData.storage_removed === "number" ? begunData.storage_removed : 0;
   let uncertain = options.uncertain === true;
+  // One invocation or two against this store: a sweep consumes the objects it
+  // reports, and a refused settle is refused once, so a retry models the real
+  // "empty prefix" second pass instead of replaying the same failure.
+  let pendingSweep = options.sweepRemoved ?? 0;
+  let settleFailures = options.recordError ? 1 : 0;
   return {
     calls,
     store: {
@@ -95,7 +100,8 @@ function fakeStore(options: FakeOptions = {}): { store: StaffPurgeStore; calls: 
         if (write.phase === "start" && options.openError) {
           return { data: null, error: { message: options.openError } };
         }
-        if (write.phase === "settle" && options.recordError) {
+        if (write.phase === "settle" && settleFailures > 0) {
+          settleFailures -= 1;
           return { data: null, error: { message: options.recordError } };
         }
         if (write.phase === "start") return { data: null, error: null };
@@ -143,7 +149,11 @@ function fakeStore(options: FakeOptions = {}): { store: StaffPurgeStore; calls: 
             storageRemoved: options.sweepError.storageRemoved ?? 0,
           });
         }
-        return { storageRemoved: options.sweepRemoved ?? 0 };
+        // The first pass deletes what the fixture carries; a retry finds the
+        // prefixes empty and counts zero.
+        const removed = pendingSweep;
+        pendingSweep = 0;
+        return { storageRemoved: removed };
       },
       async deleteProfile(uid: string) {
         calls.push(`profile:${uid}`);
