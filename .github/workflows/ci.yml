@@ -668,13 +668,29 @@ jobs:
           SDK="${ANDROID_HOME:?ANDROID_HOME is not set}"
           ADB="$SDK/platform-tools/adb"
           IMAGE="system-images;android-34;google_apis;x86_64"
-          # sdkmanager and avdmanager read answers from stdin; `yes` closing the
-          # pipe early is not a failure, so pipefail is off for these two lines.
+          # sdkmanager and avdmanager read answers from stdin; `yes`/`echo`
+          # closing the pipe early is not a failure, so pipefail is off until the
+          # AVD exists.
           set +o pipefail
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "emulator" "platform-tools" "$IMAGE" >/dev/null
+          # avdmanager on this image resolves its home through XDG_CONFIG_HOME and
+          # writes the AVD to $HOME/.config/.android, which the emulator never
+          # reads; it only looks in $ANDROID_AVD_HOME, $ANDROID_SDK_HOME/avd and
+          # $HOME/.android/avd. An explicit --path keeps both tools on one
+          # directory instead of relying on the image's environment.
+          AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$AVD_HOME"
           echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
-            --name norfold_ci --package "$IMAGE" --force
+            --name norfold_ci --package "$IMAGE" --path "$AVD_HOME/norfold_ci.avd" --force
           set -o pipefail
+          # Prove the emulator can see the AVD before spending the boot budget:
+          # this failure must take a second and name itself, not 300.
+          if ! "$SDK/emulator/emulator" -list-avds | grep -qx norfold_ci; then
+            echo "::error::the emulator cannot see the AVD avdmanager just created"
+            ls -la "$AVD_HOME" || true
+            ls -la "$HOME/.config/.android/avd" 2>/dev/null || true
+            exit 1
+          fi
           "$SDK/emulator/emulator" -avd norfold_ci -no-window -no-audio -no-boot-anim \
             -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none \
             >"$RUNNER_TEMP/emulator.log" 2>&1 &

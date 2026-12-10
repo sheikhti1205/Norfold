@@ -65,6 +65,20 @@ test("the instrumentation step boots its own emulator from a pinned image", () =
     "the step must name a pinned system image",
   );
   assert.match(step, /avdmanager/, "the step must create the AVD it boots");
+  // avdmanager resolves its home through XDG_CONFIG_HOME on this image and
+  // writes to $HOME/.config/.android, which the emulator never reads. Without an
+  // explicit path the AVD is created and then invisible, which looks like a
+  // boot hang rather than a path mismatch.
+  assert.match(
+    step,
+    /--path "\$AVD_HOME\/norfold_ci\.avd"/,
+    "the AVD must be created where the emulator looks for it",
+  );
+  assert.match(
+    step,
+    /-list-avds \| grep -qx norfold_ci/,
+    "the step must prove the emulator can see the AVD before booting it",
+  );
   assert.match(step, /-avd /, "the step must boot the AVD it created");
   assert.match(step, /sys\.boot_completed/, "the step must wait for a booted device, not just adb");
   // A dead emulator must fail the gate, not park the job until its timeout.
