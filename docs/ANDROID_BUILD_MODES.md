@@ -44,11 +44,14 @@ any version whose code is equal to or below the installed one
 the release; it only cannot be used as the starting point for updating to it.
 
 For example, a candidate built before 0.22.0 carried code 101092, which is the
-code `v0.22.0` shipped with. To accept the updater for 0.22.0, start from the
-numbered 0.21.1 build (code 101091) and update to 0.22.0 (code 101092). A device
-that still has the 101092 candidate needs the numbered 0.21.1 APK installed
-first, or a fresh install of the release. Do not lower a numbered version code
-to make a candidate update: the ordering stays strictly increasing.
+code `v0.22.0` shipped with. To accept the updater for 0.22.0, start from a clean
+install of the numbered 0.21.1 build (code 101091) and update to 0.22.0 (code
+101092). Android refuses to install a lower version code over a higher one, so a
+device that still holds the 101092 candidate must uninstall it first — `adb
+uninstall com.norfold.app`, then install 0.21.1 — or be wiped. Installing 0.21.1
+over the candidate fails with `INSTALL_FAILED_VERSION_DOWNGRADE`. Do not lower a
+numbered version code to make a candidate update: the ordering stays strictly
+increasing.
 
 ## Cost
 
