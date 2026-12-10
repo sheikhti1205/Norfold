@@ -142,6 +142,16 @@ itself. The access boundary is written in the migration and in this runbook; it
 is not read from the catalog. A skipped comment is not a failed deploy, and
 nobody should grant the migration role ownership to make the warning go away.
 
+### Worker and migration order
+
+`20261211000000_deletion_purge_receipt_integrity.sql` adds the sweep receipt and
+the service-only count lane. Apply the migration first, then deploy
+`staff-delete-account`; that order is the clean one. The reverse order is safe
+too: a worker deployed first asks for the service RPC, PostgREST answers
+`PGRST202`, and the worker falls back to the holder lane, which records the
+number and marks it uncertain. Either way no purge fails and no count is
+presented as verified when it is not.
+
 ## Daily check
 
 Run as a person holding `data_delete`, through a connection that carries their
@@ -208,16 +218,27 @@ in an alert, a ticket title or a metric.
    records completion itself: `norfold_staff_finish_deletion_purge` refuses to
    close the case until both the profile row and the Auth identity are absent,
    then writes the receipts, minimises the row and audits a fixed code. The
-   storage count is the worker's cumulative total, recorded through
-   `norfold_staff_record_purge_progress` before each destructive stage, so a
-   retry re-sends the same total instead of zero and cannot double-count. The
-   profile and Auth flags on that receipt are derived from row absence, not
-   from the caller. If a sweep failed after removing objects and that count
-   could not be recorded, the response sets `storageCountRecovered` to false;
-   the durable receipt, not that report, is the number the case keeps. A lost
-   response to the finish is replayed as the same success from the stored
-   receipts, by both the finish and the begin RPC; it does not write a second
-   audit row and is not reported as `deletion request is closed`. If the
+   storage count is the worker's cumulative total. The worker opens a receipt
+   before a sweep deletes anything (`purge_sweep_inflight`), settles it with the
+   total, and writes that total through the service-only lane
+   `norfold_worker_record_purge_progress`. A number a staff session records
+   through `norfold_staff_record_purge_progress` is kept, so a worker deployed
+   ahead of the migration does not lose it, but it always raises
+   `purge_storage_uncertain`, so it is never presented as a verified count. The
+   marker is sticky and permanent: a lost progress write, a failed sweep, an
+   invocation that died mid-sweep, or a later total lower than the stored one
+   raises it, and nothing clears it. Read the confidence with
+   `select public.norfold_staff_purge_receipt('<id>');`, or take it from the
+   finish response and the completion audit row, which now carry
+   `storage_uncertain` alongside the number. A lower total can never shrink the
+   count. The profile and Auth flags on the receipt are derived from row absence,
+   not from the caller. If a sweep failed after removing objects and that count
+   could not be recorded, the response sets `storageCountRecovered` to false; the
+   durable receipt, not that report, is the number the case keeps. A lost
+   response to the finish is replayed as the same success, with the same
+   confidence, from the stored receipts, by both the finish and the begin RPC; it
+   does not write a second audit row and is not reported as
+   `deletion request is closed`. If the
    requester instead deleted through Settings, close the case by hand once both
    rows are gone:
    `select public.norfold_staff_complete_deletion_request('<id>');`

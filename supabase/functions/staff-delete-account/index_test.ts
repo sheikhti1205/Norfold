@@ -11,6 +11,7 @@ import {
   ACCOUNT_DELETION_INCOMPLETE_CODE,
   createStaffDeleteHandler,
   handleStaffPurge,
+  isMissingFunction,
   isUserNotFound,
   LAST_ADMIN_DELETION_CODE,
   LAST_ADMIN_DELETION_REFUSAL,
@@ -21,6 +22,7 @@ import {
   STAFF_PURGE_PENDING_CODE,
   validatePurgeReceipt,
   type PurgeProgress,
+  type PurgeStorageWrite,
   type RpcResult,
   type StaffAuthGate,
   type StaffPurgeStore,
@@ -37,6 +39,15 @@ interface FakeOptions {
   profileError?: string;
   authError?: string;
   progressError?: string;
+  /** The service lane refuses to open the sweep receipt. */
+  openError?: string;
+  /** The service lane refuses to settle the count. */
+  recordError?: string;
+  /** Reported by the receipt read; defaults to the fake's own marker. */
+  uncertain?: boolean;
+  /** The receipt read fails; the code decides whether the backend has it. */
+  receiptError?: string;
+  receiptErrorCode?: string;
 }
 
 /** The full receipt shape the begin RPC returns, before any stage has run. */
@@ -60,6 +71,7 @@ function fakeStore(options: FakeOptions = {}): { store: StaffPurgeStore; calls: 
       : {};
   let recorded =
     typeof begunData.storage_removed === "number" ? begunData.storage_removed : 0;
+  let uncertain = options.uncertain === true;
   return {
     calls,
     store: {
@@ -77,6 +89,37 @@ function fakeStore(options: FakeOptions = {}): { store: StaffPurgeStore; calls: 
         }
         recorded = Math.max(recorded, storage);
         return { data: null, error: null };
+      },
+      async recordStorage(requestId: string, uid: string, write: PurgeStorageWrite) {
+        calls.push(`storage:${requestId}:${uid}:${write.phase}:${write.storageRemoved}`);
+        if (write.phase === "start" && options.openError) {
+          return { data: null, error: { message: options.openError } };
+        }
+        if (write.phase === "settle" && options.recordError) {
+          return { data: null, error: { message: options.recordError } };
+        }
+        if (write.phase === "start") return { data: null, error: null };
+        if (write.phase === "uncertain") uncertain = true;
+        recorded = Math.max(recorded, write.storageRemoved);
+        return { data: null, error: null };
+      },
+      async receipt(requestId: string) {
+        calls.push(`receipt:${requestId}`);
+        if (options.receiptError) {
+          return { data: null, error: { code: options.receiptErrorCode, message: options.receiptError } };
+        }
+        return {
+          data: {
+            status: "IN_PROGRESS",
+            uid: UID,
+            storage_removed: recorded,
+            storage_uncertain: uncertain,
+            profile_deleted: false,
+            auth_deleted: false,
+            finished_at: null,
+          },
+          error: null,
+        };
       },
       async finish(requestId: string, storageRemoved: number) {
         calls.push(`finish:${requestId}:${storageRemoved}`);
@@ -114,7 +157,7 @@ function fakeStore(options: FakeOptions = {}): { store: StaffPurgeStore; calls: 
   };
 }
 
-Deno.test("a full purge runs in order and reports every receipt", async () => {
+Deno.test("a full purge opens the sweep receipt, settles it, and reports it", async () => {
   const { store, calls } = fakeStore({ sweepRemoved: 3 });
   const result = await handleStaffPurge(store, REQUEST_ID);
   assertEquals(result.status, 200);
@@ -123,18 +166,21 @@ Deno.test("a full purge runs in order and reports every receipt", async () => {
     uid: UID,
     status: "completed",
     storageRemoved: 3,
+    storageUncertain: false,
     profileDeleted: true,
     authDeleted: true,
   });
   assertEquals(calls, [
     `begin:${REQUEST_ID}`,
+    `storage:${REQUEST_ID}:${UID}:start:0`,
     `sweep:${UID}`,
-    `progress:${REQUEST_ID}:3:false:false`,
+    `storage:${REQUEST_ID}:${UID}:settle:3`,
     `profile:${UID}`,
     `progress:${REQUEST_ID}:0:true:false`,
     `auth:${UID}`,
     `progress:${REQUEST_ID}:0:false:true`,
     `finish:${REQUEST_ID}:0`,
+    `receipt:${REQUEST_ID}`,
   ]);
 });
 
@@ -232,13 +278,15 @@ Deno.test("a sweep failure reports partial progress and deletes nothing else", a
   assertEquals(result.status, 502);
   assertEquals(result.body.storageRemoved, 7);
   assertEquals(result.body.storageCountRecovered, true);
+  assertEquals(result.body.storageUncertain, true);
   assertEquals(result.body.profileDeleted, false);
   assertEquals(result.body.authDeleted, false);
   assertEquals(result.body.code, STAFF_PURGE_PENDING_CODE);
   assertEquals(calls, [
     `begin:${REQUEST_ID}`,
+    `storage:${REQUEST_ID}:${UID}:start:0`,
     `sweep:${UID}`,
-    `progress:${REQUEST_ID}:7:false:false`,
+    `storage:${REQUEST_ID}:${UID}:uncertain:7`,
   ]);
 });
 
@@ -247,28 +295,77 @@ Deno.test("a profile failure keeps the storage count and does not touch Auth", a
   const result = await handleStaffPurge(store, REQUEST_ID);
   assertEquals(result.status, 502);
   assertEquals(result.body.storageRemoved, 4);
+  assertEquals(result.body.storageUncertain, false);
   assertEquals(result.body.profileDeleted, false);
   assertEquals(calls, [
     `begin:${REQUEST_ID}`,
+    `storage:${REQUEST_ID}:${UID}:start:0`,
     `sweep:${UID}`,
-    `progress:${REQUEST_ID}:4:false:false`,
+    `storage:${REQUEST_ID}:${UID}:settle:4`,
     `profile:${UID}`,
+    `receipt:${REQUEST_ID}`,
   ]);
 });
 
-Deno.test("a progress write failure stops before the profile is deleted", async () => {
-  const { store, calls } = fakeStore({ sweepRemoved: 3, progressError: "database unavailable" });
+Deno.test("a lost progress write stops before the profile and marks the count uncertain", async () => {
+  const { store, calls } = fakeStore({ sweepRemoved: 3, recordError: "database unavailable" });
   const result = await handleStaffPurge(store, REQUEST_ID);
   assertEquals(result.status, 502);
   assertEquals(result.body.storageRemoved, 3);
   assertEquals(result.body.storageCountRecovered, false);
+  assertEquals(result.body.storageUncertain, true);
   assertEquals(result.body.profileDeleted, false);
   assertEquals(result.body.code, STAFF_PURGE_PENDING_CODE);
   assertEquals(calls, [
     `begin:${REQUEST_ID}`,
+    `storage:${REQUEST_ID}:${UID}:start:0`,
     `sweep:${UID}`,
-    `progress:${REQUEST_ID}:3:false:false`,
+    `storage:${REQUEST_ID}:${UID}:settle:3`,
+    `storage:${REQUEST_ID}:${UID}:uncertain:0`,
   ]);
+});
+
+Deno.test("a failed write then an empty retry still reports uncertainty", async () => {
+  // One store across two invocations: the first sweep's count could not be
+  // recorded, the second finds an empty prefix and counts zero. The durable
+  // marker, not the second total, decides what the caller is told.
+  const { store, calls } = fakeStore({ sweepRemoved: 5, recordError: "database unavailable" });
+  const first = await handleStaffPurge(store, REQUEST_ID);
+  assertEquals(first.status, 502);
+  assertEquals(first.body.storageUncertain, true);
+
+  const second = await handleStaffPurge(store, REQUEST_ID);
+  assertEquals(second.status, 200);
+  assertEquals(second.body.storageUncertain, true);
+  assertEquals(second.body.storageRemoved, 0);
+  // The retry's own settle write cannot lower the stored total.
+  assert(calls.includes(`storage:${REQUEST_ID}:${UID}:settle:0`));
+});
+
+Deno.test("an unreadable receipt is reported as uncertain, never as exact", async () => {
+  const { store } = fakeStore({ sweepRemoved: 1, receiptError: "connection reset" });
+  const result = await handleStaffPurge(store, REQUEST_ID);
+  assertEquals(result.status, 200);
+  assertEquals(result.body.storageUncertain, true);
+});
+
+Deno.test("a backend without the receipt read omits the field instead of inventing a value", async () => {
+  const { store } = fakeStore({
+    sweepRemoved: 1,
+    receiptError: "Could not find the function public.norfold_staff_purge_receipt",
+    receiptErrorCode: "PGRST202",
+  });
+  const result = await handleStaffPurge(store, REQUEST_ID);
+  assertEquals(result.status, 200);
+  assertEquals("storageUncertain" in result.body, false);
+});
+
+Deno.test("a receipt that cannot be opened stops before the sweep", async () => {
+  const { store, calls } = fakeStore({ openError: "receipt write refused" });
+  const result = await handleStaffPurge(store, REQUEST_ID);
+  assertEquals(result.status, 503);
+  assertEquals(result.body.error, "the purge receipt could not be opened");
+  assertEquals(calls, [`begin:${REQUEST_ID}`, `storage:${REQUEST_ID}:${UID}:start:0`]);
 });
 
 Deno.test("an Auth failure is reported as pending with the profile receipt", async () => {
@@ -280,11 +377,13 @@ Deno.test("an Auth failure is reported as pending with the profile receipt", asy
   assertEquals(result.body.authDeleted, false);
   assertEquals(calls, [
     `begin:${REQUEST_ID}`,
+    `storage:${REQUEST_ID}:${UID}:start:0`,
     `sweep:${UID}`,
-    `progress:${REQUEST_ID}:2:false:false`,
+    `storage:${REQUEST_ID}:${UID}:settle:2`,
     `profile:${UID}`,
     `progress:${REQUEST_ID}:0:true:false`,
     `auth:${UID}`,
+    `receipt:${REQUEST_ID}`,
   ]);
 });
 
@@ -309,13 +408,15 @@ Deno.test("a retry that finds both rows gone still sweeps and completes", async 
   assertEquals(result.status, 200);
   assertEquals(calls, [
     `begin:${REQUEST_ID}`,
+    `storage:${REQUEST_ID}:${UID}:start:0`,
     `sweep:${UID}`,
-    `progress:${REQUEST_ID}:1:false:false`,
+    `storage:${REQUEST_ID}:${UID}:settle:1`,
     `profile:${UID}`,
     `progress:${REQUEST_ID}:0:true:false`,
     `auth:${UID}`,
     `progress:${REQUEST_ID}:0:false:true`,
     `finish:${REQUEST_ID}:0`,
+    `receipt:${REQUEST_ID}`,
   ]);
 });
 
@@ -330,6 +431,7 @@ Deno.test("a completed case replays its stored receipts without touching storage
       }),
       error: null,
     },
+    uncertain: true,
   });
   const result = await handleStaffPurge(store, REQUEST_ID);
   assertEquals(result.status, 200);
@@ -338,10 +440,11 @@ Deno.test("a completed case replays its stored receipts without touching storage
     uid: UID,
     status: "completed",
     storageRemoved: 9,
+    storageUncertain: true,
     profileDeleted: true,
     authDeleted: true,
   });
-  assertEquals(calls, [`begin:${REQUEST_ID}`]);
+  assertEquals(calls, [`begin:${REQUEST_ID}`, `receipt:${REQUEST_ID}`]);
 });
 
 Deno.test("a retry adds to the durable removal count instead of overwriting it", async () => {
@@ -360,7 +463,18 @@ Deno.test("a retry adds to the durable removal count instead of overwriting it",
   const result = await handleStaffPurge(store, REQUEST_ID);
   assertEquals(result.status, 200);
   assertEquals(result.body.storageRemoved, 7);
+  assertEquals(result.body.storageUncertain, false);
+  assert(calls.includes(`storage:${REQUEST_ID}:${UID}:settle:7`));
   assert(calls.includes(`finish:${REQUEST_ID}:0`));
+});
+
+Deno.test("only a shape PostgREST uses for a missing function counts as one", () => {
+  assert(isMissingFunction({ code: "PGRST202", message: "anything" }));
+  assert(isMissingFunction({ message: "Could not find the function public.x" }));
+  assert(isMissingFunction({ message: 'function public.x(...) does not exist' }));
+  assert(!isMissingFunction({ code: "42501", message: "not authorised" }));
+  assert(!isMissingFunction({ message: "the purge account is required" }));
+  assert(!isMissingFunction(null));
 });
 
 Deno.test("normalizeRequestId accepts only a uuid", () => {
@@ -515,7 +629,8 @@ Deno.test("a verified caller runs the purge through the real handler", async () 
   assertEquals(body.status, "completed");
   assertEquals(body.storageRemoved, 2);
   assertEquals(calls[0], `begin:${REQUEST_ID}`);
-  assertEquals(calls.at(-1), `finish:${REQUEST_ID}:0`);
+  assertEquals(calls.at(-1), `receipt:${REQUEST_ID}`);
+  assert(calls.includes(`finish:${REQUEST_ID}:0`));
 });
 
 Deno.test("a store that cannot be built is a 503, never a stack trace", async () => {

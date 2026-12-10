@@ -33,8 +33,16 @@
  * failure, and the response reports exactly what was removed
  * (`storageRemoved`, `profileDeleted`, `authDeleted`) so partial progress is
  * never presented as complete. When a failed sweep removed objects but that
- * count could not be made durable, `storageCountRecovered` is false instead of
- * presenting the number as exact.
+ * count could not be made durable, `storageCountRecovered` is false and
+ * `storageUncertain` is true instead of presenting the number as exact.
+ *
+ * Storage receipts (10 December re-audit, B03 and B04): the worker opens the
+ * receipt before a sweep deletes anything and writes the cumulative total
+ * through the service lane. A lost write, a failed sweep or an invocation that
+ * died mid-sweep leaves a durable uncertainty marker that the finish, the
+ * replay and `norfold_staff_purge_receipt` report, so a later empty retry cannot
+ * make a short count look exact. A backend that predates the marker omits the
+ * field instead of inventing a value.
  *
  * Authority:
  *   - gateway JWT verification stays ON; `withSupabase({ auth: "user" })`
@@ -170,9 +178,26 @@ export interface PurgeProgress {
   authDeleted?: boolean;
 }
 
+/** One Storage sweep's position in the durable receipt (B03/B04). */
+export type StoragePhase = "start" | "settle" | "uncertain";
+
+export interface PurgeStorageWrite {
+  storageRemoved: number;
+  phase: StoragePhase;
+}
+
 export interface StaffPurgeStore {
   begin(requestId: string): Promise<RpcResult>;
+  /** Holder lane: stage flags only. The storage count is never writable here. */
   recordProgress(requestId: string, progress: PurgeProgress): Promise<RpcResult>;
+  /**
+   * Service lane: opens, settles or marks one sweep's count. Falls back to the
+   * holder lane when the target backend predates it, which is why the worker
+   * may be deployed before the migration.
+   */
+  recordStorage(requestId: string, uid: string, write: PurgeStorageWrite): Promise<RpcResult>;
+  /** The durable receipt: count, confidence, flags. */
+  receipt(requestId: string): Promise<RpcResult>;
   finish(requestId: string, storageRemoved: number): Promise<RpcResult>;
   sweep(uid: string): Promise<{ storageRemoved: number }>;
   deleteProfile(uid: string): Promise<void>;
@@ -271,7 +296,8 @@ export async function handleStaffPurge(
 
   // The finish already committed and only its response was lost: replay the
   // stored receipts. Touching storage or Auth again would be pointless work on
-  // a closed case.
+  // a closed case. The confidence travels with the count (B03), so a replayed
+  // result cannot look more exact than the first attempt.
   if (receipt.status === "completed") {
     return {
       status: 200,
@@ -280,6 +306,7 @@ export async function handleStaffPurge(
         uid,
         status: "completed",
         storageRemoved: receipt.storageRemoved,
+        ...(await uncertaintyField(store, requestId)),
         profileDeleted: receipt.profileDeleted,
         authDeleted: receipt.authDeleted,
       },
@@ -288,14 +315,38 @@ export async function handleStaffPurge(
 
   let storageRemoved = receipt.storageRemoved;
   let sweptCount = 0;
+
+  // B03: open the receipt BEFORE the sweep deletes anything. If this invocation
+  // dies mid-sweep, the case is left in flight and the receipt read reports the
+  // count as a lower bound instead of a clean number.
+  const opened = await store.recordStorage(requestId, uid, {
+    storageRemoved,
+    phase: "start",
+  });
+  if (opened.error) {
+    return {
+      status: 503,
+      body: {
+        error: "the purge receipt could not be opened",
+        code: STAFF_PURGE_PENDING_CODE,
+        request_id: requestId,
+        uid,
+        storageRemoved,
+        profileDeleted: receipt.profileDeleted,
+        authDeleted: receipt.authDeleted,
+      },
+    };
+  }
+
   try {
     const swept = await store.sweep(uid);
     sweptCount = swept.storageRemoved;
     // Persist the cumulative count before the next destructive stage. The
     // worker's total is what the case keeps, so a retry that lists an empty
     // prefix re-sends the same total instead of zero.
-    const recorded = await store.recordProgress(requestId, {
+    const recorded = await store.recordStorage(requestId, uid, {
       storageRemoved: storageRemoved + sweptCount,
+      phase: "settle",
     });
     if (recorded.error) throw new Error("storage removals were not recorded");
     storageRemoved += sweptCount;
@@ -307,19 +358,18 @@ export async function handleStaffPurge(
         : 0;
     // A sweep that failed partway has already removed `reported` objects and
     // never recorded them. Persist that batch once as the new cumulative total
-    // so a retry's durable receipt includes it. If the record itself cannot be
-    // written, the count is not durable and the response says so instead of
-    // presenting it as exact.
+    // so a retry's durable receipt includes it, and mark the receipt uncertain:
+    // the count may still be short, and a later empty retry must not pretend it
+    // is exact.
     let storageCountRecovered = true;
-    if (reported > 0) {
-      try {
-        const recorded = await store.recordProgress(requestId, {
-          storageRemoved: receipt.storageRemoved + reported,
-        });
-        storageCountRecovered = !recorded.error;
-      } catch {
-        storageCountRecovered = false;
-      }
+    try {
+      const recorded = await store.recordStorage(requestId, uid, {
+        storageRemoved: receipt.storageRemoved + reported,
+        phase: "uncertain",
+      });
+      storageCountRecovered = !recorded.error;
+    } catch {
+      storageCountRecovered = false;
     }
     // `sweptCount` is non-zero only when the sweep completed and its progress
     // write failed; that count was never durably recorded, so it is reported
@@ -334,6 +384,7 @@ export async function handleStaffPurge(
         uid,
         storageRemoved: receipt.storageRemoved + Math.max(reported, sweptCount),
         storageCountRecovered,
+        storageUncertain: true,
         profileDeleted: receipt.profileDeleted,
         authDeleted: receipt.authDeleted,
       },
@@ -352,6 +403,7 @@ export async function handleStaffPurge(
         request_id: requestId,
         uid,
         storageRemoved,
+        ...(await uncertaintyField(store, requestId)),
         profileDeleted: receipt.profileDeleted,
         authDeleted: false,
       },
@@ -370,6 +422,7 @@ export async function handleStaffPurge(
         request_id: requestId,
         uid,
         storageRemoved,
+        ...(await uncertaintyField(store, requestId)),
         profileDeleted: true,
         authDeleted: false,
       },
@@ -418,10 +471,46 @@ export async function handleStaffPurge(
       uid,
       status: "completed",
       storageRemoved: storedReceipts.storageRemoved,
+      ...(await uncertaintyField(store, requestId)),
       profileDeleted: true,
       authDeleted: true,
     },
   };
+}
+
+/**
+ * B03. The confidence attached to the recorded count, read from the durable
+ * receipt.
+ *
+ * `null` means this backend predates the receipt read, so it cannot answer at
+ * all; the field is then omitted rather than invented. Any other failure is
+ * reported as uncertain: a count that cannot be confirmed must never read like
+ * a verified one.
+ */
+export async function readUncertainty(
+  store: StaffPurgeStore,
+  requestId: string,
+): Promise<boolean | null> {
+  try {
+    const { data, error } = await store.receipt(requestId);
+    if (error) return isMissingFunction(error) ? null : true;
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+      const value = (data as Record<string, unknown>).storage_uncertain;
+      if (typeof value === "boolean") return value;
+    }
+  } catch {
+    // Reported below.
+  }
+  return true;
+}
+
+/** The body field, present only when the backend can state the confidence. */
+async function uncertaintyField(
+  store: StaffPurgeStore,
+  requestId: string,
+): Promise<{ storageUncertain?: boolean }> {
+  const value = await readUncertainty(store, requestId);
+  return value === null ? {} : { storageUncertain: value };
 }
 
 /**
@@ -477,6 +566,33 @@ export function staffPurgeStore(user: SupabaseClient, admin: SupabaseClient): St
       });
       return { data, error };
     },
+    recordStorage: async (requestId, uid, write) => {
+      // B04: the count is written only by the service lane, for the case and
+      // account it names. A backend that predates the function answers that it
+      // does not exist; the holder lane is then used, which stores the flags and
+      // (until the migration lands) still the count. Any other error is real and
+      // is returned.
+      const service = await admin.rpc("norfold_worker_record_purge_progress", {
+        p_id: requestId,
+        p_purge_account_id: uid,
+        p_storage_removed: write.storageRemoved,
+        p_phase: write.phase,
+      });
+      if (!service.error || !isMissingFunction(service.error)) {
+        return { data: service.data, error: service.error };
+      }
+      const { data, error } = await user.rpc("norfold_staff_record_purge_progress", {
+        p_id: requestId,
+        p_storage_removed: write.storageRemoved,
+        p_profile_deleted: false,
+        p_auth_deleted: false,
+      });
+      return { data, error };
+    },
+    receipt: async (requestId) => {
+      const { data, error } = await user.rpc("norfold_staff_purge_receipt", { p_id: requestId });
+      return { data, error };
+    },
     finish: async (requestId, storageRemoved) => {
       const { data, error } = await user.rpc("norfold_staff_finish_deletion_purge", {
         p_id: requestId,
@@ -492,6 +608,14 @@ export function staffPurgeStore(user: SupabaseClient, admin: SupabaseClient): St
       if (error && !isUserNotFound(error)) throw new Error(`auth delete failed: ${error.message}`);
     },
   };
+}
+
+/** PostgREST answers a missing function with PGRST202, plus a sentence. */
+export function isMissingFunction(error: { code?: string | null; message?: string } | null): boolean {
+  if (!error) return false;
+  if (error.code === "PGRST202") return true;
+  const message = typeof error.message === "string" ? error.message : "";
+  return /could not find the function|does not exist/i.test(message);
 }
 
 /**

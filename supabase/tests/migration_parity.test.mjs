@@ -873,6 +873,7 @@ const CLIENT_REACHABLE_DEFINERS = Object.freeze([
   "norfold_staff_feedback_attachments",
   "norfold_staff_feedback_detail",
   "norfold_staff_finish_deletion_purge",
+  "norfold_staff_purge_receipt",
   "norfold_staff_record_purge_progress",
   "norfold_staff_reject_deletion_request",
   "norfold_staff_release_deletion_request",

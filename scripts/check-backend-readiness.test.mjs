@@ -20,7 +20,7 @@ const migrations = readdirSync(join(root, "supabase/migrations")).filter((f) => 
 const webWorkflow = readFileSync(".github/workflows/web.yml", "utf8").replace(/\r\n/g, "\n");
 
 test("the schema version is read from the one canonical source", () => {
-  assert.equal(schemaVersion(read(CAPABILITIES_PATH)), "20261210050000");
+  assert.equal(schemaVersion(read(CAPABILITIES_PATH)), "20261211000000");
   assert.throws(() => schemaVersion("export const X = 1;"), /BACKEND_SCHEMA_VERSION/);
 });
 
@@ -46,13 +46,17 @@ test("trigger functions are not required: PostgREST cannot call them", () => {
 
 test("the required set is the overlap of the declared migration and the shipped client", () => {
   const names = clientRpcs(readClientSource(join(root, "apps/mobile/src")));
-  assert.ok(names.has("norfold_account_deletion_pending"));
-  const { file, rpcs } = requiredRpcs("20261210050000", names, migrations, (name) =>
-    read(join("supabase/migrations", name)),
+  assert.ok(names.has("norfold_account_deletion_pending"), "the client still calls the pending reader");
+  const { file, rpcs } = requiredRpcs(
+    schemaVersion(read(CAPABILITIES_PATH)),
+    names,
+    migrations,
+    (name) => read(join("supabase/migrations", name)),
   );
+  // The newest migration creates no RPC the client calls, so the gate must walk
+  // down to the newest one that does rather than pass on an empty set.
   assert.equal(file, "20261210050000_account_deletion_hardening_forward.sql");
   assert.ok(rpcs.includes("norfold_account_deletion_pending"), rpcs.join(","));
-  // The gate must never be empty for the current build.
   assert.ok(rpcs.length > 0);
 });
 
