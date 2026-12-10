@@ -302,6 +302,47 @@ describe("execution is proven from the scheduler's own run history", () => {
     );
   });
 
+  it("compares against the registered row, not the connection", () => {
+    // Both sides carry values that exist nowhere else, so a substitution of the
+    // connection's current_database()/current_user cannot pass.
+    const failures = evaluateExecutions({
+      now: "2026-12-10T06:00:00Z",
+      jobs: RETENTION_JOBS.map((job) => ({
+        jobname: job.jobname,
+        status: "succeeded",
+        startTime: "2026-12-10T05:00:00Z",
+        endTime: "2026-12-10T05:30:00Z",
+        command: job.command,
+        database: "tenant_a",
+        username: "scheduler",
+        registeredDatabase: "tenant_a",
+        registeredUsername: "scheduler",
+      })),
+    });
+    assert.deepEqual(failures, []);
+  });
+
+  it("refuses a run it cannot compare with the registration", () => {
+    // A read that loses the registered values must fail closed, not skip the
+    // comparison.
+    const failures = evaluateExecutions({
+      now: "2026-12-10T06:00:00Z",
+      jobs: RETENTION_JOBS.map((job) => ({
+        jobname: job.jobname,
+        status: "succeeded",
+        startTime: "2026-12-10T05:00:00Z",
+        endTime: "2026-12-10T05:30:00Z",
+        command: job.command,
+        database: "tenant_a",
+        username: "scheduler",
+      })),
+    });
+    assert.deepEqual(failures, [
+      "norfold-expire-deletion-requests has no registered database to compare",
+      "norfold-prune-deletion-requests has no registered database to compare",
+    ]);
+  });
+
   it("refuses a rollout run that started before the window and ended after it", () => {
     // The cutoff is about start_time. A run that began eight hours ago and
     // finished a few minutes ago must not pass because its end is recent.

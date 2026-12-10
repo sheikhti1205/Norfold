@@ -225,14 +225,23 @@ export function evaluateExecutions({ now, jobs }, { maxAgeMs = MAX_RUN_AGE_MS, s
     }
     // The run's own database and role must be the ones the job is registered
     // with. A run recorded elsewhere is real, but it proves nothing about this
-    // registration.
-    if (job.registeredDatabase !== undefined && job.database !== job.registeredDatabase) {
+    // registration. The registered values are always present in the query, so
+    // their absence is a broken read and is refused rather than skipped.
+    if (typeof job.registeredDatabase !== "string" || job.registeredDatabase === "") {
+      failures.push(`${expected.jobname} has no registered database to compare`);
+      continue;
+    }
+    if (job.database !== job.registeredDatabase) {
       failures.push(
         `${expected.jobname} last completed run ran in database "${job.database ?? "none"}", not the registered "${job.registeredDatabase}"`,
       );
       continue;
     }
-    if (job.registeredUsername !== undefined && job.username !== job.registeredUsername) {
+    if (typeof job.registeredUsername !== "string" || job.registeredUsername === "") {
+      failures.push(`${expected.jobname} has no registered role to compare`);
+      continue;
+    }
+    if (job.username !== job.registeredUsername) {
       failures.push(
         `${expected.jobname} last completed run ran as "${job.username ?? "none"}", not the registered "${job.registeredUsername}"`,
       );
