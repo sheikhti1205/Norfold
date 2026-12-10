@@ -750,20 +750,27 @@ jobs:
           fi
           # A green connected run is not proof that a test ran: a task with no
           # matching sources or a skipped device finishes green and silent. Read
-          # the JUnit XML the runner wrote and fail on fewer than the two tests
-          # in AppPackagingInstrumentedTest. The report names carry spaces and
+          # the JUnit XML the runner wrote and require two executed tests in the
+          # report of EACH flavour, so a flavour that ran nothing cannot hide
+          # behind the other one's total. The report names carry spaces and
           # parentheses, so they are read one at a time, never word-split.
           reports=0
-          executed=0
+          below_floor=0
           while IFS= read -r -d '' report; do
             reports=$((reports + 1))
-            count=$(grep -m 1 -oE '<testsuites[^>]*tests="[0-9]+"' "$report" 2>/dev/null |
+            total=$(grep -m 1 -oE '<testsuites[^>]*tests="[0-9]+"' "$report" 2>/dev/null |
               grep -oE '[0-9]+' || true)
-            executed=$((executed + ${count:-0}))
+            skipped=$(grep -m 1 -oE '<testsuites[^>]*skipped="[0-9]+"' "$report" 2>/dev/null |
+              grep -oE '[0-9]+' || true)
+            ran=$(( ${total:-0} - ${skipped:-0} ))
+            echo "  $(basename "$report"): $ran executed, ${skipped:-0} skipped"
+            if [ "$ran" -lt 2 ]; then
+              below_floor=$((below_floor + 1))
+            fi
           done < <(find app/build/outputs/androidTest-results -name 'TEST-*.xml' -print0 2>/dev/null)
-          echo "instrumented tests executed: $executed across $reports report(s)"
-          if [ "$reports" -eq 0 ] || [ "$executed" -lt 2 ]; then
-            echo "::error::the connected runs executed $executed tests in $reports report(s), expected at least 2"
+          # One report per flavour; two are required.
+          if [ "$reports" -lt 2 ] || [ "$below_floor" -ne 0 ]; then
+            echo "::error::expected two executed tests in each of two flavour reports; got $reports report(s), $below_floor below the floor"
             exit 1
           fi
       - name: Instrumentation results

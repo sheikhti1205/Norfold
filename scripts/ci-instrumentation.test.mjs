@@ -117,6 +117,10 @@ test("a failing instrumentation run fails the job", () => {
   // step could run a failing test and still finish green.
   assert.match(step, /direct_status=\$\?/, "the direct run's status must be captured");
   assert.match(step, /play_status=\$\?/, "the play run's status must be captured");
+  // Capturing is not enough; the captured value must reach the variable that is
+  // returned. Deleting these two lines leaves status=0 and the gate green.
+  assert.match(step, /status=\$direct_status/, "the direct status must reach the exit");
+  assert.match(step, /status=\$play_status/, "the play status must reach the exit");
   assert.match(step, /exit "\$status"/, "the step must exit with Gradle's status");
 });
 
@@ -127,7 +131,11 @@ test("a green connected run is not accepted without evidence that tests ran", ()
   // The report names carry spaces, so the reader must not word-split them.
   assert.match(step, /while IFS= read -r -d '' report; do/);
   assert.match(step, /<testsuites\[\^>\]\*tests="\[0-9\]\+"/);
-  assert.match(step, /-lt 2/, "the gate must require the two packaging tests to execute");
+  // A total across both flavours would let one that ran nothing hide behind the
+  // other, and a skipped test would still count. Each report must carry two.
+  assert.match(step, /<testsuites\[\^>\]\*skipped="\[0-9\]\+"/);
+  assert.match(step, /\[ "\$ran" -lt 2 \]/);
+  assert.match(step, /\[ "\$reports" -lt 2 \]/, "both flavour reports must exist");
 });
 
 test("every androidTest source describes this app, not the template", () => {
