@@ -98,11 +98,34 @@ test("the instrumentation step boots its own emulator from a pinned image", () =
   assert.match(step, /kill -0 "\$emulator_pid"/, "a dead emulator must fail the gate");
 });
 
+test("both flavours run their instrumentation sources", () => {
+  const step = stepBlock(STEP_NAME);
+  assert.match(
+    step,
+    /:app:connectedPlayDebugAndroidTest/,
+    "the play build ships the same androidTest sources and must run them too",
+  );
+  assert.match(step, /:app:connectedDirectDebugAndroidTest/, "the direct build must still run");
+});
+
 test("a failing instrumentation run fails the job", () => {
   const step = stepBlock(STEP_NAME);
   assert.doesNotMatch(step, /continue-on-error/, "the gate must not tolerate a failed run");
   const header = step.split(/\n\s+run:/)[0];
   assert.doesNotMatch(header, /^\s+if:/m, "the gate must not be conditional");
+  // Gradle's exit status has to leave the step: without these two lines the
+  // step could run a failing test and still finish green.
+  assert.match(step, /direct_status=\$\?/, "the direct run's status must be captured");
+  assert.match(step, /play_status=\$\?/, "the play run's status must be captured");
+  assert.match(step, /exit "\$status"/, "the step must exit with Gradle's status");
+});
+
+test("a green connected run is not accepted without evidence that tests ran", () => {
+  const step = stepBlock(STEP_NAME);
+  // AGP finishes green when no test matched the device; read the JUnit XML.
+  assert.match(step, /find app\/build\/outputs\/androidTest-results -name 'TEST-\*\.xml'/);
+  assert.match(step, /tests="\[0-9\]\+"/);
+  assert.match(step, /-lt 2/, "the gate must require the two packaging tests to execute");
 });
 
 test("every androidTest source describes this app, not the template", () => {

@@ -720,20 +720,55 @@ jobs:
           done
           # Dismiss the lock screen; a keyguard would park the app behind it.
           "$ADB" shell input keyevent 82 || true
-          # The direct flavour is the installable build this job already produces;
-          # the Play flavour shares the same androidTest source set.
+          # Both flavours ship androidTest sources from the shared source set, so
+          # both are run: the packaging guarantee has to hold for the build the
+          # store lane produces, not only the direct one.
           cd apps/mobile/android
           set +e
           ./gradlew :app:connectedDirectDebugAndroidTest
-          status=$?
+          direct_status=$?
+          ./gradlew :app:connectedPlayDebugAndroidTest
+          play_status=$?
           set -e
           # Keep the runner's own lines: a red gate must say which test failed.
           "$ADB" logcat -d |
             grep -E 'AndroidJUnitRunner|TestRunner' \
               >"$RUNNER_TEMP/instrumentation-logcat.txt" || true
+          status=0
+          if [ "$direct_status" -ne 0 ]; then
+            echo "::error::instrumented test failed on the direct flavour"
+            status=$direct_status
+          fi
+          if [ "$play_status" -ne 0 ]; then
+            echo "::error::instrumented test failed on the play flavour"
+            status=$play_status
+          fi
           if [ "$status" -ne 0 ]; then
-            echo "::error::instrumented test failed on the managed emulator"
             cat "$RUNNER_TEMP/instrumentation-logcat.txt" || true
             tail -n 30 "$RUNNER_TEMP/emulator.log" || true
+            exit "$status"
           fi
-          exit "$status"
+          # A green connected run is not proof that a test ran: a task with no
+          # matching sources or a skipped device finishes green and silent. Read
+          # the JUnit XML the runner wrote and fail on fewer than the two tests
+          # in AppPackagingInstrumentedTest.
+          reports=$(find app/build/outputs/androidTest-results -name 'TEST-*.xml' 2>/dev/null) || true
+          if [ -z "$reports" ]; then
+            echo "::error::the connected runs wrote no test results"
+            exit 1
+          fi
+          executed=$(grep -hoE 'tests="[0-9]+"' $reports 2>/dev/null |
+            grep -oE '[0-9]+' | awk '{ total += $1 } END { print total + 0 }') || true
+          echo "instrumented tests executed: ${executed:-0} across $(echo "$reports" | wc -l) report(s)"
+          if [ "${executed:-0}" -lt 2 ]; then
+            echo "::error::the connected runs executed ${executed:-0} tests, expected at least 2"
+            grep -hoE 'tests="[0-9]+"' $reports 2>/dev/null || true
+            exit 1
+          fi
+      - name: Instrumentation results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: instrumented-test-results
+          path: apps/mobile/android/app/build/outputs/androidTest-results
+          if-no-files-found: warn
