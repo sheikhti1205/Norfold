@@ -35,6 +35,7 @@ vi.mock("../auth", () => ({
   login: vi.fn(),
   logout: vi.fn(),
   register: vi.fn(),
+  readHasAccountPassword: vi.fn(async () => true),
   restoreSession: (...args: unknown[]) => hoisted.restoreSession(...args),
   sendPendingEmailCode: vi.fn(),
   verifyPendingEmailCode: vi.fn(),
