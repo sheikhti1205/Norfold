@@ -47,8 +47,7 @@ create table cron.job(
   database text not null default current_database(),
   username text not null default current_user,
   active boolean not null default true,
-  jobname text,
-  unique (jobname, username)
+  jobname text
 );
 create table cron.job_run_details(
   jobid bigint,
@@ -63,9 +62,11 @@ create table cron.job_run_details(
   end_time timestamptz
 );
 -- The registration call itself. pg_cron's cron.schedule(name, schedule,
--- command) upserts on (jobname, username) and returns the job id; this stub
--- does the same so a migration that registers jobs can be executed, and it can
--- be told to fail on the nth call to one name.
+-- command) updates the job registered under that name and returns its id,
+-- inserting only when no such row exists; this stub does the same so a
+-- migration that registers jobs can be executed, and it can be told to fail on
+-- the nth call to one name. No unique constraint is modelled: the health check
+-- must still be able to see a duplicate registration.
 create table cron.stub_control(
   fail_on text,
   fail_times int not null default 1,
@@ -90,11 +91,15 @@ begin
       raise exception 'stub: cron.schedule failed for %', p_name;
     end if;
   end if;
-  insert into cron.job (jobid, schedule, command, database, username, active, jobname)
-  values (nextval('cron.stub_jobid'), p_schedule, p_command, current_database(), current_user, true, p_name)
-  on conflict (jobname, username) do update
-    set schedule = excluded.schedule, command = excluded.command, active = true
+  update cron.job
+     set schedule = p_schedule, command = p_command, active = true
+   where jobname = p_name and username = current_user
   returning jobid into v_id;
+  if v_id is null then
+    insert into cron.job (jobid, schedule, command, database, username, active, jobname)
+    values (nextval('cron.stub_jobid'), p_schedule, p_command, current_database(), current_user, true, p_name)
+    returning jobid into v_id;
+  end if;
   return v_id;
 end
 $fn$;
