@@ -38,7 +38,7 @@ vi.mock("../auth", () => ({
   restoreSession: (...args: unknown[]) => hoisted.restoreSession(...args),
   sendPendingEmailCode: vi.fn(),
   verifyPendingEmailCode: vi.fn(),
-  fetchAccountDeletionPending: (...args: unknown[]) => hoisted.fetchAccountDeletionPending(...args),
+  fetchAccountDeletionPending: () => hoisted.fetchAccountDeletionPending(),
   requestAccountDeletion: vi.fn(async () => undefined),
 }));
 
@@ -246,7 +246,7 @@ describe("A02 every missing-profile outcome reads the deletion reservation", () 
 
     const capture = bootCapture();
 
-    await waitFor(() => expect(capture.current?.deletionPending).toEqual({ accountId: "user-new" }));
+    await waitFor(() => expect(capture.current?.accountDeletionPending).toEqual({ accountId: "user-new" }));
     expect(capture.current?.needsProfile).toBeNull();
     expect(capture.current?.booting).toBe(false);
     expect(hoisted.signOut).not.toHaveBeenCalled();
@@ -262,7 +262,7 @@ describe("A02 every missing-profile outcome reads the deletion reservation", () 
 
     await waitFor(() => expect(capture.current?.bootError).toBe("unreachable"));
     expect(capture.current?.needsProfile).toBeNull();
-    expect(capture.current?.deletionPending).toBeNull();
+    expect(capture.current?.accountDeletionPending).toBeNull();
   });
 
   it("a mid-session sign-in with a missing profile routes to the pending state", async () => {
@@ -280,7 +280,7 @@ describe("A02 every missing-profile outcome reads the deletion reservation", () 
       getCallback()!("SIGNED_IN", SESSION);
     });
 
-    await waitFor(() => expect(capture.current?.deletionPending).toEqual({ accountId: "user-new" }));
+    await waitFor(() => expect(capture.current?.accountDeletionPending).toEqual({ accountId: "user-new" }));
     expect(capture.current?.needsProfile).toBeNull();
     expect(hoisted.signOut).not.toHaveBeenCalled();
   });
@@ -313,7 +313,7 @@ describe("A02 every missing-profile outcome reads the deletion reservation", () 
       capture.current!.adoptExternalAuthOutcome({ status: "deletionPending", accountId: "user-new" });
     });
 
-    expect(capture.current!.deletionPending).toEqual({ accountId: "user-new" });
+    expect(capture.current!.accountDeletionPending).toEqual({ accountId: "user-new" });
     expect(capture.current!.needsProfile).toBeNull();
   });
 });
