@@ -257,13 +257,28 @@ describe("A02 every missing-profile outcome reads the deletion reservation", () 
     hoisted.restoreSession.mockRejectedValue(new ApiError("Could not load profile", 400));
     hoisted.getUser.mockResolvedValue({ data: { user: GOOGLE_USER }, error: null });
     hoisted.single.mockResolvedValue({ data: null, error: { code: "PGRST116" } });
-    hoisted.fetchAccountDeletionPending.mockRejectedValue(new Error("offline"));
+    // The real service answers `null` for an errored or malformed read; it does
+    // not throw. Resolving null here keeps this test on the contract the app
+    // actually sees, so the boot wrapper's explicit null branch cannot regress.
+    hoisted.fetchAccountDeletionPending.mockResolvedValue(null);
 
     const capture = bootCapture();
 
     await waitFor(() => expect(capture.current?.bootError).toBe("unreachable"));
     expect(capture.current?.needsProfile).toBeNull();
     expect(capture.current?.accountDeletionPending).toBeNull();
+  });
+
+  it("boot still fails closed when the service itself throws", async () => {
+    hoisted.restoreSession.mockRejectedValue(new ApiError("Could not load profile", 400));
+    hoisted.getUser.mockResolvedValue({ data: { user: GOOGLE_USER }, error: null });
+    hoisted.single.mockResolvedValue({ data: null, error: { code: "PGRST116" } });
+    hoisted.fetchAccountDeletionPending.mockRejectedValue(new Error("offline"));
+
+    const capture = bootCapture();
+
+    await waitFor(() => expect(capture.current?.bootError).toBe("unreachable"));
+    expect(capture.current?.needsProfile).toBeNull();
   });
 
   it("a mid-session sign-in with a missing profile routes to the pending state", async () => {
@@ -291,7 +306,7 @@ describe("A02 every missing-profile outcome reads the deletion reservation", () 
     hoisted.getUser.mockResolvedValue({ data: { user: GOOGLE_USER }, error: null });
     hoisted.single.mockResolvedValue({ data: null, error: { code: "PGRST116" } });
     hoisted.fetchMe.mockRejectedValue(new ApiError("Could not load profile", 400));
-    hoisted.fetchAccountDeletionPending.mockRejectedValue(new Error("offline"));
+    hoisted.fetchAccountDeletionPending.mockResolvedValue(null);
 
     const getCallback = captureAuthCallback();
     const capture = bootCapture();
