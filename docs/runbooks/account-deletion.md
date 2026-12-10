@@ -278,3 +278,20 @@ every storage bucket, the confirmation step and the expiry pass is still owed;
 it belongs in staging, never as a destructive test on production. Track it with
 the staging and observability work, and do not claim the hosted run from the
 probe output.
+
+## Known limits of the staff purge receipt
+
+Two limits are deliberate, and neither affects whether data is deleted.
+
+- **The storage count is an attestation, not a measurement.** A holder of the
+  case can only raise the count, and completion derives the profile and Auth
+  flags from row absence rather than from the caller. The count is recorded for
+  the audit trail; no decision reads it. Moving the write to a service-only
+  path would not make the number truer, only move who writes it.
+- **A lost count write is reported once and then forgotten.** If the sweep
+  removes objects and the progress write fails, that call answers `502` with
+  `storageCountRecovered: false`. A later retry lists an empty prefix and
+  completes with a lower total and no uncertainty marker. Carrying the marker
+  through completion needs a durable flag and a worker release that ships with
+  its migration; until then treat a `storageCountRecovered: false` answer as the
+  record that the total for that case is a lower bound.
