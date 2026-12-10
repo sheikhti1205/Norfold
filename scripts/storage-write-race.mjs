@@ -141,8 +141,7 @@ const admission = spawn(psql, ["-X", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-f",
   stdio: ["pipe", "pipe", "pipe"],
 });
 const admissionExit = new Promise((resolve) => admission.once("close", (code, signal) => resolve(code ?? (signal ? 1 : 0))));
-let admissionOut = "", admissionErr = "";
-admission.stdout.on("data", (chunk) => { admissionOut += chunk; });
+let admissionErr = "";
 admission.stderr.on("data", (chunk) => { admissionErr += chunk; });
 admission.stdin.end(`
 set statement_timeout = '20s';
@@ -182,6 +181,7 @@ check("the pre-admission object survived (the sweep removes it later)", scalar(
 ), "1");
 
 const late = attempt(`
+\\set VERBOSITY verbose
 insert into storage.objects (bucket_id, name) values ('${BUCKET}', '${UID}/late.jpg');
 `);
 check("a write that starts after the fence is refused", String(late.status !== 0), "true");
