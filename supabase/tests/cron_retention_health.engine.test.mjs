@@ -129,10 +129,14 @@ function fixtures({ jobs, runs = [] }) {
     .map((run, index) => {
       const jobname = jobnamesById.get(String(run.jobid)) ?? EXPIRE.jobname;
       const expected = RETENTION_JOBS.find((candidate) => candidate.jobname === jobname) ?? EXPIRE;
+      // start and end are separate so a check that reads end_time where it
+      // should read start_time is caught by the rollout tests below.
+      const startHours = run.startHoursAgo ?? run.endHoursAgo;
+      const commandSql = run.command === null ? "null" : quote(run.command ?? expected.command);
       return (
         `(${run.jobid}, ${index + 1}, ${quote(run.status)}, ${quote(run.returnMessage ?? "")}, ` +
-        `now() - interval '${run.endHoursAgo} hours', now() - interval '${run.endHoursAgo} hours', ` +
-        `${quote(run.command ?? expected.command)}, ${quote(run.database ?? DATABASE)}, ${quote(run.username ?? ROLE)})`
+        `now() - interval '${startHours} hours', now() - interval '${run.endHoursAgo} hours', ` +
+        `${commandSql}, ${quote(run.database ?? DATABASE)}, ${quote(run.username ?? ROLE)})`
       );
     })
     .join(",\n");
@@ -260,6 +264,60 @@ describe("execution is proven from the scheduler's own run history", () => {
     );
   });
 
+  it("names a run that recorded no command", () => {
+    // A null command cannot prove which statement ran, so it is refused rather
+    // than compared loosely.
+    fixtures({
+      jobs: bothJobs,
+      runs: [
+        { jobid: 1, status: "succeeded", endHoursAgo: 1, command: null },
+        { jobid: 2, status: "succeeded", endHoursAgo: 1 },
+      ],
+    });
+    const failures = evaluateExecutions(readExecutions());
+    assert.equal(failures.length, 1);
+    assert.match(failures[0], /norfold-expire-deletion-requests last completed run recorded no command/);
+  });
+
+  it("names a run recorded in another database or role", () => {
+    fixtures({
+      jobs: bothJobs,
+      runs: [
+        { jobid: 1, status: "succeeded", endHoursAgo: 1, database: "other" },
+        { jobid: 2, status: "succeeded", endHoursAgo: 1, username: "someone" },
+      ],
+    });
+    const failures = evaluateExecutions(readExecutions()).join("\n");
+    assert.match(
+      failures,
+      new RegExp(
+        `norfold-expire-deletion-requests last completed run ran in database "other", not the registered "${DATABASE}"`,
+      ),
+    );
+    assert.match(
+      failures,
+      new RegExp(
+        `norfold-prune-deletion-requests last completed run ran as "someone", not the registered "${ROLE}"`,
+      ),
+    );
+  });
+
+  it("refuses a rollout run that started before the window and ended after it", () => {
+    // The cutoff is about start_time. A run that began eight hours ago and
+    // finished a few minutes ago must not pass because its end is recent.
+    fixtures({
+      jobs: bothJobs,
+      runs: [
+        { jobid: 1, status: "succeeded", startHoursAgo: 8, endHoursAgo: 0.1 },
+        { jobid: 2, status: "succeeded", startHoursAgo: 8, endHoursAgo: 0.1 },
+      ],
+    });
+    const since = Date.now() - 2 * 3_600_000;
+    const failures = evaluateExecutions(readExecutions(), { since });
+    assert.equal(failures.length, 2);
+    assert.match(failures[0], /before the deploy window opened at .*; wait for the next scheduled run/);
+  });
+
   it("names a run older than the window and a job that never ran", () => {
     fixtures({
       jobs: bothJobs,
@@ -385,6 +443,20 @@ describe("re-registration is atomic against a failing scheduler", () => {
         [42, PRUNE.jobname],
       ],
     );
+  });
+
+  it("restores the registered database on an existing row", () => {
+    // Upstream cron.schedule() updates schedule, command and database. The
+    // upsert fixture starts with the right database, so deleting the database
+    // assignment would still pass; seed a stale one to require the update.
+    seedPrevious();
+    runPsql("update cron.job set database = 'stale_db' where jobid = 41;");
+    assert.doesNotThrow(() => runPsql(MIGRATION));
+    const rows = readRegistration();
+    const expire = rows.jobs.find((job) => job.jobname === EXPIRE.jobname);
+    assert.equal(Number(expire.jobid), 41);
+    assert.equal(expire.database, DATABASE);
+    assert.deepEqual(evaluateRegistration(rows).filter((f) => f.includes(EXPIRE.jobname)), []);
   });
 
   it("leaves a paused job paused, which the registration check then names", () => {

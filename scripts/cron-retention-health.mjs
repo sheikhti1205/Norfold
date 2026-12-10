@@ -107,7 +107,12 @@ select json_build_object(
       'returnMessage', d.return_message,
       'command', d.command,
       'database', d.database,
-      'username', d.username
+      'username', d.username,
+      -- The run row is only proof when it ran the job that is registered now.
+      -- These are the same job's values, so the check compares the run's record
+      -- with the registration instead of trusting either alone.
+      'registeredDatabase', j.database,
+      'registeredUsername', j.username
     ))
     from cron.job j
     join lateral (
@@ -206,10 +211,30 @@ export function evaluateExecutions({ now, jobs }, { maxAgeMs = MAX_RUN_AGE_MS, s
     }
     // The job id survives re-registration, so a run row can belong to an older
     // registration under the same id. The run's own recorded statement is the
-    // proof that it executed this registration's command.
-    if (job.command !== undefined && !sameText(job.command, expected.command)) {
+    // proof that it executed this registration's command; a missing command is
+    // refused rather than treated as agreement.
+    if (typeof job.command !== "string" || job.command.trim() === "") {
+      failures.push(`${expected.jobname} last completed run recorded no command`);
+      continue;
+    }
+    if (!sameText(job.command, expected.command)) {
       failures.push(
         `${expected.jobname} last completed run executed "${job.command}", not "${expected.command}"`,
+      );
+      continue;
+    }
+    // The run's own database and role must be the ones the job is registered
+    // with. A run recorded elsewhere is real, but it proves nothing about this
+    // registration.
+    if (job.registeredDatabase !== undefined && job.database !== job.registeredDatabase) {
+      failures.push(
+        `${expected.jobname} last completed run ran in database "${job.database ?? "none"}", not the registered "${job.registeredDatabase}"`,
+      );
+      continue;
+    }
+    if (job.registeredUsername !== undefined && job.username !== job.registeredUsername) {
+      failures.push(
+        `${expected.jobname} last completed run ran as "${job.username ?? "none"}", not the registered "${job.registeredUsername}"`,
       );
       continue;
     }
