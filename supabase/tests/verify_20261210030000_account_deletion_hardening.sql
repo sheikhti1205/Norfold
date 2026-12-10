@@ -1054,8 +1054,12 @@ begin
   perform pg_temp.hp_assert(v_verified_uid = '00000000-0000-4000-9a08-000000000030',
     'verification did not bind the account the address resolved to');
 
-  -- The address moves to a second account before the purge is admitted.
-  update auth.users set email = 'hp_moved@example.invalid'
+  -- The address moves to a second account before the purge is admitted. Both
+  -- tables are freed: `hp_moved@example.invalid` already belongs to the
+  -- account section 6b moved it to, and each table has its own unique index.
+  update auth.users set email = 'hp_reverify_old@example.invalid'
+   where id = '00000000-0000-4000-9a08-000000000030';
+  update public.users set email = 'hp_reverify_old@example.invalid'
    where id = '00000000-0000-4000-9a08-000000000030';
   insert into public.users (id, username, email, phone, email_verified, created_at, updated_at)
   values ('00000000-0000-4000-9a08-000000000031', 'hp_reverify2', 'hp_reverify@example.invalid',
