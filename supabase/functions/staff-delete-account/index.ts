@@ -91,29 +91,70 @@ export interface RpcResult {
 }
 
 /**
- * The only two receipts the begin RPC may produce. `admitted` carries the uid
- * the database resolved; `already_deleted` means both rows were already gone
- * on a retry and there is nothing left to authorise.
+ * The receipts the begin RPC may produce. `admitted` carries the uid the
+ * database resolved and the progress already recorded for it; `already_deleted`
+ * means both rows were already gone on a retry; `completed` means the finish
+ * committed and its response was lost, so the stored receipts are replayed.
  */
 export interface PurgeReceipt {
   uid: string;
-  status: "admitted" | "already_deleted";
+  status: "admitted" | "already_deleted" | "completed";
+  storageRemoved: number;
+  profileDeleted: boolean;
+  authDeleted: boolean;
 }
+
+const RECEIPT_KEYS = [
+  "uid",
+  "status",
+  "storage_removed",
+  "profile_deleted",
+  "auth_deleted",
+] as const;
 
 export function validatePurgeReceipt(data: unknown): PurgeReceipt {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new Error("purge receipt unavailable");
   }
   const receipt = data as Record<string, unknown>;
+  for (const key of Object.keys(receipt)) {
+    if (!(RECEIPT_KEYS as readonly string[]).includes(key)) {
+      throw new Error("purge receipt unavailable");
+    }
+  }
+  for (const key of RECEIPT_KEYS) {
+    if (!(key in receipt)) throw new Error("purge receipt unavailable");
+  }
   const uid = receipt.uid;
   if (typeof uid !== "string" || !UUID_PATTERN.test(uid)) {
     throw new Error("purge receipt unavailable");
   }
-  if (receipt.status !== "admitted" && receipt.status !== "already_deleted") {
+  if (
+    receipt.status !== "admitted" &&
+    receipt.status !== "already_deleted" &&
+    receipt.status !== "completed"
+  ) {
     throw new Error("purge receipt unavailable");
   }
-  if (Object.keys(receipt).length !== 2) throw new Error("purge receipt unavailable");
-  return { uid, status: receipt.status };
+  const storageRemoved = receipt.storage_removed;
+  const profileDeleted = receipt.profile_deleted;
+  const authDeleted = receipt.auth_deleted;
+  if (
+    typeof storageRemoved !== "number" ||
+    !Number.isInteger(storageRemoved) ||
+    storageRemoved < 0 ||
+    typeof profileDeleted !== "boolean" ||
+    typeof authDeleted !== "boolean"
+  ) {
+    throw new Error("purge receipt unavailable");
+  }
+  return {
+    uid,
+    status: receipt.status,
+    storageRemoved,
+    profileDeleted,
+    authDeleted,
+  };
 }
 
 /** One request id, never an account id. */
@@ -121,8 +162,15 @@ export function normalizeRequestId(value: unknown): string | null {
   return typeof value === "string" && UUID_PATTERN.test(value.trim()) ? value.trim().toLowerCase() : null;
 }
 
+export interface PurgeProgress {
+  storageRemoved?: number;
+  profileDeleted?: boolean;
+  authDeleted?: boolean;
+}
+
 export interface StaffPurgeStore {
   begin(requestId: string): Promise<RpcResult>;
+  recordProgress(requestId: string, progress: PurgeProgress): Promise<RpcResult>;
   finish(requestId: string, storageRemoved: number): Promise<RpcResult>;
   sweep(uid: string): Promise<{ storageRemoved: number }>;
   deleteProfile(uid: string): Promise<void>;
@@ -219,12 +267,39 @@ export async function handleStaffPurge(
 
   const uid = receipt.uid;
 
-  let storageRemoved = 0;
+  // The finish already committed and only its response was lost: replay the
+  // stored receipts. Touching storage or Auth again would be pointless work on
+  // a closed case.
+  if (receipt.status === "completed") {
+    return {
+      status: 200,
+      body: {
+        request_id: requestId,
+        uid,
+        status: "completed",
+        storageRemoved: receipt.storageRemoved,
+        profileDeleted: receipt.profileDeleted,
+        authDeleted: receipt.authDeleted,
+      },
+    };
+  }
+
+  let storageRemoved = receipt.storageRemoved;
+  let sweptCount = 0;
   try {
-    ({ storageRemoved } = await store.sweep(uid));
+    const swept = await store.sweep(uid);
+    sweptCount = swept.storageRemoved;
+    // Persist the count before the next destructive stage. A retry lists an
+    // empty prefix and would report zero, so this is the only chance to record
+    // what this run removed.
+    const recorded = await store.recordProgress(requestId, {
+      storageRemoved: sweptCount,
+    });
+    if (recorded.error) throw new Error("storage removals were not recorded");
+    storageRemoved += sweptCount;
   } catch (err) {
     const message = err instanceof Error ? err.message : "storage sweep failed";
-    const progress =
+    const reported =
       typeof (err as { storageRemoved?: unknown } | null)?.storageRemoved === "number"
         ? (err as { storageRemoved: number }).storageRemoved
         : 0;
@@ -235,15 +310,16 @@ export async function handleStaffPurge(
         code: STAFF_PURGE_PENDING_CODE,
         request_id: requestId,
         uid,
-        storageRemoved: progress,
-        profileDeleted: false,
-        authDeleted: false,
+        storageRemoved: receipt.storageRemoved + Math.max(reported, sweptCount),
+        profileDeleted: receipt.profileDeleted,
+        authDeleted: receipt.authDeleted,
       },
     };
   }
 
   try {
     await store.deleteProfile(uid);
+    await recordStage(store, requestId, { profileDeleted: true });
   } catch (err) {
     return {
       status: 502,
@@ -253,7 +329,7 @@ export async function handleStaffPurge(
         request_id: requestId,
         uid,
         storageRemoved,
-        profileDeleted: false,
+        profileDeleted: receipt.profileDeleted,
         authDeleted: false,
       },
     };
@@ -261,6 +337,7 @@ export async function handleStaffPurge(
 
   try {
     await store.deleteAuthUser(uid);
+    await recordStage(store, requestId, { authDeleted: true });
   } catch (err) {
     return {
       status: 502,
@@ -276,8 +353,9 @@ export async function handleStaffPurge(
     };
   }
 
+  let storedReceipts = { storageRemoved };
   try {
-    const finished = await store.finish(requestId, storageRemoved);
+    const finished = await store.finish(requestId, 0);
     if (finished.error) {
       return (
         classifyRpcError(finished.error) ?? {
@@ -294,6 +372,7 @@ export async function handleStaffPurge(
         }
       );
     }
+    storedReceipts = readFinishReceipts(finished.data, storageRemoved);
   } catch {
     return {
       status: 502,
@@ -315,11 +394,38 @@ export async function handleStaffPurge(
       request_id: requestId,
       uid,
       status: "completed",
-      storageRemoved,
+      storageRemoved: storedReceipts.storageRemoved,
       profileDeleted: true,
       authDeleted: true,
     },
   };
+}
+
+/**
+ * Stage flags are best-effort on the row: the finish re-reads both tables, so a
+ * lost flag can delay a retry's report but can never make a completion false.
+ */
+async function recordStage(
+  store: StaffPurgeStore,
+  requestId: string,
+  progress: PurgeProgress,
+): Promise<void> {
+  try {
+    await store.recordProgress(requestId, progress);
+  } catch {
+    // Ignored on purpose; see above.
+  }
+}
+
+/** The finish RPC's own receipt wins over the count this invocation computed. */
+function readFinishReceipts(data: unknown, fallback: number): { storageRemoved: number } {
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    const value = (data as Record<string, unknown>).storage_removed;
+    if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+      return { storageRemoved: value };
+    }
+  }
+  return { storageRemoved: fallback };
 }
 
 export function isUserNotFound(error: { message?: string; status?: number } | null): boolean {
@@ -337,6 +443,15 @@ export function staffPurgeStore(user: SupabaseClient, admin: SupabaseClient): St
   return {
     begin: async (requestId) => {
       const { data, error } = await user.rpc("norfold_staff_begin_deletion_purge", { p_id: requestId });
+      return { data, error };
+    },
+    recordProgress: async (requestId, progress) => {
+      const { data, error } = await user.rpc("norfold_staff_record_purge_progress", {
+        p_id: requestId,
+        p_storage_removed: progress.storageRemoved ?? 0,
+        p_profile_deleted: progress.profileDeleted ?? false,
+        p_auth_deleted: progress.authDeleted ?? false,
+      });
       return { data, error };
     },
     finish: async (requestId, storageRemoved) => {

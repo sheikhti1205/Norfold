@@ -44,6 +44,13 @@
 --        has started, release hands the case to another holder without losing
 --        the purge, and one active purge per account is enforced.
 --
+--   Re-audit. The staff purge's progress was only in the response: a retry
+--        listed an empty storage prefix and reported zero removals, and a lost
+--        finish response looked like a closed case rather than a completed
+--        one. Each stage now records its receipt on the case, the count only
+--        grows, and begin and finish replay the stored receipts after
+--        COMPLETED.
+--
 -- No table is dropped, no column is removed, no row is deleted here. Applied
 -- migrations keep their bytes; every object is replaced additively.
 
@@ -355,6 +362,10 @@ declare
   v_matches integer;
   v_existing text;
   v_verified_uid text;
+  v_finished timestamptz;
+  v_storage integer;
+  v_profile boolean;
+  v_auth boolean;
   v_actor text := auth.uid()::text;
 begin
   if not public.norfold_can('data_delete') then
@@ -365,14 +376,29 @@ begin
   end if;
 
   select r.status, r.assigned_to, r.verified_at, r.email_key,
-         r.purge_account_id, r.verified_user_id
-    into v_status, v_assigned, v_verified, v_email_key, v_existing, v_verified_uid
+         r.purge_account_id, r.verified_user_id,
+         r.purge_finished_at, r.purge_storage_removed,
+         r.purge_profile_deleted, r.purge_auth_deleted
+    into v_status, v_assigned, v_verified, v_email_key, v_existing, v_verified_uid,
+         v_finished, v_storage, v_profile, v_auth
     from public.account_deletion_requests r
    where r.id = p_id
    for update;
 
   if v_status is null then
     raise exception 'deletion request not found' using errcode = '22023';
+  end if;
+  -- A lost finish response, or a concurrent holder that won the race, leaves
+  -- the case COMPLETED with its receipts. Replay them as the same success: the
+  -- work is done and must not be reported as a conflict to interpret.
+  if v_status = 'COMPLETED' then
+    if v_finished is null or v_existing is null then
+      raise exception 'deletion request is closed' using errcode = '22023';
+    end if;
+    return jsonb_build_object('uid', v_existing, 'status', 'completed',
+      'storage_removed', coalesce(v_storage, 0),
+      'profile_deleted', coalesce(v_profile, true),
+      'auth_deleted', coalesce(v_auth, true));
   end if;
   if v_status <> 'IN_PROGRESS' then
     raise exception 'claim the request before purging it' using errcode = '22023';
@@ -387,9 +413,15 @@ begin
   if v_existing is not null then
     -- A retry after a partial failure targets the same account. Both rows
     -- already gone means the data work finished and only the record is open.
+    -- The receipts travel with the retry: they are facts about the tables, not
+    -- a fresh claim, so the caller reports the same progress it would have
+    -- reported had the first response arrived.
     if not exists (select 1 from public.users u where u.id = v_existing)
        and not exists (select 1 from auth.users a where a.id::text = v_existing) then
-      return jsonb_build_object('uid', v_existing, 'status', 'already_deleted');
+      return jsonb_build_object('uid', v_existing, 'status', 'already_deleted',
+        'storage_removed', coalesce(v_storage, 0),
+        'profile_deleted', true,
+        'auth_deleted', true);
     end if;
     v_uid := v_existing;
   else
@@ -472,7 +504,10 @@ begin
       jsonb_build_object('status', v_status, 'purge_account_id', v_uid));
   end if;
 
-  return jsonb_build_object('uid', v_uid, 'status', 'admitted');
+  return jsonb_build_object('uid', v_uid, 'status', 'admitted',
+    'storage_removed', coalesce(v_storage, 0),
+    'profile_deleted', coalesce(v_profile, false),
+    'auth_deleted', coalesce(v_auth, false));
 end;
 $$;
 revoke all on function public.norfold_staff_begin_deletion_purge(uuid) from public, anon;
@@ -480,6 +515,85 @@ grant execute on function public.norfold_staff_begin_deletion_purge(uuid) to aut
 
 comment on function public.norfold_staff_begin_deletion_purge(uuid) is
   'Runs the same atomic deletion admission as self-service for the account verification bound to this claimed, verified case. Holder-only, data_delete-only, idempotent on retry; refuses an unbound case or an address that now resolves elsewhere.';
+
+-- Durable stage receipts. The storage sweep counts what it removed in THIS run;
+-- a retry over the same account lists an empty prefix and would otherwise
+-- report zero even though the first run removed files. The worker records each
+-- stage as it lands, so a lost response or a failure in a later stage cannot
+-- erase progress that already happened. The count only ever grows; the flags
+-- only ever move false -> true. These are receipts, not proof: completion still
+-- re-reads public.users and auth.users, so a recorded flag never substitutes
+-- for the absence check.
+create or replace function public.norfold_staff_record_purge_progress(
+  p_id uuid,
+  p_storage_removed integer default 0,
+  p_profile_deleted boolean default false,
+  p_auth_deleted boolean default false
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_status text;
+  v_assigned text;
+  v_uid text;
+  v_storage integer;
+  v_profile boolean;
+  v_auth boolean;
+  v_actor text := auth.uid()::text;
+begin
+  if not public.norfold_can('data_delete') then
+    raise exception 'not authorised' using errcode = '42501';
+  end if;
+  if p_storage_removed is null or p_storage_removed < 0 then
+    raise exception 'invalid removal count' using errcode = '22023';
+  end if;
+
+  select r.status, r.assigned_to, r.purge_account_id,
+         r.purge_storage_removed, r.purge_profile_deleted, r.purge_auth_deleted
+    into v_status, v_assigned, v_uid, v_storage, v_profile, v_auth
+    from public.account_deletion_requests r
+   where r.id = p_id
+   for update;
+
+  if v_status is null then
+    raise exception 'deletion request not found' using errcode = '22023';
+  end if;
+  if v_status <> 'IN_PROGRESS' then
+    raise exception 'deletion request is closed' using errcode = '22023';
+  end if;
+  if v_assigned is distinct from v_actor then
+    raise exception 'only the holder can record purge progress' using errcode = '42501';
+  end if;
+  if v_uid is null then
+    raise exception 'start the staff purge before recording progress' using errcode = '22023';
+  end if;
+
+  v_storage := v_storage + p_storage_removed;
+  v_profile := coalesce(v_profile, false) or coalesce(p_profile_deleted, false);
+  v_auth := coalesce(v_auth, false) or coalesce(p_auth_deleted, false);
+
+  update public.account_deletion_requests
+     set purge_storage_removed = v_storage,
+         purge_profile_deleted = v_profile,
+         purge_auth_deleted = v_auth,
+         updated_at = clock_timestamp()
+   where id = p_id;
+
+  return jsonb_build_object('status', 'recorded', 'uid', v_uid,
+    'storage_removed', v_storage,
+    'profile_deleted', v_profile,
+    'auth_deleted', v_auth);
+end;
+$$;
+revoke all on function public.norfold_staff_record_purge_progress(uuid, integer, boolean, boolean) from public, anon;
+grant execute on function public.norfold_staff_record_purge_progress(uuid, integer, boolean, boolean) to authenticated;
+
+comment on function public.norfold_staff_record_purge_progress(uuid, integer, boolean, boolean) is
+  'Adds the removals and stage flags the holder has just proved, so a retry after a lost response reports the same progress instead of zero. Monotonic; completion still proves absence independently.';
 
 -- Completion of a staff purge. Both the profile row and the Auth identity must
 -- be absent; the receipts are written before the case is minimised.
@@ -498,6 +612,10 @@ declare
   v_assigned text;
   v_verified timestamptz;
   v_uid text;
+  v_storage integer;
+  v_profile boolean;
+  v_auth boolean;
+  v_finished timestamptz;
   v_actor text := auth.uid()::text;
 begin
   if not public.norfold_can('data_delete') then
@@ -507,14 +625,30 @@ begin
     raise exception 'invalid removal count' using errcode = '22023';
   end if;
 
-  select r.status, r.assigned_to, r.verified_at, r.purge_account_id
-    into v_status, v_assigned, v_verified, v_uid
+  select r.status, r.assigned_to, r.verified_at, r.purge_account_id,
+         r.purge_storage_removed, r.purge_profile_deleted, r.purge_auth_deleted,
+         r.purge_finished_at
+    into v_status, v_assigned, v_verified, v_uid,
+         v_storage, v_profile, v_auth, v_finished
     from public.account_deletion_requests r
    where r.id = p_id
    for update;
 
   if v_status is null then
     raise exception 'deletion request not found' using errcode = '22023';
+  end if;
+  -- A lost finish response replayed: the transaction committed and the case is
+  -- closed with its receipts. Answer with the same success instead of a
+  -- conflict the caller would have to interpret. A case closed by the
+  -- self-service path carries no purge account, so it is not this replay.
+  if v_status = 'COMPLETED' then
+    if v_uid is null or v_finished is null then
+      raise exception 'deletion request is closed' using errcode = '22023';
+    end if;
+    return jsonb_build_object('status', 'completed', 'uid', v_uid,
+      'storage_removed', coalesce(v_storage, 0),
+      'profile_deleted', coalesce(v_profile, true),
+      'auth_deleted', coalesce(v_auth, true));
   end if;
   if v_status <> 'IN_PROGRESS' then
     raise exception 'deletion request is closed' using errcode = '22023';
@@ -534,11 +668,16 @@ begin
     raise exception 'account deletion is not complete' using errcode = '55000';
   end if;
 
+  -- The passed count is added to the durable total: a caller that recorded
+  -- nothing still lands its own removals, and one that recorded them passes 0
+  -- so nothing is counted twice.
+  v_storage := coalesce(v_storage, 0) + p_storage_removed;
+
   update public.account_deletion_requests
      set status = 'COMPLETED',
          resolved_at = clock_timestamp(),
          closed_by = v_actor,
-         purge_storage_removed = p_storage_removed,
+         purge_storage_removed = v_storage,
          purge_profile_deleted = true,
          purge_auth_deleted = true,
          purge_finished_at = clock_timestamp(),
@@ -552,11 +691,11 @@ begin
     'deletion_request_completed',
     jsonb_build_object('status', v_status, 'purge_finished', false),
     jsonb_build_object('status', 'COMPLETED', 'purge_finished', true,
-                       'storage_removed', p_storage_removed));
+                       'storage_removed', v_storage));
   perform public.norfold_minimise_deletion_request(p_id);
 
   return jsonb_build_object('status', 'completed', 'uid', v_uid,
-                            'storage_removed', p_storage_removed,
+                            'storage_removed', v_storage,
                             'profile_deleted', true, 'auth_deleted', true);
 end;
 $$;
@@ -564,7 +703,7 @@ revoke all on function public.norfold_staff_finish_deletion_purge(uuid, integer)
 grant execute on function public.norfold_staff_finish_deletion_purge(uuid, integer) to authenticated;
 
 comment on function public.norfold_staff_finish_deletion_purge(uuid, integer) is
-  'Closes a staff purge only when the profile row and the Auth identity are both gone, writes the durable receipts, audits a fixed code and minimises the case.';
+  'Closes a staff purge only when the profile row and the Auth identity are both gone, writes the durable receipts, audits a fixed code and minimises the case; replays the stored receipts when the case is already COMPLETED.';
 
 -- The self-service completion path now requires the same absence proof, and
 -- writes no free text to the audit log.

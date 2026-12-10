@@ -271,7 +271,7 @@ describe("last-admin deletion guard — the sentence the user reads", () => {
     const sweep = staffFunction.indexOf("await store.sweep(uid)");
     const profile = staffFunction.indexOf("await store.deleteProfile(uid)");
     const auth = staffFunction.indexOf("await store.deleteAuthUser(uid)");
-    const finish = staffFunction.indexOf("await store.finish(requestId, storageRemoved)");
+    const finish = staffFunction.indexOf("await store.finish(requestId, 0)");
     for (const [name, at] of [["begin", begin], ["sweep", sweep], ["profile", profile], ["auth", auth], ["finish", finish]]) {
       assert.notEqual(at, -1, `the staff ${name} step is missing`);
     }
@@ -281,6 +281,9 @@ describe("last-admin deletion guard — the sentence the user reads", () => {
     assert.ok(auth < finish, "completion must follow the absence-producing deletes");
     assert.match(staffFunction, /user\.rpc\("norfold_staff_begin_deletion_purge"/);
     assert.match(staffFunction, /user\.rpc\("norfold_staff_finish_deletion_purge"/);
+    assert.match(staffFunction, /user\.rpc\("norfold_staff_record_purge_progress"/);
+    const record = staffFunction.indexOf("await store.recordProgress(requestId");
+    assert.ok(sweep < record && record < profile, "the sweep must be recorded before the profile goes");
   });
 
   it("validates committed admission and handles refusal before the sweep or any delete", () => {

@@ -47,6 +47,7 @@ const beginPurge = functionBody(hardening, "norfold_staff_begin_deletion_purge")
 const beginAdmission = functionBody(hardening, "norfold_begin_account_deletion");
 const verifyRequest = functionBody(hardening, "norfold_staff_verify_deletion_request");
 const finishPurge = functionBody(hardening, "norfold_staff_finish_deletion_purge");
+const recordProgress = functionBody(hardening, "norfold_staff_record_purge_progress");
 const complete = functionBody(hardening, "norfold_staff_complete_deletion_request");
 const reject = functionBody(hardening, "norfold_staff_reject_deletion_request");
 const release = functionBody(hardening, "norfold_staff_release_deletion_request");
@@ -152,13 +153,30 @@ describe("A01 a verified web request can be purged by staff, with receipts", () 
     assert.match(finishPurge, /exists \(select 1 from auth\.users a where a\.id::text = v_uid\)/);
     assert.match(finishPurge, /raise exception 'account deletion is not complete' using errcode = '55000'/);
     assert.ok(
-      finishPurge.indexOf("account deletion is not complete") < finishPurge.indexOf("status = 'COMPLETED'"),
+      finishPurge.indexOf("account deletion is not complete") < finishPurge.indexOf("set status = 'COMPLETED'"),
       "the absence check runs before the case is closed",
     );
-    assert.match(finishPurge, /purge_storage_removed = p_storage_removed/);
+    assert.match(finishPurge, /v_storage := coalesce\(v_storage, 0\) \+ p_storage_removed/);
+    assert.match(finishPurge, /purge_storage_removed = v_storage/);
     assert.match(finishPurge, /purge_profile_deleted = true/);
     assert.match(finishPurge, /purge_auth_deleted = true/);
     assert.match(finishPurge, /purge_finished_at = clock_timestamp\(\)/);
+  });
+
+  it("replays a finish whose response was lost instead of reporting a conflict", () => {
+    assert.match(finishPurge, /if v_status = 'COMPLETED' then/);
+    assert.match(finishPurge, /jsonb_build_object\('status', 'completed', 'uid', v_uid,/);
+    assert.match(beginPurge, /'status', 'completed'/);
+  });
+
+  it("keeps stage receipts durable and monotonic", () => {
+    assert.match(recordProgress, /for update/);
+    assert.match(recordProgress, /v_storage := v_storage \+ p_storage_removed/);
+    assert.match(recordProgress, /v_profile := coalesce\(v_profile, false\) or coalesce\(p_profile_deleted, false\)/);
+    assert.match(recordProgress, /v_auth := coalesce\(v_auth, false\) or coalesce\(p_auth_deleted, false\)/);
+    assert.match(recordProgress, /only the holder can record purge progress/);
+    assert.match(recordProgress, /v_uid is null/);
+    assert.match(beginPurge, /'storage_removed', coalesce\(v_storage, 0\)/);
   });
 
   it("binds the account verification resolved and refuses a moved address", () => {
@@ -195,6 +213,7 @@ describe("A01 a verified web request can be purged by staff, with receipts", () 
     for (const [signature, body] of [
       ["norfold_staff_begin_deletion_purge(uuid)", beginPurge],
       ["norfold_staff_finish_deletion_purge(uuid, integer)", finishPurge],
+      ["norfold_staff_record_purge_progress(uuid, integer, boolean, boolean)", recordProgress],
       ["norfold_staff_complete_deletion_request(uuid, text)", complete],
       ["norfold_staff_reject_deletion_request(uuid, text)", reject],
       ["norfold_staff_release_deletion_request(uuid)", release],

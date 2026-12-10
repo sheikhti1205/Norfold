@@ -53,7 +53,9 @@ insert into public.users (id, username, email, phone, email_verified, created_at
   ('00000000-0000-4000-9a08-000000000010', 'hp_target',   'hp_target@example.invalid',   '+8801990800010', 1, now(), now()),
   ('00000000-0000-4000-9a08-000000000011', 'hp_store',    'hp_store@example.invalid',    '+8801990800011', 1, now(), now()),
   ('00000000-0000-4000-9a08-000000000013', 'hp_complete', 'hp_complete@example.invalid', '+8801990800013', 1, now(), now()),
-  ('00000000-0000-4000-9a08-000000000014', 'hp_last',     'hp_last@example.invalid',     '+8801990800014', 1, now(), now());
+  ('00000000-0000-4000-9a08-000000000014', 'hp_last',     'hp_last@example.invalid',     '+8801990800014', 1, now(), now()),
+  ('00000000-0000-4000-9a08-000000000019', 'hp_stage',    'hp_stage@example.invalid',    '+8801990800019', 1, now(), now()),
+  ('00000000-0000-4000-9a08-000000000020', 'hp_race',     'hp_race@example.invalid',     '+8801990800020', 1, now(), now());
 
 insert into public.user_roles (user_id, role, granted_by, granted_at) values
   ('00000000-0000-4000-9a08-000000000001', 'ADMIN', null, '2026-12-10T00:00:00Z'),
@@ -65,7 +67,9 @@ insert into auth.users (id, email, created_at, updated_at) values
   ('00000000-0000-4000-9a08-000000000010', 'hp_target@example.invalid', now(), now()),
   ('00000000-0000-4000-9a08-000000000012', 'hp_orphan@example.invalid', now(), now()),
   ('00000000-0000-4000-9a08-000000000013', 'hp_complete@example.invalid', now(), now()),
-  ('00000000-0000-4000-9a08-000000000014', 'hp_last@example.invalid', now(), now());
+  ('00000000-0000-4000-9a08-000000000014', 'hp_last@example.invalid', now(), now()),
+  ('00000000-0000-4000-9a08-000000000019', 'hp_stage@example.invalid', now(), now()),
+  ('00000000-0000-4000-9a08-000000000020', 'hp_race@example.invalid', now(), now());
 
 -- 1. Catalogue: the new/rewritten objects exist with the right shape and no
 --    client grants.
@@ -101,6 +105,8 @@ where has_function_privilege('authenticated', 'public.norfold_staff_begin_deleti
   and not has_function_privilege('anon', 'public.norfold_staff_begin_deletion_purge(uuid)', 'EXECUTE')
   and has_function_privilege('authenticated', 'public.norfold_staff_finish_deletion_purge(uuid,integer)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.norfold_staff_finish_deletion_purge(uuid,integer)', 'EXECUTE')
+  and has_function_privilege('authenticated', 'public.norfold_staff_record_purge_progress(uuid,integer,boolean,boolean)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.norfold_staff_record_purge_progress(uuid,integer,boolean,boolean)', 'EXECUTE')
   and has_function_privilege('authenticated', 'public.norfold_staff_complete_deletion_request(uuid,text)', 'EXECUTE')
   and not has_function_privilege('authenticated', 'public.norfold_begin_account_deletion(text)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.norfold_begin_account_deletion(text)', 'EXECUTE')
@@ -347,6 +353,16 @@ begin
   perform pg_temp.hp_assert(v_removed = 7, 'the storage receipt was not kept');
   perform pg_temp.hp_assert(v_profile is true and v_auth is true, 'the absence receipts were not written');
   perform pg_temp.hp_assert(v_finished is not null, 'the finish time was not kept');
+
+  -- A lost finish response replays as the same success, from the stored
+  -- receipts, without a second audit row or a second minimisation.
+  v_result := public.norfold_staff_finish_deletion_purge(v_id, 0);
+  perform pg_temp.hp_assert((v_result ->> 'status') = 'completed', 'a replayed finish was not a success');
+  perform pg_temp.hp_assert((v_result ->> 'uid') = v_uid, 'the replayed finish lost the account id');
+  perform pg_temp.hp_assert((v_result ->> 'storage_removed')::integer = 7, 'the replayed finish lost the receipt');
+  v_result := public.norfold_staff_begin_deletion_purge(v_id);
+  perform pg_temp.hp_assert((v_result ->> 'status') = 'completed', 'begin did not replay a completed case');
+  perform pg_temp.hp_assert((v_result ->> 'storage_removed')::integer = 7, 'the begin replay lost the receipt');
   perform pg_temp.hp_assert(
     (select r.minimised_at from public.account_deletion_requests r where r.id = v_id) is not null,
     'the completed case was not minimised');
@@ -589,6 +605,147 @@ begin
     'the unbound refusal was not the server sentence');
 end $$;
 
+-- 6d. Re-audit: stage receipts are durable, a lost finish replays as success,
+--     and two live purges cannot share one account.
+do $$
+declare
+  v_stage uuid;
+  v_race uuid;
+  v_second uuid;
+  v_uid text;
+  v_result jsonb;
+  v_message text;
+  v_removed integer;
+begin
+  perform public.norfold_file_account_deletion_request('hp_stage@example.invalid', 'delete');
+  select r.id into v_stage from public.account_deletion_requests r
+   where r.email_key = 'hp_stage@example.invalid' and r.status = 'PENDING';
+  perform pg_temp.hp_act_as('00000000-0000-4000-9a08-000000000001', 'authenticated');
+  perform public.norfold_staff_claim_deletion_request(v_stage);
+  perform public.norfold_staff_verify_deletion_request(v_stage, 'ACCOUNT_EMAIL_REPLY');
+  v_result := public.norfold_staff_begin_deletion_purge(v_stage);
+  perform pg_temp.hp_assert((v_result ->> 'status') = 'admitted', 'the stage-purge case did not start');
+  v_uid := v_result ->> 'uid';
+  perform pg_temp.hp_assert(
+    v_uid = '00000000-0000-4000-9a08-000000000019',
+    'the stage-purge case resolved the wrong account');
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_removed')::integer = 0,
+    'a fresh case carried removals');
+
+  -- Stage receipts accumulate and never regress.
+  v_result := public.norfold_staff_record_purge_progress(v_stage, 4, false, false);
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_removed')::integer = 4,
+    'the storage receipt did not record the sweep');
+  v_result := public.norfold_staff_record_purge_progress(v_stage, 3, true, false);
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_removed')::integer = 7,
+    'a second stage overwrote the removal count');
+  perform pg_temp.hp_assert(
+    (v_result ->> 'profile_deleted')::boolean,
+    'the profile stage was not recorded');
+  v_result := public.norfold_staff_record_purge_progress(v_stage, 0, false, true);
+  perform pg_temp.hp_assert(
+    (v_result ->> 'auth_deleted')::boolean,
+    'the auth stage was not recorded');
+  select r.purge_storage_removed into v_removed
+    from public.account_deletion_requests r where r.id = v_stage;
+  perform pg_temp.hp_assert(v_removed = 7, 'the durable row lost the removal count');
+
+  -- Only the holder of a data_delete case may add progress.
+  perform pg_temp.hp_act_as('00000000-0000-4000-9a08-000000000003', 'authenticated');
+  begin
+    perform public.norfold_staff_record_purge_progress(v_stage, 1);
+    raise exception 'a non-holder recorded progress';
+  exception when others then
+    if sqlstate not in ('42501') then raise; end if;
+    v_message := sqlerrm;
+  end;
+  perform pg_temp.hp_assert(
+    v_message = 'only the holder can record purge progress',
+    'the non-holder progress refusal was not the holder check');
+  perform pg_temp.hp_act_as('00000000-0000-4000-9a08-000000000002', 'authenticated');
+  begin
+    perform public.norfold_staff_record_purge_progress(v_stage, 1);
+    raise exception 'a plain account recorded progress';
+  exception when others then
+    if sqlstate not in ('42501') then raise; end if;
+    v_message := sqlerrm;
+  end;
+  perform pg_temp.hp_assert(
+    v_message = 'not authorised',
+    'the progress capability refusal was not the server sentence');
+
+  -- A second account can be purged while the first is still live: the
+  -- one-live-purge rule is per account, not global.
+  perform pg_temp.hp_act_as('00000000-0000-4000-9a08-000000000001', 'authenticated');
+  perform public.norfold_file_account_deletion_request('hp_race@example.invalid', 'delete');
+  select r.id into v_race from public.account_deletion_requests r
+   where r.email_key = 'hp_race@example.invalid' and r.status = 'PENDING';
+  perform public.norfold_staff_claim_deletion_request(v_race);
+  perform public.norfold_staff_verify_deletion_request(v_race, 'ACCOUNT_EMAIL_REPLY');
+  v_result := public.norfold_staff_begin_deletion_purge(v_race);
+  perform pg_temp.hp_assert(
+    (v_result ->> 'status') = 'admitted',
+    'a second account could not purge while another was live');
+
+  -- The same account cannot have two live cases: the partial unique index is
+  -- the atomic guard behind admission's pre-check.
+  perform public.norfold_file_account_deletion_request('hp_race2@example.invalid', 'delete');
+  select r.id into v_second from public.account_deletion_requests r
+   where r.email_key = 'hp_race2@example.invalid' and r.status = 'PENDING';
+  begin
+    update public.account_deletion_requests
+       set status = 'IN_PROGRESS', purge_account_id = v_uid
+     where id = v_second;
+    raise exception 'a second live case claimed the same account';
+  exception when unique_violation then
+    null;
+  end;
+  perform pg_temp.hp_assert(
+    (select r.purge_account_id from public.account_deletion_requests r where r.id = v_second) is null,
+    'a refused concurrent case kept the account id');
+
+  -- A lost finish response replays as the same success, with the durable
+  -- receipts, and does not write a second audit row.
+  delete from public.users where id = '00000000-0000-4000-9a08-000000000019';
+  delete from auth.users where id = '00000000-0000-4000-9a08-000000000019';
+  v_result := public.norfold_staff_finish_deletion_purge(v_stage, 0);
+  perform pg_temp.hp_assert((v_result ->> 'status') = 'completed', 'the stage purge did not finish');
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_removed')::integer = 7,
+    'finish lost the durable removal count');
+
+  v_result := public.norfold_staff_finish_deletion_purge(v_stage, 0);
+  perform pg_temp.hp_assert((v_result ->> 'status') = 'completed', 'a replayed finish was not a success');
+  perform pg_temp.hp_assert((v_result ->> 'uid') = v_uid, 'the replay lost the account id');
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_removed')::integer = 7,
+    'the replay lost the removal count');
+  perform pg_temp.hp_assert(
+    (select count(*) from public.admin_audit_log a
+      where a.target_id = v_stage::text and a.action = 'DELETION_REQUEST_COMPLETED') = 1,
+    'the replay wrote a second completion audit row');
+
+  v_result := public.norfold_staff_begin_deletion_purge(v_stage);
+  perform pg_temp.hp_assert(
+    (v_result ->> 'status') = 'completed',
+    'begin did not replay a completed case');
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_removed')::integer = 7,
+    'the begin replay lost the removal count');
+
+  -- The second live case finishes on its own account without touching the first.
+  delete from public.users where id = '00000000-0000-4000-9a08-000000000020';
+  delete from auth.users where id = '00000000-0000-4000-9a08-000000000020';
+  v_result := public.norfold_staff_finish_deletion_purge(v_race, 0);
+  perform pg_temp.hp_assert((v_result ->> 'status') = 'completed', 'the concurrent case did not finish');
+  perform pg_temp.hp_assert(
+    (select r.status from public.account_deletion_requests r where r.id = v_stage) = 'COMPLETED',
+    'finishing the second case changed the first');
+end $$;
+
 -- 7. A09/A01: the self-service completion path requires absence and writes no
 --    free text; the note is accepted but never durable.
 do $$
@@ -640,6 +797,19 @@ begin
               or a.previous_state::text like '%operator free text%'
               or a.new_state::text like '%operator free text%')),
     'free text reached the completion audit row');
+
+  -- A case closed by the self-service path has no purge account to replay, so
+  -- a staff finish still refuses it instead of inventing receipts.
+  begin
+    perform public.norfold_staff_finish_deletion_purge(v_id, 0);
+    raise exception 'a self-service completion replayed as a staff purge';
+  exception when others then
+    if sqlstate not in ('22023') then raise; end if;
+    v_message := sqlerrm;
+  end;
+  perform pg_temp.hp_assert(
+    v_message = 'deletion request is closed',
+    'the staff replay of a self-service case was not refused');
 end $$;
 
 -- 8. A09: rejection keeps no free text at all.

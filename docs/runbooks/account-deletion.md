@@ -128,15 +128,23 @@ in an alert, a ticket title or a metric.
 4. **Close.** When the purge ran through `staff-delete-account`, the function
    records completion itself: `norfold_staff_finish_deletion_purge` refuses to
    close the case until both the profile row and the Auth identity are absent,
-   then writes the receipts, minimises the row and audits a fixed code. If the
+   then writes the receipts, minimises the row and audits a fixed code. The
+   storage count is recorded stage by stage through
+   `norfold_staff_record_purge_progress` as the sweep and each delete land, so a
+   retry reports the removals the first attempt made instead of zero. A lost
+   response to the finish is replayed as the same success from the stored
+   receipts, by both the finish and the begin RPC; it does not write a second
+   audit row and is not reported as `deletion request is closed`. If the
    requester instead deleted through Settings, close the case by hand once both
    rows are gone:
    `select public.norfold_staff_complete_deletion_request('<id>');`
    The case becomes `COMPLETED` and the address and the requester's typed
    reason are removed immediately. If either row still exists the RPC refuses
    with `account still exists; purge it before completing the request`, so a
-   case cannot be closed around a surviving account. A request that cannot be
-   verified is closed with
+   case cannot be closed around a surviving account. A case closed by this
+   self-service path has no purge account, so a staff finish still refuses it
+   with `deletion request is closed` rather than inventing a receipt. A request
+   that cannot be verified is closed with
    `norfold_staff_reject_deletion_request('<id>')`.
 
 Any free text passed to completion or rejection is validated for the call

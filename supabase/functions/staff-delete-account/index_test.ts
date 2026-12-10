@@ -20,6 +20,7 @@ import {
   SELF_PURGE_REFUSED_CODE,
   STAFF_PURGE_PENDING_CODE,
   validatePurgeReceipt,
+  type PurgeProgress,
   type RpcResult,
   type StaffPurgeStore,
 } from "./index.ts";
@@ -34,20 +35,62 @@ interface FakeOptions {
   sweepError?: { message: string; storageRemoved?: number };
   profileError?: string;
   authError?: string;
+  progressError?: string;
+}
+
+/** The full receipt shape the begin RPC returns, before any stage has run. */
+function receipt(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    uid: UID,
+    status: "admitted",
+    storage_removed: 0,
+    profile_deleted: false,
+    auth_deleted: false,
+    ...overrides,
+  };
 }
 
 function fakeStore(options: FakeOptions = {}): { store: StaffPurgeStore; calls: string[] } {
   const calls: string[] = [];
+  const begun = options.begin ?? { data: receipt(), error: null };
+  const begunData =
+    begun.data && typeof begun.data === "object" && !Array.isArray(begun.data)
+      ? (begun.data as Record<string, unknown>)
+      : {};
+  let recorded =
+    typeof begunData.storage_removed === "number" ? begunData.storage_removed : 0;
   return {
     calls,
     store: {
       async begin(requestId: string) {
         calls.push(`begin:${requestId}`);
-        return options.begin ?? { data: { uid: UID, status: "admitted" }, error: null };
+        return begun;
+      },
+      async recordProgress(requestId: string, progress: PurgeProgress) {
+        const storage = progress.storageRemoved ?? 0;
+        calls.push(
+          `progress:${requestId}:${storage}:${progress.profileDeleted === true}:${progress.authDeleted === true}`,
+        );
+        if (options.progressError) {
+          return { data: null, error: { message: options.progressError } };
+        }
+        recorded += storage;
+        return { data: null, error: null };
       },
       async finish(requestId: string, storageRemoved: number) {
         calls.push(`finish:${requestId}:${storageRemoved}`);
-        return options.finish ?? { data: { status: "completed" }, error: null };
+        return (
+          options.finish ?? {
+            data: {
+              status: "completed",
+              uid: UID,
+              storage_removed: recorded + storageRemoved,
+              profile_deleted: true,
+              auth_deleted: true,
+            },
+            error: null,
+          }
+        );
       },
       async sweep(uid: string) {
         calls.push(`sweep:${uid}`);
@@ -85,9 +128,12 @@ Deno.test("a full purge runs in order and reports every receipt", async () => {
   assertEquals(calls, [
     `begin:${REQUEST_ID}`,
     `sweep:${UID}`,
+    `progress:${REQUEST_ID}:3:false:false`,
     `profile:${UID}`,
+    `progress:${REQUEST_ID}:0:true:false`,
     `auth:${UID}`,
-    `finish:${REQUEST_ID}:3`,
+    `progress:${REQUEST_ID}:0:false:true`,
+    `finish:${REQUEST_ID}:0`,
   ]);
 });
 
@@ -131,7 +177,17 @@ Deno.test("a staff member cannot purge their own account", async () => {
 });
 
 Deno.test("an unreadable admission receipt fails closed before storage", async () => {
-  for (const data of [null, {}, { uid: UID }, { uid: UID, status: "weird" }, { uid: "not-a-uid", status: "admitted" }, { uid: UID, status: "admitted", extra: 1 }]) {
+  for (const data of [
+    null,
+    {},
+    { uid: UID },
+    { uid: UID, status: "weird" },
+    { uid: "not-a-uid", status: "admitted" },
+    { uid: UID, status: "admitted", extra: 1 },
+    receipt({ storage_removed: -1 }),
+    receipt({ storage_removed: 1.5 }),
+    receipt({ profile_deleted: "true" }),
+  ]) {
     const { store, calls } = fakeStore({ begin: { data, error: null } });
     const result = await handleStaffPurge(store, REQUEST_ID);
     assertEquals(result.status, 503);
@@ -186,7 +242,26 @@ Deno.test("a profile failure keeps the storage count and does not touch Auth", a
   assertEquals(result.status, 502);
   assertEquals(result.body.storageRemoved, 4);
   assertEquals(result.body.profileDeleted, false);
-  assertEquals(calls, [`begin:${REQUEST_ID}`, `sweep:${UID}`, `profile:${UID}`]);
+  assertEquals(calls, [
+    `begin:${REQUEST_ID}`,
+    `sweep:${UID}`,
+    `progress:${REQUEST_ID}:4:false:false`,
+    `profile:${UID}`,
+  ]);
+});
+
+Deno.test("a progress write failure stops before the profile is deleted", async () => {
+  const { store, calls } = fakeStore({ sweepRemoved: 3, progressError: "database unavailable" });
+  const result = await handleStaffPurge(store, REQUEST_ID);
+  assertEquals(result.status, 502);
+  assertEquals(result.body.storageRemoved, 3);
+  assertEquals(result.body.profileDeleted, false);
+  assertEquals(result.body.code, STAFF_PURGE_PENDING_CODE);
+  assertEquals(calls, [
+    `begin:${REQUEST_ID}`,
+    `sweep:${UID}`,
+    `progress:${REQUEST_ID}:3:false:false`,
+  ]);
 });
 
 Deno.test("an Auth failure is reported as pending with the profile receipt", async () => {
@@ -196,7 +271,14 @@ Deno.test("an Auth failure is reported as pending with the profile receipt", asy
   assertEquals(result.body.storageRemoved, 2);
   assertEquals(result.body.profileDeleted, true);
   assertEquals(result.body.authDeleted, false);
-  assertEquals(calls, [`begin:${REQUEST_ID}`, `sweep:${UID}`, `profile:${UID}`, `auth:${UID}`]);
+  assertEquals(calls, [
+    `begin:${REQUEST_ID}`,
+    `sweep:${UID}`,
+    `progress:${REQUEST_ID}:2:false:false`,
+    `profile:${UID}`,
+    `progress:${REQUEST_ID}:0:true:false`,
+    `auth:${UID}`,
+  ]);
 });
 
 Deno.test("completion refuses while the database still sees the account", async () => {
@@ -210,7 +292,10 @@ Deno.test("completion refuses while the database still sees the account", async 
 
 Deno.test("a retry that finds both rows gone still sweeps and completes", async () => {
   const { store, calls } = fakeStore({
-    begin: { data: { uid: UID, status: "already_deleted" }, error: null },
+    begin: {
+      data: receipt({ status: "already_deleted", profile_deleted: true, auth_deleted: true }),
+      error: null,
+    },
     sweepRemoved: 1,
   });
   const result = await handleStaffPurge(store, REQUEST_ID);
@@ -218,10 +303,57 @@ Deno.test("a retry that finds both rows gone still sweeps and completes", async 
   assertEquals(calls, [
     `begin:${REQUEST_ID}`,
     `sweep:${UID}`,
+    `progress:${REQUEST_ID}:1:false:false`,
     `profile:${UID}`,
+    `progress:${REQUEST_ID}:0:true:false`,
     `auth:${UID}`,
-    `finish:${REQUEST_ID}:1`,
+    `progress:${REQUEST_ID}:0:false:true`,
+    `finish:${REQUEST_ID}:0`,
   ]);
+});
+
+Deno.test("a completed case replays its stored receipts without touching storage", async () => {
+  const { store, calls } = fakeStore({
+    begin: {
+      data: receipt({
+        status: "completed",
+        storage_removed: 9,
+        profile_deleted: true,
+        auth_deleted: true,
+      }),
+      error: null,
+    },
+  });
+  const result = await handleStaffPurge(store, REQUEST_ID);
+  assertEquals(result.status, 200);
+  assertEquals(result.body, {
+    request_id: REQUEST_ID,
+    uid: UID,
+    status: "completed",
+    storageRemoved: 9,
+    profileDeleted: true,
+    authDeleted: true,
+  });
+  assertEquals(calls, [`begin:${REQUEST_ID}`]);
+});
+
+Deno.test("a retry adds to the durable removal count instead of overwriting it", async () => {
+  const { store, calls } = fakeStore({
+    begin: {
+      data: receipt({
+        status: "already_deleted",
+        storage_removed: 5,
+        profile_deleted: true,
+        auth_deleted: true,
+      }),
+      error: null,
+    },
+    sweepRemoved: 2,
+  });
+  const result = await handleStaffPurge(store, REQUEST_ID);
+  assertEquals(result.status, 200);
+  assertEquals(result.body.storageRemoved, 7);
+  assert(calls.includes(`finish:${REQUEST_ID}:0`));
 });
 
 Deno.test("normalizeRequestId accepts only a uuid", () => {
@@ -239,9 +371,30 @@ Deno.test("parseRequestId takes a request id and nothing else", () => {
   }
 });
 
-Deno.test("validatePurgeReceipt rejects extra fields and a non-uuid account", () => {
-  assertEquals(validatePurgeReceipt({ uid: UID, status: "admitted" }), { uid: UID, status: "admitted" });
-  for (const bad of [{}, { uid: UID }, { uid: "x", status: "admitted" }, { uid: UID, status: "admitted", x: 1 }]) {
+Deno.test("validatePurgeReceipt accepts the three statuses and rejects anything else", () => {
+  assertEquals(validatePurgeReceipt(receipt()), {
+    uid: UID,
+    status: "admitted",
+    storageRemoved: 0,
+    profileDeleted: false,
+    authDeleted: false,
+  });
+  assertEquals(
+    validatePurgeReceipt(
+      receipt({ status: "completed", storage_removed: 4, profile_deleted: true, auth_deleted: true }),
+    ),
+    { uid: UID, status: "completed", storageRemoved: 4, profileDeleted: true, authDeleted: true },
+  );
+  for (const bad of [
+    {},
+    { uid: UID },
+    receipt({ uid: "x" }),
+    receipt({ status: "weird" }),
+    receipt({ storage_removed: -1 }),
+    receipt({ storage_removed: 2.5 }),
+    receipt({ profile_deleted: "true" }),
+    receipt({ extra: 1 }),
+  ]) {
     let threw = false;
     try {
       validatePurgeReceipt(bad);
