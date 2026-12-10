@@ -80,3 +80,176 @@ test("publish still requires the signed build and the prepared commit", () => {
   assert.match(condition, /needs\.build\.result == 'success'/);
   assert.match(condition, /needs\.prepare\.result == 'success'/);
 });
+
+/*
+ * B07: matching the condition as text would still pass if it were changed to
+ * `!cancelled()`, which lets a red or skipped Edge suite through. Evaluate the
+ * expression instead, for every GitHub job result, against a controlled
+ * context. This is the subset of the expression language these two conditions
+ * use: `&&`, `||`, `!`, parentheses, `cancelled()`, and dotted reads compared
+ * with `==`/`!=` to a quoted string.
+ */
+function tokenize(expression) {
+  const tokens = [];
+  let rest = expression.trim();
+  while (rest.length > 0) {
+    const space = /^\s+/.exec(rest);
+    if (space) {
+      rest = rest.slice(space[0].length);
+      continue;
+    }
+    const operator = /^(&&|\|\||!|\(|\)|==|!=)/.exec(rest);
+    if (operator) {
+      tokens.push({ type: "op", value: operator[0] });
+      rest = rest.slice(operator[0].length);
+      continue;
+    }
+    const string = /^'([^']*)'/.exec(rest);
+    if (string) {
+      tokens.push({ type: "string", value: string[1] });
+      rest = rest.slice(string[0].length);
+      continue;
+    }
+    const identifier = /^[A-Za-z_][A-Za-z0-9_.-]*/.exec(rest);
+    if (identifier) {
+      tokens.push({ type: "identifier", value: identifier[0] });
+      rest = rest.slice(identifier[0].length);
+      continue;
+    }
+    throw new Error(`unsupported token near: ${rest.slice(0, 20)}`);
+  }
+  return tokens;
+}
+
+function evaluateCondition(expression, context) {
+  const tokens = tokenize(expression.replace(/^\$\{\{|\}\}$/g, "").trim());
+  let index = 0;
+  const peek = () => tokens[index];
+  const eat = (value) => {
+    const token = tokens[index];
+    if (!token || token.value !== value) throw new Error(`expected ${value}, found ${token?.value ?? "end"}`);
+    index += 1;
+    return token;
+  };
+
+  const read = (path) => path.split(".").reduce((value, key) => value?.[key], context);
+
+  function parsePrimary() {
+    const token = peek();
+    if (!token) throw new Error("unexpected end of condition");
+    if (token.type === "op" && token.value === "(") {
+      eat("(");
+      const value = parseOr();
+      eat(")");
+      return value;
+    }
+    if (token.type === "op" && token.value === "!") {
+      eat("!");
+      return !parsePrimary();
+    }
+    if (token.type === "identifier" && token.value === "cancelled") {
+      eat("cancelled");
+      eat("(");
+      eat(")");
+      return Boolean(context.cancelled);
+    }
+    if (token.type === "identifier") {
+      index += 1;
+      const left = read(token.value);
+      const operator = peek();
+      if (operator?.type === "op" && (operator.value === "==" || operator.value === "!=")) {
+        index += 1;
+        const right = peek();
+        if (right?.type !== "string") throw new Error("comparison needs a quoted literal");
+        index += 1;
+        return operator.value === "==" ? String(left) === right.value : String(left) !== right.value;
+      }
+      return Boolean(left);
+    }
+    throw new Error(`unsupported primary: ${token.value}`);
+  }
+
+  function parseAnd() {
+    let value = parsePrimary();
+    while (peek()?.type === "op" && peek().value === "&&") {
+      eat("&&");
+      const right = parsePrimary();
+      value = value && right;
+    }
+    return value;
+  }
+
+  function parseOr() {
+    let value = parseAnd();
+    while (peek()?.type === "op" && peek().value === "||") {
+      eat("||");
+      const right = parseAnd();
+      value = value || right;
+    }
+    return value;
+  }
+
+  const result = parseOr();
+  assert.equal(index, tokens.length, "the whole condition was consumed");
+  return result;
+}
+
+function releaseContext({ edge = "success", decide = "success", gate, prepare, version = "0.22.0", releaseRequired = "true", event = "push", mode = "publish" } = {}) {
+  return {
+    cancelled: false,
+    github: { event_name: event },
+    inputs: { mode },
+    needs: {
+      "edge-gate": { result: edge },
+      decide: { result: decide, outputs: { version, release_required: releaseRequired } },
+      gate: { result: gate },
+      prepare: { result: prepare },
+    },
+  };
+}
+
+test("the gate refuses every Edge outcome except success", () => {
+  const condition = jobIf("gate");
+  for (const edge of ["failure", "skipped", "cancelled"]) {
+    assert.equal(
+      evaluateCondition(condition, releaseContext({ edge })),
+      false,
+      `an Edge suite that ended ${edge} must stop the gate`,
+    );
+  }
+  assert.equal(evaluateCondition(condition, releaseContext({ edge: "success" })), true);
+});
+
+test("the gate also refuses an unarmed or versionless decision", () => {
+  const condition = jobIf("gate");
+  assert.equal(evaluateCondition(condition, releaseContext({ decide: "failure" })), false);
+  assert.equal(evaluateCondition(condition, releaseContext({ version: "" })), false);
+  assert.equal(evaluateCondition(condition, releaseContext({ releaseRequired: "false" })), false);
+  assert.equal(
+    evaluateCondition(condition, releaseContext({ releaseRequired: "false", event: "workflow_dispatch", mode: "dry-run" })),
+    true,
+    "a dry run of an existing candidate still gates",
+  );
+  assert.equal(
+    evaluateCondition(condition, releaseContext({ releaseRequired: "false", event: "workflow_dispatch", mode: "publish" })),
+    false,
+    "an unarmed publish dispatch stops before the gate",
+  );
+});
+
+test("the build refuses a failed or skipped gate and a failed prepare", () => {
+  const condition = jobIf("build");
+  for (const gate of ["failure", "skipped", "cancelled"]) {
+    assert.equal(
+      evaluateCondition(condition, releaseContext({ gate, prepare: "success" })),
+      false,
+      `a gate that ended ${gate} must stop the build`,
+    );
+  }
+  assert.equal(evaluateCondition(condition, releaseContext({ gate: "success", prepare: "failure" })), false);
+  assert.equal(
+    evaluateCondition(condition, releaseContext({ gate: "success", prepare: "skipped" })),
+    true,
+    "a dry run has no prepare job",
+  );
+});

@@ -93,24 +93,29 @@ test("the command reads the pin from a real repository", () => {
   try {
     git(dir, ["init", "-q"]);
     git(dir, ["commit", "-q", "--allow-empty", "-m", "init"]);
-    const head = git(dir, ["rev-parse", "HEAD"]);
+    const pin = git(dir, ["rev-parse", "HEAD"]);
     mkdirSync(join(dir, "release"), { recursive: true });
     const writeState = (pending) =>
       writeFileSync(join(dir, "release", "state.json"), JSON.stringify({ version: "0.21.1", pendingRelease: pending }));
+    // A resume happens after `main` has moved on. Put the pin one commit behind
+    // HEAD, so a checkout of HEAD instead of the pin is visible here (B08).
+    git(dir, ["commit", "-q", "--allow-empty", "-m", "later work"]);
+    const moved = git(dir, ["rev-parse", "HEAD"]);
+    assert.notEqual(moved, pin);
     process.chdir(dir);
 
-    writeState({ ...PENDING, commit: head });
-    const decision = main({ VERSION: "0.22.0", CODE: "101093", TESTED_SHA: head });
-    assert.deepEqual(decision, { action: "resume", releaseSha: head });
+    writeState({ ...PENDING, commit: pin });
+    const decision = main({ VERSION: "0.22.0", CODE: "101093", TESTED_SHA: pin });
+    assert.deepEqual(decision, { action: "resume", releaseSha: pin });
 
     writeState({ ...PENDING, commit: "f".repeat(40) });
     assert.throws(
-      () => main({ VERSION: "0.22.0", CODE: "101093", TESTED_SHA: head }),
+      () => main({ VERSION: "0.22.0", CODE: "101093", TESTED_SHA: pin }),
       /does not exist in this clone/,
     );
 
     writeState(null);
-    assert.deepEqual(main({ VERSION: "0.22.0", CODE: "101093", TESTED_SHA: head }), {
+    assert.deepEqual(main({ VERSION: "0.22.0", CODE: "101093", TESTED_SHA: moved }), {
       action: "fresh",
       releaseSha: null,
     });
