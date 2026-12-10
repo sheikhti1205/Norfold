@@ -50,7 +50,11 @@ test("the gates and the build all use the one ref the decision resolved", () => 
   // another.
   const decide = jobBlock("decide", "edge-gate");
   assert.match(decide, /gate_ref: \$\{\{ steps\.gate_ref\.outputs\.ref \}\}/);
-  assert.match(decide, /pending\.commit/);
+  // The selector itself is exercised as a function and against a real Git
+  // fixture in `prepare-decision.test.mjs`; here the workflow must call that
+  // same module rather than re-implement the choice inline.
+  assert.match(decide, /node scripts\/release\/gate-ref\.mjs/);
+  assert.doesNotMatch(decide, /pending\[?\.commit/);
   assert.match(
     jobBlock("edge-gate", "gate"),
     /release_ref: \$\{\{ needs\.decide\.outputs\.gate_ref \}\}/,
@@ -194,9 +198,9 @@ function evaluateCondition(expression, context) {
   return result;
 }
 
-function releaseContext({ edge = "success", decide = "success", gate, prepare, version = "0.22.0", releaseRequired = "true", event = "push", mode = "publish" } = {}) {
+function releaseContext({ edge = "success", decide = "success", gate, prepare, version = "0.22.0", releaseRequired = "true", event = "push", mode = "publish", cancelled = false } = {}) {
   return {
-    cancelled: false,
+    cancelled,
     github: { event_name: event },
     inputs: { mode },
     needs: {
@@ -218,6 +222,25 @@ test("the gate refuses every Edge outcome except success", () => {
     );
   }
   assert.equal(evaluateCondition(condition, releaseContext({ edge: "success" })), true);
+});
+
+test("a cancelled run never gates or builds, whatever its dependencies said", () => {
+  // GitHub treats a cancelled workflow as failed unless the condition opts out
+  // with `!cancelled()`. Both conditions carry it; removing it would let a
+  // cancelled run continue on dependencies that had already succeeded.
+  for (const [job, condition] of [
+    ["gate", jobIf("gate")],
+    ["build", jobIf("build")],
+  ]) {
+    assert.equal(
+      evaluateCondition(condition, releaseContext({ cancelled: true, gate: "success", prepare: "success" })),
+      false,
+      `${job} must not run on a cancelled workflow`,
+    );
+  }
+  // `prepare` has no `!cancelled()` of its own, but it needs a successful gate,
+  // and a cancelled run can never produce one. That dependency is the guard.
+  assert.match(jobIf("prepare"), /needs\.gate\.result == 'success'/);
 });
 
 test("the gate also refuses an unarmed or versionless decision", () => {
@@ -247,9 +270,19 @@ test("the build refuses a failed or skipped gate and a failed prepare", () => {
     );
   }
   assert.equal(evaluateCondition(condition, releaseContext({ gate: "success", prepare: "failure" })), false);
+  assert.equal(evaluateCondition(condition, releaseContext({ gate: "success", prepare: "cancelled" })), false);
   assert.equal(
-    evaluateCondition(condition, releaseContext({ gate: "success", prepare: "skipped" })),
+    evaluateCondition(
+      condition,
+      releaseContext({
+        gate: "success",
+        prepare: "skipped",
+        releaseRequired: "false",
+        event: "workflow_dispatch",
+        mode: "dry-run",
+      }),
+    ),
     true,
-    "a dry run has no prepare job",
+    "a dry run has no prepare job, and that is the context the workflow uses",
   );
 });

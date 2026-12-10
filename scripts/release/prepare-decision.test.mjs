@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { decidePreparation, main } from "./prepare-decision.mjs";
+import { selectGateRef } from "./gate-ref.mjs";
 
 const PENDING = {
   tag: "v0.22.0",
@@ -87,6 +88,52 @@ function git(cwd, args) {
   return result.stdout.trim();
 }
 
+const EVENT = "e".repeat(40);
+
+test("the gate ref selector takes the pin for this version and code", () => {
+  assert.deepEqual(
+    selectGateRef({
+      state: { pendingRelease: PENDING },
+      version: "0.22.0",
+      code: "101093",
+      eventSha: EVENT,
+    }),
+    { ref: PENDING.commit, source: "pendingRelease.commit for v0.22.0" },
+  );
+});
+
+test("the gate ref selector takes the event commit for another version", () => {
+  assert.deepEqual(
+    selectGateRef({
+      state: { pendingRelease: { ...PENDING, version: "0.21.1" } },
+      version: "0.22.0",
+      code: "101093",
+      eventSha: EVENT,
+    }),
+    { ref: EVENT, source: "the workflow event commit" },
+  );
+});
+
+test("the gate ref selector refuses a matching record with no pin", () => {
+  assert.throws(
+    () =>
+      selectGateRef({
+        state: { pendingRelease: { ...PENDING, commit: "" } },
+        version: "0.22.0",
+        code: "101093",
+        eventSha: EVENT,
+      }),
+    /v0\.22\.0 has no commit pin; refusing to gate the event commit/,
+  );
+});
+
+test("the gate ref selector refuses a run with no event commit", () => {
+  assert.throws(
+    () => selectGateRef({ state: null, version: "0.22.0", code: "101093", eventSha: "" }),
+    /no event commit was recorded/,
+  );
+});
+
 test("the command reads the pin from a real repository", () => {
   const dir = mkdtempSync(join(tmpdir(), "norfold-prepare-"));
   const previous = process.cwd();
@@ -105,8 +152,19 @@ test("the command reads the pin from a real repository", () => {
     process.chdir(dir);
 
     writeState({ ...PENDING, commit: pin });
-    const decision = main({ VERSION: "0.22.0", CODE: "101093", TESTED_SHA: pin });
+    // The workflow's gate_ref step and `prepare` must agree on one ref. Run the
+    // real selector here and feed its output to `main`, the way the workflow
+    // passes `needs.decide.outputs.gate_ref`.
+    const selection = selectGateRef({
+      state: { pendingRelease: { ...PENDING, commit: pin } },
+      version: "0.22.0",
+      code: "101093",
+      eventSha: moved,
+    });
+    assert.deepEqual(selection, { ref: pin, source: "pendingRelease.commit for v0.22.0" });
+    const decision = main({ VERSION: "0.22.0", CODE: "101093", TESTED_SHA: selection.ref });
     assert.deepEqual(decision, { action: "resume", releaseSha: pin });
+    assert.notEqual(decision.releaseSha, moved);
 
     writeState({ ...PENDING, commit: "f".repeat(40) });
     assert.throws(
@@ -115,7 +173,14 @@ test("the command reads the pin from a real repository", () => {
     );
 
     writeState(null);
-    assert.deepEqual(main({ VERSION: "0.22.0", CODE: "101093", TESTED_SHA: moved }), {
+    const fresh = selectGateRef({
+      state: null,
+      version: "0.22.0",
+      code: "101093",
+      eventSha: moved,
+    });
+    assert.equal(fresh.ref, moved);
+    assert.deepEqual(main({ VERSION: "0.22.0", CODE: "101093", TESTED_SHA: fresh.ref }), {
       action: "fresh",
       releaseSha: null,
     });

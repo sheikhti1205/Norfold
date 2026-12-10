@@ -290,30 +290,7 @@ jobs:
           EVENT_SHA: ${{ steps.pinned.outputs.commit }}
         run: |
           set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            const state = JSON.parse(fs.readFileSync("release/state.json", "utf8"));
-            const pending = state.pendingRelease;
-            const version = process.env.VERSION || "";
-            const code = process.env.CODE || "";
-            const event = process.env.EVENT_SHA || "";
-            if (!/^[0-9a-f]{40}$/.test(event)) {
-              console.error("no event commit was recorded");
-              process.exit(1);
-            }
-            let ref = event;
-            let source = "the workflow event commit";
-            if (pending && String(pending.version) === version && String(pending.versionCode) === String(code)) {
-              if (!/^[0-9a-f]{40}$/.test(pending.commit || "")) {
-                console.error("pendingRelease " + pending.tag + " has no commit pin; refusing to gate the event commit");
-                process.exit(1);
-              }
-              ref = pending.commit;
-              source = "pendingRelease.commit for " + pending.tag;
-            }
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, "ref=" + ref + "\nsource=" + source + "\n");
-            console.log("the gates will check out " + ref + " (" + source + ")");
-          '
+          node scripts/release/gate-ref.mjs
       - name: Stage the shared release-preparation script
         if: ${{ success() && steps.resolve.outputs.version != '' }}
         # `prepare` (publish) and the dry-run rehearsal in `build` must record the
