@@ -9,6 +9,7 @@
 import { assert, assertEquals } from "jsr:@std/assert";
 import {
   ACCOUNT_DELETION_INCOMPLETE_CODE,
+  createStaffDeleteHandler,
   handleStaffPurge,
   isUserNotFound,
   LAST_ADMIN_DELETION_CODE,
@@ -256,4 +257,65 @@ Deno.test("a missing Auth user is success on retry; a real failure is not", () =
   assert(isUserNotFound({ message: "User not found" }));
   assert(!isUserNotFound({ status: 500, message: "boom" }));
   assert(!isUserNotFound(null));
+});
+
+/**
+ * HTTP boundary. These run before the auth wrapper, so no project env, JWT or
+ * database is needed: the handler must answer a bad body itself.
+ */
+const BOUNDARY_URL = "https://edge.test/functions/v1/staff-delete-account";
+
+function post(body: BodyInit | null, extra: Record<string, unknown> = {}): Request {
+  return new Request(BOUNDARY_URL, { method: "POST", body, ...extra } as RequestInit);
+}
+
+Deno.test("a stalled body is refused inside the deadline, not held open", async () => {
+  const handler = createStaffDeleteHandler(() => fakeStore().store, {
+    bodyTimeoutMs: 25,
+  });
+  const stalled = new ReadableStream<Uint8Array>({ start() {} });
+  const started = Date.now();
+  const response = await handler(post(stalled, { duplex: "half" }));
+  assertEquals(response.status, 408);
+  assertEquals((await response.json()).error, "request body timed out");
+  assertEquals(response.headers.get("access-control-allow-origin"), "*");
+  assert(Date.now() - started < 2_000, "the handler waited past its deadline");
+});
+
+Deno.test("an oversized body is refused with 413 before parsing", async () => {
+  const handler = createStaffDeleteHandler(() => fakeStore().store, {
+    bodyTimeoutMs: 25,
+  });
+  const response = await handler(post("x".repeat(2049)));
+  assertEquals(response.status, 413);
+  assertEquals((await response.json()).error, "request body too large");
+});
+
+Deno.test("an invalid body is refused with 422 and never reaches the database", async () => {
+  const { store, calls } = fakeStore();
+  const handler = createStaffDeleteHandler(() => store, { bodyTimeoutMs: 25 });
+
+  const notUtf8 = await handler(post(new Uint8Array([0xff, 0xfe])));
+  assertEquals(notUtf8.status, 422);
+
+  const notJson = await handler(post("{"));
+  assertEquals(notJson.status, 422);
+
+  const extraField = await handler(post(JSON.stringify({ request_id: REQUEST_ID, uid: UID })));
+  assertEquals(extraField.status, 422);
+
+  const empty = await handler(post(null));
+  assertEquals(empty.status, 422);
+
+  assertEquals(calls, []);
+});
+
+Deno.test("preflight and a non-POST method are answered before the body", async () => {
+  const handler = createStaffDeleteHandler(() => fakeStore().store, {
+    bodyTimeoutMs: 25,
+  });
+  const options = await handler(new Request(BOUNDARY_URL, { method: "OPTIONS" }));
+  assertEquals(options.status, 204);
+  const get = await handler(new Request(BOUNDARY_URL, { method: "GET" }));
+  assertEquals(get.status, 405);
 });

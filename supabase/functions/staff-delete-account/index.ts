@@ -42,6 +42,10 @@
  *   - the service-role client only sweeps storage and deletes the two rows the
  *     database has already fenced and authorised.
  *
+ * The request body is one request id, bounded in bytes AND in time before the
+ * auth wrapper sees it: a stalled stream is answered 408, an oversized one 413
+ * and a malformed one 422, so a caller cannot hold an invocation open.
+ *
  * Deploy with:
  *   supabase functions deploy staff-delete-account --yes
  * after `20261210030000_account_deletion_hardening` is live.
@@ -352,23 +356,48 @@ export function staffPurgeStore(user: SupabaseClient, admin: SupabaseClient): St
   };
 }
 
-/** The body is one request id; bound it before the auth wrapper buffers it. */
+/**
+ * The body is one request id; bound it in bytes AND in time before the auth
+ * wrapper buffers it. A 2 KB body from a browser arrives immediately, so a
+ * stream that stalls is a failed caller, not a slow one: the handler answers
+ * 408 instead of holding the invocation open until the platform kills it.
+ */
 const MAX_BODY_BYTES = 2048;
+export const BODY_READ_TIMEOUT_MS = 10_000;
 
-async function readBodyText(request: Request): Promise<string | null> {
+type BodyRead =
+  | { kind: "text"; text: string }
+  | { kind: "absent" }
+  | { kind: "timed-out" }
+  | { kind: "too-large" }
+  | { kind: "invalid" };
+
+async function readBodyText(request: Request, timeoutMs: number): Promise<BodyRead> {
   const reader = request.body?.getReader();
-  if (!reader) return null;
+  if (!reader) return { kind: "absent" };
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      await reader.cancel();
-      return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+  });
+  try {
+    for (;;) {
+      const next = await Promise.race([reader.read(), timedOut]);
+      if (next === "timeout") {
+        await reader.cancel().catch(() => {});
+        return { kind: "timed-out" };
+      }
+      if (next.done) break;
+      size += next.value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        await reader.cancel().catch(() => {});
+        return { kind: "too-large" };
+      }
+      chunks.push(next.value);
     }
-    chunks.push(value);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
   const bytes = new Uint8Array(size);
   let offset = 0;
@@ -376,7 +405,14 @@ async function readBodyText(request: Request): Promise<string | null> {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  try {
+    return {
+      kind: "text",
+      text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    };
+  } catch {
+    return { kind: "invalid" };
+  }
 }
 
 /** Reads `request_id` from a body that was already bounded by `readBodyText`. */
@@ -396,22 +432,23 @@ export function parseRequestId(text: string): string | null {
 
 export function createStaffDeleteHandler(
   store: (user: SupabaseClient, admin: SupabaseClient) => StaffPurgeStore = staffPurgeStore,
+  options: { bodyTimeoutMs?: number } = {},
 ) {
+  const bodyTimeoutMs = options.bodyTimeoutMs ?? BODY_READ_TIMEOUT_MS;
   return async (request: Request): Promise<Response> => {
     // Preflight and method run before the auth wrapper: an OPTIONS request has
     // no JWT, and the wrapper rejects before the callback.
-    const options = preflight(request);
-    if (options) return options;
+    const preflightResponse = preflight(request);
+    if (preflightResponse) return preflightResponse;
     if (request.method !== "POST") return corsJson({ error: "method not allowed" }, 405);
 
-    let text: string | null;
-    try {
-      text = await readBodyText(request);
-    } catch {
-      return corsJson({ error: "invalid request" }, 422);
-    }
-    const requestId = text === null ? null : parseRequestId(text);
-    if (text === null || requestId === null) return corsJson({ error: "invalid request" }, 422);
+    const body = await readBodyText(request, bodyTimeoutMs);
+    if (body.kind === "timed-out") return corsJson({ error: "request body timed out" }, 408);
+    if (body.kind === "too-large") return corsJson({ error: "request body too large" }, 413);
+    if (body.kind !== "text") return corsJson({ error: "invalid request" }, 422);
+    const text = body.text;
+    const requestId = parseRequestId(text);
+    if (requestId === null) return corsJson({ error: "invalid request" }, 422);
     const verifiedRequestId = requestId;
 
     const handler = withSupabase({ auth: "user", cors: "disabled", errors: { detailed: false } }, async (_req, ctx) => {
