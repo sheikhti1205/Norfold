@@ -151,7 +151,7 @@ test("the report checker fails a flavour that ran nothing, skipped everything, o
     const dir = mkdtempSync(join(tmpdir(), "norfold-instrumentation-"));
     for (const [name, text] of Object.entries(files)) {
       const full = join(dir, "connected", "debug", "flavors", name);
-      mkdirSync(dirname(full), { recursive: true });
+      mkdirSync(full, { recursive: true });
       writeFileSync(join(full, "TEST-norfold_ci(AVD) - 14.xml"), text);
     }
     return dir;
