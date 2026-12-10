@@ -167,6 +167,65 @@ create trigger norfold_guard_profile_insert
   for each row execute function public.norfold_guard_profile_insert();
 
 -- ---------------------------------------------------------------------------
+-- Re-audit. A verified request for an Auth-only account could not be finished.
+-- A person who signed in once but never completed a profile has an auth.users
+-- row and no public.users row. Admission refused that shape as
+-- `account unavailable`, so the request could never be purged and completion
+-- could never prove absence. A missing profile is legitimate here: the fence
+-- still stops a profile being recreated, and the Auth identity is the account
+-- the purge must remove. The absence check now requires that the identity is
+-- gone too.
+-- ---------------------------------------------------------------------------
+create or replace function public.norfold_begin_account_deletion(p_user_id text)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_id uuid;
+  v_roles jsonb;
+  v_capabilities jsonb;
+begin
+  if p_user_id is null or btrim(p_user_id) = '' then
+    raise exception 'account required' using errcode = '22023';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(20261022143000);
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_user_id, 714));
+  select admission_id into v_id from public.account_deletion_fences where user_id = p_user_id;
+  if v_id is not null then
+    if exists(select 1 from public.user_roles where user_id=p_user_id)
+       or exists(select 1 from public.user_role_capabilities where user_id=p_user_id) then
+      raise exception 'admission state inconsistent' using errcode='55000';
+    end if;
+    return jsonb_build_object('status','admitted','user_id',p_user_id,'admission_id',v_id);
+  end if;
+  if not exists(select 1 from public.users where id=p_user_id)
+     and not exists(select 1 from auth.users where id::text=p_user_id) then
+    raise exception 'account unavailable' using errcode = '22023';
+  end if;
+  if public.norfold_is_last_admin(p_user_id) then
+    raise exception 'This is the only admin account. Promote another admin before deleting this one.'
+      using errcode='42501', detail='LAST_ADMIN_DELETION_BLOCKED';
+  end if;
+  select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) into v_roles
+    from public.user_roles r where r.user_id=p_user_id;
+  select coalesce(jsonb_agg(to_jsonb(c)), '[]'::jsonb) into v_capabilities
+    from public.user_role_capabilities c where c.user_id=p_user_id;
+  v_id := gen_random_uuid();
+  delete from public.user_role_capabilities where user_id=p_user_id;
+  delete from public.user_roles where user_id=p_user_id;
+  insert into public.account_deletion_fences(user_id,admission_id,admitted_at)
+    values(p_user_id,v_id,now()) on conflict(user_id) do update
+    set admission_id=excluded.admission_id, admitted_at=excluded.admitted_at;
+  perform public.norfold_write_audit('account_deletion_admitted','user',p_user_id,
+    'Confirmed self-service account deletion; privileges removed before media cleanup',
+    jsonb_build_object('roles',v_roles,'capabilities',v_capabilities),
+    jsonb_build_object('admission_id',v_id,'verified_user_id',p_user_id,
+      'state','deletion_pending','privileges_removed',true));
+  return jsonb_build_object('status','admitted','user_id',p_user_id,'admission_id',v_id);
+end;
+$$;
+revoke all on function public.norfold_begin_account_deletion(text) from public, anon, authenticated;
+grant execute on function public.norfold_begin_account_deletion(text) to service_role, postgres;
+
+-- ---------------------------------------------------------------------------
 -- A01 / A09. Staff purge receipts and fixed closure codes.
 -- ---------------------------------------------------------------------------
 alter table public.account_deletion_requests
@@ -372,10 +431,16 @@ begin
 
   -- The admission detaches privileges from the profile row and inserts the
   -- fence. A profile row can only disappear through this same admission, so
-  -- an account without one and without a fence is an inconsistent state: fail
-  -- closed with the real reason instead of the admission's 'account unavailable'.
-  if not exists (select 1 from public.users u where u.id = v_uid)
-     and not exists (select 1 from public.account_deletion_fences f where f.user_id = v_uid) then
+  -- an account without one and without a fence is normally an inconsistent
+  -- state: fail closed with the real reason instead of the admission's
+  -- 'account unavailable'. The one legitimate shape with no profile is an
+  -- Auth-only account (signed in once, never completed a profile). There the
+  -- verified request names the identity this purge will destroy, and that
+  -- binding is the authorisation to proceed.
+  if not exists (select 1 from public.account_deletion_fences f where f.user_id = v_uid)
+     and not exists (select 1 from public.users u where u.id = v_uid)
+     and (v_verified_uid is distinct from v_uid
+          or not exists (select 1 from auth.users a where a.id::text = v_uid)) then
     raise exception 'account profile is already gone and no deletion reservation exists'
       using errcode = '22023';
   end if;

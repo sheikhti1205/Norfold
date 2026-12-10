@@ -368,12 +368,13 @@ begin
 end $$;
 
 -- 6. A01: the guards around the purge — capability, holder, verification and
---    the explicit profile-less refusal — all fire before any write.
+--    the Auth-only admission — all hold before any write.
 do $$
 declare
   v_id uuid;
   v_message text;
   v_orphan_id uuid;
+  v_orphan jsonb;
 begin
   -- a) A plain account holds no data_delete capability.
   perform public.norfold_file_account_deletion_request('hp_plain_target@example.invalid', 'delete');
@@ -426,30 +427,46 @@ begin
   end;
   perform pg_temp.hp_assert(v_message = 'verify the request before purging it', 'the verification refusal was not the server sentence');
 
-  -- e) An Auth identity with no profile row and no fence fails closed with the
-  --    real reason, not the admission's generic 'account unavailable'.
+  -- e) An Auth identity with no profile row is a legitimate account (the person
+  --    signed in once and never completed a profile). The verified request
+  --    names that identity, so admission fences it and the purge completes
+  --    once the identity is gone.
   perform public.norfold_file_account_deletion_request('hp_orphan@example.invalid', 'delete');
   select r.id into v_orphan_id from public.account_deletion_requests r
    where r.email_key = 'hp_orphan@example.invalid' and r.status = 'PENDING';
   perform public.norfold_staff_claim_deletion_request(v_orphan_id);
   perform public.norfold_staff_verify_deletion_request(v_orphan_id, 'ACCOUNT_EMAIL_REPLY');
+
+  v_orphan := public.norfold_staff_begin_deletion_purge(v_orphan_id);
+  perform pg_temp.hp_assert((v_orphan ->> 'status') = 'admitted', 'an Auth-only account was not admitted');
+  perform pg_temp.hp_assert(
+    (v_orphan ->> 'uid') = '00000000-0000-4000-9a08-000000000012',
+    'the Auth-only purge resolved the wrong account');
+  perform pg_temp.hp_assert(
+    (select r.purge_account_id from public.account_deletion_requests r where r.id = v_orphan_id)
+      = '00000000-0000-4000-9a08-000000000012',
+    'the Auth-only purge did not record the account id');
+  perform pg_temp.hp_assert(
+    exists (select 1 from public.account_deletion_fences f
+             where f.user_id = '00000000-0000-4000-9a08-000000000012'),
+    'the Auth-only purge left no fence');
   begin
-    perform public.norfold_staff_begin_deletion_purge(v_orphan_id);
-    raise exception 'a profile-less account was purged';
+    perform public.norfold_staff_finish_deletion_purge(v_orphan_id, 0);
+    raise exception 'the Auth-only purge completed while the identity still existed';
   exception when others then
-    if sqlstate not in ('22023') then raise; end if;
+    if sqlstate not in ('55000') then raise; end if;
     v_message := sqlerrm;
   end;
   perform pg_temp.hp_assert(
-    v_message = 'account profile is already gone and no deletion reservation exists',
-    'the profile-less refusal was not the explicit sentence');
+    v_message = 'account deletion is not complete',
+    'the Auth-only completion refusal was not the server sentence');
+
+  delete from auth.users where id = '00000000-0000-4000-9a08-000000000012';
+  v_orphan := public.norfold_staff_finish_deletion_purge(v_orphan_id, 0);
+  perform pg_temp.hp_assert((v_orphan ->> 'status') = 'completed', 'the Auth-only purge did not complete');
   perform pg_temp.hp_assert(
-    (select r.purge_account_id from public.account_deletion_requests r where r.id = v_orphan_id) is null,
-    'a refused purge wrote an account id');
-  perform pg_temp.hp_assert(
-    not exists (select 1 from public.account_deletion_fences f
-                 where f.user_id = '00000000-0000-4000-9a08-000000000012'),
-    'a refused purge left a fence');
+    (select r.status from public.account_deletion_requests r where r.id = v_orphan_id) = 'COMPLETED',
+    'the Auth-only case did not reach COMPLETED');
 end $$;
 
 -- 6b. Re-audit: verification binds the account it resolved, and admission

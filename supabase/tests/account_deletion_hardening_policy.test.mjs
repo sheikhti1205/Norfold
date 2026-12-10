@@ -44,6 +44,7 @@ function functionBody(sql, name) {
 }
 
 const beginPurge = functionBody(hardening, "norfold_staff_begin_deletion_purge");
+const beginAdmission = functionBody(hardening, "norfold_begin_account_deletion");
 const verifyRequest = functionBody(hardening, "norfold_staff_verify_deletion_request");
 const finishPurge = functionBody(hardening, "norfold_staff_finish_deletion_purge");
 const complete = functionBody(hardening, "norfold_staff_complete_deletion_request");
@@ -120,12 +121,20 @@ describe("A01 a verified web request can be purged by staff, with receipts", () 
     assert.match(beginPurge, /'already_deleted'/);
   });
 
-  it("fails closed when the profile is gone without a reservation", () => {
+  it("fails closed when the profile is gone without a reservation or a verified binding", () => {
     assert.match(
       beginPurge,
-      /not exists \(select 1 from public\.users u where u\.id = v_uid\)[\s\S]*not exists \(select 1 from public\.account_deletion_fences/,
+      /not exists \(select 1 from public\.account_deletion_fences f where f\.user_id = v_uid\)[\s\S]*not exists \(select 1 from public\.users u where u\.id = v_uid\)[\s\S]*v_verified_uid is distinct from v_uid/,
     );
     assert.match(beginPurge, /account profile is already gone and no deletion reservation exists/);
+  });
+
+  it("admits an Auth-only account: identity alone is a valid account", () => {
+    assert.match(beginAdmission, /not exists\(select 1 from public\.users where id=p_user_id\)\s*\n\s*and not exists\(select 1 from auth\.users where id::text=p_user_id\)/);
+    assert.match(
+      beginPurge,
+      /v_verified_uid is distinct from v_uid\s*\n\s*or not exists \(select 1 from auth\.users a where a\.id::text = v_uid\)/,
+    );
   });
 
   it("completes only when BOTH rows are absent, and records the proof", () => {

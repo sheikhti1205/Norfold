@@ -108,7 +108,10 @@ in an alert, a ticket title or a metric.
    authenticate but ownership was verified, call the `staff-delete-account`
    Edge Function as the case holder. It begins the purge, sweeps the same
    storage namespaces, deletes the profile and the Auth identity, and can be
-   retried safely if it stops partway. If no ownership can be confirmed, reject
+   retried safely if it stops partway. An account that signed in once but never
+   completed a profile has an Auth identity and no profile row; the verified
+   request names that identity, so it is purged the same way and needs only the
+   identity to be gone. If no ownership can be confirmed, reject
    the request instead: a request is never a reason to delete an account on an
    unverified claim. Rejection is only possible before a purge starts. Once
    `norfold_staff_begin_deletion_purge` has admitted the account, the fence and
