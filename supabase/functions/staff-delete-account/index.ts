@@ -545,11 +545,38 @@ export function parseRequestId(text: string): string | null {
   }
 }
 
+/**
+ * What the handler needs from a verified caller: the user-scoped client whose
+ * JWT the RPCs read, the service-role client for storage and Auth, and the
+ * claims the gateway verified. It is injectable so a test can exercise the
+ * handler's own 401 and 503 gates without a live project or a minted JWT.
+ */
+export interface StaffAuthContext {
+  supabase: SupabaseClient;
+  supabaseAdmin: SupabaseClient;
+  userClaims?: { id?: string } | null;
+}
+
+export type StaffAuthGate = (
+  request: Request,
+  run: (ctx: StaffAuthContext) => Promise<Response>,
+) => Promise<Response>;
+
+/** The deployed gate: the gateway and `withSupabase` verify the JWT first. */
+const gatewayAuthGate: StaffAuthGate = (request, run) => {
+  const handler = withSupabase(
+    { auth: "user", cors: "disabled", errors: { detailed: false } },
+    (_req, ctx) => run(ctx as unknown as StaffAuthContext),
+  );
+  return handler(request);
+};
+
 export function createStaffDeleteHandler(
   store: (user: SupabaseClient, admin: SupabaseClient) => StaffPurgeStore = staffPurgeStore,
-  options: { bodyTimeoutMs?: number } = {},
+  options: { bodyTimeoutMs?: number; authGate?: StaffAuthGate } = {},
 ) {
   const bodyTimeoutMs = options.bodyTimeoutMs ?? BODY_READ_TIMEOUT_MS;
+  const authGate = options.authGate ?? gatewayAuthGate;
   return async (request: Request): Promise<Response> => {
     // Preflight and method run before the auth wrapper: an OPTIONS request has
     // no JWT, and the wrapper rejects before the callback.
@@ -566,21 +593,20 @@ export function createStaffDeleteHandler(
     if (requestId === null) return corsJson({ error: "invalid request" }, 422);
     const verifiedRequestId = requestId;
 
-    const handler = withSupabase({ auth: "user", cors: "disabled", errors: { detailed: false } }, async (_req, ctx) => {
-      // The gateway verifies the JWT before this callback; a caller without
-      // claims is refused here so the database never sees an unauthenticated
-      // RPC, and the database re-checks `data_delete` and the case holder.
-      if (!ctx.userClaims?.id) return corsJson({ error: "missing credentials" }, 401);
-      try {
-        const result = await handleStaffPurge(store(ctx.supabase, ctx.supabaseAdmin), verifiedRequestId);
-        return corsJson(result.body, result.status);
-      } catch {
-        return corsJson({ error: "account deletion unavailable" }, 503);
-      }
-    });
-
-    const response = await handler(
+    const response = await authGate(
       new Request(request.url, { method: "POST", headers: request.headers, body: text, signal: request.signal }),
+      async (ctx) => {
+        // The gateway verifies the JWT before this callback; a caller without
+        // claims is refused here so the database never sees an unauthenticated
+        // RPC, and the database re-checks `data_delete` and the case holder.
+        if (!ctx.userClaims?.id) return corsJson({ error: "missing credentials" }, 401);
+        try {
+          const result = await handleStaffPurge(store(ctx.supabase, ctx.supabaseAdmin), verifiedRequestId);
+          return corsJson(result.body, result.status);
+        } catch {
+          return corsJson({ error: "account deletion unavailable" }, 503);
+        }
+      },
     );
     // The auth wrapper rejects before the callback, so those responses carry no
     // browser contract. Without it Chromium reports an opaque network failure

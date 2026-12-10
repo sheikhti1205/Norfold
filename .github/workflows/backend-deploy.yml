@@ -431,12 +431,11 @@ jobs:
           # BEFORE the first mutation. A stale paste therefore changes nothing:
           # the earlier order deployed first and only then failed the check,
           # replacing a live worker with a tree nobody reviewed (re-audit, P1).
-          node scripts/delete-account-deployment.mjs --check
-          supabase link --project-ref "$PROJECT_REF"
+          # `--deploy` runs that check, `supabase link`, the deploy and the live
+          # readback in that order, and the guard test drives the same sequence.
           # JWT verification stays ON: the app calls this with the user's own
           # session, and the function re-checks it against the account row.
-          supabase functions deploy delete-account --project-ref "$PROJECT_REF" --yes
-          node scripts/delete-account-deployment.mjs --verify
+          node scripts/delete-account-deployment.mjs --deploy delete-account
       - name: Deploy staff-delete-account
         if: inputs.deploy_staff_delete_account
         env:
@@ -448,15 +447,13 @@ jobs:
             [ "$other" = 'false' ] || { echo 'staff-delete-account deploys alone; do not combine it with other actions'; exit 1; }
           done
           # Reviewed digest first: a stale paste must not replace the live worker
-          # (same pre-deploy order as delete-account).
-          node scripts/delete-account-deployment.mjs --check staff-delete-account
-          supabase link --project-ref "$PROJECT_REF"
+          # (same pre-deploy order as delete-account). `--deploy` runs the check,
+          # `supabase link`, the deploy and the readback in that order.
           # Completes a verified public request for a person who cannot sign in.
           # Gateway JWT verification stays ON: the caller is a staff session, and
           # the database re-checks data_delete plus the claimed, verified case.
           # Deploy only after 20261210030000 is live; its RPCs fail closed before.
-          supabase functions deploy staff-delete-account --project-ref "$PROJECT_REF" --yes
-          node scripts/delete-account-deployment.mjs --verify staff-delete-account
+          node scripts/delete-account-deployment.mjs --deploy staff-delete-account
       - name: Deploy chat-media
         if: inputs.deploy_chat_media
         run: |

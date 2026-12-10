@@ -14,6 +14,7 @@
 //   staff-delete-account  takes a verified request id; the database resolves
 //                         the account and checks data_delete.
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -140,6 +141,65 @@ export function assertDeployedFunction(fn, { now = Date.now(), slug = DELETE_ACC
   return { version: fn.version ?? null, updatedAt: fn.updated_at, entrypoint: fn.entrypoint_path };
 }
 
+/** Runs one deploy command. Injected in tests so no CLI or project is needed. */
+export function runCommand(command, args, { env = process.env } = {}) {
+  const result = spawnSync(command, args, { stdio: "inherit", env });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw Error(`${command} ${args.slice(0, 2).join(" ")} failed with exit ${result.status}`);
+  }
+}
+
+/**
+ * The deploy sequence for one worker, in order: reviewed digest, link, deploy,
+ * then the live readback. A stale digest throws before `run` is called, so no
+ * command can replace the live worker. Exported so the guard test exercises the
+ * exact commands the workflow runs, through a fake runner, instead of matching
+ * the workflow's YAML text.
+ */
+export async function deployWorker(
+  slug,
+  { env = process.env, run = runCommand, verify = verifyDeployment } = {},
+) {
+  const spec = specFor(slug);
+  const ref = env.PROJECT_REF;
+  const token = env.SUPABASE_ACCESS_TOKEN;
+  if (!/^[a-z]{20}$/.test(ref ?? "") || !token) throw Error("missing broker configuration");
+  const digest = assertReviewed(sourceDigest(readSource, slug), env[spec.digestEnv]);
+  run("supabase", ["link", "--project-ref", ref], { env });
+  run("supabase", ["functions", "deploy", slug, "--project-ref", ref, "--yes"], { env });
+  return verify(slug, { ref, token, digest });
+}
+
+/** Readback after a deploy: identity, JWT mode, entrypoint and the 401 probe. */
+export async function verifyDeployment(slug, { ref, token, digest, now = Date.now() }) {
+  if (!/^[a-z]{20}$/.test(ref ?? "") || !token) throw Error("missing broker configuration");
+  const reviewed = assertReviewed(sourceDigest(readSource, slug), digest);
+
+  const readback = await fetch(
+    `https://api.supabase.com/v1/projects/${ref}/functions/${slug}`,
+    { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) },
+  );
+  if (!readback.ok) throw Error(`function readback failed with HTTP ${readback.status}`);
+  const deployed = assertDeployedFunction(await readback.json(), { slug, now });
+
+  // With verify_jwt on, the gateway must reject an unauthenticated POST before
+  // the worker runs. 401 is the only acceptable answer.
+  const probe = await fetch(`https://${ref}.supabase.co/functions/v1/${slug}`, {
+    method: "POST",
+    signal: AbortSignal.timeout(30_000),
+  });
+  try {
+    await probe.body?.cancel();
+  } catch {
+    // Body cleanup only; the status is the assertion.
+  }
+  if (probe.status !== 401) {
+    throw Error(`unauthenticated probe returned HTTP ${probe.status}, expected 401`);
+  }
+  return { digest: reviewed, version: deployed.version ?? null, updatedAt: deployed.updatedAt };
+}
+
 async function main(args) {
   const flag = args[0];
   const slug = args[1] ?? DELETE_ACCOUNT_SLUG;
@@ -157,38 +217,27 @@ async function main(args) {
     console.log(`${slug}: reviewed digest matches the source tree (${digest})`);
     return;
   }
-  if (flag !== "--verify") throw Error("expected --digest, --check or --verify");
+  if (flag === "--deploy") {
+    const deployed = await deployWorker(slug);
+    console.log(
+      `PASS ${slug} deployed: digest=${deployed.digest} version=${deployed.version ?? "unknown"} ` +
+        `updated_at=${deployed.updatedAt} verify_jwt=true unauthenticated=401`,
+    );
+    return;
+  }
+  if (flag !== "--verify") throw Error("expected --digest, --check, --deploy or --verify");
 
   const ref = process.env.PROJECT_REF;
   const token = process.env.SUPABASE_ACCESS_TOKEN;
   if (!/^[a-z]{20}$/.test(ref ?? "") || !token) throw Error("missing broker configuration");
-
-  const digest = assertReviewed(sourceDigest(readSource, slug), process.env[spec.digestEnv]);
-
-  const readback = await fetch(
-    `https://api.supabase.com/v1/projects/${ref}/functions/${slug}`,
-    { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) },
-  );
-  if (!readback.ok) throw Error(`function readback failed with HTTP ${readback.status}`);
-  const deployed = assertDeployedFunction(await readback.json(), { slug });
-
-  // With verify_jwt on, the gateway must reject an unauthenticated POST before
-  // the worker runs. 401 is the only acceptable answer.
-  const probe = await fetch(`https://${ref}.supabase.co/functions/v1/${slug}`, {
-    method: "POST",
-    signal: AbortSignal.timeout(30_000),
+  const deployed = await verifyDeployment(slug, {
+    ref,
+    token,
+    digest: process.env[spec.digestEnv],
   });
-  try {
-    await probe.body?.cancel();
-  } catch {
-    // Body cleanup only; the status is the assertion.
-  }
-  if (probe.status !== 401) {
-    throw Error(`unauthenticated probe returned HTTP ${probe.status}, expected 401`);
-  }
 
   console.log(
-    `PASS ${slug} deployed: digest=${digest} version=${deployed.version ?? "unknown"} ` +
+    `PASS ${slug} deployed: digest=${deployed.digest} version=${deployed.version ?? "unknown"} ` +
       `updated_at=${deployed.updatedAt} verify_jwt=true unauthenticated=401`,
   );
 }

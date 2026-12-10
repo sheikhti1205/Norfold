@@ -287,6 +287,11 @@ jobs:
         # verification, the address-free audit, the 90-day expiry and the
         # one-year prune on the real chain.
         run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_20261207170000_deletion_request_workflow.sql --probe supabase/tests/verify_20261210030000_account_deletion_hardening.sql
+      - name: Storage fence and deletion admission serialise two sessions
+        # A03: a single session cannot show the advisory-lock ordering. One
+        # session holds an uncommitted upload; admission must queue behind it,
+        # fence only after that commit, and refuse a write that starts later.
+        run: node scripts/storage-write-race.mjs
       - name: Standing UTC-day rollover under real actor-lock waits
         run: node --test --test-concurrency=1 scripts/standing-time.engine.test.mjs
 

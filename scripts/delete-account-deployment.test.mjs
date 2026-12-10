@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   DELETE_ACCOUNT_ENTRY,
+  FUNCTION_SPECS,
   READBACK_WINDOW_MS,
   STAFF_DELETE_ACCOUNT_ENTRY,
   STAFF_DELETE_ACCOUNT_SLUG,
   assertDeployedFunction,
   assertReviewed,
+  deployWorker,
   localImports,
   sourceDigest,
 } from "./delete-account-deployment.mjs";
@@ -160,18 +162,77 @@ test("the staff readback checks the staff slug and entrypoint", () => {
 });
 
 // The 10 December re-audit found the digest compared only after the deploy, so
-// a stale paste replaced the live worker and then turned the job red.
-test("the reviewed digest is checked before either worker is deployed", () => {
+// a stale paste replaced the live worker and then turned the job red. The
+// workflow now delegates the whole sequence to one guarded command.
+test("each worker step delegates the ordered commands to the guarded script", () => {
   for (const [name, slug] of [
     ["Deploy delete-account", "delete-account"],
     ["Deploy staff-delete-account", "staff-delete-account"],
   ]) {
     const step = stepText(name);
-    const checkAt = step.indexOf(`--check${slug === "delete-account" ? "" : ` ${slug}`}`);
-    const deployAt = step.indexOf(`supabase functions deploy ${slug} `);
-    assert.ok(checkAt >= 0, `${name}: no --check before the deploy`);
-    assert.ok(deployAt > checkAt, `${name}: deploys before the digest is compared`);
+    assert.match(
+      step,
+      new RegExp(`node scripts/delete-account-deployment\\.mjs --deploy ${slug}`),
+      `${name}: the guarded deploy command is missing`,
+    );
+    assert.doesNotMatch(step, new RegExp(`supabase functions deploy ${slug}`), `${name}: raw deploy remains`);
+    assert.doesNotMatch(step, /--check/, `${name}: the check belongs inside --deploy`);
   }
+});
+
+test("the deploy commands run as digest, link, deploy, readback — in that order", async () => {
+  for (const slug of Object.keys(FUNCTION_SPECS)) {
+    const env = {
+      PROJECT_REF: "a".repeat(20),
+      SUPABASE_ACCESS_TOKEN: "synthetic-token",
+      [FUNCTION_SPECS[slug].digestEnv]: sourceDigest(undefined, slug),
+    };
+    const calls = [];
+    const result = await deployWorker(slug, {
+      env,
+      run: (command, args) => calls.push([command, args]),
+      verify: async (verifiedSlug, options) => {
+        calls.push(["verify", verifiedSlug]);
+        assert.equal(options.digest, env[FUNCTION_SPECS[slug].digestEnv]);
+        return { digest: options.digest, version: 1, updatedAt: "now" };
+      },
+    });
+    assert.deepEqual(calls, [
+      ["supabase", ["link", "--project-ref", env.PROJECT_REF]],
+      ["supabase", ["functions", "deploy", slug, "--project-ref", env.PROJECT_REF, "--yes"]],
+      ["verify", slug],
+    ]);
+    assert.equal(result.version, 1);
+  }
+});
+
+test("a stale reviewed digest stops before any deploy command or readback", async () => {
+  const calls = [];
+  await assert.rejects(
+    deployWorker("delete-account", {
+      env: {
+        PROJECT_REF: "a".repeat(20),
+        SUPABASE_ACCESS_TOKEN: "synthetic-token",
+        DELETE_ACCOUNT_DIGEST: "b".repeat(64),
+      },
+      run: () => calls.push("ran"),
+      verify: () => calls.push("verified"),
+    }),
+    /does not match/,
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("a missing project or token stops before the digest is even read", async () => {
+  const calls = [];
+  await assert.rejects(
+    deployWorker("delete-account", {
+      env: { DELETE_ACCOUNT_DIGEST: "a".repeat(64) },
+      run: () => calls.push("ran"),
+    }),
+    /missing broker configuration/,
+  );
+  assert.deepEqual(calls, []);
 });
 
 test("dispatch digests reach the shell as environment data, never as script text", () => {

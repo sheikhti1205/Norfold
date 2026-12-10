@@ -330,7 +330,7 @@
         {
           "class": "deploy",
           "source": ".github/workflows/backend-deploy.yml",
-          "detail": "supabase functions deploy staff-delete-account --project-ref \"$PROJECT_REF\" --yes (no --no-verify-jwt), after 20261210030000 is live; the step then reads the deployed definition back."
+          "detail": "node scripts/delete-account-deployment.mjs --deploy staff-delete-account; that command checks the reviewed digest, runs `supabase functions deploy staff-delete-account --project-ref \"$PROJECT_REF\" --yes` (no --no-verify-jwt) after 20261210030000 is live, then reads the deployed definition back."
         }
       ]
     },

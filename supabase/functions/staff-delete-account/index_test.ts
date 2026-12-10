@@ -22,6 +22,7 @@ import {
   validatePurgeReceipt,
   type PurgeProgress,
   type RpcResult,
+  type StaffAuthGate,
   type StaffPurgeStore,
 } from "./index.ts";
 
@@ -471,4 +472,64 @@ Deno.test("preflight and a non-POST method are answered before the body", async 
   assertEquals(options.status, 204);
   const get = await handler(new Request(BOUNDARY_URL, { method: "GET" }));
   assertEquals(get.status, 405);
+});
+
+/**
+ * Auth boundaries. The deployed gate is `withSupabase`; these drive the same
+ * handler with a stand-in gate so the handler's own checks run for real: a
+ * caller without verified claims never reaches the store, a verified caller
+ * does, and a failing store is a 503 rather than a stack trace.
+ */
+function runWithClaims(claims?: { id?: string }): StaffAuthGate {
+  return (_request, run) =>
+    run({ userClaims: claims, supabase: {} as never, supabaseAdmin: {} as never });
+}
+
+Deno.test("a caller without verified claims is refused before any store call", async () => {
+  const { store, calls } = fakeStore();
+  const handler = createStaffDeleteHandler(() => store, {
+    bodyTimeoutMs: 25,
+    authGate: runWithClaims(undefined),
+  });
+  const response = await handler(post(JSON.stringify({ request_id: REQUEST_ID })));
+  assertEquals(response.status, 401);
+  assertEquals((await response.json()).error, "missing credentials");
+  assertEquals(calls, []);
+});
+
+Deno.test("a verified caller runs the purge through the real handler", async () => {
+  const { store, calls } = fakeStore({ sweepRemoved: 2 });
+  const handler = createStaffDeleteHandler(() => store, {
+    bodyTimeoutMs: 25,
+    authGate: runWithClaims({ id: "staff-user" }),
+  });
+  const response = await handler(post(JSON.stringify({ request_id: REQUEST_ID })));
+  assertEquals(response.status, 200);
+  const body = await response.json();
+  assertEquals(body.status, "completed");
+  assertEquals(body.storageRemoved, 2);
+  assertEquals(calls[0], `begin:${REQUEST_ID}`);
+  assertEquals(calls.at(-1), `finish:${REQUEST_ID}:0`);
+});
+
+Deno.test("a store that cannot be built is a 503, never a stack trace", async () => {
+  const handler = createStaffDeleteHandler(
+    () => {
+      throw new Error("project environment missing");
+    },
+    { bodyTimeoutMs: 25, authGate: runWithClaims({ id: "staff-user" }) },
+  );
+  const response = await handler(post(JSON.stringify({ request_id: REQUEST_ID })));
+  assertEquals(response.status, 503);
+  assertEquals((await response.json()).error, "account deletion unavailable");
+});
+
+Deno.test("a gate refusal without a browser contract still gets CORS", async () => {
+  const handler = createStaffDeleteHandler(() => fakeStore().store, {
+    bodyTimeoutMs: 25,
+    authGate: () => Promise.resolve(new Response("no", { status: 401 })),
+  });
+  const response = await handler(post(JSON.stringify({ request_id: REQUEST_ID })));
+  assertEquals(response.status, 401);
+  assertEquals(response.headers.get("access-control-allow-origin"), "*");
 });
