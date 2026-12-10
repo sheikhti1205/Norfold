@@ -8,6 +8,7 @@ import {
   STAFF_DELETE_ACCOUNT_ENTRY,
   STAFF_DELETE_ACCOUNT_SLUG,
   assertDeployedFunction,
+  assertRevisionAdvanced,
   assertReviewed,
   deployWorker,
   localImports,
@@ -180,7 +181,7 @@ test("each worker step delegates the ordered commands to the guarded script", ()
   }
 });
 
-test("the deploy commands run as digest, link, deploy, readback — in that order", async () => {
+test("the deploy commands run as baseline, link, deploy, bound readback — in that order", async () => {
   for (const slug of Object.keys(FUNCTION_SPECS)) {
     const env = {
       PROJECT_REF: "a".repeat(20),
@@ -190,20 +191,39 @@ test("the deploy commands run as digest, link, deploy, readback — in that orde
     const calls = [];
     const result = await deployWorker(slug, {
       env,
+      readFunction: async (_ref, _token, readSlug) => {
+        calls.push(["read", readSlug]);
+        return { found: true, fn: { version: 4 } };
+      },
       run: (command, args) => calls.push([command, args]),
       verify: async (verifiedSlug, options) => {
         calls.push(["verify", verifiedSlug]);
         assert.equal(options.digest, env[FUNCTION_SPECS[slug].digestEnv]);
-        return { digest: options.digest, version: 1, updatedAt: "now" };
+        assert.deepEqual(options.baseline, { version: 4 });
+        return { digest: options.digest, version: 5, updatedAt: "now" };
       },
     });
     assert.deepEqual(calls, [
+      ["read", slug],
       ["supabase", ["link", "--project-ref", env.PROJECT_REF]],
       ["supabase", ["functions", "deploy", slug, "--project-ref", env.PROJECT_REF, "--yes"]],
       ["verify", slug],
     ]);
-    assert.equal(result.version, 1);
+    assert.equal(result.version, 5);
   }
+});
+
+test("a readback revision that is not newer than the pre-deploy one is refused", () => {
+  // The 10 December re-audit: a revision from someone else inside the window
+  // could satisfy the old readback. The post revision must be strictly newer.
+  assert.equal(assertRevisionAdvanced(4, 5), 5);
+  assert.equal(assertRevisionAdvanced(null, 1), 1);
+  assert.equal(assertRevisionAdvanced(undefined, 9), 9);
+  assert.throws(() => assertRevisionAdvanced(4, 4), /not newer than the pre-deploy revision 4/);
+  assert.throws(() => assertRevisionAdvanced(5, 4), /not newer than the pre-deploy revision 5/);
+  assert.throws(() => assertRevisionAdvanced(4, null), /no revision number/);
+  assert.throws(() => assertRevisionAdvanced(4, 4.5), /no revision number/);
+  assert.throws(() => assertRevisionAdvanced("4", 5), /pre-deploy revision number was unreadable/);
 });
 
 test("a stale reviewed digest stops before any deploy command or readback", async () => {

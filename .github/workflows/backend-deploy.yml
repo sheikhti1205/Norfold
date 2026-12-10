@@ -138,6 +138,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: backend
+    concurrency:
+      # One backend deploy at a time. The deletion workers' readback is bound to
+      # a revision strictly newer than the one read before their own upload, so
+      # a second deploy starting inside that window would break the binding.
+      # A queued dispatch waits; the newest pending one is what GitHub keeps.
+      group: backend-deploy
+      cancel-in-progress: false
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
@@ -431,8 +438,10 @@ jobs:
           # BEFORE the first mutation. A stale paste therefore changes nothing:
           # the earlier order deployed first and only then failed the check,
           # replacing a live worker with a tree nobody reviewed (re-audit, P1).
-          # `--deploy` runs that check, `supabase link`, the deploy and the live
-          # readback in that order, and the guard test drives the same sequence.
+          # `--deploy` runs that check, reads the live revision, runs
+          # `supabase link`, the deploy and the readback, and the readback must
+          # be a strictly newer revision than the one read before the upload
+          # (second re-audit, B05). The guard test drives the same sequence.
           # JWT verification stays ON: the app calls this with the user's own
           # session, and the function re-checks it against the account row.
           node scripts/delete-account-deployment.mjs --deploy delete-account
@@ -448,7 +457,8 @@ jobs:
           done
           # Reviewed digest first: a stale paste must not replace the live worker
           # (same pre-deploy order as delete-account). `--deploy` runs the check,
-          # `supabase link`, the deploy and the readback in that order.
+          # reads the pre-upload revision, runs `supabase link`, the deploy and
+          # the readback, which must report a newer revision than the baseline.
           # Completes a verified public request for a person who cannot sign in.
           # Gateway JWT verification stays ON: the caller is a staff session, and
           # the database re-checks data_delete plus the claimed, verified case.
