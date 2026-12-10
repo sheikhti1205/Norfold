@@ -62,13 +62,16 @@ comment on column public.account_deletion_requests.purge_sweep_inflight is
 -- Rows that already exist were priced by the lane this file stops trusting. The
 -- column default would read them as exact, which is the defect B04 names: a
 -- holder could write any number, and a pre-migration worker wrote its own count
--- through that same holder lane. Mark every existing completed case and every
--- existing stored count once, here, so history cannot present itself as a
--- verified receipt. In-flight cases are covered by `purge_sweep_inflight` and by
--- the worker's own open/settle.
+-- through that same holder lane. A started purge is marked whatever its count
+-- says: the previous worker swept first and wrote only afterwards, so a case
+-- killed mid-sweep kept a zero count and no in-flight marker, and it is
+-- indistinguishable from a clean zero after the fact. Marking a clean zero as
+-- uncertain is the safe direction. From here on the worker's own open/settle
+-- carries the in-flight state, so this is a one-time correction of history.
 update public.account_deletion_requests
    set purge_storage_uncertain = true
- where purge_finished_at is not null
+ where purge_account_id is not null
+    or purge_finished_at is not null
     or purge_storage_removed > 0;
 
 -- ---------------------------------------------------------------------------

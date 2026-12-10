@@ -443,7 +443,24 @@ export async function handleStaffPurge(
     const finished = await store.finish(requestId, 0);
     if (finished.error) {
       const classified = classifyRpcError(finished.error);
-      if (classified) return classified;
+      if (classified) {
+        // A request-state refusal (the account is not fully gone, the case is
+        // closed) is about completion, not about the receipt. The sweep has
+        // already run, so the count and its confidence ride along here too:
+        // every failure reports the progress already made, and no body carries
+        // a total without its confidence (B03). Stage flags stay out because a
+        // refusal means the purge did not finish.
+        return {
+          status: classified.status,
+          body: {
+            ...classified.body,
+            request_id: requestId,
+            uid,
+            storageRemoved,
+            ...(await uncertaintyField(store, requestId)),
+          },
+        };
+      }
       return {
         status: 502,
         body: {

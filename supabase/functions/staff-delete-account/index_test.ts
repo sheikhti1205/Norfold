@@ -428,11 +428,18 @@ Deno.test("an Auth failure is reported as pending with the profile receipt", asy
 
 Deno.test("completion refuses while the database still sees the account", async () => {
   const { store } = fakeStore({
+    sweepRemoved: 2,
     finish: { data: null, error: { code: "55000", message: "account deletion is not complete" } },
   });
   const result = await handleStaffPurge(store, REQUEST_ID);
   assertEquals(result.status, 409);
   assertEquals(result.body.code, ACCOUNT_DELETION_INCOMPLETE_CODE);
+  // The refusal is about completion, not the receipt: it still says what was
+  // removed and how much to trust that number.
+  assertEquals(result.body.request_id, REQUEST_ID);
+  assertEquals(result.body.uid, UID);
+  assertEquals(result.body.storageRemoved, 2);
+  assertEquals(result.body.storageUncertain, false);
 });
 
 Deno.test("an unclassified finish failure still reports the stored confidence", async () => {

@@ -391,10 +391,12 @@ describe("B03/B04 the purge receipt cannot be minted by a holder", () => {
   it("marks pre-existing receipts uncertain instead of trusting the old lane", () => {
     // Nothing else prices a row that existed before this migration: the column
     // default would present an old holder-written count as a verified receipt.
+    // A started purge is included because the old worker swept before it wrote,
+    // so a sweep killed mid-flight keeps a zero count and looks clean.
     assert.match(
       receiptSql,
-      /update public\.account_deletion_requests\s+set purge_storage_uncertain = true\s+where purge_finished_at is not null\s+or purge_storage_removed > 0;/,
-      "a completed or counted case from before this migration must read as uncertain",
+      /update public\.account_deletion_requests\s+set purge_storage_uncertain = true\s+where purge_account_id is not null\s+or purge_finished_at is not null\s+or purge_storage_removed > 0;/,
+      "every case whose purge started before this migration must read as uncertain",
     );
   });
 

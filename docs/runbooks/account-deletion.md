@@ -155,12 +155,14 @@ older worker already deployed keeps its pre-migration behaviour until this
 migration lands; it cannot gain the receipt, so a case purged by it carries
 `purge_storage_uncertain = true` rather than an exact-looking count.
 
-Applying the migration also marks, once, every case that already stores a count
-or a finish time. Those numbers came through the holder lane that the migration
-stops trusting, and the column default would otherwise present them as verified.
-A case completed before this migration therefore reads as uncertain too; nothing
-lowers the marker afterwards. The statement runs only when the file is applied,
-so a case that has not been counted and has not finished is untouched.
+Applying the migration also marks, once, every case whose purge had started.
+Those numbers came through the holder lane that the migration stops trusting, and
+the column default would otherwise present them as verified. A started purge is
+marked even when it counts zero: the previous worker swept before it wrote, so a
+sweep killed mid-flight left a zero that looks clean. Every pre-migration case
+therefore reads as uncertain, and nothing lowers the marker afterwards. The
+statement runs only when the file is applied, so a case that never started a
+purge is untouched.
 
 ## Daily check
 
@@ -387,7 +389,8 @@ confidence to place in it.
 - **A worker deployed before this migration cannot gain the receipt.** It keeps
   its previous behaviour until the migration lands, and the case it purges
   carries `purge_storage_uncertain = true` rather than an exact-looking count.
-  History is treated the same way: applying the migration marks every case that
-  already holds a count or a finish time, because those numbers came through the
-  lane it stops trusting. A pre-migration completion reads as uncertain, and the
-  marker is never cleared.
+  History is treated the same way: applying the migration marks every case
+  whose purge had started, counted or not, because those numbers came through
+  the lane it stops trusting and a sweep killed mid-flight leaves a zero that
+  looks clean. Every pre-migration case reads as uncertain, and the marker is
+  never cleared.
