@@ -67,6 +67,9 @@ test("the instrumentation step boots its own emulator from a pinned image", () =
   assert.match(step, /avdmanager/, "the step must create the AVD it boots");
   assert.match(step, /-avd /, "the step must boot the AVD it created");
   assert.match(step, /sys\.boot_completed/, "the step must wait for a booted device, not just adb");
+  // A dead emulator must fail the gate, not park the job until its timeout.
+  assert.match(step, /timeout \d+ "\$ADB" wait-for-device/, "the attach wait must be bounded");
+  assert.match(step, /kill -0 "\$emulator_pid"/, "a dead emulator must fail the gate");
 });
 
 test("a failing instrumentation run fails the job", () => {

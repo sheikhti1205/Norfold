@@ -233,7 +233,9 @@ in an alert, a ticket title or a metric.
    raises it, and nothing clears it. Read the confidence with
    `select public.norfold_staff_purge_receipt('<id>');`, or take it from the
    finish response and the completion audit row, which now carry
-   `storage_uncertain` alongside the number. A lower total can never shrink the
+   `storage_uncertain` alongside the number. That read is holder-scoped like the
+   purge itself: a staff member who does not hold the case is refused rather
+   than shown its account id and removals. A lower total can never shrink the
    count. The profile and Auth flags on the receipt are derived from row absence,
    not from the caller. If a sweep failed after removing objects and that count
    could not be recorded, the response sets `storageCountRecovered` to false; the

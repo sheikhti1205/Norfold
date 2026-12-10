@@ -678,9 +678,21 @@ jobs:
           "$SDK/emulator/emulator" -avd norfold_ci -no-window -no-audio -no-boot-anim \
             -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none \
             >"$RUNNER_TEMP/emulator.log" 2>&1 &
-          "$ADB" wait-for-device
+          emulator_pid=$!
+          # A dead emulator must fail the gate, not park the job until its
+          # timeout: bound the attach wait and report the emulator's own log.
+          if ! timeout 300 "$ADB" wait-for-device; then
+            echo "::error::the emulator did not attach within 300s"
+            tail -n 50 "$RUNNER_TEMP/emulator.log" || true
+            exit 1
+          fi
           deadline=$((SECONDS + 600))
           until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "::error::the emulator process exited before boot completed"
+              tail -n 50 "$RUNNER_TEMP/emulator.log" || true
+              exit 1
+            fi
             if [ "$SECONDS" -ge "$deadline" ]; then
               echo "::error::emulator did not finish booting within 600s"
               tail -n 50 "$RUNNER_TEMP/emulator.log"
@@ -704,5 +716,6 @@ jobs:
           if [ "$status" -ne 0 ]; then
             echo "::error::instrumented test failed on the managed emulator"
             cat "$RUNNER_TEMP/instrumentation-logcat.txt" || true
+            tail -n 30 "$RUNNER_TEMP/emulator.log" || true
           fi
           exit "$status"
