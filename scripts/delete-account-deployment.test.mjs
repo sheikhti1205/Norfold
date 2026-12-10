@@ -213,6 +213,47 @@ test("the deploy commands run as baseline, link, deploy, bound readback — in t
   }
 });
 
+test("an existing function with no readable revision is refused before the upload", async () => {
+  // The re-audit found that a successful metadata read without `version` became
+  // the same null baseline as a 404, so any later revision passed as bound.
+  const calls = [];
+  await assert.rejects(
+    deployWorker("delete-account", {
+      env: {
+        PROJECT_REF: "a".repeat(20),
+        SUPABASE_ACCESS_TOKEN: "synthetic-token",
+        DELETE_ACCOUNT_DIGEST: sourceDigest(undefined, "delete-account"),
+      },
+      readFunction: async () => ({ found: true, fn: { status: "ACTIVE" } }),
+      run: () => calls.push("ran"),
+      verify: () => calls.push("verified"),
+    }),
+    /reports no revision/,
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("a recorded 404 still allows a first deploy with no baseline", async () => {
+  const calls = [];
+  await deployWorker("delete-account", {
+    env: {
+      PROJECT_REF: "a".repeat(20),
+      SUPABASE_ACCESS_TOKEN: "synthetic-token",
+      DELETE_ACCOUNT_DIGEST: sourceDigest(undefined, "delete-account"),
+    },
+    readFunction: async () => ({ found: false, fn: null }),
+    run: (command, args) => calls.push([command, args]),
+    verify: async (_slug, options) => {
+      assert.deepEqual(options.baseline, { version: null });
+      return { version: 1 };
+    },
+  });
+  assert.deepEqual(calls, [
+    ["supabase", ["link", "--project-ref", "a".repeat(20)]],
+    ["supabase", ["functions", "deploy", "delete-account", "--project-ref", "a".repeat(20), "--yes"]],
+  ]);
+});
+
 test("a readback revision that is not newer than the pre-deploy one is refused", () => {
   // The 10 December re-audit: a revision from someone else inside the window
   // could satisfy the old readback. The post revision must be strictly newer.

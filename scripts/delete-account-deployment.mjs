@@ -147,8 +147,9 @@ export function assertDeployedFunction(fn, { now = Date.now(), slug = DELETE_ACC
 /**
  * The Management API increments `version` on every replacement of a function.
  * A readback is bound to this deploy only when its revision is a positive
- * integer and strictly newer than the one read before the upload. A function
- * that did not exist before the deploy has no baseline and any revision is new.
+ * integer and strictly newer than the one read before the upload. Only a 404
+ * (no function yet) gives no baseline; a function that exists but reports no
+ * revision is refused before the upload.
  */
 export function assertRevisionAdvanced(before, after) {
   if (!Number.isInteger(after) || after <= 0) {
@@ -216,7 +217,13 @@ export async function deployWorker(
   if (!/^[a-z]{20}$/.test(ref ?? "") || !token) throw Error("missing broker configuration");
   const digest = assertReviewed(sourceDigest(readSource, slug), env[spec.digestEnv]);
   const before = await readFunction(ref, token, slug);
-  const baseline = { version: before.found ? (before.fn?.version ?? null) : null };
+  // A 404 is the only case with no baseline. A function that exists but does
+  // not report a revision cannot be bound to this deploy: treating it as a
+  // first deploy would accept any positive revision afterwards.
+  if (before.found && !Number.isInteger(before.fn?.version)) {
+    throw Error("the live function reports no revision, so this deploy cannot be bound to it");
+  }
+  const baseline = { version: before.found ? before.fn.version : null };
   run("supabase", ["link", "--project-ref", ref], { env });
   run("supabase", ["functions", "deploy", slug, "--project-ref", ref, "--yes"], { env });
   return verify(slug, { ref, token, digest, baseline });
