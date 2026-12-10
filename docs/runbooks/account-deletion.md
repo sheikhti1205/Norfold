@@ -145,24 +145,30 @@ nobody should grant the migration role ownership to make the warning go away.
 ### Worker and migration order
 
 `20261211000000_deletion_purge_receipt_integrity.sql` adds the sweep receipt and
-the service-only count lane. Apply the migration first, then deploy
-`staff-delete-account`; that is the only supported order. A worker deployed
-first asks for the service RPC, gets `PGRST202`, refuses with `503` and touches
-nothing: there is no holder-lane fallback, because a staff session cannot
-produce a verified count and recording one is the defect this migration removes.
-The caller retries after the migration lands and the purge then runs normally. An
-older worker already deployed keeps its pre-migration behaviour until this
-migration lands; it cannot gain the receipt, so a case purged by it carries
-`purge_storage_uncertain = true` rather than an exact-looking count.
+the service-only count lane. Deploy `staff-delete-account` first, then apply the
+migration; that is the only supported order. A worker deployed first asks for the
+service RPC, gets `PGRST202`, refuses with `503` and touches nothing, so the gap
+costs availability and never a wrong receipt: there is no holder-lane fallback,
+because a staff session cannot produce a verified count and recording one is the
+defect this migration removes. The caller retries after the migration lands and
+the purge then runs normally.
+
+The reverse order is not supported while an older worker is still deployed. That
+worker sweeps before it writes anything, so a purge it starts in the gap and
+never finishes leaves a zero count and no in-flight marker; after this migration
+that row reads as a clean zero and the next sweep settles it as exact. Nothing in
+the old code can be changed to close that window, so the deploy order closes it:
+replace the worker first, and no purge started after the migration can come from
+the old code. A purge attempted during the gap is refused and can be retried.
 
 Applying the migration also marks, once, every case whose purge had started.
 Those numbers came through the holder lane that the migration stops trusting, and
 the column default would otherwise present them as verified. A started purge is
 marked even when it counts zero: the previous worker swept before it wrote, so a
 sweep killed mid-flight left a zero that looks clean. Every pre-migration case
-therefore reads as uncertain, and nothing lowers the marker afterwards. The
-statement runs only when the file is applied, so a case that never started a
-purge is untouched.
+whose purge had started therefore reads as uncertain, and nothing lowers the
+marker afterwards. The statement runs only when the file is applied, so a case
+that never started a purge is untouched.
 
 ## Daily check
 
@@ -386,11 +392,12 @@ confidence to place in it.
   replayed begin admits the same case again for its retry. The exposure is a
   miscount, and a miscount always shows as uncertainty rather than as a smaller
   exact number.
-- **A worker deployed before this migration cannot gain the receipt.** It keeps
-  its previous behaviour until the migration lands, and the case it purges
-  carries `purge_storage_uncertain = true` rather than an exact-looking count.
-  History is treated the same way: applying the migration marks every case
-  whose purge had started, counted or not, because those numbers came through
-  the lane it stops trusting and a sweep killed mid-flight leaves a zero that
-  looks clean. Every pre-migration case reads as uncertain, and the marker is
-  never cleared.
+- **An older worker cannot gain the receipt, which is why it is replaced
+  first.** It sweeps before it writes, so a purge it leaves unfinished shows
+  nothing; the deploy order puts the new worker in place before the migration
+  lands, and any purge refused in that gap is retried. History is priced the same
+  way: applying the migration marks every case whose purge had started, counted
+  or not, because those numbers came through the lane it stops trusting and a
+  sweep killed mid-flight leaves a zero that looks clean. Every pre-migration
+  case whose purge had started reads as uncertain, and the marker is never
+  cleared.

@@ -34,15 +34,21 @@
 -- and refusing writes, so the exposure is a miscount, and a miscount now
 -- always shows as uncertainty rather than as a smaller exact number.
 --
--- Deploy order: this migration first, then the worker. The reverse order is NOT
--- safe and is not supported. The worker refuses to open a sweep when the service
--- RPC is absent, because the only other lane (the authenticated holder) cannot
--- produce a verified count and recording one there is exactly the defect B03/B04
--- removed: a successful sweep whose count is lost would close on a lower total
--- presented as exact. A worker deployed first therefore answers 503 before it
--- touches Storage and works on the retry after the migration applies. An already
--- deployed older worker keeps its previous behaviour until this migration lands;
--- it cannot gain the receipt. See docs/runbooks/account-deletion.md.
+-- Deploy order: the worker first, then this migration. A worker deployed first
+-- refuses with 503 before it touches Storage while the service RPC is absent,
+-- because the only other lane (the authenticated holder) cannot produce a
+-- verified count; recording one there is exactly the defect B03/B04 removed, and
+-- a successful sweep whose count is lost would close on a lower total presented
+-- as exact. The gap costs availability and never a wrong receipt: the caller
+-- retries after this file lands.
+--
+-- The reverse order — this migration while an older worker is still deployed —
+-- is not supported. That older worker sweeps before it writes anything, so a
+-- purge it starts in the gap and never finishes leaves a zero count and no
+-- in-flight marker. After this file lands that row reads as a clean zero, and the
+-- next sweep settles it as exact. Replacing the worker first means no purge
+-- started after this migration can come from the old code. See
+-- docs/runbooks/account-deletion.md.
 --
 -- BACKEND_SCHEMA_VERSION moves to this version because it always names the
 -- newest migration prefix; the client calls no RPC from this file, so the

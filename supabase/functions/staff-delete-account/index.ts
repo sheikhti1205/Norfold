@@ -58,11 +58,13 @@
  *
  * Deploy with:
  *   supabase functions deploy staff-delete-account --yes
- * after `20261211000000_deletion_purge_receipt_integrity` is live. The worker
- * opens the receipt through the service lane that migration adds, so deploying
- * ahead of it answers 503 on every purge by design. The migration's header and
- * `docs/runbooks/account-deletion.md` carry the same order; do not narrow this
- * back to the earlier hardening file alone.
+ * before `20261211000000_deletion_purge_receipt_integrity` is pushed. The worker
+ * opens the receipt through the service lane that migration adds, so until it
+ * lands every purge is answered 503 before anything is touched. Replacing the
+ * older worker first is the point of that order: the old code sweeps before it
+ * writes, and a purge it starts after the migration would look like a clean zero.
+ * The migration's header and `docs/runbooks/account-deletion.md` carry the same
+ * order; do not narrow this back to the earlier hardening file alone.
  *
  * Pure orchestration (`handleStaffPurge`) is dependency-injected for unit
  * tests: `deno test supabase/functions/staff-delete-account/`.
@@ -274,8 +276,10 @@ function classifyRpcError(error: RpcError): PurgeResponse | null {
 
 /**
  * Full orchestration for one staff purge. Every destructive step happens only
- * after the database returned a valid receipt, and every failure reports the
- * progress already made instead of a bare error.
+ * after the database returned a valid receipt. From the moment the receipt is
+ * open, every failure reports the progress already made instead of a bare error;
+ * an admission failure happens before anything is touched, so it has no count to
+ * price and says only that admission could not be confirmed.
  */
 export async function handleStaffPurge(
   store: StaffPurgeStore,
@@ -537,7 +541,10 @@ export async function readUncertainty(
   return true;
 }
 
-/** The body field: always present, because the default is the safe answer. */
+/**
+ * The body field: present on every body that reports a count, because the default
+ * is the safe answer.
+ */
 async function uncertaintyField(
   store: StaffPurgeStore,
   requestId: string,

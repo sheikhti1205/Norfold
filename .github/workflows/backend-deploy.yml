@@ -472,7 +472,12 @@ jobs:
           # Completes a verified public request for a person who cannot sign in.
           # Gateway JWT verification stays ON: the caller is a staff session, and
           # the database re-checks data_delete plus the claimed, verified case.
-          # Deploy only after 20261210030000 is live; its RPCs fail closed before.
+          # Deploy this worker before 20261211000000 is pushed, not after: it
+          # answers 503 before it touches Storage until that migration's service
+          # RPC exists, and replacing the older worker first is what keeps a
+          # purge from starting in the gap under code that sweeps before it
+          # writes. The migration is pushed in a later dispatch; the two are
+          # never combined.
           node scripts/delete-account-deployment.mjs --deploy staff-delete-account
       - name: Deploy chat-media
         if: inputs.deploy_chat_media

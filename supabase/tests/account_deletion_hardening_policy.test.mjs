@@ -384,8 +384,32 @@ describe("B03/B04 the purge receipt cannot be minted by a holder", () => {
 
   it("documents the one supported deploy order", () => {
     assert.match(runbook, /only supported order/);
+    assert.match(
+      runbook,
+      /Deploy `staff-delete-account` first, then apply the\s+migration/,
+      "the worker must be replaced before the migration, or the old worker can start a purge in the gap",
+    );
+    assert.doesNotMatch(runbook, /Apply the migration first, then deploy/);
+    assert.match(receiptMigration, /Deploy order: the worker first, then this migration/);
     assert.doesNotMatch(runbook, /reverse order is safe/i);
     assert.doesNotMatch(receiptMigration, /Both orders are safe/i);
+  });
+
+  it("names the same prerequisite in every deploy path", () => {
+    // The workflow's staff deploy step is the one an operator actually runs; a
+    // stale version here sends the worker out after the wrong migration.
+    const workflow = readFileSync(
+      join(HERE, "..", "..", ".github", "workflows", "backend-deploy.yml"),
+      "utf8",
+    );
+    const staffStep = workflow.split("name: Deploy staff-delete-account")[1] ?? "";
+    assert.ok(staffStep.length > 0, "the staff deploy step must exist");
+    assert.match(staffStep, /before 20261211000000 is pushed/);
+    assert.doesNotMatch(
+      staffStep,
+      /Deploy only after 20261210030000 is live/,
+      "20261210030000 has no service count lane, so that order answers 503 on every purge",
+    );
   });
 
   it("marks pre-existing receipts uncertain instead of trusting the old lane", () => {
@@ -407,7 +431,7 @@ describe("B03/B04 the purge receipt cannot be minted by a holder", () => {
     );
     assert.match(
       worker,
-      /after `20261211000000_deletion_purge_receipt_integrity` is live/,
+      /before `20261211000000_deletion_purge_receipt_integrity` is pushed/,
       "the worker header must name the migration its service lane comes from",
     );
     assert.doesNotMatch(
