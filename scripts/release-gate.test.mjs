@@ -238,8 +238,9 @@ test("a cancelled run never gates or builds, whatever its dependencies said", ()
       `${job} must not run on a cancelled workflow`,
     );
   }
-  // `prepare` has no `!cancelled()` of its own, but it needs a successful gate,
-  // and a cancelled run can never produce one. That dependency is the guard.
+  // `prepare` has no `!cancelled()` of its own. It relies on GitHub's implicit
+  // success() check, which skips it once the workflow is cancelled, and on a
+  // successful gate for the ordinary case.
   assert.match(jobIf("prepare"), /needs\.gate\.result == 'success'/);
 });
 

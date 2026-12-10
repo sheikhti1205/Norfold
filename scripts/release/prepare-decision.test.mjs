@@ -6,12 +6,12 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { decidePreparation, main } from "./prepare-decision.mjs";
-import { selectGateRef } from "./gate-ref.mjs";
+import { main as gateRefMain, selectGateRef } from "./gate-ref.mjs";
 
 const PENDING = {
   tag: "v0.22.0",
@@ -162,6 +162,17 @@ test("the command reads the pin from a real repository", () => {
       eventSha: moved,
     });
     assert.deepEqual(selection, { ref: pin, source: "pendingRelease.commit for v0.22.0" });
+    // The workflow calls the module's CLI, not `selectGateRef` directly, so the
+    // GITHUB_OUTPUT adapter is exercised too.
+    const output = join(dir, "github-output.txt");
+    writeFileSync(output, "");
+    gateRefMain({
+      VERSION: "0.22.0",
+      CODE: "101093",
+      EVENT_SHA: moved,
+      GITHUB_OUTPUT: output,
+    });
+    assert.equal(readFileSync(output, "utf8"), `ref=${pin}\nsource=pendingRelease.commit for v0.22.0\n`);
     const decision = main({ VERSION: "0.22.0", CODE: "101093", TESTED_SHA: selection.ref });
     assert.deepEqual(decision, { action: "resume", releaseSha: pin });
     assert.notEqual(decision.releaseSha, moved);
