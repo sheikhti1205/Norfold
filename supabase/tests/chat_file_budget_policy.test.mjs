@@ -341,6 +341,48 @@ describe("the sweep is scheduled and deployable", () => {
     );
   });
 
+  it("excludes the file sweeper on every narrow lane and keeps it for a routine run", () => {
+    // Evaluates the step's actual `if:` expression instead of matching text, so
+    // dropping one exclusion fails here rather than in production (A18).
+    const workflow = read(DEPLOY_WORKFLOW);
+    const step = workflow
+      .split(/\n(?= {6}- name:)/)
+      .find((block) => block.includes("- name: Deploy cleanup-chat-files"));
+    assert.ok(step, "the file-sweeper deploy step exists");
+    const condition = /^\s*if:\s*(.+)$/m.exec(step);
+    assert.ok(condition, "the step is conditional");
+    const expression = condition[1].trim();
+
+    const evaluate = (inputs) =>
+      expression.split("&&").every((clause) => {
+        const term = clause.trim();
+        const negated = term.startsWith("!");
+        const name = term.replace(/^!/, "").replace(/^inputs\./, "");
+        return negated ? !inputs[name] : Boolean(inputs[name]);
+      });
+
+    const narrowLanes = [
+      "deploy_delete_account",
+      "deploy_staff_delete_account",
+      "deploy_device_list",
+      "deploy_chat_media_ack",
+      "deploy_history_peers",
+    ];
+    for (const lane of narrowLanes) {
+      assert.equal(evaluate({ [lane]: true }), false, `${lane} alone must not redeploy the sweeper`);
+      assert.equal(
+        evaluate({ deploy_cleanup_chat_files: true, [lane]: true }),
+        false,
+        `${lane} must win over the default`,
+      );
+    }
+    assert.equal(
+      evaluate({ deploy_cleanup_chat_files: true }),
+      true,
+      "a routine dispatch keeps the sweeper on",
+    );
+  });
+
   it("the function is registered in the edge-parity gate", () => {
     assert.match(read(PARITY_SCRIPT), /"cleanup-chat-files"/,
       "a function directory that the parity walk cannot see fails CI");
