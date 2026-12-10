@@ -274,6 +274,7 @@ declare
   v_uid text;
   v_started timestamptz;
   v_removed integer;
+  v_uncertain boolean;
   v_profile boolean;
   v_auth boolean;
   v_finished timestamptz;
@@ -344,18 +345,20 @@ begin
    where a.target_id = v_id::text and a.action = 'DELETION_REQUEST_PURGE_STARTED';
   perform pg_temp.hp_assert(v_started_audits = 1, 'the already-deleted retry duplicated the start audit row');
 
-  -- Now the completion is accepted, with the storage receipt. The worker
-  -- records its cumulative total first; finish keeps the durable value.
+  -- Now the completion is accepted. Nothing in this scenario can write a count:
+  -- the holder lane cannot (B04), so the receipt is 0 and records that no
+  -- verified count ever existed.
   perform public.norfold_staff_record_purge_progress(v_id, 7, false, false);
   v_result := public.norfold_staff_finish_deletion_purge(v_id, 0);
   perform pg_temp.hp_assert((v_result ->> 'status') = 'completed', 'finish did not close the purge');
 
-  select r.status, r.purge_storage_removed, r.purge_profile_deleted,
+  select r.status, r.purge_storage_removed, r.purge_storage_uncertain, r.purge_profile_deleted,
          r.purge_auth_deleted, r.purge_finished_at
-    into v_status, v_removed, v_profile, v_auth, v_finished
+    into v_status, v_removed, v_uncertain, v_profile, v_auth, v_finished
     from public.account_deletion_requests r where r.id = v_id;
   perform pg_temp.hp_assert(v_status = 'COMPLETED', 'the case did not reach COMPLETED');
-  perform pg_temp.hp_assert(v_removed = 7, 'the storage receipt was not kept');
+  perform pg_temp.hp_assert(v_removed = 0, 'the holder lane wrote a storage count');
+  perform pg_temp.hp_assert(v_uncertain, 'the receipt did not record that no verified count existed');
   perform pg_temp.hp_assert(v_profile is true and v_auth is true, 'the absence receipts were not written');
   perform pg_temp.hp_assert(v_finished is not null, 'the finish time was not kept');
 
@@ -364,10 +367,17 @@ begin
   v_result := public.norfold_staff_finish_deletion_purge(v_id, 0);
   perform pg_temp.hp_assert((v_result ->> 'status') = 'completed', 'a replayed finish was not a success');
   perform pg_temp.hp_assert((v_result ->> 'uid') = v_uid, 'the replayed finish lost the account id');
-  perform pg_temp.hp_assert((v_result ->> 'storage_removed')::integer = 7, 'the replayed finish lost the receipt');
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_removed')::integer = 0,
+    'the replayed finish invented a removal count');
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_uncertain')::boolean,
+    'the replayed finish called a case with no verified count exact');
   v_result := public.norfold_staff_begin_deletion_purge(v_id);
   perform pg_temp.hp_assert((v_result ->> 'status') = 'completed', 'begin did not replay a completed case');
-  perform pg_temp.hp_assert((v_result ->> 'storage_removed')::integer = 7, 'the begin replay lost the receipt');
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_removed')::integer = 0,
+    'the begin replay invented a removal count');
   perform pg_temp.hp_assert(
     (select r.minimised_at from public.account_deletion_requests r where r.id = v_id) is not null,
     'the completed case was not minimised');
@@ -638,26 +648,33 @@ begin
     (v_result ->> 'storage_removed')::integer = 0,
     'a fresh case carried removals');
 
-  -- Stage counts are cumulative and never regress; a lower total is ignored.
+  -- B04: the holder lane never writes a count, so a number it supplies cannot
+  -- become a receipt. It still records the stage flags and raises the marker.
   v_result := public.norfold_staff_record_purge_progress(v_stage, 4, false, false);
   perform pg_temp.hp_assert(
-    (v_result ->> 'storage_removed')::integer = 4,
-    'the storage receipt did not record the sweep');
+    (v_result ->> 'storage_removed')::integer = 0,
+    'the holder lane wrote a storage count');
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_count_unverified')::boolean,
+    'the holder lane did not report the ignored count');
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_uncertain')::boolean,
+    'the holder lane did not mark the receipt uncertain');
   v_result := public.norfold_staff_record_purge_progress(v_stage, 3, false, false);
   perform pg_temp.hp_assert(
-    (v_result ->> 'storage_removed')::integer = 4,
-    'a lower cumulative total shrank the removal count');
+    (v_result ->> 'storage_removed')::integer = 0,
+    'a lower holder total changed the removal count');
   v_result := public.norfold_staff_record_purge_progress(v_stage, 7, true, false);
   perform pg_temp.hp_assert(
-    (v_result ->> 'storage_removed')::integer = 7,
-    'the cumulative total was not recorded');
+    (v_result ->> 'storage_removed')::integer = 0,
+    'an inflated holder total was recorded');
   -- The caller's flag is not trusted: the profile row still exists.
   perform pg_temp.hp_assert(
     not (v_result ->> 'profile_deleted')::boolean,
     'a claimed profile flag was trusted while the row existed');
   select r.purge_storage_removed into v_removed
     from public.account_deletion_requests r where r.id = v_stage;
-  perform pg_temp.hp_assert(v_removed = 7, 'the durable row lost the removal count');
+  perform pg_temp.hp_assert(v_removed = 0, 'the durable row took a holder count');
 
   -- Only the holder of a data_delete case may add progress.
   perform pg_temp.hp_act_as('00000000-0000-4000-9a08-000000000003', 'authenticated');
@@ -725,16 +742,21 @@ begin
     'absence was not derived at receipt time');
   v_result := public.norfold_staff_finish_deletion_purge(v_stage, 0);
   perform pg_temp.hp_assert((v_result ->> 'status') = 'completed', 'the stage purge did not finish');
+  -- B04: no lane in this scenario wrote a count, so there is none to report, and
+  -- the receipt says so instead of inventing one.
   perform pg_temp.hp_assert(
-    (v_result ->> 'storage_removed')::integer = 7,
-    'finish lost the durable removal count');
+    (v_result ->> 'storage_removed')::integer = 0,
+    'finish invented a removal count from the holder lane');
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_uncertain')::boolean,
+    'finish called a case with no verified count exact');
 
   v_result := public.norfold_staff_finish_deletion_purge(v_stage, 0);
   perform pg_temp.hp_assert((v_result ->> 'status') = 'completed', 'a replayed finish was not a success');
   perform pg_temp.hp_assert((v_result ->> 'uid') = v_uid, 'the replay lost the account id');
   perform pg_temp.hp_assert(
-    (v_result ->> 'storage_removed')::integer = 7,
-    'the replay lost the removal count');
+    (v_result ->> 'storage_removed')::integer = 0,
+    'the replay invented a removal count');
   perform pg_temp.hp_assert(
     (select count(*) from public.admin_audit_log a
       where a.target_id = v_stage::text and a.action = 'DELETION_REQUEST_COMPLETED') = 1,
@@ -745,8 +767,8 @@ begin
     (v_result ->> 'status') = 'completed',
     'begin did not replay a completed case');
   perform pg_temp.hp_assert(
-    (v_result ->> 'storage_removed')::integer = 7,
-    'the begin replay lost the removal count');
+    (v_result ->> 'storage_removed')::integer = 0,
+    'the begin replay invented a removal count');
 
   -- The second live case finishes on its own account without touching the first.
   delete from public.users where id = '00000000-0000-4000-9a08-000000000020';

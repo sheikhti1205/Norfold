@@ -337,3 +337,54 @@ describe("A08 retention jobs are re-registered atomically", () => {
     assert.match(runbook, /node scripts\/cron-retention-health\.mjs --execution/);
   });
 });
+
+const RECEIPT_PATH = join(MIGRATIONS, "20261211000000_deletion_purge_receipt_integrity.sql");
+const receiptMigration = readFileSync(RECEIPT_PATH, "utf8");
+const receiptSql = executable(receiptMigration);
+
+describe("B03/B04 the purge receipt cannot be minted by a holder", () => {
+  it("adds the durable confidence columns", () => {
+    assert.match(receiptSql, /add column if not exists purge_storage_uncertain boolean not null default false/);
+    assert.match(receiptSql, /add column if not exists purge_sweep_inflight boolean not null default false/);
+  });
+
+  it("keeps the count lane off every client role", () => {
+    assert.match(
+      receiptSql,
+      /revoke all on function public\.norfold_worker_record_purge_progress\(uuid, text, integer, text\)\s+from public, anon, authenticated;/,
+    );
+    assert.match(
+      receiptSql,
+      /grant execute on function public\.norfold_worker_record_purge_progress\(uuid, text, integer, text\)\s+to service_role, postgres;/,
+    );
+  });
+
+  it("never writes a count from the holder lane", () => {
+    const holder = functionBody(receiptSql, "norfold_staff_record_purge_progress");
+    assert.doesNotMatch(holder, /purge_storage_removed\s*=/, "the holder lane wrote the count");
+    assert.match(holder, /purge_storage_uncertain = v_uncertain/, "the holder lane records the doubt");
+    assert.match(holder, /storage_count_unverified/, "the holder lane reports that its number was ignored");
+  });
+
+  it("scopes the receipt read to the case holder", () => {
+    const read = functionBody(receiptSql, "norfold_staff_purge_receipt");
+    assert.match(read, /v_assigned is distinct from auth\.uid\(\)::text/);
+    assert.doesNotMatch(read, /r\.email|reason|resolution_note/, "the receipt carries no address or free text");
+  });
+
+  it("closes the sweep on both completion paths", () => {
+    const finish = functionBody(receiptSql, "norfold_staff_finish_deletion_purge");
+    assert.match(finish, /coalesce\(v_uncertain, false\) or coalesce\(v_inflight, false\)/);
+    assert.match(finish, /purge_sweep_inflight = false/);
+    const complete = functionBody(receiptSql, "norfold_staff_complete_deletion_request");
+    assert.match(complete, /coalesce\(v_uncertain, false\) or coalesce\(v_inflight, false\)/);
+    assert.match(complete, /purge_storage_uncertain = v_uncertain/);
+    assert.match(complete, /purge_sweep_inflight = false/);
+  });
+
+  it("documents the one supported deploy order", () => {
+    assert.match(runbook, /only supported order/);
+    assert.doesNotMatch(runbook, /reverse order is safe/i);
+    assert.doesNotMatch(receiptMigration, /Both orders are safe/i);
+  });
+});

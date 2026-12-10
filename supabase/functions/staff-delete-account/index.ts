@@ -41,8 +41,8 @@
  * through the service lane. A lost write, a failed sweep or an invocation that
  * died mid-sweep leaves a durable uncertainty marker that the finish, the
  * replay and `norfold_staff_purge_receipt` report, so a later empty retry cannot
- * make a short count look exact. A backend that predates the marker omits the
- * field instead of inventing a value.
+ * make a short count look exact. The receipt must exist before the first object
+ * is touched: without the service lane the worker refuses and sweeps nothing.
  *
  * Authority:
  *   - gateway JWT verification stays ON; `withSupabase({ auth: "user" })`
@@ -191,9 +191,10 @@ export interface StaffPurgeStore {
   /** Holder lane: stage flags only. The storage count is never writable here. */
   recordProgress(requestId: string, progress: PurgeProgress): Promise<RpcResult>;
   /**
-   * Service lane: opens, settles or marks one sweep's count. Falls back to the
-   * holder lane when the target backend predates it, which is why the worker
-   * may be deployed before the migration.
+   * Service lane: opens, settles or marks one sweep's count. This is the only
+   * lane that writes a count, so it must exist: a backend without it cannot
+   * produce a receipt and the worker refuses to sweep rather than fall back to
+   * the holder lane, which cannot verify anything (B03/B04).
    */
   recordStorage(requestId: string, uid: string, write: PurgeStorageWrite): Promise<RpcResult>;
   /** The durable receipt: count, confidence, flags. */
@@ -324,6 +325,9 @@ export async function handleStaffPurge(
     phase: "start",
   });
   if (opened.error) {
+    // Nothing has been swept. The count in the body is the durable one, which
+    // this backend may or may not be able to verify: an unreadable receipt is
+    // reported as uncertain, never as a bare exact-looking number.
     return {
       status: 503,
       body: {
@@ -332,6 +336,7 @@ export async function handleStaffPurge(
         request_id: requestId,
         uid,
         storageRemoved,
+        storageUncertain: await readUncertainty(store, requestId),
         profileDeleted: receipt.profileDeleted,
         authDeleted: receipt.authDeleted,
       },
@@ -482,18 +487,20 @@ export async function handleStaffPurge(
  * B03. The confidence attached to the recorded count, read from the durable
  * receipt.
  *
- * `null` means this backend predates the receipt read, so it cannot answer at
- * all; the field is then omitted rather than invented. Any other failure is
- * reported as uncertain: a count that cannot be confirmed must never read like
- * a verified one.
+ * Anything short of a readable boolean is reported as uncertain: a count that
+ * cannot be confirmed must never read like a verified one. That includes
+ * `PGRST202`, which PostgREST also uses for a schema-cache miss, so it is not
+ * evidence that the function is absent — and a backend that lacks this function
+ * cannot have produced a sweep receipt in the first place, because the purge
+ * refuses to open one without the service lane from the same migration.
  */
 export async function readUncertainty(
   store: StaffPurgeStore,
   requestId: string,
-): Promise<boolean | null> {
+): Promise<boolean> {
   try {
     const { data, error } = await store.receipt(requestId);
-    if (error) return isMissingFunction(error) ? null : true;
+    if (error) return true;
     if (data && typeof data === "object" && !Array.isArray(data)) {
       const value = (data as Record<string, unknown>).storage_uncertain;
       if (typeof value === "boolean") return value;
@@ -504,13 +511,12 @@ export async function readUncertainty(
   return true;
 }
 
-/** The body field, present only when the backend can state the confidence. */
+/** The body field: always present, because the default is the safe answer. */
 async function uncertaintyField(
   store: StaffPurgeStore,
   requestId: string,
-): Promise<{ storageUncertain?: boolean }> {
-  const value = await readUncertainty(store, requestId);
-  return value === null ? {} : { storageUncertain: value };
+): Promise<{ storageUncertain: boolean }> {
+  return { storageUncertain: await readUncertainty(store, requestId) };
 }
 
 /**
@@ -568,24 +574,15 @@ export function staffPurgeStore(user: SupabaseClient, admin: SupabaseClient): St
     },
     recordStorage: async (requestId, uid, write) => {
       // B04: the count is written only by the service lane, for the case and
-      // account it names. A backend that predates the function answers that it
-      // does not exist; the holder lane is then used, which stores the flags and
-      // (until the migration lands) still the count. Any other error is real and
-      // is returned.
-      const service = await admin.rpc("norfold_worker_record_purge_progress", {
+      // account it names. There is no second lane to fall back to: the
+      // authenticated holder cannot verify a count, so a missing RPC is a
+      // refusal, not a reason to record an unverifiable number. The handler
+      // checks this before it sweeps, so the refusal costs nothing.
+      const { data, error } = await admin.rpc("norfold_worker_record_purge_progress", {
         p_id: requestId,
         p_purge_account_id: uid,
         p_storage_removed: write.storageRemoved,
         p_phase: write.phase,
-      });
-      if (!service.error || !isMissingFunction(service.error)) {
-        return { data: service.data, error: service.error };
-      }
-      const { data, error } = await user.rpc("norfold_staff_record_purge_progress", {
-        p_id: requestId,
-        p_storage_removed: write.storageRemoved,
-        p_profile_deleted: false,
-        p_auth_deleted: false,
       });
       return { data, error };
     },
@@ -608,14 +605,6 @@ export function staffPurgeStore(user: SupabaseClient, admin: SupabaseClient): St
       if (error && !isUserNotFound(error)) throw new Error(`auth delete failed: ${error.message}`);
     },
   };
-}
-
-/** PostgREST answers a missing function with PGRST202, plus a sentence. */
-export function isMissingFunction(error: { code?: string | null; message?: string } | null): boolean {
-  if (!error) return false;
-  if (error.code === "PGRST202") return true;
-  const message = typeof error.message === "string" ? error.message : "";
-  return /could not find the function|does not exist/i.test(message);
 }
 
 /**

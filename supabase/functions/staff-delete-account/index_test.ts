@@ -11,7 +11,6 @@ import {
   ACCOUNT_DELETION_INCOMPLETE_CODE,
   createStaffDeleteHandler,
   handleStaffPurge,
-  isMissingFunction,
   isUserNotFound,
   LAST_ADMIN_DELETION_CODE,
   LAST_ADMIN_DELETION_REFUSAL,
@@ -41,6 +40,8 @@ interface FakeOptions {
   progressError?: string;
   /** The service lane refuses to open the sweep receipt. */
   openError?: string;
+  /** Its error code; PGRST202 models a backend that predates the function. */
+  openErrorCode?: string;
   /** The service lane refuses to settle the count. */
   recordError?: string;
   /** Reported by the receipt read; defaults to the fake's own marker. */
@@ -98,7 +99,7 @@ function fakeStore(options: FakeOptions = {}): { store: StaffPurgeStore; calls: 
       async recordStorage(requestId: string, uid: string, write: PurgeStorageWrite) {
         calls.push(`storage:${requestId}:${uid}:${write.phase}:${write.storageRemoved}`);
         if (write.phase === "start" && options.openError) {
-          return { data: null, error: { message: options.openError } };
+          return { data: null, error: { code: options.openErrorCode, message: options.openError } };
         }
         if (write.phase === "settle" && settleFailures > 0) {
           settleFailures -= 1;
@@ -359,7 +360,9 @@ Deno.test("an unreadable receipt is reported as uncertain, never as exact", asyn
   assertEquals(result.body.storageUncertain, true);
 });
 
-Deno.test("a backend without the receipt read omits the field instead of inventing a value", async () => {
+Deno.test("a receipt read that PostgREST cannot find is still reported as uncertain", async () => {
+  // PGRST202 is also a schema-cache miss, so it cannot be read as "this backend
+  // predates the read" and answered with silence: silence reads as exact.
   const { store } = fakeStore({
     sweepRemoved: 1,
     receiptError: "Could not find the function public.norfold_staff_purge_receipt",
@@ -367,7 +370,7 @@ Deno.test("a backend without the receipt read omits the field instead of inventi
   });
   const result = await handleStaffPurge(store, REQUEST_ID);
   assertEquals(result.status, 200);
-  assertEquals("storageUncertain" in result.body, false);
+  assertEquals(result.body.storageUncertain, true);
 });
 
 Deno.test("a receipt that cannot be opened stops before the sweep", async () => {
@@ -375,7 +378,30 @@ Deno.test("a receipt that cannot be opened stops before the sweep", async () => 
   const result = await handleStaffPurge(store, REQUEST_ID);
   assertEquals(result.status, 503);
   assertEquals(result.body.error, "the purge receipt could not be opened");
-  assertEquals(calls, [`begin:${REQUEST_ID}`, `storage:${REQUEST_ID}:${UID}:start:0`]);
+  // A count that came from the durable receipt keeps that receipt's confidence.
+  assertEquals(result.body.storageUncertain, false);
+  assertEquals(calls, [`begin:${REQUEST_ID}`, `storage:${REQUEST_ID}:${UID}:start:0`, `receipt:${REQUEST_ID}`]);
+});
+
+Deno.test("a backend without the service lane refuses before sweeping, never using the holder lane", async () => {
+  // The holder lane cannot verify a count, so there is no fallback: a sweep
+  // whose number cannot be written must not run at all (B03/B04). Nothing is
+  // deleted, nothing is recorded, and the caller retries after the migration.
+  const { store, calls } = fakeStore({
+    openError: "Could not find the function public.norfold_worker_record_purge_progress",
+    openErrorCode: "PGRST202",
+    receiptError: "Could not find the function public.norfold_staff_purge_receipt",
+    receiptErrorCode: "PGRST202",
+  });
+  const result = await handleStaffPurge(store, REQUEST_ID);
+  assertEquals(result.status, 503);
+  assertEquals(result.body.error, "the purge receipt could not be opened");
+  assertEquals(result.body.storageRemoved, 0);
+  // The backend cannot state the confidence, so the field claims no exactness.
+  assertEquals(result.body.storageUncertain, true);
+  assert(!calls.some((call) => call.startsWith("sweep:")), "storage was swept without a receipt");
+  assert(!calls.some((call) => call.startsWith("profile:")), "the profile was deleted without a receipt");
+  assert(!calls.some((call) => call.startsWith("progress:")), "the holder lane recorded progress");
 });
 
 Deno.test("an Auth failure is reported as pending with the profile receipt", async () => {
@@ -476,15 +502,6 @@ Deno.test("a retry adds to the durable removal count instead of overwriting it",
   assertEquals(result.body.storageUncertain, false);
   assert(calls.includes(`storage:${REQUEST_ID}:${UID}:settle:7`));
   assert(calls.includes(`finish:${REQUEST_ID}:0`));
-});
-
-Deno.test("only a shape PostgREST uses for a missing function counts as one", () => {
-  assert(isMissingFunction({ code: "PGRST202", message: "anything" }));
-  assert(isMissingFunction({ message: "Could not find the function public.x" }));
-  assert(isMissingFunction({ message: 'function public.x(...) does not exist' }));
-  assert(!isMissingFunction({ code: "42501", message: "not authorised" }));
-  assert(!isMissingFunction({ message: "the purge account is required" }));
-  assert(!isMissingFunction(null));
 });
 
 Deno.test("normalizeRequestId accepts only a uuid", () => {

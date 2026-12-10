@@ -8,9 +8,9 @@
 --
 -- What it measures, per finding:
 --   B04  the storage count is written by the service lane, which refuses a user
---        JWT and refuses a case whose account it was not given; a count the
---        holder lane records is kept but marked unverified, so it can never be
---        presented as a verified total.
+--        JWT and refuses a case whose account it was not given; the holder lane
+--        cannot write a count at all, so an unverified or inflated total has no
+--        durable home. An exact case stays exact until a count is actually lost.
 --   B03  a sweep opened and never settled is reported as a lower bound by the
 --        receipt read and again by finish; a lower total cannot shrink the
 --        count and raises the sticky marker; the marker never clears, and the
@@ -41,21 +41,29 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
--- Fixtures. One admin to drive the case, and two targets: one for the count
--- path, one for the abandoned-sweep path.
+-- Fixtures. Two admins (so the holder scoping is proved by the holder check,
+-- not by the capability check), and three targets: the count path, the
+-- uncertain phase, and the holder lane on an exact case.
 -- ---------------------------------------------------------------------------
 insert into public.users (id, username, email, phone, email_verified, created_at, updated_at) values
   ('00000000-0000-4000-9b08-000000000031', 'rp_admin',  'rp_admin@example.invalid',  '+8801991800031', 1, now(), now()),
+  ('00000000-0000-4000-9b08-000000000035', 'rp_admin2', 'rp_admin2@example.invalid', '+8801991800035', 1, now(), now()),
   ('00000000-0000-4000-9b08-000000000041', 'rp_count',  'rp_count@example.invalid',  '+8801991800041', 1, now(), now()),
-  ('00000000-0000-4000-9b08-000000000042', 'rp_abandon','rp_abandon@example.invalid','+8801991800042', 1, now(), now());
+  ('00000000-0000-4000-9b08-000000000042', 'rp_abandon','rp_abandon@example.invalid','+8801991800042', 1, now(), now()),
+  ('00000000-0000-4000-9b08-000000000043', 'rp_uncertain','rp_uncertain@example.invalid','+8801991800043', 1, now(), now()),
+  ('00000000-0000-4000-9b08-000000000044', 'rp_holder','rp_holder@example.invalid','+8801991800044', 1, now(), now());
 
 insert into public.user_roles (user_id, role, granted_by, granted_at) values
-  ('00000000-0000-4000-9b08-000000000031', 'ADMIN', null, '2026-12-11T00:00:00Z');
+  ('00000000-0000-4000-9b08-000000000031', 'ADMIN', null, '2026-12-11T00:00:00Z'),
+  ('00000000-0000-4000-9b08-000000000035', 'ADMIN', null, '2026-12-11T00:00:00Z');
 
 insert into auth.users (id, email, created_at, updated_at) values
   ('00000000-0000-4000-9b08-000000000031', 'rp_admin@example.invalid', now(), now()),
+  ('00000000-0000-4000-9b08-000000000035', 'rp_admin2@example.invalid', now(), now()),
   ('00000000-0000-4000-9b08-000000000041', 'rp_count@example.invalid', now(), now()),
-  ('00000000-0000-4000-9b08-000000000042', 'rp_abandon@example.invalid', now(), now());
+  ('00000000-0000-4000-9b08-000000000042', 'rp_abandon@example.invalid', now(), now()),
+  ('00000000-0000-4000-9b08-000000000043', 'rp_uncertain@example.invalid', now(), now()),
+  ('00000000-0000-4000-9b08-000000000044', 'rp_holder@example.invalid', now(), now());
 
 -- 1. Catalogue: the lanes have the grants the design needs, and the two new
 --    columns are present with the shape finish and the receipt read rely on.
@@ -178,21 +186,115 @@ begin
   perform pg_temp.rp_assert((v_result ->> 'storage_uncertain')::boolean,
     'a higher total cleared the uncertainty marker');
 
-  -- B04: a count the holder lane writes is kept for an older worker, and is
-  -- always marked unverified.
+  -- B04: the holder lane cannot write a count at all. This case already holds 9
+  -- from the service lane; a holder number must not move it.
   perform pg_temp.rp_act_as('00000000-0000-4000-9b08-000000000031', 'authenticated');
   v_result := public.norfold_staff_record_purge_progress(v_id, 12);
   perform pg_temp.rp_assert((v_result ->> 'storage_count_unverified')::boolean,
     'the holder lane presented its count as verified');
   perform pg_temp.rp_assert((v_result ->> 'storage_uncertain')::boolean,
     'the holder lane did not mark its count uncertain');
+  perform pg_temp.rp_assert((v_result ->> 'storage_removed')::integer = 9,
+    'the holder lane overwrote the service count');
   select r.purge_storage_removed into v_storage
     from public.account_deletion_requests r where r.id = v_id;
-  perform pg_temp.rp_assert(v_storage = 12, 'the holder count was not kept for an older worker');
+  perform pg_temp.rp_assert(v_storage = 9, 'the durable row took the holder count');
 
   -- Stage flags are still derived from the tables, never from the caller.
   perform pg_temp.rp_assert(not (v_result ->> 'profile_deleted')::boolean,
     'a claimed profile flag was trusted while the row existed');
+end $$;
+
+-- 2b. The `uncertain` phase, and the holder lane on a case that is still exact.
+--     Both must be proved on a clean row: an assertion made after the marker is
+--     already true cannot tell a working guard from a blind one.
+do $$
+declare
+  v_id uuid;
+  v_holder uuid;
+  v_uid text;
+  v_result jsonb;
+  v_message text;
+  v_storage integer;
+  v_uncertain boolean;
+begin
+  perform pg_temp.rp_act_as('00000000-0000-4000-9b08-000000000031', 'authenticated');
+  perform public.norfold_file_account_deletion_request('rp_uncertain@example.invalid', 'delete');
+  select r.id into v_id from public.account_deletion_requests r
+   where r.email_key = 'rp_uncertain@example.invalid' and r.status = 'PENDING';
+  perform pg_temp.rp_assert(v_id is not null, 'the uncertain-phase fixture request was not created');
+  perform public.norfold_staff_claim_deletion_request(v_id);
+  perform public.norfold_staff_verify_deletion_request(v_id, 'ACCOUNT_EMAIL_REPLY');
+  v_result := public.norfold_staff_begin_deletion_purge(v_id);
+  perform pg_temp.rp_assert((v_result ->> 'status') = 'admitted', 'the uncertain-phase purge did not start');
+  v_uid := v_result ->> 'uid';
+
+  perform pg_temp.rp_act_as(null, 'service_role');
+  perform public.norfold_worker_record_purge_progress(v_id, v_uid, 0, 'start');
+  v_result := public.norfold_worker_record_purge_progress(v_id, v_uid, 3, 'settle');
+  perform pg_temp.rp_assert((v_result ->> 'storage_removed')::integer = 3
+    and not (v_result ->> 'storage_uncertain')::boolean,
+    'a clean settle before the failure was not exact');
+
+  -- The phase the worker sends when the sweep, or its count write, failed.
+  v_result := public.norfold_worker_record_purge_progress(v_id, v_uid, 3, 'uncertain');
+  perform pg_temp.rp_assert((v_result ->> 'storage_uncertain')::boolean,
+    'the uncertain phase did not raise the marker');
+  perform pg_temp.rp_assert((v_result ->> 'storage_removed')::integer = 3,
+    'the uncertain phase moved the count');
+  perform pg_temp.rp_assert(not (v_result ->> 'sweep_inflight')::boolean,
+    'the uncertain phase left the sweep in flight');
+
+  -- Sticky: the recovery settle records the larger total and keeps the marker.
+  v_result := public.norfold_worker_record_purge_progress(v_id, v_uid, 6, 'settle');
+  perform pg_temp.rp_assert((v_result ->> 'storage_removed')::integer = 6,
+    'the post-failure total was not recorded');
+  perform pg_temp.rp_assert((v_result ->> 'storage_uncertain')::boolean,
+    'a later settle cleared the marker');
+
+  -- B04 on a clean case: the holder's number is not recorded, and the row goes
+  -- from exact to uncertain because of that write alone.
+  perform pg_temp.rp_act_as('00000000-0000-4000-9b08-000000000031', 'authenticated');
+  perform public.norfold_file_account_deletion_request('rp_holder@example.invalid', 'delete');
+  select r.id into v_holder from public.account_deletion_requests r
+   where r.email_key = 'rp_holder@example.invalid' and r.status = 'PENDING';
+  perform pg_temp.rp_assert(v_holder is not null, 'the holder-lane fixture request was not created');
+  perform public.norfold_staff_claim_deletion_request(v_holder);
+  perform public.norfold_staff_verify_deletion_request(v_holder, 'ACCOUNT_EMAIL_REPLY');
+  v_result := public.norfold_staff_begin_deletion_purge(v_holder);
+  perform pg_temp.rp_assert((v_result ->> 'status') = 'admitted', 'the holder-lane purge did not start');
+
+  select r.purge_storage_removed, r.purge_storage_uncertain
+    into v_storage, v_uncertain
+    from public.account_deletion_requests r where r.id = v_holder;
+  perform pg_temp.rp_assert(v_storage = 0 and not v_uncertain,
+    'the holder-lane case did not start exact');
+
+  v_result := public.norfold_staff_record_purge_progress(v_holder, 5);
+  perform pg_temp.rp_assert((v_result ->> 'storage_removed')::integer = 0,
+    'the holder lane wrote a count');
+  perform pg_temp.rp_assert((v_result ->> 'storage_count_unverified')::boolean,
+    'the holder lane did not report that its count was ignored');
+  perform pg_temp.rp_assert((v_result ->> 'storage_uncertain')::boolean,
+    'the holder lane did not raise the marker');
+  select r.purge_storage_removed, r.purge_storage_uncertain
+    into v_storage, v_uncertain
+    from public.account_deletion_requests r where r.id = v_holder;
+  perform pg_temp.rp_assert(v_storage = 0, 'the durable row took the holder count');
+  perform pg_temp.rp_assert(v_uncertain, 'the durable row was left looking exact');
+
+  -- The receipt read is holder-scoped: a second data_delete admin is refused on
+  -- the holder check, not on the capability check.
+  perform pg_temp.rp_act_as('00000000-0000-4000-9b08-000000000035', 'authenticated');
+  begin
+    perform public.norfold_staff_purge_receipt(v_holder);
+    raise exception 'a non-holder read another holder case receipt';
+  exception when others then
+    if sqlstate not in ('42501') then raise; end if;
+    v_message := sqlerrm;
+  end;
+  perform pg_temp.rp_assert(v_message = 'only the holder can read this purge receipt',
+    'the receipt scoping refusal was not the holder check');
 end $$;
 
 -- 3. B03 on the abandoned-sweep path: a case whose sweep never settled is

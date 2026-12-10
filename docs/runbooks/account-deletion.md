@@ -146,11 +146,14 @@ nobody should grant the migration role ownership to make the warning go away.
 
 `20261211000000_deletion_purge_receipt_integrity.sql` adds the sweep receipt and
 the service-only count lane. Apply the migration first, then deploy
-`staff-delete-account`; that order is the clean one. The reverse order is safe
-too: a worker deployed first asks for the service RPC, PostgREST answers
-`PGRST202`, and the worker falls back to the holder lane, which records the
-number and marks it uncertain. Either way no purge fails and no count is
-presented as verified when it is not.
+`staff-delete-account`; that is the only supported order. A worker deployed
+first asks for the service RPC, gets `PGRST202`, refuses with `503` and touches
+nothing: there is no holder-lane fallback, because a staff session cannot
+produce a verified count and recording one is the defect this migration removes.
+The caller retries after the migration lands and the purge then runs normally. An
+older worker already deployed keeps its pre-migration behaviour until this
+migration lands; it cannot gain the receipt, so a case purged by it carries
+`purge_storage_uncertain = true` rather than an exact-looking count.
 
 ## Daily check
 
@@ -222,9 +225,9 @@ in an alert, a ticket title or a metric.
    before a sweep deletes anything (`purge_sweep_inflight`), settles it with the
    total, and writes that total through the service-only lane
    `norfold_worker_record_purge_progress`. A number a staff session records
-   through `norfold_staff_record_purge_progress` is kept, so a worker deployed
-   ahead of the migration does not lose it, but it always raises
-   `purge_storage_uncertain`, so it is never presented as a verified count. The
+   through `norfold_staff_record_purge_progress` is discarded: that lane records
+   the stage flags and raises `purge_storage_uncertain`, so it can never create a
+   count that reads as verified. The
    marker is sticky and permanent: a lost progress write, a failed sweep, an
    invocation that died mid-sweep, or a later total lower than the stored one
    raises it, and nothing clears it. Read the confidence with
@@ -245,7 +248,11 @@ in an alert, a ticket title or a metric.
    The case becomes `COMPLETED` and the address and the requester's typed
    reason are removed immediately. If either row still exists the RPC refuses
    with `account still exists; purge it before completing the request`, so a
-   case cannot be closed around a surviving account. A case closed by this
+   case cannot be closed around a surviving account. This path closes the sweep
+   too: it records the stored count with its confidence, clears
+   `purge_sweep_inflight` and writes the same `storage_uncertain` value to the
+   row and the audit row, so a case with an abandoned sweep cannot reach
+   `COMPLETED` looking exact. A case closed by this
    self-service path has no purge account, so a staff finish still refuses it
    with `deletion request is closed` rather than inventing a receipt. A request
    that cannot be verified is closed with
@@ -346,19 +353,28 @@ it belongs in staging, never as a destructive test on production. Track it with
 the staging and observability work, and do not claim the hosted run from the
 probe output.
 
-## Known limits of the staff purge receipt
+## What the staff purge receipt does and does not prove
 
-Two limits are deliberate, and neither affects whether data is deleted.
+The receipt is a durable record of what the worker itself did, and of how much
+confidence to place in it.
 
-- **The storage count is an attestation, not a measurement.** A holder of the
-  case can only raise the count, and completion derives the profile and Auth
-  flags from row absence rather than from the caller. The count is recorded for
-  the audit trail; no decision reads it. Moving the write to a service-only
-  path would not make the number truer, only move who writes it.
-- **A lost count write is reported once and then forgotten.** If the sweep
-  removes objects and the progress write fails, that call answers `502` with
-  `storageCountRecovered: false`. A later retry lists an empty prefix and
-  completes with a lower total and no uncertainty marker. Carrying the marker
-  through completion needs a durable flag and a worker release that ships with
-  its migration; until then treat a `storageCountRecovered: false` answer as the
-  record that the total for that case is a lower bound.
+- **The count is written only by the lane that swept.** A staff session cannot
+  write `purge_storage_removed` at all; a number it sends is discarded and only
+  raises `purge_storage_uncertain`. The value that survives is the worker's own
+  cumulative total, so it is an attestation of what the worker observed, not an
+  independent measurement of the buckets. No decision reads it.
+- **A lost count write is durable uncertainty, not a forgotten 502.** If the
+  sweep removes objects and the progress write fails, the case is marked
+  uncertain and stays that way; a later retry that lists an empty prefix may
+  record a lower number, but it can never clear the marker or present the total
+  as exact. The same applies to an invocation that died mid-sweep: the open
+  in-flight marker makes the receipt a lower bound even before anyone raises the
+  sticky flag.
+- **The case row is locked, not the sweep.** Begin and finish take the row lock,
+  so they cannot interleave. Two sweep invocations can still overlap, because a
+  replayed begin admits the same case again for its retry. The exposure is a
+  miscount, and a miscount always shows as uncertainty rather than as a smaller
+  exact number.
+- **A worker deployed before this migration cannot gain the receipt.** It keeps
+  its previous behaviour until the migration lands, and the case it purges
+  carries `purge_storage_uncertain = true` rather than an exact-looking count.

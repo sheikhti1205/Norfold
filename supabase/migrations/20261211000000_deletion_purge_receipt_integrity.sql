@@ -9,10 +9,10 @@
 --      any nonnegative integer into `purge_storage_removed`, and finish and the
 --      audit row inherited that claim as if it were a receipt. A staff session
 --      cannot know how many objects the worker removed. The count is now
---      authoritative only from the service lane that actually sweeps: the
---      holder lane may still record a number (so a worker deployed ahead of this
---      migration keeps a usable total), but any number it supplies raises
---      `purge_storage_uncertain`, so it is never presented as verified.
+--      authoritative only from the service lane that actually sweeps; the holder
+--      lane records the stage flags and raises `purge_storage_uncertain` but no
+--      longer writes a count at all, so a fabricated or inflated number has no
+--      durable home.
 --
 -- B03. If the Storage sweep succeeded and the progress write did not, only that
 --      one 502 said the count was unconfirmed; a later retry listed empty
@@ -34,11 +34,15 @@
 -- and refusing writes, so the exposure is a miscount, and a miscount now
 -- always shows as uncertainty rather than as a smaller exact number.
 --
--- Deploy order: this migration first, then the worker. A worker deployed first
--- falls back to the holder lane (it answers PGRST202 for the service RPC) and
--- its count is then recorded as uncertainty; a worker deployed second uses the
--- service lane directly. Both orders are safe, only the first is cleaner. See
--- docs/runbooks/account-deletion.md.
+-- Deploy order: this migration first, then the worker. The reverse order is NOT
+-- safe and is not supported. The worker refuses to open a sweep when the service
+-- RPC is absent, because the only other lane (the authenticated holder) cannot
+-- produce a verified count and recording one there is exactly the defect B03/B04
+-- removed: a successful sweep whose count is lost would close on a lower total
+-- presented as exact. A worker deployed first therefore answers 503 before it
+-- touches Storage and works on the retry after the migration applies. An already
+-- deployed older worker keeps its previous behaviour until this migration lands;
+-- it cannot gain the receipt. See docs/runbooks/account-deletion.md.
 --
 -- BACKEND_SCHEMA_VERSION moves to this version because it always names the
 -- newest migration prefix; the client calls no RPC from this file, so the
@@ -181,10 +185,11 @@ comment on function public.norfold_worker_record_purge_progress(uuid, text, inte
   'Service-role only: opens, settles or marks uncertain one Storage sweep for the case and account it names. Monotonic count; a lower total, an uncertain phase or an abandoned in-flight sweep raises purge_storage_uncertain instead of silently accepting a short receipt.';
 
 -- ---------------------------------------------------------------------------
--- B04. The authenticated holder lane cannot verify a count. A number it supplies
--- is still recorded, so a worker deployed ahead of this migration keeps a usable
--- total, but every such value raises the sticky uncertainty marker: only the
--- service lane writes a count that is presented as verified.
+-- B04. The authenticated holder lane cannot verify a count, so it no longer
+-- writes one: the count is written only by the service lane that sweeps. This
+-- lane still records the stage flags an older worker sends and raises the sticky
+-- uncertainty marker, so a case minted before this migration cannot present its
+-- number as verified.
 -- ---------------------------------------------------------------------------
 create or replace function public.norfold_staff_record_purge_progress(
   p_id uuid,
@@ -236,11 +241,13 @@ begin
     raise exception 'start the staff purge before recording progress' using errcode = '22023';
   end if;
 
-  -- A staff session cannot prove how many objects the worker removed. The
-  -- number is kept so an older worker's total is not lost, and it is flagged:
-  -- only norfold_worker_record_purge_progress can write an unqualified count.
-  if p_storage_removed > 0 then
-    v_storage := greatest(coalesce(v_storage, 0), p_storage_removed);
+  -- A staff session cannot prove how many objects the worker removed, so the
+  -- number it supplies is not written into the count at all: a removal count is
+  -- either written by the sweep that produced it (norfold_worker_record_purge_
+  -- progress) or it is not a count. A nonzero claim is still evidence that a
+  -- sweep ran whose total this lane cannot verify, so it raises the marker. The
+  -- marker, never the number, is what this lane records.
+  if coalesce(p_storage_removed, 0) > 0 then
     v_uncertain := true;
     v_unverified := true;
   end if;
@@ -249,9 +256,10 @@ begin
   v_profile := not exists (select 1 from public.users u where u.id = v_uid);
   v_auth := not exists (select 1 from auth.users a where a.id::text = v_uid);
 
+  -- purge_storage_removed is deliberately absent from this update: only the
+  -- service lane may move it.
   update public.account_deletion_requests
-     set purge_storage_removed = coalesce(v_storage, 0),
-         purge_storage_uncertain = v_uncertain,
+     set purge_storage_uncertain = v_uncertain,
          purge_profile_deleted = v_profile,
          purge_auth_deleted = v_auth,
          updated_at = clock_timestamp()
@@ -273,7 +281,7 @@ grant execute on function public.norfold_staff_record_purge_progress(uuid, integ
   to authenticated;
 
 comment on function public.norfold_staff_record_purge_progress(uuid, integer, boolean, boolean) is
-  'Holder-only stage receipts. The stage flags are derived from row absence. A storage count supplied here is kept so an older worker keeps a total, but it marks purge_storage_uncertain: only norfold_worker_record_purge_progress writes a count that is presented as verified.';
+  'Holder-only stage receipts. The stage flags are derived from row absence. A storage count supplied here is never recorded: only norfold_worker_record_purge_progress writes the count, and any nonzero claim raises purge_storage_uncertain so an unverified total can never read as exact.';
 
 -- ---------------------------------------------------------------------------
 -- B03. The receipt read the worker uses on finish and on replay. It reports the
@@ -289,6 +297,7 @@ set search_path = public, pg_temp
 as $$
 declare
   v_status text;
+  v_assigned text;
   v_uid text;
   v_storage integer;
   v_uncertain boolean;
@@ -301,10 +310,10 @@ begin
     raise exception 'not authorised' using errcode = '42501';
   end if;
 
-  select r.status, r.purge_account_id, r.purge_storage_removed,
+  select r.status, r.assigned_to, r.purge_account_id, r.purge_storage_removed,
          r.purge_storage_uncertain, r.purge_sweep_inflight,
          r.purge_profile_deleted, r.purge_auth_deleted, r.purge_finished_at
-    into v_status, v_uid, v_storage, v_uncertain, v_inflight,
+    into v_status, v_assigned, v_uid, v_storage, v_uncertain, v_inflight,
          v_profile, v_auth, v_finished
     from public.account_deletion_requests r
    where r.id = p_id;
@@ -312,12 +321,15 @@ begin
   if v_status is null then
     raise exception 'deletion request not found' using errcode = '22023';
   end if;
+  -- Holder-scoped like every sibling purge RPC: a case belongs to the holder who
+  -- claimed it, and this read names the account and the removals of that case.
+  if v_assigned is distinct from auth.uid()::text then
+    raise exception 'only the holder can read this purge receipt' using errcode = '42501';
+  end if;
 
   -- No free text and no address: a uuid, a state, two absence facts and the
-  -- count with its confidence. Any data_delete holder may read it, because the
-  -- purge RPCs are holder-scoped and this carries nothing a holder cannot
-  -- already see. A sweep still marked in flight counts as uncertain even
-  -- before anyone raised the sticky marker.
+  -- count with its confidence. A sweep still marked in flight counts as
+  -- uncertain even before anyone raised the sticky marker.
   return jsonb_build_object(
     'status', v_status,
     'uid', v_uid,
@@ -458,5 +470,114 @@ grant execute on function public.norfold_staff_finish_deletion_purge(uuid, integ
 
 comment on function public.norfold_staff_finish_deletion_purge(uuid, integer) is
   'Closes a staff purge only when the profile row and the Auth identity are both gone, records the count with its confidence (an unsettled sweep is uncertain), audits a fixed code, and minimises the case; replays the stored receipts, and the same confidence, when the case is already COMPLETED.';
+
+-- ---------------------------------------------------------------------------
+-- B03, second completion path. `norfold_staff_complete_deletion_request` closes
+-- a verified case whose rows another route removed (the self-service purge, or a
+-- manual one). It previously wrote COMPLETED without touching the two receipt
+-- columns, so a case with an abandoned sweep ended COMPLETED and
+-- `purge_sweep_inflight = true`, `purge_storage_uncertain = false`: the receipt
+-- read said uncertain while the durable row and its audit row said nothing. It
+-- now closes the sweep and records the same confidence finish records.
+-- ---------------------------------------------------------------------------
+create or replace function public.norfold_staff_complete_deletion_request(p_id uuid, p_note text default null)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_status text;
+  v_verified timestamptz;
+  v_method text;
+  v_email_key text;
+  v_verified_uid text;
+  v_storage integer;
+  v_uncertain boolean;
+  v_inflight boolean;
+  -- Accepted for contract compatibility and validated, never stored: the
+  -- terminal row is minimised in this same transaction, and the append-only
+  -- audit row must not carry operator free text either.
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_actor text := auth.uid()::text;
+begin
+  if not public.norfold_can('data_delete') then
+    raise exception 'not authorised' using errcode = '42501';
+  end if;
+  if v_note is not null and char_length(v_note) > 1000 then
+    raise exception 'note is too long' using errcode = '22023';
+  end if;
+
+  select r.status, r.verified_at, r.verification_method, r.email_key, r.verified_user_id,
+         r.purge_storage_removed, r.purge_storage_uncertain, r.purge_sweep_inflight
+    into v_status, v_verified, v_method, v_email_key, v_verified_uid,
+         v_storage, v_uncertain, v_inflight
+    from public.account_deletion_requests r
+   where r.id = p_id
+   for update;
+  if v_status is null then
+    raise exception 'deletion request not found' using errcode = '22023';
+  end if;
+  if v_status not in ('IN_PROGRESS', 'PENDING') then
+    raise exception 'deletion request is closed' using errcode = '22023';
+  end if;
+  if v_verified is null then
+    raise exception 'verify the request before completing it' using errcode = '22023';
+  end if;
+
+  -- Completion is a statement about deletion, so it must be true for the
+  -- account verification bound. When no account was bound (the address matched
+  -- none or several), the address check is the only available test.
+  if v_verified_uid is not null then
+    if exists (select 1 from auth.users a where a.id::text = v_verified_uid)
+       or exists (select 1 from public.users u where u.id = v_verified_uid) then
+      raise exception 'account still exists; purge it before completing the request' using errcode = '55000';
+    end if;
+  elsif exists (
+       select 1 from auth.users a
+        where lower(btrim(coalesce(a.email, ''))) = v_email_key
+     ) or exists (
+       select 1 from public.users u
+        where lower(btrim(coalesce(u.email, ''))) = v_email_key
+     ) then
+    raise exception 'account still exists; purge it before completing the request' using errcode = '55000';
+  end if;
+
+  -- An abandoned sweep may have removed objects nobody counted, so closing the
+  -- case records the doubt permanently, exactly as finish does.
+  v_storage := coalesce(v_storage, 0);
+  v_uncertain := coalesce(v_uncertain, false) or coalesce(v_inflight, false);
+
+  update public.account_deletion_requests
+     set status = 'COMPLETED',
+         resolved_at = clock_timestamp(),
+         closed_by = v_actor,
+         purge_storage_removed = v_storage,
+         purge_storage_uncertain = v_uncertain,
+         purge_sweep_inflight = false,
+         purge_finished_at = clock_timestamp(),
+         purge_profile_deleted = true,
+         purge_auth_deleted = true,
+         updated_at = clock_timestamp()
+   where id = p_id;
+
+  perform public.norfold_write_audit(
+    'DELETION_REQUEST_COMPLETED',
+    'account_deletion_request',
+    p_id::text,
+    'deletion_request_completed',
+    jsonb_build_object('status', v_status, 'method', v_method),
+    jsonb_build_object('status', 'COMPLETED', 'method', v_method,
+                       'storage_removed', v_storage,
+                       'storage_uncertain', v_uncertain));
+  perform public.norfold_minimise_deletion_request(p_id);
+end;
+$$;
+revoke all on function public.norfold_staff_complete_deletion_request(uuid, text) from public, anon;
+grant execute on function public.norfold_staff_complete_deletion_request(uuid, text) to authenticated;
+
+comment on function public.norfold_staff_complete_deletion_request(uuid, text) is
+  'Closes a verified case only when the account is absent, records the storage count with its confidence (an abandoned sweep is uncertain) in the row and the audit row, and minimises the case. The operator note is validated and never stored.';
 
 commit;
