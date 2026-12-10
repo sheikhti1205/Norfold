@@ -475,11 +475,12 @@ jobs:
           # Deploy this worker before 20261211000000 is pushed, not after. The
           # begin/finish RPCs come from 20261210030000; the service count lane
           # comes from 20261211000000. Until the latter lands the worker answers
-          # 503 after admission and before any Storage sweep, and replacing the
-          # older worker first is what keeps a purge from starting in the gap
-          # under code that sweeps before it writes. The migration is pushed in a
-          # later dispatch after this one reports success; the two are never
-          # combined.
+          # 503; with the 20261210030000 RPCs live that refusal comes after
+          # admission and before any Storage sweep, and where they are not live it
+          # comes before anything is written. Replacing the older worker first is
+          # what keeps a purge from starting in the gap under code that sweeps
+          # before it writes. The migration is pushed in a later dispatch after
+          # this one reports success; the two are never combined.
           node scripts/delete-account-deployment.mjs --deploy staff-delete-account
       - name: Deploy chat-media
         if: inputs.deploy_chat_media

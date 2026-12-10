@@ -35,14 +35,17 @@
 -- always shows as uncertainty rather than as a smaller exact number.
 --
 -- Deploy order: the worker first, then this migration. A worker deployed first
--- refuses with 503 once admission has run and before any Storage sweep, because
--- the service RPC it needs is absent and the only other lane (the authenticated
--- holder) cannot produce a verified count. Recording one there is exactly the
--- defect B03/B04 removed: a successful sweep whose count is lost would close on
--- a lower total presented as exact. Admission already fenced the case, dropped
--- its roles and set purge_account_id, so a purge attempted in the gap is paused,
--- not untouched; finish it by retrying after this file lands. No count is written
--- in the gap, so the gap cannot make a receipt wrong.
+-- refuses with 503 because the service RPC it needs is absent: once the
+-- begin/finish RPCs from 20261210030000 are live and the case still has its rows,
+-- that refusal comes after admission and before any Storage sweep. The only other
+-- lane (the authenticated holder) cannot produce a verified count, and recording
+-- one there is exactly the defect B03/B04 removed: a successful sweep whose count
+-- is lost would close on a lower total presented as exact. Admission already
+-- fenced the case, dropped its roles and set purge_account_id, so a purge
+-- attempted in the gap is paused, not untouched; finish it by retrying after this
+-- file lands. No count is written in the gap, so the gap cannot make a receipt
+-- wrong. Where 20261210030000 is not live yet, or the case is already_deleted,
+-- the same 503 comes before admission and nothing is touched.
 --
 -- The reverse order — this migration while an older worker is still deployed —
 -- is not supported. That older worker sweeps before it writes anything, so a

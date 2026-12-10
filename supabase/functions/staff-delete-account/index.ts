@@ -61,11 +61,13 @@
  * before `20261211000000_deletion_purge_receipt_integrity` is pushed, from the
  * same commit the migration comes from. The worker opens the receipt through the
  * service lane that migration adds, so until it lands every purge is refused with
- * 503 after admission and before any Storage sweep. Replacing the older worker
- * first is the point of that order: the old code sweeps before it writes, and a
- * purge it starts after the migration would look like a clean zero. The
- * migration's header and `docs/runbooks/account-deletion.md` carry the same
- * order; do not narrow this back to the earlier hardening file alone.
+ * 503; with the begin/finish RPCs from `20261210030000` live that refusal comes
+ * after admission and before any Storage sweep, and where they are not live it
+ * comes before anything is written. Replacing the older worker first is the point
+ * of that order: the old code sweeps before it writes, and a purge it starts
+ * after the migration would look like a clean zero. The migration's header and
+ * `docs/runbooks/account-deletion.md` carry the same order; do not narrow this
+ * back to the earlier hardening file alone.
  *
  * Pure orchestration (`handleStaffPurge`) is dependency-injected for unit
  * tests: `deno test supabase/functions/staff-delete-account/`.

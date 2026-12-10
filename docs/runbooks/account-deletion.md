@@ -153,14 +153,17 @@ replace a run that is still queued when a newer one starts in the same group, so
 start the second only after the first reports success.
 
 A worker deployed first answers `503` on `PGRST202` until that migration lands.
-The refusal comes after admission, not before it: `begin` fences the account,
-drops its roles and capabilities, writes the audit row and sets
-`purge_account_id`, and only then asks for the service RPC that is missing. No
-Storage object is swept and no profile or auth row is deleted, so the receipt
-cannot be wrong, but the case is admitted and paused. Finish it after the
+Once the begin/finish RPCs from `20261210030000` are live, and for a case that
+still has its rows, the refusal comes after admission rather than before it:
+`begin` fences the account, drops its roles and capabilities, writes the audit
+row and sets `purge_account_id`, and only then asks for the service RPC that is
+missing. No Storage object is swept and no profile or auth row is deleted, so the
+receipt cannot be wrong, but the case is admitted and paused. Finish it after the
 migration is live by retrying the purge; there is no holder-lane fallback,
 because a staff session cannot produce a verified count and recording one is the
-defect this migration removes.
+defect this migration removes. Where `20261210030000` is not live yet, or the
+case is already gone (`already_deleted`), the same `503` comes before admission
+and nothing is touched.
 
 The reverse order is not supported while an older worker is still deployed. That
 worker sweeps before it writes anything, so a purge it starts in the gap and
