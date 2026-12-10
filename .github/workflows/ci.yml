@@ -751,18 +751,19 @@ jobs:
           # A green connected run is not proof that a test ran: a task with no
           # matching sources or a skipped device finishes green and silent. Read
           # the JUnit XML the runner wrote and fail on fewer than the two tests
-          # in AppPackagingInstrumentedTest.
-          reports=$(find app/build/outputs/androidTest-results -name 'TEST-*.xml' 2>/dev/null) || true
-          if [ -z "$reports" ]; then
-            echo "::error::the connected runs wrote no test results"
-            exit 1
-          fi
-          executed=$(grep -hoE 'tests="[0-9]+"' $reports 2>/dev/null |
-            grep -oE '[0-9]+' | awk '{ total += $1 } END { print total + 0 }') || true
-          echo "instrumented tests executed: ${executed:-0} across $(echo "$reports" | wc -l) report(s)"
-          if [ "${executed:-0}" -lt 2 ]; then
-            echo "::error::the connected runs executed ${executed:-0} tests, expected at least 2"
-            grep -hoE 'tests="[0-9]+"' $reports 2>/dev/null || true
+          # in AppPackagingInstrumentedTest. The report names carry spaces and
+          # parentheses, so they are read one at a time, never word-split.
+          reports=0
+          executed=0
+          while IFS= read -r -d '' report; do
+            reports=$((reports + 1))
+            count=$(grep -m 1 -oE '<testsuites[^>]*tests="[0-9]+"' "$report" 2>/dev/null |
+              grep -oE '[0-9]+' || true)
+            executed=$((executed + ${count:-0}))
+          done < <(find app/build/outputs/androidTest-results -name 'TEST-*.xml' -print0 2>/dev/null)
+          echo "instrumented tests executed: $executed across $reports report(s)"
+          if [ "$reports" -eq 0 ] || [ "$executed" -lt 2 ]; then
+            echo "::error::the connected runs executed $executed tests in $reports report(s), expected at least 2"
             exit 1
           fi
       - name: Instrumentation results

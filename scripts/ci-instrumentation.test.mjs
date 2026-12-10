@@ -123,8 +123,10 @@ test("a failing instrumentation run fails the job", () => {
 test("a green connected run is not accepted without evidence that tests ran", () => {
   const step = stepBlock(STEP_NAME);
   // AGP finishes green when no test matched the device; read the JUnit XML.
-  assert.match(step, /find app\/build\/outputs\/androidTest-results -name 'TEST-\*\.xml'/);
-  assert.match(step, /tests="\[0-9\]\+"/);
+  assert.match(step, /find app\/build\/outputs\/androidTest-results -name 'TEST-\*\.xml' -print0/);
+  // The report names carry spaces, so the reader must not word-split them.
+  assert.match(step, /while IFS= read -r -d '' report; do/);
+  assert.match(step, /<testsuites\[\^>\]\*tests="\[0-9\]\+"/);
   assert.match(step, /-lt 2/, "the gate must require the two packaging tests to execute");
 });
 
