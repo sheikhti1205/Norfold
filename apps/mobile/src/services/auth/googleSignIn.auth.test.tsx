@@ -269,6 +269,30 @@ describe("A02 every missing-profile outcome reads the deletion reservation", () 
     expect(capture.current?.accountDeletionPending).toBeNull();
   });
 
+  it("retrying after an unreadable reservation reaches the pending state, never profile setup", async () => {
+    hoisted.restoreSession.mockRejectedValue(new ApiError("Could not load profile", 400));
+    hoisted.getUser.mockResolvedValue({ data: { user: GOOGLE_USER }, error: null });
+    hoisted.single.mockResolvedValue({ data: null, error: { code: "PGRST116" } });
+    hoisted.fetchAccountDeletionPending.mockResolvedValue(null);
+
+    const capture = bootCapture();
+    await waitFor(() => expect(capture.current?.bootError).toBe("unreachable"));
+    expect(capture.current?.needsProfile).toBeNull();
+
+    // The backend is reachable again and the reservation is pending.
+    hoisted.fetchAccountDeletionPending.mockResolvedValue(true);
+    await act(async () => {
+      capture.current!.retryBoot();
+    });
+
+    await waitFor(() =>
+      expect(capture.current?.accountDeletionPending).toEqual({ accountId: "user-new" }),
+    );
+    expect(capture.current?.needsProfile).toBeNull();
+    expect(capture.current?.bootError).toBeNull();
+    expect(hoisted.signOut).not.toHaveBeenCalled();
+  });
+
   it("boot still fails closed when the service itself throws", async () => {
     hoisted.restoreSession.mockRejectedValue(new ApiError("Could not load profile", 400));
     hoisted.getUser.mockResolvedValue({ data: { user: GOOGLE_USER }, error: null });

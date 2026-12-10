@@ -14,6 +14,7 @@ import type { PublicUser } from "@norfold/shared";
 
 const hoisted = vi.hoisted(() => ({
   fetchMe: vi.fn(),
+  fetchAccountDeletionPending: vi.fn(async (): Promise<boolean | null> => false),
   signInWithIdToken: vi.fn(),
   getUser: vi.fn(),
   single: vi.fn(),
@@ -37,7 +38,7 @@ vi.mock("../supabaseClient", () => ({
 
 vi.mock("../auth", () => ({
   fetchMe: (...args: unknown[]) => hoisted.fetchMe(...args),
-  fetchAccountDeletionPending: vi.fn(async () => false),
+  fetchAccountDeletionPending: () => hoisted.fetchAccountDeletionPending(),
 }));
 
 import {
@@ -91,6 +92,7 @@ beforeEach(() => {
   sessionStorage.clear();
   for (const fn of Object.values(hoisted)) fn.mockReset();
   hoisted.getUser.mockResolvedValue({ data: { user: null }, error: null });
+  hoisted.fetchAccountDeletionPending.mockResolvedValue(false);
 });
 
 afterEach(() => {
@@ -220,6 +222,34 @@ describe("signInWithGoogleIdToken — missing profile (path B)", () => {
 
     await expect(signInWithGoogleIdToken(TOKEN, NONCE)).rejects.toBe(original);
     expect(getToken()).toBe("session-token-1");
+  });
+
+  it("returns deletionPending instead of a seed when a purge is reserved", async () => {
+    missingProfileSetup();
+    hoisted.fetchAccountDeletionPending.mockResolvedValue(true);
+
+    const outcome = await signInWithGoogleIdToken(TOKEN, NONCE);
+
+    expect(outcome).toEqual({ status: "deletionPending", accountId: "user-new" });
+    expect(getToken()).toBe("session-token-new");
+    expect(hoisted.signOut).not.toHaveBeenCalled();
+  });
+
+  it("a failed reservation read is retryable, and the retry reaches the pending state", async () => {
+    // The real service resolves null for an errored or malformed read. That is
+    // unknown, not "no reservation": the sign-in fails, keeps the session, and
+    // the next attempt must reach deletionPending instead of profile setup.
+    missingProfileSetup();
+    hoisted.fetchAccountDeletionPending.mockResolvedValueOnce(null);
+
+    const first = await signInWithGoogleIdToken(TOKEN, NONCE).catch((error: unknown) => error);
+    expect(first).toBeInstanceOf(ApiError);
+    expect(getToken()).toBe("session-token-new");
+
+    hoisted.fetchAccountDeletionPending.mockResolvedValueOnce(true);
+    const retried = await signInWithGoogleIdToken(TOKEN, NONCE);
+    expect(retried).toEqual({ status: "deletionPending", accountId: "user-new" });
+    expect(hoisted.signOut).not.toHaveBeenCalled();
   });
 });
 
