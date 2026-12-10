@@ -138,7 +138,7 @@ test("a green connected run is not accepted without evidence that tests ran", ()
   // JUnit XML it wrote. Its own behaviour is proved below against real fixtures.
   assert.match(
     step,
-    /node scripts\/android-instrumentation-report\.mjs \\\s*\n\s*app\/build\/outputs\/androidTest-results --min-per-report 2 --min-reports 2/,
+    /node "\$GITHUB_WORKSPACE\/scripts\/android-instrumentation-report\.mjs" \\\s*\n\s*app\/build\/outputs\/androidTest-results --min-per-report 2 --min-reports 2/,
     "the step must read the connected reports and require one per flavour",
   );
 });

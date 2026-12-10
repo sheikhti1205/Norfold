@@ -751,8 +751,9 @@ jobs:
           # A green connected run is not proof that a test ran: AGP finishes
           # green when no test matched, when every test was skipped, or when a
           # flavour wrote no report. The checker reads the JUnit XML and requires
-          # two executed tests in each flavour's report.
-          node scripts/android-instrumentation-report.mjs \
+          # two executed tests in each flavour's report. Its path is absolute
+          # because this step has already changed into the Android project.
+          node "$GITHUB_WORKSPACE/scripts/android-instrumentation-report.mjs" \
             app/build/outputs/androidTest-results --min-per-report 2 --min-reports 2
       - name: Instrumentation results
         if: always()
