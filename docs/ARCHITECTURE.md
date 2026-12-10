@@ -63,9 +63,11 @@ scripts/              Build, verification and release tooling
   against the hosted migration head before and after deployment.
 - `norfold-report-media` and `norfold-comment-media` are private; access uses
   signed URLs scoped to the caller. The visibility and block checks run when a
-  URL is signed: an already issued URL keeps working until it expires (ten
-  minutes for report photos, one minute for comment photos), and hiding or
-  deleting a report does not withdraw it early. `norfold-images` remains public for
+  URL is signed: an already issued URL keeps working until it expires, and
+  hiding or deleting a report does not withdraw it early. The lifetime is what
+  the client asks Storage for at signing time (ten minutes for report photos,
+  one minute for comment photos), bounded only by Storage's own maximum; it is
+  not a server-enforced policy. `norfold-images` remains public for
   profile-public avatars. A public avatar URL is unguessable-by-obscurity at
   best and must be treated as public. Legacy report-photo URLs may also be public.
 

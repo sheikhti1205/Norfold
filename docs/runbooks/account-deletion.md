@@ -28,6 +28,14 @@ refused until both the profile row and the Auth identity are gone
 (`norfold_staff_finish_deletion_purge` proves absence before it closes the
 case).
 
+The storage fence is the final-write guard on `storage.objects`, not a lock on
+the bucket. A write whose trigger runs after admission is refused, but a write
+already in progress when the fence commits can still land after that bucket's
+sweep; the purge therefore does not claim byte-for-byte storage emptiness. The
+report, chat-file and feedback cleanup workers collect such residuals later.
+Completion proves the profile row and the Auth identity are gone, not that every
+object is.
+
 Two rules keep that second path honest. No caller supplies an account id: the
 self-service function reads the uid from its own JWT, and the staff function
 takes a request id and lets the database resolve the account from the
