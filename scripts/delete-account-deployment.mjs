@@ -218,10 +218,11 @@ export async function deployWorker(
   const digest = assertReviewed(sourceDigest(readSource, slug), env[spec.digestEnv]);
   const before = await readFunction(ref, token, slug);
   // A 404 is the only case with no baseline. A function that exists but does
-  // not report a revision cannot be bound to this deploy: treating it as a
-  // first deploy would accept any positive revision afterwards.
-  if (before.found && !Number.isInteger(before.fn?.version)) {
-    throw Error("the live function reports no revision, so this deploy cannot be bound to it");
+  // not report a positive revision cannot be bound to this deploy: treating it
+  // as a first deploy would accept any positive revision afterwards, and 0 or a
+  // negative value would pass here only to fail during readback.
+  if (before.found && !(Number.isSafeInteger(before.fn?.version) && before.fn.version > 0)) {
+    throw Error("the live function reports no usable revision, so this deploy cannot be bound to it");
   }
   const baseline = { version: before.found ? before.fn.version : null };
   run("supabase", ["link", "--project-ref", ref], { env });

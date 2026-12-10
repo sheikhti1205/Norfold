@@ -228,9 +228,31 @@ test("an existing function with no readable revision is refused before the uploa
       run: () => calls.push("ran"),
       verify: () => calls.push("verified"),
     }),
-    /reports no revision/,
+    /reports no usable revision/,
   );
   assert.deepEqual(calls, []);
+});
+
+test("a zero, negative or fractional revision is refused before the upload", async () => {
+  // The first fix accepted any integer, so 0 and -3 reached `link` and `deploy`
+  // and failed only in readback. Validate the baseline where it is read.
+  for (const version of [0, -3, 4.5, "7"]) {
+    const calls = [];
+    await assert.rejects(
+      deployWorker("delete-account", {
+        env: {
+          PROJECT_REF: "a".repeat(20),
+          SUPABASE_ACCESS_TOKEN: "synthetic-token",
+          DELETE_ACCOUNT_DIGEST: sourceDigest(undefined, "delete-account"),
+        },
+        readFunction: async () => ({ found: true, fn: { status: "ACTIVE", version } }),
+        run: () => calls.push("ran"),
+        verify: () => calls.push("verified"),
+      }),
+      /reports no usable revision/,
+    );
+    assert.deepEqual(calls, [], `version ${JSON.stringify(version)} must not deploy`);
+  }
 });
 
 test("a recorded 404 still allows a first deploy with no baseline", async () => {
