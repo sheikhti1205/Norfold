@@ -63,7 +63,7 @@ create table cron.job_run_details(
 );
 -- The registration call itself. pg_cron's cron.schedule(name, schedule,
 -- command) inserts, and on a name collision with the calling role it updates
--- only schedule, command and database — `active` and the owning role are kept.
+-- only schedule, command and database; the active flag and the owning role are kept.
 -- See src/job_metadata.c (on conflict on constraint jobname_username_uniq do
 -- update set schedule, command, database). This stub does the same so a
 -- migration that registers jobs can be executed, and it can be told to fail on
