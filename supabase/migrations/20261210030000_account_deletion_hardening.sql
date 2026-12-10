@@ -1000,4 +1000,16 @@ $$;
 revoke all on function public.norfold_staff_reject_deletion_request(uuid, text) from public, anon;
 grant execute on function public.norfold_staff_reject_deletion_request(uuid, text) to authenticated;
 
+-- Current report-media policy (10 December re-audit, A10). The comment in
+-- 20261102120000 says a hidden report "cannot mint a URL, so the bytes stop
+-- being served". That is the minting boundary, not revocation: the visibility
+-- and block checks run when a URL is signed, and a link already issued keeps
+-- working until it expires. The client asks for ten minutes. The policies keep
+-- their behaviour; these comments are the statement a maintainer reads now,
+-- because an applied migration cannot be edited.
+comment on policy norfold_report_media_select_authorized on storage.objects is
+  'Report media is readable only while the report is readable at signing time. Hiding or deleting the report stops new links; a link already issued keeps working until it expires.';
+comment on policy norfold_report_media_select_own on storage.objects is
+  'The uploader may read their own staged object for preview and retry.';
+
 commit;

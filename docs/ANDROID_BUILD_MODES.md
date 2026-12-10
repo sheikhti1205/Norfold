@@ -34,6 +34,22 @@ skips the build when:
 Skipping is not a failure: it means there is nothing new to ship. A content
 change that must ship needs a version bump.
 
+## Candidate APKs and updater acceptance
+
+A candidate build from `android-builds.yml` uses the next unreleased version
+code, which is the same code the numbered release will carry. A device holding
+that candidate is therefore already at the release's code, and the updater skips
+any version whose code is equal to or below the installed one
+(`apps/mobile/src/services/updates/catalogue.ts`). The candidate does not block
+the release; it only cannot be used as the starting point for updating to it.
+
+For example, a candidate built before 0.22.0 carried code 101092, which is the
+code `v0.22.0` shipped with. To accept the updater for 0.22.0, start from the
+numbered 0.21.1 build (code 101091) and update to 0.22.0 (code 101092). A device
+that still has the 101092 candidate needs the numbered 0.21.1 APK installed
+first, or a fresh install of the release. Do not lower a numbered version code
+to make a candidate update: the ordering stays strictly increasing.
+
 ## Cost
 
 The repository is public, so standard GitHub-hosted runners bill **nothing**.

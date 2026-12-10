@@ -35,7 +35,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       "This release makes an interrupted account deletion finish cleanly instead of leaving you stuck.",
     changes: [
       "If an account deletion stopped after your profile was removed, the app now opens a screen that finishes the deletion instead of asking you to set up a profile again.",
-      "Deletion now refuses new uploads to the photo, chat-file and feedback-attachment storage as soon as it is admitted. An upload already in progress can still finish, and the cleanup workers remove anything it leaves behind.",
+      "Deletion stops new uploads to the photo, chat-file and feedback-attachment storage once it is admitted. An upload that was already being saved at that moment can still complete, so the bucket is not guaranteed empty when deletion finishes.",
       "If you asked us to delete an account you can no longer sign in to, that request can now be carried out from our side.",
     ],
     features: [],

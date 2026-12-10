@@ -28,13 +28,20 @@ refused until both the profile row and the Auth identity are gone
 (`norfold_staff_finish_deletion_purge` proves absence before it closes the
 case).
 
-The storage fence is the final-write guard on `storage.objects`, not a lock on
-the bucket. A write whose trigger runs after admission is refused, but a write
-already in progress when the fence commits can still land after that bucket's
-sweep; the purge therefore does not claim byte-for-byte storage emptiness. The
-report, chat-file and feedback cleanup workers collect such residuals later.
+The storage fence is a trigger on `storage.objects`, and it takes the same
+advisory lock that admission takes. The two are therefore serialized: a metadata
+write that took the lock first runs to its commit before admission can finish,
+and a write that arrives after admission committed sees the fence and is
+refused. This is a database-level ordering, not a lock on the bucket: the sweep
+then deletes the objects the metadata shows, so the purge does not claim
+byte-for-byte storage emptiness. Five distinct buckets are swept, across six key
+namespaces (the images bucket holds both the avatar and the legacy image
+prefix), and no hosted run proves the bytes are gone for every one of them.
 Completion proves the profile row and the Auth identity are gone, not that every
-object is.
+object is. The two-session race test in CI exercises that database boundary for
+one bucket; the single-session probe covers six namespaces. Anything left behind
+is a residual the report, chat-file and feedback cleanup workers can collect,
+not a guarantee this runbook can make.
 
 Two rules keep that second path honest. No caller supplies an account id: the
 self-service function reads the uid from its own JWT, and the staff function
@@ -204,10 +211,12 @@ It fails unless both jobs exist with the exact schedule and statement above, in
 this database, under the scheduler's role, with `active = true`.
 
 For rollout acceptance, run the same script with `--rollout` and the moment the
-push started. Record the output next to the push:
+push started. Record the output next to the push. Copy that timestamp — do not
+use the time you run the check, or nothing can pass until the next tick:
 
 ```bash
-node scripts/cron-retention-health.mjs --rollout --since "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+# The push started at this UTC instant (example); paste the real one.
+node scripts/cron-retention-health.mjs --rollout --since 2026-12-10T04:00:00Z
 ```
 
 It repeats the registration check and then requires a succeeded run whose
