@@ -74,6 +74,18 @@ test("the instrumentation step boots its own emulator from a pinned image", () =
     /--path "\$AVD_HOME\/norfold_ci\.avd"/,
     "the AVD must be created where the emulator looks for it",
   );
+  // Pinning the directory for both tools is what makes the write and the read
+  // agree; --path alone left the emulator looking at the image's default home.
+  assert.match(
+    step,
+    /export ANDROID_AVD_HOME="\$AVD_HOME"/,
+    "the emulator's AVD home must be pinned to the directory avdmanager wrote",
+  );
+  assert.match(
+    step,
+    /export ANDROID_USER_HOME="\$HOME\/\.android"/,
+    "avdmanager's user home must be pinned too",
+  );
   assert.match(
     step,
     /-list-avds \| grep -qx norfold_ci/,

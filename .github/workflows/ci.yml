@@ -675,11 +675,12 @@ jobs:
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "emulator" "platform-tools" "$IMAGE" >/dev/null
           # avdmanager on this image resolves its home through XDG_CONFIG_HOME and
           # writes the AVD to $HOME/.config/.android, which the emulator never
-          # reads; it only looks in $ANDROID_AVD_HOME, $ANDROID_SDK_HOME/avd and
-          # $HOME/.android/avd. An explicit --path keeps both tools on one
-          # directory instead of relying on the image's environment.
+          # reads. Pin the AVD directory for both tools, and give avdmanager an
+          # explicit --path, so the write and the read cannot drift apart.
           AVD_HOME="$HOME/.android/avd"
           mkdir -p "$AVD_HOME"
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$AVD_HOME"
           echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
             --name norfold_ci --package "$IMAGE" --path "$AVD_HOME/norfold_ci.avd" --force
           set -o pipefail
@@ -687,6 +688,7 @@ jobs:
           # this failure must take a second and name itself, not 300.
           if ! "$SDK/emulator/emulator" -list-avds | grep -qx norfold_ci; then
             echo "::error::the emulator cannot see the AVD avdmanager just created"
+            env | grep -i '^ANDROID' || true
             ls -la "$AVD_HOME" || true
             ls -la "$HOME/.config/.android/avd" 2>/dev/null || true
             exit 1
