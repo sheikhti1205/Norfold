@@ -197,6 +197,18 @@ jobs:
             echo "current=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Superseded by $(git rev-parse --short origin/main); deploying that commit's own run instead."
           fi
+      # C01: a green main push publishes web, but migrations are a manual
+      # backend-deploy dispatch. This read-only check reads the target project's
+      # PostgREST schema and refuses the upload when the newest RPC the build
+      # calls (the newest migration in BACKEND_SCHEMA_VERSION) is absent, so a
+      # client cannot reach production ahead of the backend it depends on.
+      # It runs exactly when the upload would, and before it.
+      - name: Refuse to publish ahead of the backend
+        if: github.event_name != 'workflow_run' || steps.tip.outputs.current == 'true'
+        env:
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/check-backend-readiness.mjs
       - name: Deploy prebuilt site and read-only share renderer (same domain)
         if: github.event_name != 'workflow_run' || steps.tip.outputs.current == 'true'
         uses: Azure/static-web-apps-deploy@1a947af9992250f3bc2e68ad0754c0b0c11566c9 # v1
