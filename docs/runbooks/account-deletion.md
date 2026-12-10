@@ -80,14 +80,15 @@ the reviewed entrypoint, an `updated_at` inside the last 15 minutes, and
 no-credentials `POST` answering `401`. It prints the digest, version and
 `updated_at` as the deployment record.
 
-The readback is also bound to this dispatch: the script reads the live revision
-before the upload and requires a strictly newer one afterwards. Only a `404` (no
-function yet) is treated as a first deploy; a function that exists but reports no
-positive integer revision is refused before the upload, because an unreadable
-baseline would let any later revision pass. A strictly newer revision proves the
-revision advanced during this run; it does not by itself identify which upload
-produced it, since a deploy outside this workflow's `backend-deploy` concurrency
-group could also advance it. The group is what keeps that case out.
+The readback is tied to the revision this dispatch observed: the script reads the
+live revision before the upload and requires a strictly newer one afterwards.
+Only a `404` (no function yet) is treated as a first deploy; a function that
+exists but reports no positive integer revision is refused before the upload,
+because an unreadable baseline would let any later revision pass. A strictly
+newer revision proves the revision advanced during this run; it does not by
+itself identify which upload produced it. The `backend-deploy` concurrency group
+serializes runs of this workflow, not every possible deploy path, so a newer
+revision is reported as advancement, not as proof of this bundle.
 
 ### Upgrading a database that predates the hardening
 
@@ -113,12 +114,15 @@ select purge_account_id,
 having count(*) > 1;
 ```
 
-Every returned group is two or more open cases for one account. Reconcile them
-before pushing: keep the case the account actually asked through, and close or
-re-verify the others through the staff RPCs so only one stays `IN_PROGRESS`.
-Never delete a case row to make the index fit; the audit trail is the point.
-No hosted row has needed this so far; the preflight exists because the failure
-would otherwise surface as a migration error with no explanation.
+Every returned group is two or more open cases bound to the same account. A case
+that already carries a `purge_account_id` cannot be re-verified: the verification
+RPC refuses it and says to finish or hand off the purge. Reconcile by finishing
+the purge on one case; the account is then gone, so the other can be completed as
+already deleted or rejected with a note. Only one may stay open. If the right
+choice is not clear from the audit trail, leave both open and ask — never delete
+a case row to make the index fit; the audit trail is the point. No hosted row has
+needed this so far; the preflight exists because the failure would otherwise
+surface as a migration error with no explanation.
 
 ### Storage policy comments
 
@@ -126,12 +130,13 @@ would otherwise surface as a migration error with no explanation.
 `norfold_report_media_*` policies on `storage.objects`. On a database where that
 table belongs to `supabase_storage_admin` and the migration role is not a member
 — the NOSUPERUSER replay withholds that ownership on purpose — the block raises a
-warning and skips instead of failing the migration. On the hosted project the
-migration role did apply both comments; the live catalog is the evidence for
-that, and neither this runbook nor the migration text can prove it otherwise.
-The access boundary is written in the migration and in this runbook; it is not
-read from the catalog. A skipped comment is not a failed deploy, and nobody
-should grant the migration role ownership to make the warning go away.
+warning and skips instead of failing the migration. A live catalog read on
+2026-12-10 at 23:02 Asia/Dhaka showed both comments present, so the hosted
+migration role did apply them; that observation is the evidence, not this file,
+and neither the runbook nor the migration text can prove the hosted outcome by
+itself. The access boundary is written in the migration and in this runbook; it
+is not read from the catalog. A skipped comment is not a failed deploy, and
+nobody should grant the migration role ownership to make the warning go away.
 
 ## Daily check
 
