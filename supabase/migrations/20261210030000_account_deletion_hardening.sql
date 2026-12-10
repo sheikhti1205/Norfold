@@ -1007,9 +1007,21 @@ grant execute on function public.norfold_staff_reject_deletion_request(uuid, tex
 -- working until it expires. The client asks for ten minutes. The policies keep
 -- their behaviour; these comments are the statement a maintainer reads now,
 -- because an applied migration cannot be edited.
-comment on policy norfold_report_media_select_authorized on storage.objects is
-  'Report media is readable only while the report is readable at signing time. Hiding or deleting the report stops new links; a link already issued keeps working until it expires.';
-comment on policy norfold_report_media_select_own on storage.objects is
-  'The uploader may read their own staged object for preview and retry.';
+--
+-- The statement is guarded because it needs ownership of storage.objects. The
+-- NOSUPERUSER migration replay withholds that ownership on purpose, and a
+-- migration must not be blocked by a documentation comment; in that case the
+-- correction stays in this file and the replay reports why it skipped.
+do $a10$
+begin
+  comment on policy norfold_report_media_select_authorized on storage.objects is
+    'Report media is readable only while the report is readable at signing time. Hiding or deleting the report stops new links; a link already issued keeps working until it expires.';
+  comment on policy norfold_report_media_select_own on storage.objects is
+    'The uploader may read their own staged object for preview and retry.';
+exception
+  when insufficient_privilege then
+    raise warning 'report-media policy comments were not applied: %', sqlerrm;
+end
+$a10$;
 
 commit;
