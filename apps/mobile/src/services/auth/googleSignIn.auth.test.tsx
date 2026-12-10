@@ -21,7 +21,7 @@ const hoisted = vi.hoisted(() => ({
   single: vi.fn(),
   signOut: vi.fn(),
   clearUserScopedLocalState: vi.fn(),
-  fetchAccountDeletionPending: vi.fn(async () => false),
+  fetchAccountDeletionPending: vi.fn(async (): Promise<boolean | null> => false),
 }));
 
 vi.mock("@capacitor/core", () => ({
