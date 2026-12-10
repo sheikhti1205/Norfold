@@ -342,6 +342,77 @@ $$;
 revoke all on function public.norfold_staff_verify_deletion_request(uuid, text) from public, anon;
 grant execute on function public.norfold_staff_verify_deletion_request(uuid, text) to authenticated;
 
+-- Admission refuses an unbound case or an address that now resolves to a
+-- different account with "verify the request again". That instruction used to
+-- be a dead end: the verifier refuses any case whose verified_at is already
+-- set. A holder can now revoke a verification that can no longer be acted on
+-- and verify again on the SAME case with fresh evidence. Revocation is allowed
+-- only before a purge is admitted; an admitted purge is irreversible and must
+-- be finished or handed off, never retargeted. Cases verified before this
+-- migration carry verified_at without verified_user_id, so they can be revoked
+-- and re-bound the same way.
+create or replace function public.norfold_staff_revoke_deletion_verification(p_id uuid)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_status text;
+  v_assigned text;
+  v_verified timestamptz;
+  v_purge_id text;
+  v_actor text := auth.uid()::text;
+begin
+  if not public.norfold_can('data_delete') then
+    raise exception 'not authorised' using errcode = '42501';
+  end if;
+
+  select r.status, r.assigned_to, r.verified_at, r.purge_account_id
+    into v_status, v_assigned, v_verified, v_purge_id
+    from public.account_deletion_requests r
+   where r.id = p_id
+   for update;
+  if v_status is null then
+    raise exception 'deletion request not found' using errcode = '22023';
+  end if;
+  if v_status <> 'IN_PROGRESS' then
+    raise exception 'claim the request before verifying it' using errcode = '22023';
+  end if;
+  if v_assigned is distinct from v_actor then
+    raise exception 'only the holder can verify this request' using errcode = '42501';
+  end if;
+  if v_purge_id is not null then
+    raise exception 'account deletion has started; finish or hand off the purge instead of re-verifying it'
+      using errcode = '22023';
+  end if;
+  if v_verified is null then
+    raise exception 'the request is not verified' using errcode = '22023';
+  end if;
+
+  update public.account_deletion_requests
+     set verified_at = null,
+         verification_method = null,
+         verified_user_id = null,
+         updated_at = clock_timestamp()
+   where id = p_id;
+
+  perform public.norfold_write_audit(
+    'DELETION_REQUEST_VERIFICATION_REVOKED',
+    'account_deletion_request',
+    p_id::text,
+    null,
+    jsonb_build_object('status', v_status, 'verified', true),
+    jsonb_build_object('status', v_status, 'verified', false));
+end;
+$$;
+revoke all on function public.norfold_staff_revoke_deletion_verification(uuid) from public, anon;
+grant execute on function public.norfold_staff_revoke_deletion_verification(uuid) to authenticated;
+
+comment on function public.norfold_staff_revoke_deletion_verification(uuid) is
+  'Holder-only, data_delete-only transition that clears a verification whose bound account is missing or moved, so the same case can be verified again with fresh evidence. Refused once a purge is admitted, because an admitted purge is never retargeted.';
+
 -- Resolve the account a verified request names, through the same admission the
 -- authenticated function uses. Only the holder of a claimed, verified case may
 -- start it. The returned uid is durable on the case, so a retry after a

@@ -108,9 +108,11 @@ in an alert, a ticket title or a metric.
    completed before this step. Verification also binds the account the address
    resolves to at that moment. If the address later belongs to a different
    account, the purge refuses with `the verified account no longer matches this
-   address; verify the request again`; verify again before retrying. When the
-   address matches no account, the case is left unbound and can only be closed
-   by hand, never purged.
+   address; verify the request again`. A stale verification is cleared with
+   `select public.norfold_staff_revoke_deletion_verification('<id>');` and step
+   2 is run again with fresh evidence. Revocation is refused once a purge is
+   admitted. When the address matches no account, the case is left unbound and
+   cannot be purged; if an account appears later, revoke and verify again.
 3. **Delete.** If the requester can still sign in (a password reset is enough),
    ask them to use Settings → Account → Delete account. If they cannot
    authenticate but ownership was verified, call the `staff-delete-account`

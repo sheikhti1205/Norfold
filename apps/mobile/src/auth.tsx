@@ -81,7 +81,9 @@ export type SwitchAccountResult = { status: "switched" } | { status: "needs-sign
 // an account whose purge is pending would abandon an irreversible deletion.
 async function readDeletionPending(): Promise<"pending" | "clear" | "unknown"> {
   try {
-    return (await fetchAccountDeletionPending()) ? "pending" : "clear";
+    const pending = await fetchAccountDeletionPending();
+    if (pending === null) return "unknown";
+    return pending ? "pending" : "clear";
   } catch {
     return "unknown";
   }

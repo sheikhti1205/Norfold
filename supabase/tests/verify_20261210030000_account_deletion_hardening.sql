@@ -17,6 +17,9 @@
 --        profile row and the Auth identity to be absent; receipts are durable.
 --   A09  completion and rejection write fixed codes and no operator free text,
 --        and the terminal row is minimised in the same transaction.
+--   B01  a verification whose bound account is missing or has moved can be
+--        revoked by the holder and redone on the same case, but never after an
+--        admitted purge.
 
 begin;
 
@@ -1006,6 +1009,131 @@ begin
   perform pg_temp.hp_assert(
     (select r.purge_account_id from public.account_deletion_requests r where r.id = v_id) is null,
     'a refused last-admin purge wrote an account id');
+end $$;
+
+-- 11. B01: admission tells staff to verify again when the bound account is
+--     missing or has moved. That used to be a dead end, because the verifier
+--     refuses a set verified_at. A holder-only revocation clears the stale
+--     verification so the same case can be re-verified; an admitted purge can
+--     never be retargeted this way.
+do $$
+declare
+  v_id uuid;
+  v_second uuid;
+  v_message text;
+  v_verified_uid text;
+  v_verified_at timestamptz;
+  v_purge_id text;
+begin
+  -- A fresh address that resolves to one account at verification time.
+  insert into public.users (id, username, email, phone, email_verified, created_at, updated_at)
+  values ('00000000-0000-4000-9a08-000000000030', 'hp_reverify', 'hp_reverify@example.invalid',
+          '+8801990800030', 1, now(), now());
+  insert into auth.users (id, email, created_at, updated_at)
+  values ('00000000-0000-4000-9a08-000000000030', 'hp_reverify@example.invalid', now(), now());
+
+  perform public.norfold_file_account_deletion_request('hp_reverify@example.invalid', 'delete');
+  select r.id into v_id from public.account_deletion_requests r
+   where r.email_key = 'hp_reverify@example.invalid' and r.status = 'PENDING';
+
+  perform pg_temp.hp_act_as('00000000-0000-4000-9a08-000000000001', 'authenticated');
+  perform public.norfold_staff_claim_deletion_request(v_id);
+  perform public.norfold_staff_verify_deletion_request(v_id, 'ACCOUNT_EMAIL_REPLY');
+
+  select r.verified_user_id into v_verified_uid
+    from public.account_deletion_requests r where r.id = v_id;
+  perform pg_temp.hp_assert(v_verified_uid = '00000000-0000-4000-9a08-000000000030',
+    'verification did not bind the account the address resolved to');
+
+  -- The address moves to a second account before the purge is admitted.
+  update auth.users set email = 'hp_moved@example.invalid'
+   where id = '00000000-0000-4000-9a08-000000000030';
+  insert into public.users (id, username, email, phone, email_verified, created_at, updated_at)
+  values ('00000000-0000-4000-9a08-000000000031', 'hp_reverify2', 'hp_reverify@example.invalid',
+          '+8801990800031', 1, now(), now());
+  insert into auth.users (id, email, created_at, updated_at)
+  values ('00000000-0000-4000-9a08-000000000031', 'hp_reverify@example.invalid', now(), now());
+
+  begin
+    perform public.norfold_staff_begin_deletion_purge(v_id);
+    raise exception 'a moved address was purged without re-verification';
+  exception when others then
+    if sqlstate not in ('22023') then raise; end if;
+    v_message := sqlerrm;
+  end;
+  perform pg_temp.hp_assert(
+    v_message = 'the verified account no longer matches this address; verify the request again',
+    'the moved-address refusal was not the server sentence');
+
+  -- A refused admission preserves verification; revocation clears it.
+  select r.verified_at into v_verified_at
+    from public.account_deletion_requests r where r.id = v_id;
+  perform pg_temp.hp_assert(v_verified_at is not null, 'a refused admission cleared the verification');
+  perform public.norfold_staff_revoke_deletion_verification(v_id);
+  select r.verified_at, r.verified_user_id into v_verified_at, v_verified_uid
+    from public.account_deletion_requests r where r.id = v_id;
+  perform pg_temp.hp_assert(v_verified_at is null and v_verified_uid is null,
+    'revocation left the stale verification in place');
+
+  -- Fresh evidence re-binds the same case to the new account.
+  perform public.norfold_staff_verify_deletion_request(v_id, 'SECONDARY_CONTACT');
+  select r.verified_user_id into v_verified_uid
+    from public.account_deletion_requests r where r.id = v_id;
+  perform pg_temp.hp_assert(v_verified_uid = '00000000-0000-4000-9a08-000000000031',
+    're-verification did not bind the new account');
+
+  perform public.norfold_staff_begin_deletion_purge(v_id);
+  select r.purge_account_id into v_purge_id
+    from public.account_deletion_requests r where r.id = v_id;
+  perform pg_temp.hp_assert(v_purge_id = '00000000-0000-4000-9a08-000000000031',
+    'the re-verified purge targeted the wrong account');
+
+  -- Once admitted, revocation is refused: an admitted purge is never retargeted.
+  begin
+    perform public.norfold_staff_revoke_deletion_verification(v_id);
+    raise exception 'an admitted purge had its verification revoked';
+  exception when others then
+    if sqlstate not in ('22023') then raise; end if;
+    v_message := sqlerrm;
+  end;
+  perform pg_temp.hp_assert(
+    v_message = 'account deletion has started; finish or hand off the purge instead of re-verifying it',
+    'the admitted-purge refusal was not the server sentence');
+
+  -- A case verified before this migration carries verified_at without
+  -- verified_user_id; revocation lets staff re-bind it too.
+  insert into public.users (id, username, email, phone, email_verified, created_at, updated_at)
+  values ('00000000-0000-4000-9a08-000000000032', 'hp_preverified', 'hp_preverified@example.invalid',
+          '+8801990800032', 1, now(), now());
+  insert into auth.users (id, email, created_at, updated_at)
+  values ('00000000-0000-4000-9a08-000000000032', 'hp_preverified@example.invalid', now(), now());
+  perform public.norfold_file_account_deletion_request('hp_preverified@example.invalid', 'delete');
+  select r.id into v_second from public.account_deletion_requests r
+   where r.email_key = 'hp_preverified@example.invalid' and r.status = 'PENDING';
+  perform public.norfold_staff_claim_deletion_request(v_second);
+  update public.account_deletion_requests
+     set verified_at = clock_timestamp(),
+         verification_method = 'ACCOUNT_EMAIL_REPLY',
+         verified_user_id = null
+   where id = v_second;
+
+  begin
+    perform public.norfold_staff_begin_deletion_purge(v_second);
+    raise exception 'a pre-migration verified case was purged without a binding';
+  exception when others then
+    if sqlstate not in ('22023') then raise; end if;
+    v_message := sqlerrm;
+  end;
+  perform pg_temp.hp_assert(
+    v_message = 'the verified account could not be identified; verify the request again',
+    'the unbound-case refusal was not the server sentence');
+
+  perform public.norfold_staff_revoke_deletion_verification(v_second);
+  perform public.norfold_staff_verify_deletion_request(v_second, 'ACCOUNT_EMAIL_REPLY');
+  select r.verified_user_id into v_verified_uid
+    from public.account_deletion_requests r where r.id = v_second;
+  perform pg_temp.hp_assert(v_verified_uid = '00000000-0000-4000-9a08-000000000032',
+    're-verification did not bind the pre-migration case');
 end $$;
 
 select 'account deletion hardening: probes passed' as result;

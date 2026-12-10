@@ -50,6 +50,7 @@ function functionBody(sql, name) {
 const beginPurge = functionBody(hardening, "norfold_staff_begin_deletion_purge");
 const beginAdmission = functionBody(hardening, "norfold_begin_account_deletion");
 const verifyRequest = functionBody(hardening, "norfold_staff_verify_deletion_request");
+const revokeVerification = functionBody(hardening, "norfold_staff_revoke_deletion_verification");
 const finishPurge = functionBody(hardening, "norfold_staff_finish_deletion_purge");
 const recordProgress = functionBody(hardening, "norfold_staff_record_purge_progress");
 const complete = functionBody(hardening, "norfold_staff_complete_deletion_request");
@@ -193,6 +194,24 @@ describe("A01 a verified web request can be purged by staff, with receipts", () 
     assert.match(beginPurge, /the verified account no longer matches this address; verify the request again/);
   });
 
+  it("can revoke a verification that can no longer be acted on, then verify again", () => {
+    // Admission tells staff to verify again; the verifier refuses a set
+    // verified_at. Without this transition that sentence is a dead end.
+    assert.match(revokeVerification, /for update/);
+    assert.match(revokeVerification, /only the holder can verify this request/);
+    assert.match(revokeVerification, /r\.purge_account_id/);
+    assert.match(revokeVerification, /v_purge_id is not null/);
+    assert.match(revokeVerification, /account deletion has started; finish or hand off the purge instead of re-verifying it/);
+    assert.match(revokeVerification, /set verified_at = null/);
+    assert.match(revokeVerification, /verification_method = null/);
+    assert.match(revokeVerification, /verified_user_id = null/);
+    assert.match(revokeVerification, /'DELETION_REQUEST_VERIFICATION_REVOKED'/);
+    assert.ok(
+      revokeVerification.indexOf("v_purge_id is not null") < revokeVerification.indexOf("set verified_at = null"),
+      "the admitted-purge refusal runs before the verification is cleared",
+    );
+  });
+
   it("keeps the self-service completion honest too", () => {
     assert.match(complete, /lower\(btrim\(coalesce\(a\.email, ''\)\)\) = v_email_key/);
     assert.match(complete, /lower\(btrim\(coalesce\(u\.email, ''\)\)\) = v_email_key/);
@@ -221,6 +240,7 @@ describe("A01 a verified web request can be purged by staff, with receipts", () 
       ["norfold_staff_complete_deletion_request(uuid, text)", complete],
       ["norfold_staff_reject_deletion_request(uuid, text)", reject],
       ["norfold_staff_release_deletion_request(uuid)", release],
+      ["norfold_staff_revoke_deletion_verification(uuid)", revokeVerification],
     ]) {
       assert.match(body, /security definer/);
       assert.match(body, /set search_path = public, pg_temp/);

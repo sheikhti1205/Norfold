@@ -778,13 +778,18 @@ describe("account deletion reservation probe (A02)", () => {
     await expect(fetchAccountDeletionPending()).resolves.toBe(false);
   });
 
-  it("answers false on a server error instead of blocking boot", async () => {
+  it("answers unknown on a server error instead of treating it as no reservation", async () => {
     clientMock.rpc.mockResolvedValue({ data: null, error: { message: "function not found" } });
-    await expect(fetchAccountDeletionPending()).resolves.toBe(false);
+    await expect(fetchAccountDeletionPending()).resolves.toBeNull();
   });
 
-  it("answers false when the client throws (older backend, no network)", async () => {
+  it("answers unknown when the client throws (older backend, no network)", async () => {
     clientMock.rpc.mockRejectedValue(new Error("boom"));
-    await expect(fetchAccountDeletionPending()).resolves.toBe(false);
+    await expect(fetchAccountDeletionPending()).resolves.toBeNull();
+  });
+
+  it("answers unknown on a non-boolean body", async () => {
+    clientMock.rpc.mockResolvedValue({ data: "yes", error: null });
+    await expect(fetchAccountDeletionPending()).resolves.toBeNull();
   });
 });
