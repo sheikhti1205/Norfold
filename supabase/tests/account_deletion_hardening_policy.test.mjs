@@ -386,8 +386,13 @@ describe("B03/B04 the purge receipt cannot be minted by a holder", () => {
     assert.match(runbook, /only supported order/);
     assert.match(
       runbook,
-      /Deploy `staff-delete-account` first, then apply the\s+migration/,
+      /Deploy `staff-delete-account` first, then push the\s+migration/,
       "the worker must be replaced before the migration, or the old worker can start a purge in the gap",
+    );
+    assert.match(
+      runbook,
+      /Wait for the worker deploy to report\s+success before starting the migration push/,
+      "the two dispatches share a concurrency group, so the second must not start while the first is queued",
     );
     assert.doesNotMatch(runbook, /Apply the migration first, then deploy/);
     assert.match(receiptMigration, /Deploy order: the worker first, then this migration/);
@@ -395,15 +400,19 @@ describe("B03/B04 the purge receipt cannot be minted by a holder", () => {
     assert.doesNotMatch(receiptMigration, /Both orders are safe/i);
   });
 
-  it("names the same prerequisite in every deploy path", () => {
+  it("names the same prerequisite in the workflow's staff step", () => {
     // The workflow's staff deploy step is the one an operator actually runs; a
-    // stale version here sends the worker out after the wrong migration.
+    // stale version here sends the worker out after the wrong migration. Slice
+    // to the next step so a later comment cannot satisfy the assertion.
     const workflow = readFileSync(
       join(HERE, "..", "..", ".github", "workflows", "backend-deploy.yml"),
       "utf8",
     );
-    const staffStep = workflow.split("name: Deploy staff-delete-account")[1] ?? "";
-    assert.ok(staffStep.length > 0, "the staff deploy step must exist");
+    const start = workflow.indexOf("name: Deploy staff-delete-account");
+    assert.ok(start > 0, "the staff deploy step must exist");
+    const rest = workflow.slice(start + "name: Deploy staff-delete-account".length);
+    const end = rest.search(/\n\s+- name: /);
+    const staffStep = end === -1 ? rest : rest.slice(0, end);
     assert.match(staffStep, /before 20261211000000 is pushed/);
     assert.doesNotMatch(
       staffStep,

@@ -145,13 +145,22 @@ nobody should grant the migration role ownership to make the warning go away.
 ### Worker and migration order
 
 `20261211000000_deletion_purge_receipt_integrity.sql` adds the sweep receipt and
-the service-only count lane. Deploy `staff-delete-account` first, then apply the
-migration; that is the only supported order. A worker deployed first asks for the
-service RPC, gets `PGRST202`, refuses with `503` and touches nothing, so the gap
-costs availability and never a wrong receipt: there is no holder-lane fallback,
+the service-only count lane. Deploy `staff-delete-account` first, then push the
+migration; that is the only supported order. Wait for the worker deploy to report
+success before starting the migration push. The workflow refuses to combine the
+two in one dispatch, and both dispatches share one concurrency group. GitHub can
+replace a run that is still queued when a newer one starts in the same group, so
+start the second only after the first reports success.
+
+A worker deployed first answers `503` on `PGRST202` until that migration lands.
+The refusal comes after admission, not before it: `begin` fences the account,
+drops its roles and capabilities, writes the audit row and sets
+`purge_account_id`, and only then asks for the service RPC that is missing. No
+Storage object is swept and no profile or auth row is deleted, so the receipt
+cannot be wrong, but the case is admitted and paused. Finish it after the
+migration is live by retrying the purge; there is no holder-lane fallback,
 because a staff session cannot produce a verified count and recording one is the
-defect this migration removes. The caller retries after the migration lands and
-the purge then runs normally.
+defect this migration removes.
 
 The reverse order is not supported while an older worker is still deployed. That
 worker sweeps before it writes anything, so a purge it starts in the gap and
@@ -159,7 +168,8 @@ never finishes leaves a zero count and no in-flight marker; after this migration
 that row reads as a clean zero and the next sweep settles it as exact. Nothing in
 the old code can be changed to close that window, so the deploy order closes it:
 replace the worker first, and no purge started after the migration can come from
-the old code. A purge attempted during the gap is refused and can be retried.
+the old code. Run both dispatches from the same commit, so the reviewed worker
+and the schema it depends on are the same revision.
 
 Applying the migration also marks, once, every case whose purge had started.
 Those numbers came through the holder lane that the migration stops trusting, and
@@ -395,9 +405,9 @@ confidence to place in it.
 - **An older worker cannot gain the receipt, which is why it is replaced
   first.** It sweeps before it writes, so a purge it leaves unfinished shows
   nothing; the deploy order puts the new worker in place before the migration
-  lands, and any purge refused in that gap is retried. History is priced the same
-  way: applying the migration marks every case whose purge had started, counted
-  or not, because those numbers came through the lane it stops trusting and a
-  sweep killed mid-flight leaves a zero that looks clean. Every pre-migration
-  case whose purge had started reads as uncertain, and the marker is never
-  cleared.
+  lands, and a purge admitted in that gap is finished by retrying it after the
+  migration. History is priced the same way: applying the migration marks every
+  case whose purge had started, counted or not, because those numbers came
+  through the lane it stops trusting and a sweep killed mid-flight leaves a zero
+  that looks clean. Every pre-migration case whose purge had started reads as
+  uncertain, and the marker is never cleared.

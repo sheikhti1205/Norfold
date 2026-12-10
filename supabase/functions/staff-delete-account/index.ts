@@ -58,12 +58,13 @@
  *
  * Deploy with:
  *   supabase functions deploy staff-delete-account --yes
- * before `20261211000000_deletion_purge_receipt_integrity` is pushed. The worker
- * opens the receipt through the service lane that migration adds, so until it
- * lands every purge is answered 503 before anything is touched. Replacing the
- * older worker first is the point of that order: the old code sweeps before it
- * writes, and a purge it starts after the migration would look like a clean zero.
- * The migration's header and `docs/runbooks/account-deletion.md` carry the same
+ * before `20261211000000_deletion_purge_receipt_integrity` is pushed, from the
+ * same commit the migration comes from. The worker opens the receipt through the
+ * service lane that migration adds, so until it lands every purge is refused with
+ * 503 after admission and before any Storage sweep. Replacing the older worker
+ * first is the point of that order: the old code sweeps before it writes, and a
+ * purge it starts after the migration would look like a clean zero. The
+ * migration's header and `docs/runbooks/account-deletion.md` carry the same
  * order; do not narrow this back to the earlier hardening file alone.
  *
  * Pure orchestration (`handleStaffPurge`) is dependency-injected for unit
@@ -275,11 +276,13 @@ function classifyRpcError(error: RpcError): PurgeResponse | null {
 }
 
 /**
- * Full orchestration for one staff purge. Every destructive step happens only
- * after the database returned a valid receipt. From the moment the receipt is
- * open, every failure reports the progress already made instead of a bare error;
- * an admission failure happens before anything is touched, so it has no count to
- * price and says only that admission could not be confirmed.
+ * Full orchestration for one staff purge. Every step that removes Storage
+ * objects, the profile row or the auth user happens only after the database
+ * returned a valid receipt. Admission is destructive too — it fences the account
+ * and drops its roles — and the receipt records that state. From the moment the
+ * receipt is open, every failure reports the progress already made instead of a
+ * bare error; an admission failure has no count to price and says only that
+ * admission could not be confirmed.
  */
 export async function handleStaffPurge(
   store: StaffPurgeStore,
