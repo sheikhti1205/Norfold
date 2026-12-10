@@ -14,7 +14,15 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -126,16 +134,52 @@ test("a failing instrumentation run fails the job", () => {
 
 test("a green connected run is not accepted without evidence that tests ran", () => {
   const step = stepBlock(STEP_NAME);
-  // AGP finishes green when no test matched the device; read the JUnit XML.
-  assert.match(step, /find app\/build\/outputs\/androidTest-results -name 'TEST-\*\.xml' -print0/);
-  // The report names carry spaces, so the reader must not word-split them.
-  assert.match(step, /while IFS= read -r -d '' report; do/);
-  assert.match(step, /<testsuites\[\^>\]\*tests="\[0-9\]\+"/);
-  // A total across both flavours would let one that ran nothing hide behind the
-  // other, and a skipped test would still count. Each report must carry two.
-  assert.match(step, /<testsuites\[\^>\]\*skipped="\[0-9\]\+"/);
-  assert.match(step, /\[ "\$ran" -lt 2 \]/);
-  assert.match(step, /\[ "\$reports" -lt 2 \]/, "both flavour reports must exist");
+  // AGP finishes green when no test matched the device; the checker reads the
+  // JUnit XML it wrote. Its own behaviour is proved below against real fixtures.
+  assert.match(
+    step,
+    /node scripts\/android-instrumentation-report\.mjs \\\s*\n\s*app\/build\/outputs\/androidTest-results --min-per-report 2 --min-reports 2/,
+    "the step must read the connected reports and require one per flavour",
+  );
+});
+
+test("the report checker fails a flavour that ran nothing, skipped everything, or wrote no report", async () => {
+  const { checkReports } = await import("./android-instrumentation-report.mjs");
+  const suites = (tests, skipped = 0) =>
+    `<?xml version='1.0' encoding='UTF-8' ?>\n<testsuites tests="${tests}" failures="0" errors="0" skipped="${skipped}" time="0.004" timestamp="2026-12-10T21:41:05" hostname="localhost">\n</testsuites>\n`;
+  const withReports = (files) => {
+    const dir = mkdtempSync(join(tmpdir(), "norfold-instrumentation-"));
+    for (const [name, text] of Object.entries(files)) {
+      const full = join(dir, "connected", "debug", "flavors", name);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(join(full, "TEST-norfold_ci(AVD) - 14.xml"), text);
+    }
+    return dir;
+  };
+
+  const healthy = checkReports(
+    withReports({ direct: suites(2), play: suites(2) }),
+  );
+  assert.equal(healthy.ok, true, healthy.problems.join("; "));
+  assert.deepEqual(healthy.reports.map((report) => report.executed), [2, 2]);
+
+  const emptyFlavour = checkReports(withReports({ direct: suites(2), play: suites(0) }));
+  assert.equal(emptyFlavour.ok, false, "a flavour that ran nothing must fail the gate");
+
+  const allSkipped = checkReports(withReports({ direct: suites(2, 2), play: suites(2) }));
+  assert.equal(allSkipped.ok, false, "a skipped test is not an executed test");
+  assert.equal(allSkipped.reports[0].tests, 2);
+  assert.equal(allSkipped.reports[0].skipped, 2);
+  assert.equal(allSkipped.reports[0].executed, 0);
+
+  const oneFlavour = checkReports(withReports({ direct: suites(2) }));
+  assert.equal(oneFlavour.ok, false, "one flavour's report cannot cover both");
+
+  const notAJunitReport = checkReports(withReports({ direct: suites(2), play: "<html />" }));
+  assert.equal(notAJunitReport.ok, false, "a stray XML file is not a passing report");
+
+  const missingDir = checkReports(join(tmpdir(), "norfold-instrumentation-absent"));
+  assert.equal(missingDir.ok, false, "an absent results directory must fail, not throw");
 });
 
 test("every androidTest source describes this app, not the template", () => {
