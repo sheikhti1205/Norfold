@@ -58,7 +58,11 @@
  *
  * Deploy with:
  *   supabase functions deploy staff-delete-account --yes
- * after `20261210030000_account_deletion_hardening` is live.
+ * after `20261211000000_deletion_purge_receipt_integrity` is live. The worker
+ * opens the receipt through the service lane that migration adds, so deploying
+ * ahead of it answers 503 on every purge by design. The migration's header and
+ * `docs/runbooks/account-deletion.md` carry the same order; do not narrow this
+ * back to the earlier hardening file alone.
  *
  * Pure orchestration (`handleStaffPurge`) is dependency-injected for unit
  * tests: `deno test supabase/functions/staff-delete-account/`.
@@ -438,20 +442,24 @@ export async function handleStaffPurge(
   try {
     const finished = await store.finish(requestId, 0);
     if (finished.error) {
-      return (
-        classifyRpcError(finished.error) ?? {
-          status: 502,
-          body: {
-            error: "completion could not be recorded",
-            code: STAFF_PURGE_PENDING_CODE,
-            request_id: requestId,
-            uid,
-            storageRemoved,
-            profileDeleted: true,
-            authDeleted: true,
-          },
-        }
-      );
+      const classified = classifyRpcError(finished.error);
+      if (classified) return classified;
+      return {
+        status: 502,
+        body: {
+          error: "completion could not be recorded",
+          code: STAFF_PURGE_PENDING_CODE,
+          request_id: requestId,
+          uid,
+          storageRemoved,
+          // The sweep already ran and its count may be short: the confidence
+          // travels with the number here too, because a caller that sees a bare
+          // total reads it as exact (B03).
+          ...(await uncertaintyField(store, requestId)),
+          profileDeleted: true,
+          authDeleted: true,
+        },
+      };
     }
     storedReceipts = readFinishReceipts(finished.data, storageRemoved);
   } catch {
@@ -463,6 +471,7 @@ export async function handleStaffPurge(
         request_id: requestId,
         uid,
         storageRemoved,
+        ...(await uncertaintyField(store, requestId)),
         profileDeleted: true,
         authDeleted: true,
       },

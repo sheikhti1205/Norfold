@@ -33,6 +33,8 @@ const UID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 interface FakeOptions {
   begin?: RpcResult;
   finish?: RpcResult;
+  /** The finish RPC throws instead of returning an error object. */
+  finishThrows?: boolean;
   sweepRemoved?: number;
   sweepError?: { message: string; storageRemoved?: number };
   profileError?: string;
@@ -130,6 +132,7 @@ function fakeStore(options: FakeOptions = {}): { store: StaffPurgeStore; calls: 
       },
       async finish(requestId: string, storageRemoved: number) {
         calls.push(`finish:${requestId}:${storageRemoved}`);
+        if (options.finishThrows) throw new Error("finish transport closed");
         return (
           options.finish ?? {
             data: {
@@ -430,6 +433,30 @@ Deno.test("completion refuses while the database still sees the account", async 
   const result = await handleStaffPurge(store, REQUEST_ID);
   assertEquals(result.status, 409);
   assertEquals(result.body.code, ACCOUNT_DELETION_INCOMPLETE_CODE);
+});
+
+Deno.test("an unclassified finish failure still reports the stored confidence", async () => {
+  // The marker is already up from an earlier failed sweep. A finish that fails
+  // must not drop it: a total without its confidence reads as exact.
+  const { store } = fakeStore({
+    sweepRemoved: 2,
+    uncertain: true,
+    finish: { data: null, error: { message: "connection reset" } },
+  });
+  const result = await handleStaffPurge(store, REQUEST_ID);
+  assertEquals(result.status, 502);
+  assertEquals(result.body.error, "completion could not be recorded");
+  assertEquals(result.body.storageRemoved, 2);
+  assertEquals(result.body.storageUncertain, true);
+});
+
+Deno.test("a finish that throws still reports the stored confidence", async () => {
+  const { store } = fakeStore({ sweepRemoved: 2, uncertain: true, finishThrows: true });
+  const result = await handleStaffPurge(store, REQUEST_ID);
+  assertEquals(result.status, 502);
+  assertEquals(result.body.error, "completion could not be recorded");
+  assertEquals(result.body.storageRemoved, 2);
+  assertEquals(result.body.storageUncertain, true);
 });
 
 Deno.test("a retry that finds both rows gone still sweeps and completes", async () => {

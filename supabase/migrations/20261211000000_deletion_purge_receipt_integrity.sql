@@ -59,6 +59,18 @@ comment on column public.account_deletion_requests.purge_storage_uncertain is
 comment on column public.account_deletion_requests.purge_sweep_inflight is
   'True from the moment a worker opens a Storage sweep until that same invocation settles it. A case found still in flight means a sweep may have deleted objects without recording them, so the count is a lower bound.';
 
+-- Rows that already exist were priced by the lane this file stops trusting. The
+-- column default would read them as exact, which is the defect B04 names: a
+-- holder could write any number, and a pre-migration worker wrote its own count
+-- through that same holder lane. Mark every existing completed case and every
+-- existing stored count once, here, so history cannot present itself as a
+-- verified receipt. In-flight cases are covered by `purge_sweep_inflight` and by
+-- the worker's own open/settle.
+update public.account_deletion_requests
+   set purge_storage_uncertain = true
+ where purge_finished_at is not null
+    or purge_storage_removed > 0;
+
 -- ---------------------------------------------------------------------------
 -- B04. The only lane that can write a count that is presented as verified: the
 -- purge worker, with the service role, for the case AND the account it is

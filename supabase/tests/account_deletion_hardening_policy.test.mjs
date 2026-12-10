@@ -387,4 +387,31 @@ describe("B03/B04 the purge receipt cannot be minted by a holder", () => {
     assert.doesNotMatch(runbook, /reverse order is safe/i);
     assert.doesNotMatch(receiptMigration, /Both orders are safe/i);
   });
+
+  it("marks pre-existing receipts uncertain instead of trusting the old lane", () => {
+    // Nothing else prices a row that existed before this migration: the column
+    // default would present an old holder-written count as a verified receipt.
+    assert.match(
+      receiptSql,
+      /update public\.account_deletion_requests\s+set purge_storage_uncertain = true\s+where purge_finished_at is not null\s+or purge_storage_removed > 0;/,
+      "a completed or counted case from before this migration must read as uncertain",
+    );
+  });
+
+  it("names the migration the worker actually needs", () => {
+    const worker = readFileSync(
+      join(HERE, "..", "functions", "staff-delete-account", "index.ts"),
+      "utf8",
+    );
+    assert.match(
+      worker,
+      /after `20261211000000_deletion_purge_receipt_integrity` is live/,
+      "the worker header must name the migration its service lane comes from",
+    );
+    assert.doesNotMatch(
+      worker,
+      /after `20261210030000_account_deletion_hardening` is live/,
+      "the worker header still points at a migration that lacks the service lane",
+    );
+  });
 });
