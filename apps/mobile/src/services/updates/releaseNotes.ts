@@ -35,7 +35,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       "This release makes an interrupted account deletion finish cleanly instead of leaving you stuck.",
     changes: [
       "If an account deletion stopped after your profile was removed, the app now opens a screen that finishes the deletion instead of asking you to set up a profile again.",
-      "Deletion refuses new file records as soon as it is admitted: a transfer that was already running finishes first, and anything that starts afterwards is refused. A record can be deleted before every byte it points at is gone, so the app makes no claim that the bucket ends up completely empty.",
+      "Deletion stops accepting new file records as soon as it is admitted: a record that already reached the database finishes first, and any record that starts afterwards is refused. The cleanup does not certify that the bucket ends up completely empty.",
       "If you asked us to delete an account you can no longer sign in to, that request can now be carried out from our side.",
     ],
     features: [],
