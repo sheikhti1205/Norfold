@@ -111,7 +111,11 @@ in an alert, a ticket title or a metric.
    retried safely if it stops partway. An account that signed in once but never
    completed a profile has an Auth identity and no profile row; the verified
    request names that identity, so it is purged the same way and needs only the
-   identity to be gone. If no ownership can be confirmed, reject
+   identity to be gone. A staff member never purges their own account: admission
+   would strip the very capability needed to finish or hand off the case, so the
+   call is refused with `a staff member cannot purge their own account; hand the
+   case to another holder`. Release the case first, so another holder can claim
+   and finish the same purge. If no ownership can be confirmed, reject
    the request instead: a request is never a reason to delete an account on an
    unverified claim. Rejection is only possible before a purge starts. Once
    `norfold_staff_begin_deletion_purge` has admitted the account, the fence and

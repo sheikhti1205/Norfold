@@ -137,6 +137,16 @@ describe("A01 a verified web request can be purged by staff, with receipts", () 
     );
   });
 
+  it("refuses a staff member's own account before privileges are removed", () => {
+    assert.match(beginPurge, /if v_uid = v_actor then/);
+    assert.match(beginPurge, /a staff member cannot purge their own account; hand the case to another holder/);
+    assert.ok(
+      beginPurge.indexOf("a staff member cannot purge their own account")
+        < beginPurge.indexOf("perform public.norfold_begin_account_deletion"),
+      "the self check runs before admission strips the caller's capability",
+    );
+  });
+
   it("completes only when BOTH rows are absent, and records the proof", () => {
     assert.match(finishPurge, /exists \(select 1 from public\.users u where u\.id = v_uid\)/);
     assert.match(finishPurge, /exists \(select 1 from auth\.users a where a\.id::text = v_uid\)/);

@@ -61,6 +61,7 @@ insert into public.user_roles (user_id, role, granted_by, granted_at) values
   ('00000000-0000-4000-9a08-000000000010', 'MODERATOR', '00000000-0000-4000-9a08-000000000001', '2026-12-10T00:00:00Z');
 
 insert into auth.users (id, email, created_at, updated_at) values
+  ('00000000-0000-4000-9a08-000000000001', 'hp_admin@example.invalid', now(), now()),
   ('00000000-0000-4000-9a08-000000000010', 'hp_target@example.invalid', now(), now()),
   ('00000000-0000-4000-9a08-000000000012', 'hp_orphan@example.invalid', now(), now()),
   ('00000000-0000-4000-9a08-000000000013', 'hp_complete@example.invalid', now(), now()),
@@ -467,6 +468,36 @@ begin
   perform pg_temp.hp_assert(
     (select r.status from public.account_deletion_requests r where r.id = v_orphan_id) = 'COMPLETED',
     'the Auth-only case did not reach COMPLETED');
+
+  -- f) A staff member cannot purge their own account. Admission strips every
+  --    privilege, including the one needed to finish or hand off the case, so
+  --    it is refused before any write.
+  perform public.norfold_file_account_deletion_request('hp_admin@example.invalid', 'delete');
+  select r.id into v_id from public.account_deletion_requests r
+   where r.email_key = 'hp_admin@example.invalid' and r.status = 'PENDING';
+  perform public.norfold_staff_claim_deletion_request(v_id);
+  perform public.norfold_staff_verify_deletion_request(v_id, 'ACCOUNT_EMAIL_REPLY');
+  begin
+    perform public.norfold_staff_begin_deletion_purge(v_id);
+    raise exception 'a staff member purged their own account';
+  exception when others then
+    if sqlstate not in ('42501') then raise; end if;
+    v_message := sqlerrm;
+  end;
+  perform pg_temp.hp_assert(
+    v_message = 'a staff member cannot purge their own account; hand the case to another holder',
+    'the self-purge refusal was not the server sentence');
+  perform pg_temp.hp_assert(
+    (select r.purge_account_id from public.account_deletion_requests r where r.id = v_id) is null,
+    'a refused self-purge wrote an account id');
+  perform pg_temp.hp_assert(
+    not exists (select 1 from public.account_deletion_fences f
+                 where f.user_id = '00000000-0000-4000-9a08-000000000001'),
+    'a refused self-purge left a fence');
+  perform pg_temp.hp_assert(
+    exists (select 1 from public.user_roles r
+             where r.user_id = '00000000-0000-4000-9a08-000000000001' and r.role = 'ADMIN'),
+    'a refused self-purge removed the caller privileges');
 end $$;
 
 -- 6b. Re-audit: verification binds the account it resolved, and admission

@@ -15,6 +15,8 @@ import {
   LAST_ADMIN_DELETION_REFUSAL,
   normalizeRequestId,
   parseRequestId,
+  SELF_PURGE_REFUSAL,
+  SELF_PURGE_REFUSED_CODE,
   STAFF_PURGE_PENDING_CODE,
   validatePurgeReceipt,
   type RpcResult,
@@ -113,6 +115,17 @@ Deno.test("a 42501 without the last-admin detail is a 403, never a purge", async
   const result = await handleStaffPurge(store, REQUEST_ID);
   assertEquals(result.status, 403);
   assertEquals(result.body.code, "NOT_AUTHORISED");
+  assertEquals(calls, [`begin:${REQUEST_ID}`]);
+});
+
+Deno.test("a staff member cannot purge their own account", async () => {
+  const { store, calls } = fakeStore({
+    begin: { data: null, error: { code: "42501", message: SELF_PURGE_REFUSAL } },
+  });
+  const result = await handleStaffPurge(store, REQUEST_ID);
+  assertEquals(result.status, 409);
+  assertEquals(result.body.code, SELF_PURGE_REFUSED_CODE);
+  assertEquals(result.body.error, SELF_PURGE_REFUSAL);
   assertEquals(calls, [`begin:${REQUEST_ID}`]);
 });
 

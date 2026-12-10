@@ -67,6 +67,9 @@ import {
 export const LAST_ADMIN_DELETION_REFUSAL =
   "This is the only admin account. Promote another admin before deleting this one.";
 export const LAST_ADMIN_DELETION_CODE = "LAST_ADMIN_DELETION_BLOCKED";
+export const SELF_PURGE_REFUSAL =
+  "a staff member cannot purge their own account; hand the case to another holder";
+export const SELF_PURGE_REFUSED_CODE = "SELF_PURGE_REFUSED";
 export const ACCOUNT_DELETION_INCOMPLETE_CODE = "ACCOUNT_DELETION_INCOMPLETE";
 export const STAFF_PURGE_PENDING_CODE = "STAFF_PURGE_PENDING";
 
@@ -140,6 +143,12 @@ function classifyRpcError(error: RpcError): PurgeResponse | null {
       return {
         status: 409,
         body: { error: LAST_ADMIN_DELETION_REFUSAL, code: LAST_ADMIN_DELETION_CODE },
+      };
+    }
+    if (message === SELF_PURGE_REFUSAL) {
+      return {
+        status: 409,
+        body: { error: SELF_PURGE_REFUSAL, code: SELF_PURGE_REFUSED_CODE },
       };
     }
     return { status: 403, body: { error: "not authorised", code: "NOT_AUTHORISED" } };

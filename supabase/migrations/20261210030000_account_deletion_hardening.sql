@@ -445,6 +445,15 @@ begin
       using errcode = '22023';
   end if;
 
+  -- A staff member's own account must be purged by someone else. Admission
+  -- strips every privilege, including the data_delete capability this caller
+  -- needs to finish or hand off the case, so allowing it would strand an
+  -- irreversible purge behind an actor who can no longer act.
+  if v_uid = v_actor then
+    raise exception 'a staff member cannot purge their own account; hand the case to another holder'
+      using errcode = '42501';
+  end if;
+
   perform public.norfold_begin_account_deletion(v_uid);
 
   if v_existing is null then
