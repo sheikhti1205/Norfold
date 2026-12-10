@@ -32,7 +32,9 @@
  * until the absence proof holds. A later step never runs after an earlier
  * failure, and the response reports exactly what was removed
  * (`storageRemoved`, `profileDeleted`, `authDeleted`) so partial progress is
- * never presented as complete.
+ * never presented as complete. When a failed sweep removed objects but that
+ * count could not be made durable, `storageCountRecovered` is false instead of
+ * presenting the number as exact.
  *
  * Authority:
  *   - gateway JWT verification stays ON; `withSupabase({ auth: "user" })`
@@ -289,11 +291,11 @@ export async function handleStaffPurge(
   try {
     const swept = await store.sweep(uid);
     sweptCount = swept.storageRemoved;
-    // Persist the count before the next destructive stage. A retry lists an
-    // empty prefix and would report zero, so this is the only chance to record
-    // what this run removed.
+    // Persist the cumulative count before the next destructive stage. The
+    // worker's total is what the case keeps, so a retry that lists an empty
+    // prefix re-sends the same total instead of zero.
     const recorded = await store.recordProgress(requestId, {
-      storageRemoved: sweptCount,
+      storageRemoved: storageRemoved + sweptCount,
     });
     if (recorded.error) throw new Error("storage removals were not recorded");
     storageRemoved += sweptCount;
@@ -303,6 +305,26 @@ export async function handleStaffPurge(
       typeof (err as { storageRemoved?: unknown } | null)?.storageRemoved === "number"
         ? (err as { storageRemoved: number }).storageRemoved
         : 0;
+    // A sweep that failed partway has already removed `reported` objects and
+    // never recorded them. Persist that batch once as the new cumulative total
+    // so a retry's durable receipt includes it. If the record itself cannot be
+    // written, the count is not durable and the response says so instead of
+    // presenting it as exact.
+    let storageCountRecovered = true;
+    if (reported > 0) {
+      try {
+        const recorded = await store.recordProgress(requestId, {
+          storageRemoved: receipt.storageRemoved + reported,
+        });
+        storageCountRecovered = !recorded.error;
+      } catch {
+        storageCountRecovered = false;
+      }
+    }
+    // `sweptCount` is non-zero only when the sweep completed and its progress
+    // write failed; that count was never durably recorded, so it is reported
+    // but not claimed as recovered.
+    if (sweptCount > 0) storageCountRecovered = false;
     return {
       status: 502,
       body: {
@@ -311,6 +333,7 @@ export async function handleStaffPurge(
         request_id: requestId,
         uid,
         storageRemoved: receipt.storageRemoved + Math.max(reported, sweptCount),
+        storageCountRecovered,
         profileDeleted: receipt.profileDeleted,
         authDeleted: receipt.authDeleted,
       },

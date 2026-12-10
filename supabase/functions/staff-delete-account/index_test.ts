@@ -75,7 +75,7 @@ function fakeStore(options: FakeOptions = {}): { store: StaffPurgeStore; calls: 
         if (options.progressError) {
           return { data: null, error: { message: options.progressError } };
         }
-        recorded += storage;
+        recorded = Math.max(recorded, storage);
         return { data: null, error: null };
       },
       async finish(requestId: string, storageRemoved: number) {
@@ -231,10 +231,15 @@ Deno.test("a sweep failure reports partial progress and deletes nothing else", a
   const result = await handleStaffPurge(store, REQUEST_ID);
   assertEquals(result.status, 502);
   assertEquals(result.body.storageRemoved, 7);
+  assertEquals(result.body.storageCountRecovered, true);
   assertEquals(result.body.profileDeleted, false);
   assertEquals(result.body.authDeleted, false);
   assertEquals(result.body.code, STAFF_PURGE_PENDING_CODE);
-  assertEquals(calls, [`begin:${REQUEST_ID}`, `sweep:${UID}`]);
+  assertEquals(calls, [
+    `begin:${REQUEST_ID}`,
+    `sweep:${UID}`,
+    `progress:${REQUEST_ID}:7:false:false`,
+  ]);
 });
 
 Deno.test("a profile failure keeps the storage count and does not touch Auth", async () => {
@@ -256,6 +261,7 @@ Deno.test("a progress write failure stops before the profile is deleted", async 
   const result = await handleStaffPurge(store, REQUEST_ID);
   assertEquals(result.status, 502);
   assertEquals(result.body.storageRemoved, 3);
+  assertEquals(result.body.storageCountRecovered, false);
   assertEquals(result.body.profileDeleted, false);
   assertEquals(result.body.code, STAFF_PURGE_PENDING_CODE);
   assertEquals(calls, [

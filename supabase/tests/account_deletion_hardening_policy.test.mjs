@@ -161,7 +161,8 @@ describe("A01 a verified web request can be purged by staff, with receipts", () 
       finishPurge.indexOf("account deletion is not complete") < finishPurge.indexOf("set status = 'COMPLETED'"),
       "the absence check runs before the case is closed",
     );
-    assert.match(finishPurge, /v_storage := coalesce\(v_storage, 0\) \+ p_storage_removed/);
+    assert.match(finishPurge, /v_storage := coalesce\(v_storage, 0\);/);
+    assert.doesNotMatch(finishPurge, /\+ p_storage_removed/);
     assert.match(finishPurge, /purge_storage_removed = v_storage/);
     assert.match(finishPurge, /purge_profile_deleted = true/);
     assert.match(finishPurge, /purge_auth_deleted = true/);
@@ -176,9 +177,9 @@ describe("A01 a verified web request can be purged by staff, with receipts", () 
 
   it("keeps stage receipts durable and monotonic", () => {
     assert.match(recordProgress, /for update/);
-    assert.match(recordProgress, /v_storage := v_storage \+ p_storage_removed/);
-    assert.match(recordProgress, /v_profile := coalesce\(v_profile, false\) or coalesce\(p_profile_deleted, false\)/);
-    assert.match(recordProgress, /v_auth := coalesce\(v_auth, false\) or coalesce\(p_auth_deleted, false\)/);
+    assert.match(recordProgress, /v_storage := greatest\(coalesce\(v_storage, 0\), p_storage_removed\)/);
+    assert.match(recordProgress, /v_profile := not exists \(select 1 from public\.users u where u\.id = v_uid\)/);
+    assert.match(recordProgress, /v_auth := not exists \(select 1 from auth\.users a where a\.id::text = v_uid\)/);
     assert.match(recordProgress, /only the holder can record purge progress/);
     assert.match(recordProgress, /v_uid is null/);
     assert.match(beginPurge, /'storage_removed', coalesce\(v_storage, 0\)/);

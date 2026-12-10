@@ -139,9 +139,13 @@ in an alert, a ticket title or a metric.
    records completion itself: `norfold_staff_finish_deletion_purge` refuses to
    close the case until both the profile row and the Auth identity are absent,
    then writes the receipts, minimises the row and audits a fixed code. The
-   storage count is recorded stage by stage through
-   `norfold_staff_record_purge_progress` as the sweep and each delete land, so a
-   retry reports the removals the first attempt made instead of zero. A lost
+   storage count is the worker's cumulative total, recorded through
+   `norfold_staff_record_purge_progress` before each destructive stage, so a
+   retry re-sends the same total instead of zero and cannot double-count. The
+   profile and Auth flags on that receipt are derived from row absence, not
+   from the caller. If a sweep failed after removing objects and that count
+   could not be recorded, the response sets `storageCountRecovered` to false;
+   the durable receipt, not that report, is the number the case keeps. A lost
    response to the finish is replayed as the same success from the stored
    receipts, by both the finish and the begin RPC; it does not write a second
    audit row and is not reported as `deletion request is closed`. If the

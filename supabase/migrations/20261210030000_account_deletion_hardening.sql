@@ -587,14 +587,13 @@ grant execute on function public.norfold_staff_begin_deletion_purge(uuid) to aut
 comment on function public.norfold_staff_begin_deletion_purge(uuid) is
   'Runs the same atomic deletion admission as self-service for the account verification bound to this claimed, verified case. Holder-only, data_delete-only, idempotent on retry; refuses an unbound case or an address that now resolves elsewhere.';
 
--- Durable stage receipts. The storage sweep counts what it removed in THIS run;
--- a retry over the same account lists an empty prefix and would otherwise
--- report zero even though the first run removed files. The worker records each
--- stage as it lands, so a lost response or a failure in a later stage cannot
--- erase progress that already happened. The count only ever grows; the flags
--- only ever move false -> true. These are receipts, not proof: completion still
--- re-reads public.users and auth.users, so a recorded flag never substitutes
--- for the absence check.
+-- Durable stage receipts. The worker sends the cumulative number of objects it
+-- has removed for this account, not a per-run delta: a retry over an empty
+-- prefix re-sends the same total and cannot double-count, and a lower number
+-- never shrinks the receipt. Stage flags are derived from row absence, not the
+-- caller's claim. These are receipts, not proof: completion still re-reads
+-- public.users and auth.users, so a recorded flag never substitutes for the
+-- absence check.
 create or replace function public.norfold_staff_record_purge_progress(
   p_id uuid,
   p_storage_removed integer default 0,
@@ -643,9 +642,15 @@ begin
     raise exception 'start the staff purge before recording progress' using errcode = '22023';
   end if;
 
-  v_storage := v_storage + p_storage_removed;
-  v_profile := coalesce(v_profile, false) or coalesce(p_profile_deleted, false);
-  v_auth := coalesce(v_auth, false) or coalesce(p_auth_deleted, false);
+  -- The count is the worker's cumulative total, and it only ever grows: a
+  -- retry that re-sends the same number is idempotent, and a lower number
+  -- never shrinks the receipt.
+  v_storage := greatest(coalesce(v_storage, 0), p_storage_removed);
+  -- The two flags are facts about the tables, not the caller's claim. Derive
+  -- them from row absence in this transaction, so a caller cannot show a stage
+  -- as done while the row still exists.
+  v_profile := not exists (select 1 from public.users u where u.id = v_uid);
+  v_auth := not exists (select 1 from auth.users a where a.id::text = v_uid);
 
   update public.account_deletion_requests
      set purge_storage_removed = v_storage,
@@ -664,7 +669,7 @@ revoke all on function public.norfold_staff_record_purge_progress(uuid, integer,
 grant execute on function public.norfold_staff_record_purge_progress(uuid, integer, boolean, boolean) to authenticated;
 
 comment on function public.norfold_staff_record_purge_progress(uuid, integer, boolean, boolean) is
-  'Adds the removals and stage flags the holder has just proved, so a retry after a lost response reports the same progress instead of zero. Monotonic; completion still proves absence independently.';
+  'Raises the durable removal total to the worker''s cumulative count and derives the profile/auth flags from row absence, so a retry after a lost response reports the same progress instead of zero and a caller cannot mark a stage done while its row exists. Monotonic; completion still proves absence independently.';
 
 -- Completion of a staff purge. Both the profile row and the Auth identity must
 -- be absent; the receipts are written before the case is minimised.
@@ -739,10 +744,10 @@ begin
     raise exception 'account deletion is not complete' using errcode = '55000';
   end if;
 
-  -- The passed count is added to the durable total: a caller that recorded
-  -- nothing still lands its own removals, and one that recorded them passes 0
-  -- so nothing is counted twice.
-  v_storage := coalesce(v_storage, 0) + p_storage_removed;
+  -- The durable stage receipts are authoritative. p_storage_removed stays in
+  -- the signature for compatibility but cannot inflate the receipt: only the
+  -- progress the worker recorded against this case counts.
+  v_storage := coalesce(v_storage, 0);
 
   update public.account_deletion_requests
      set status = 'COMPLETED',

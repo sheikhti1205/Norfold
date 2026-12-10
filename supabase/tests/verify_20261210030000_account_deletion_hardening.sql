@@ -344,8 +344,10 @@ begin
    where a.target_id = v_id::text and a.action = 'DELETION_REQUEST_PURGE_STARTED';
   perform pg_temp.hp_assert(v_started_audits = 1, 'the already-deleted retry duplicated the start audit row');
 
-  -- Now the completion is accepted, with the storage receipt.
-  v_result := public.norfold_staff_finish_deletion_purge(v_id, 7);
+  -- Now the completion is accepted, with the storage receipt. The worker
+  -- records its cumulative total first; finish keeps the durable value.
+  perform public.norfold_staff_record_purge_progress(v_id, 7, false, false);
+  v_result := public.norfold_staff_finish_deletion_purge(v_id, 0);
   perform pg_temp.hp_assert((v_result ->> 'status') = 'completed', 'finish did not close the purge');
 
   select r.status, r.purge_storage_removed, r.purge_profile_deleted,
@@ -636,22 +638,23 @@ begin
     (v_result ->> 'storage_removed')::integer = 0,
     'a fresh case carried removals');
 
-  -- Stage receipts accumulate and never regress.
+  -- Stage counts are cumulative and never regress; a lower total is ignored.
   v_result := public.norfold_staff_record_purge_progress(v_stage, 4, false, false);
   perform pg_temp.hp_assert(
     (v_result ->> 'storage_removed')::integer = 4,
     'the storage receipt did not record the sweep');
-  v_result := public.norfold_staff_record_purge_progress(v_stage, 3, true, false);
+  v_result := public.norfold_staff_record_purge_progress(v_stage, 3, false, false);
+  perform pg_temp.hp_assert(
+    (v_result ->> 'storage_removed')::integer = 4,
+    'a lower cumulative total shrank the removal count');
+  v_result := public.norfold_staff_record_purge_progress(v_stage, 7, true, false);
   perform pg_temp.hp_assert(
     (v_result ->> 'storage_removed')::integer = 7,
-    'a second stage overwrote the removal count');
+    'the cumulative total was not recorded');
+  -- The caller's flag is not trusted: the profile row still exists.
   perform pg_temp.hp_assert(
-    (v_result ->> 'profile_deleted')::boolean,
-    'the profile stage was not recorded');
-  v_result := public.norfold_staff_record_purge_progress(v_stage, 0, false, true);
-  perform pg_temp.hp_assert(
-    (v_result ->> 'auth_deleted')::boolean,
-    'the auth stage was not recorded');
+    not (v_result ->> 'profile_deleted')::boolean,
+    'a claimed profile flag was trusted while the row existed');
   select r.purge_storage_removed into v_removed
     from public.account_deletion_requests r where r.id = v_stage;
   perform pg_temp.hp_assert(v_removed = 7, 'the durable row lost the removal count');
@@ -714,6 +717,12 @@ begin
   -- receipts, and does not write a second audit row.
   delete from public.users where id = '00000000-0000-4000-9a08-000000000019';
   delete from auth.users where id = '00000000-0000-4000-9a08-000000000019';
+  -- With both rows gone, the same receipt derives both flags from absence.
+  v_result := public.norfold_staff_record_purge_progress(v_stage, 0, false, false);
+  perform pg_temp.hp_assert(
+    (v_result ->> 'profile_deleted')::boolean
+      and (v_result ->> 'auth_deleted')::boolean,
+    'absence was not derived at receipt time');
   v_result := public.norfold_staff_finish_deletion_purge(v_stage, 0);
   perform pg_temp.hp_assert((v_result ->> 'status') = 'completed', 'the stage purge did not finish');
   perform pg_temp.hp_assert(
