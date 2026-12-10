@@ -83,18 +83,55 @@ no-credentials `POST` answering `401`. It prints the digest, version and
 The readback is also bound to this dispatch: the script reads the live revision
 before the upload and requires a strictly newer one afterwards. Only a `404` (no
 function yet) is treated as a first deploy; a function that exists but reports no
-revision is refused before the upload, because an unreadable baseline would let
-any later revision pass.
+positive integer revision is refused before the upload, because an unreadable
+baseline would let any later revision pass. A strictly newer revision proves the
+revision advanced during this run; it does not by itself identify which upload
+produced it, since a deploy outside this workflow's `backend-deploy` concurrency
+group could also advance it. The group is what keeps that case out.
+
+### Upgrading a database that predates the hardening
+
+`20261210050000` creates a unique partial index on
+`account_deletion_requests (purge_account_id)` for open cases. An older database
+can hold two open cases bound to the same Auth identity: the earlier admission
+function reused a `purge_account_id` already recorded on the case, and an address
+that moved to a different Auth account between two admissions produces exactly
+that. The index then cannot be created, and because the migration is one
+transaction it rolls back whole — nothing is left half-applied, but the push
+fails late.
+
+Run this read-only preflight first. Zero rows means the upgrade is clear:
+
+```sql
+select purge_account_id,
+       count(*) as open_cases,
+       array_agg(id order by requested_at) as case_ids
+  from public.account_deletion_requests
+ where status = 'IN_PROGRESS'
+   and purge_account_id is not null
+ group by purge_account_id
+having count(*) > 1;
+```
+
+Every returned group is two or more open cases for one account. Reconcile them
+before pushing: keep the case the account actually asked through, and close or
+re-verify the others through the staff RPCs so only one stays `IN_PROGRESS`.
+Never delete a case row to make the index fit; the audit trail is the point.
+No hosted row has needed this so far; the preflight exists because the failure
+would otherwise surface as a migration error with no explanation.
 
 ### Storage policy comments
 
 `20261210050000_account_deletion_hardening_forward.sql` tries to describe the two
-`norfold_report_media_*` policies on `storage.objects`. On the hosted project that
-table belongs to `supabase_storage_admin` and the migration role is not a member,
-so the block raises a warning and skips instead of failing the migration. The
-access boundary is written in the migration and in this runbook; it is not read
-from the catalog. Do not treat that warning as a failed deploy, and do not try to
-grant the migration role ownership to make it go away.
+`norfold_report_media_*` policies on `storage.objects`. On a database where that
+table belongs to `supabase_storage_admin` and the migration role is not a member
+— the NOSUPERUSER replay withholds that ownership on purpose — the block raises a
+warning and skips instead of failing the migration. On the hosted project the
+migration role did apply both comments; the live catalog is the evidence for
+that, and neither this runbook nor the migration text can prove it otherwise.
+The access boundary is written in the migration and in this runbook; it is not
+read from the catalog. A skipped comment is not a failed deploy, and nobody
+should grant the migration role ownership to make the warning go away.
 
 ## Daily check
 
