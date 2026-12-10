@@ -1,7 +1,8 @@
 /**
  * Static guard for the 10 December account-deletion hardening
- * (20261210030000_account_deletion_hardening.sql, findings A01/A02/A03/A09)
- * and the retention re-registration
+ * (20261210030000_account_deletion_hardening.sql applied, forwarded by
+ * 20261210050000_account_deletion_hardening_forward.sql, findings
+ * A01/A02/A03/A09) and the retention re-registration
  * (20261210040000_deletion_request_retention_atomic.sql, finding A08).
  *
  * It asserts EXECUTABLE shape, not prose. The behavioural proof lives in
@@ -22,7 +23,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS = join(HERE, "..", "migrations");
 const RUNBOOK_PATH = join(HERE, "..", "..", "docs", "runbooks", "account-deletion.md");
 
-const HARDENING_PATH = join(MIGRATIONS, "20261210030000_account_deletion_hardening.sql");
+const HARDENING_PATH = join(MIGRATIONS, "20261210050000_account_deletion_hardening_forward.sql");
 const RETENTION_PATH = join(MIGRATIONS, "20261210040000_deletion_request_retention_atomic.sql");
 
 const hardening = readFileSync(HARDENING_PATH, "utf8");

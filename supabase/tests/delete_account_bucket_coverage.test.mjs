@@ -21,7 +21,7 @@ const DELETE_ACCOUNT = join(ROOT, "supabase", "functions", "delete-account", "in
 const SHARED_PURGE = join(ROOT, "supabase", "functions", "_shared", "accountPurge.ts");
 const HARDENING = join(
   MIGRATIONS,
-  "20261210030000_account_deletion_hardening.sql",
+  "20261210050000_account_deletion_hardening_forward.sql",
 );
 
 /** Bucket ids created by any migration, parsed from storage.buckets inserts. */
