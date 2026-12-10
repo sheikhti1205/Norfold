@@ -16,6 +16,7 @@
  */
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { runPsql } from "../../scripts/sql-behavior.mjs";
 import {
@@ -46,7 +47,8 @@ create table cron.job(
   database text not null default current_database(),
   username text not null default current_user,
   active boolean not null default true,
-  jobname text
+  jobname text,
+  unique (jobname, username)
 );
 create table cron.job_run_details(
   jobid bigint,
@@ -60,6 +62,42 @@ create table cron.job_run_details(
   start_time timestamptz,
   end_time timestamptz
 );
+-- The registration call itself. pg_cron's cron.schedule(name, schedule,
+-- command) upserts on (jobname, username) and returns the job id; this stub
+-- does the same so a migration that registers jobs can be executed, and it can
+-- be told to fail on the nth call to one name.
+create table cron.stub_control(
+  fail_on text,
+  fail_times int not null default 1,
+  seen int not null default 0
+);
+create sequence cron.stub_jobid;
+create function cron.schedule(p_name text, p_schedule text, p_command text)
+returns bigint
+language plpgsql
+as $fn$
+declare
+  v_fail_on text;
+  v_limit int;
+  v_seen int;
+  v_id bigint;
+begin
+  select fail_on, fail_times, seen into v_fail_on, v_limit, v_seen
+    from cron.stub_control limit 1 for update;
+  if v_fail_on is not null and p_name = v_fail_on then
+    update cron.stub_control set seen = seen + 1;
+    if v_seen < v_limit then
+      raise exception 'stub: cron.schedule failed for %', p_name;
+    end if;
+  end if;
+  insert into cron.job (jobid, schedule, command, database, username, active, jobname)
+  values (nextval('cron.stub_jobid'), p_schedule, p_command, current_database(), current_user, true, p_name)
+  on conflict (jobname, username) do update
+    set schedule = excluded.schedule, command = excluded.command, active = true
+  returning jobid into v_id;
+  return v_id;
+end
+$fn$;
 `;
 
 function quote(value) {
@@ -265,5 +303,54 @@ describe("execution is proven from the scheduler's own run history", () => {
     assert.throws(() => parseSince(undefined), /--since <ISO timestamp>/);
     assert.throws(() => parseSince("  "), /--since <ISO timestamp>/);
     assert.throws(() => parseSince("yesterday"), /not a timestamp: yesterday/);
+  });
+});
+
+describe("re-registration is atomic against a failing scheduler", () => {
+  const MIGRATION = readFileSync(
+    "supabase/migrations/20261210040000_deletion_request_retention_atomic.sql",
+    "utf8",
+  );
+
+  function seedPrevious() {
+    runPsql(`
+      truncate cron.job, cron.job_run_details;
+      delete from cron.stub_control;
+      insert into cron.job (jobid, schedule, command, jobname) values
+        (41, '0 1 * * *', 'select 1', ${quote(EXPIRE.jobname)}),
+        (42, '0 2 * * *', 'select 2', ${quote(PRUNE.jobname)});
+    `);
+  }
+
+  function previousRows() {
+    return JSON.parse(psqlJson(registrationQuery())).jobs
+      .sort((a, b) => Number(a.jobid) - Number(b.jobid))
+      .map((job) => [job.jobid, job.jobname, job.schedule, job.command]);
+  }
+
+  it("keeps the previous registrations when the second schedule fails", () => {
+    // The re-audit's failure path: a rerun must never remove two working jobs
+    // and then fail to register their replacements.
+    seedPrevious();
+    runPsql(`insert into cron.stub_control (fail_on, fail_times, seen) values (${quote(PRUNE.jobname)}, 1, 0);`);
+    assert.throws(() => runPsql(MIGRATION), /stub: cron\.schedule failed/);
+    assert.deepEqual(previousRows(), [
+      [41, EXPIRE.jobname, "0 1 * * *", "select 1"],
+      [42, PRUNE.jobname, "0 2 * * *", "select 2"],
+    ]);
+  });
+
+  it("upserts both jobs in place, keeping their ids, on a clean run", () => {
+    seedPrevious();
+    assert.doesNotThrow(() => runPsql(MIGRATION));
+    const rows = readRegistration();
+    assert.deepEqual(evaluateRegistration(rows), []);
+    assert.deepEqual(
+      rows.jobs.sort((a, b) => Number(a.jobid) - Number(b.jobid)).map((job) => [job.jobid, job.jobname]),
+      [
+        [41, EXPIRE.jobname],
+        [42, PRUNE.jobname],
+      ],
+    );
   });
 });

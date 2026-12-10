@@ -69,6 +69,7 @@ select json_build_object(
   'role', current_user,
   'jobs', coalesce((
     select json_agg(json_build_object(
+      'jobid', j.jobid,
       'jobname', j.jobname,
       'schedule', j.schedule,
       'command', j.command,

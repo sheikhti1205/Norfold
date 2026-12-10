@@ -502,8 +502,10 @@ jobs:
           supabase functions deploy cleanup-chat-media --no-verify-jwt --yes
       - name: Deploy cleanup-chat-files
         # Routine sweeper: on by default so ordinary backend runs keep it
-        # current, but never alongside delete-account, which deploys alone.
-        if: inputs.deploy_cleanup_chat_files && !inputs.deploy_delete_account && !inputs.deploy_staff_delete_account
+        # current, but never alongside delete-account, which deploys alone, and
+        # never on a narrow migration lane, which asked for one repair and would
+        # otherwise inherit a function replacement (10 December re-audit, A18).
+        if: inputs.deploy_cleanup_chat_files && !inputs.deploy_delete_account && !inputs.deploy_staff_delete_account && !inputs.deploy_device_list && !inputs.deploy_chat_media_ack && !inputs.deploy_history_peers
         run: |
           supabase link --project-ref "$PROJECT_REF"
           # Internal sweeper only: the canonical wrapper enforces the server
@@ -536,13 +538,18 @@ jobs:
           # 20261207160000 (request table, RPC and the admission bound) is live:
           # without the admission RPC the handler fails closed with 503.
           supabase functions deploy account-deletion-request --no-verify-jwt --yes
-          # Live proof the gateway is open and the handler is reached: an
-          # anonymous malformed POST must be answered by the handler (422), not
-          # stopped by the gateway JWT check (401). Validation runs before
-          # admission, so this 422 also proves the admission stage was skipped
-          # for an invalid body rather than answering with its own 503.
+          # REACHABILITY ONLY (10 December re-audit, A07). An anonymous malformed
+          # POST must be answered by the handler (422) rather than stopped by the
+          # gateway (401), which shows the endpoint is deployed, the gateway is
+          # open and the handler is reached. It says nothing about a valid filing,
+          # the admission limit, or that the live bundle is this commit's source;
+          # those are the hosted staging checks in norfold-8zw.16, which need a
+          # real address and a real refusal.
           STATUS=$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
             "https://${PROJECT_REF}.supabase.co/functions/v1/account-deletion-request" \
             -H 'content-type: application/json' \
             --data '{}')
-          [ "$STATUS" = '422' ] || { echo "Public intake returned HTTP $STATUS, expected 422"; exit 1; }
+          [ "$STATUS" = '422' ] || { echo "Public intake returned HTTP $STATUS, expected 422 (reachability probe)"; exit 1; }
+          # The same route with verify_jwt on would answer 401 before the handler,
+          # so this also reads the deployed JWT mode: intake is intentionally open.
+          echo "account-deletion-request reachable: POST {} -> 422 (handler reached, gateway JWT check off by design)" >> "$GITHUB_STEP_SUMMARY"
