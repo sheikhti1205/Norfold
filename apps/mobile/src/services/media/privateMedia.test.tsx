@@ -178,6 +178,9 @@ describe("private report media addresses", () => {
     // A different, still-unsigned key must not inherit the previous URL.
     rerender(<Card value={key("hook-2")} />);
     expect(screen.getByTestId("cover").getAttribute("src")).not.toBe("https://signed.test/photo.jpg");
+    // Let the second key's request go out before the test ends, so it cannot
+    // land during a later case and be counted there.
+    await waitFor(() => expect(createSignedUrlMock).toHaveBeenCalledTimes(2));
   });
 
   it("signs every concurrent key on a cold module in one request", async () => {
