@@ -162,7 +162,7 @@ receipt cannot be wrong, but the case is admitted and paused. Finish it after th
 migration is live by retrying the purge; there is no holder-lane fallback,
 because a staff session cannot produce a verified count and recording one is the
 defect this migration removes. Where `20261210030000` is not live yet, or the
-case is already gone (`already_deleted`), the same `503` comes before admission
+case is already gone (`already_deleted`), a `503` comes before admission
 and nothing is touched.
 
 The reverse order is not supported while an older worker is still deployed. That

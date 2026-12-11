@@ -45,7 +45,7 @@
 -- attempted in the gap is paused, not untouched; finish it by retrying after this
 -- file lands. No count is written in the gap, so the gap cannot make a receipt
 -- wrong. Where 20261210030000 is not live yet, or the case is already_deleted,
--- the same 503 comes before admission and nothing is touched.
+-- a 503 comes before admission and nothing is touched.
 --
 -- The reverse order — this migration while an older worker is still deployed —
 -- is not supported. That older worker sweeps before it writes anything, so a
