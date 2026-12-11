@@ -1,11 +1,13 @@
 -- Deletion purge receipt: forward fix for the text the hosted project applied.
 --
 -- WHY THIS FILE EXISTS. `20261211000000` was applied to the hosted project from
--- the version of that file that existed when it was first written. The hosted
--- `supabase_migrations.schema_migrations` row for it records 21 statements, and
--- that text does not contain the holder-lane count removal, the holder guard on
--- the receipt reader, or the history backfill. An applied version is immutable,
--- so the correction ships here instead of editing that file again.
+-- the version of that file that existed when it was first written. Its
+-- `supabase_migrations.schema_migrations` row records 21 statements - the shape
+-- of the first text - and the live bodies confirmed what that text lacked: the
+-- holder-lane count removal, the holder guard on the receipt reader, and the
+-- history backfill. The proof is the definition read from `pg_proc` on the
+-- hosted project, not the statement count on its own. An applied version is
+-- immutable, so the correction ships here instead of editing that file again.
 --
 -- What the live database was still doing before this file:
 --   * `norfold_staff_record_purge_progress` accepted `p_storage_removed` from an
@@ -21,8 +23,14 @@
 --
 -- Idempotent: both functions are `create or replace` over the definitions the
 -- applied file already created, and the backfill only raises a sticky marker.
--- The worker from the same commit is already deployed, so it is the code that
--- reads the count while this lands.
+-- The worker that reads the count is the `staff-delete-account` revision built
+-- from `bf6184db`, deployed by backend-deploy run 48716275010 before this file
+-- was pushed; the run's readback is the evidence, not this comment.
+--
+-- The completion function is deliberately NOT here. This version reached the
+-- hosted project from the commit that introduced it, before that function was
+-- added, so its ledger row records 11 statements. The tree keeps those 11
+-- exactly, and `20261211110000` carries the completion function instead.
 --
 -- Verified against the hosted project on 11 December: the ledger holds this
 -- version's predecessor, `norfold_staff_record_purge_progress` still contained
@@ -191,105 +199,5 @@ grant execute on function public.norfold_staff_purge_receipt(uuid) to authentica
 
 comment on function public.norfold_staff_purge_receipt(uuid) is
   'Purge receipt for a data_delete holder: the durable count, the uncertainty marker (including an abandoned in-flight sweep), the two absence flags and the finish time. Used by the worker on a lost finish response, so a replayed result reports the same confidence as the first attempt.';
-
-create or replace function public.norfold_staff_complete_deletion_request(p_id uuid, p_note text default null)
-returns void
-language plpgsql
-volatile
-security definer
-set search_path = public, pg_temp
-as $$
-declare
-  v_status text;
-  v_verified timestamptz;
-  v_method text;
-  v_email_key text;
-  v_verified_uid text;
-  v_storage integer;
-  v_uncertain boolean;
-  v_inflight boolean;
-  -- Accepted for contract compatibility and validated, never stored: the
-  -- terminal row is minimised in this same transaction, and the append-only
-  -- audit row must not carry operator free text either.
-  v_note text := nullif(btrim(coalesce(p_note, '')), '');
-  v_actor text := auth.uid()::text;
-begin
-  if not public.norfold_can('data_delete') then
-    raise exception 'not authorised' using errcode = '42501';
-  end if;
-  if v_note is not null and char_length(v_note) > 1000 then
-    raise exception 'note is too long' using errcode = '22023';
-  end if;
-
-  select r.status, r.verified_at, r.verification_method, r.email_key, r.verified_user_id,
-         r.purge_storage_removed, r.purge_storage_uncertain, r.purge_sweep_inflight
-    into v_status, v_verified, v_method, v_email_key, v_verified_uid,
-         v_storage, v_uncertain, v_inflight
-    from public.account_deletion_requests r
-   where r.id = p_id
-   for update;
-  if v_status is null then
-    raise exception 'deletion request not found' using errcode = '22023';
-  end if;
-  if v_status not in ('IN_PROGRESS', 'PENDING') then
-    raise exception 'deletion request is closed' using errcode = '22023';
-  end if;
-  if v_verified is null then
-    raise exception 'verify the request before completing it' using errcode = '22023';
-  end if;
-
-  -- Completion is a statement about deletion, so it must be true for the
-  -- account verification bound. When no account was bound (the address matched
-  -- none or several), the address check is the only available test.
-  if v_verified_uid is not null then
-    if exists (select 1 from auth.users a where a.id::text = v_verified_uid)
-       or exists (select 1 from public.users u where u.id = v_verified_uid) then
-      raise exception 'account still exists; purge it before completing the request' using errcode = '55000';
-    end if;
-  elsif exists (
-       select 1 from auth.users a
-        where lower(btrim(coalesce(a.email, ''))) = v_email_key
-     ) or exists (
-       select 1 from public.users u
-        where lower(btrim(coalesce(u.email, ''))) = v_email_key
-     ) then
-    raise exception 'account still exists; purge it before completing the request' using errcode = '55000';
-  end if;
-
-  -- An abandoned sweep may have removed objects nobody counted, so closing the
-  -- case records the doubt permanently, exactly as finish does.
-  v_storage := coalesce(v_storage, 0);
-  v_uncertain := coalesce(v_uncertain, false) or coalesce(v_inflight, false);
-
-  update public.account_deletion_requests
-     set status = 'COMPLETED',
-         resolved_at = clock_timestamp(),
-         closed_by = v_actor,
-         purge_storage_removed = v_storage,
-         purge_storage_uncertain = v_uncertain,
-         purge_sweep_inflight = false,
-         purge_finished_at = clock_timestamp(),
-         purge_profile_deleted = true,
-         purge_auth_deleted = true,
-         updated_at = clock_timestamp()
-   where id = p_id;
-
-  perform public.norfold_write_audit(
-    'DELETION_REQUEST_COMPLETED',
-    'account_deletion_request',
-    p_id::text,
-    'deletion_request_completed',
-    jsonb_build_object('status', v_status, 'method', v_method),
-    jsonb_build_object('status', 'COMPLETED', 'method', v_method,
-                       'storage_removed', v_storage,
-                       'storage_uncertain', v_uncertain));
-  perform public.norfold_minimise_deletion_request(p_id);
-end;
-$$;
-revoke all on function public.norfold_staff_complete_deletion_request(uuid, text) from public, anon;
-grant execute on function public.norfold_staff_complete_deletion_request(uuid, text) to authenticated;
-
-comment on function public.norfold_staff_complete_deletion_request(uuid, text) is
-  'Closes a verified case only when the account is absent, records the storage count with its confidence (an abandoned sweep is uncertain) in the row and the audit row, and minimises the case. The operator note is validated and never stored.';
 
 commit;

@@ -13,8 +13,9 @@
 --        durable home. An exact case stays exact until a count is actually lost.
 --   B03  a sweep opened and never settled is reported as a lower bound by the
 --        receipt read and again by finish; a lower total cannot shrink the
---        count and raises the sticky marker; the marker never clears, and the
---        completion audit row carries it.
+--        count and raises the sticky marker; the marker never clears, and both
+--        the finish and completion audit rows carry it. Completion is the lane
+--        `20261211110000` restores, so it is asserted through the RPC itself.
 
 begin;
 
@@ -379,6 +380,61 @@ begin
   exception when others then
     if sqlstate not in ('22023') then raise; end if;
   end;
+end $$;
+
+-- 4. B03 on the completion path. `20261211110000` exists because the hosted
+--    completion RPC closed a case without reading the sweep state; this asserts
+--    the body that is live now, through the RPC a staff session calls.
+do $$
+declare
+  v_id uuid;
+  v_uid text;
+  v_status text;
+  v_result jsonb;
+  v_uncertain boolean;
+  v_inflight boolean;
+  v_new_state jsonb;
+begin
+  perform pg_temp.rp_act_as('00000000-0000-4000-9b08-000000000031', 'authenticated');
+  perform public.norfold_file_account_deletion_request('rp_complete@example.invalid', 'delete');
+  select r.id into v_id from public.account_deletion_requests r
+   where r.email_key = 'rp_complete@example.invalid' and r.status = 'PENDING';
+  perform pg_temp.rp_assert(v_id is not null, 'the completion fixture request was not created');
+  perform public.norfold_staff_claim_deletion_request(v_id);
+  perform public.norfold_staff_verify_deletion_request(v_id, 'ACCOUNT_EMAIL_REPLY');
+  v_result := public.norfold_staff_begin_deletion_purge(v_id);
+  perform pg_temp.rp_assert((v_result ->> 'status') = 'admitted', 'the completion purge did not start');
+  v_uid := v_result ->> 'uid';
+
+  -- The sweep opens and its invocation dies: in flight, and not yet uncertain.
+  perform pg_temp.rp_act_as(null, 'service_role');
+  perform public.norfold_worker_record_purge_progress(v_id, v_uid, 0, 'start');
+  select r.purge_storage_uncertain, r.purge_sweep_inflight into v_uncertain, v_inflight
+    from public.account_deletion_requests r where r.id = v_id;
+  perform pg_temp.rp_assert(not v_uncertain and v_inflight,
+    'the completion fixture did not leave an abandoned sweep');
+
+  -- The account is gone, so completion is allowed to close the case.
+  delete from public.users where id = v_uid;
+  delete from auth.users where id = v_uid::uuid;
+
+  perform pg_temp.rp_act_as('00000000-0000-4000-9b08-000000000031', 'authenticated');
+  perform public.norfold_staff_complete_deletion_request(v_id);
+
+  select r.status, r.purge_storage_uncertain, r.purge_sweep_inflight
+    into v_status, v_uncertain, v_inflight
+    from public.account_deletion_requests r where r.id = v_id;
+  perform pg_temp.rp_assert(v_status = 'COMPLETED', 'completion did not close the case');
+  perform pg_temp.rp_assert(v_uncertain,
+    'completion closed an abandoned sweep without recording the doubt');
+  perform pg_temp.rp_assert(not v_inflight,
+    'completion left the sweep in flight');
+
+  select a.new_state into v_new_state from public.admin_audit_log a
+   where a.target_id = v_id::text and a.action = 'DELETION_REQUEST_COMPLETED';
+  perform pg_temp.rp_assert(v_new_state is not null, 'the completion audit row was not written');
+  perform pg_temp.rp_assert((v_new_state ->> 'storage_uncertain')::boolean,
+    'the completion audit row dropped the confidence');
 end $$;
 
 select 'deletion purge receipt integrity: probes passed' as result;

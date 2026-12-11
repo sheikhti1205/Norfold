@@ -6,11 +6,13 @@
 -- hosted ledger row for `20261211100000` records 11 statements and no such
 -- function, which is what this file supplies.
 --
--- What the live database still does without it: completion closes a verified
--- case without reading `purge_storage_uncertain` or `purge_sweep_inflight`, so a
--- sweep that died mid-way is recorded as an exact total in both the case row and
--- the audit row. This is the same B03 defect the purge functions no longer have;
--- completion was the remaining lane that could still erase the doubt.
+-- What the live database still did without it: completion closed a verified case
+-- without reading `purge_storage_uncertain` or `purge_sweep_inflight`. The body it
+-- replaces left `purge_sweep_inflight` true on a case whose sweep never settled,
+-- left `purge_storage_uncertain` false, and wrote an audit row carrying neither
+-- the count nor the confidence. So a sweep that died mid-way read as settled in
+-- the case row and as unmentioned in the audit row. This is the same B03 defect
+-- the purge functions no longer have; completion was the remaining lane.
 --
 -- Idempotent: `create or replace` over the definition `20261210050000` created,
 -- with the confidence handling the pending file had. Grants are restated so the

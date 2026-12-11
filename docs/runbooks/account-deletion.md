@@ -145,12 +145,18 @@ nobody should grant the migration role ownership to make the warning go away.
 ### Worker and migration order
 
 `20261211000000_deletion_purge_receipt_integrity.sql` adds the sweep receipt and
-the service-only count lane. Deploy `staff-delete-account` first, then push the
+the service-only count lane. Two forward files carry the same constraint:
+`20261211100000_deletion_purge_receipt_integrity_forward.sql` reapplies the
+count-lane and receipt fixes to a hosted project that took the earlier text, and
+`20261211110000_deletion_request_completion_confidence.sql` carries the staff
+completion function with the same confidence handling.
+
+Deploy `staff-delete-account` first, then push the
 migration; that is the only supported order. Wait for the worker deploy to report
-success before starting the migration push. The workflow refuses to combine the
-two in one dispatch, and both dispatches share one concurrency group. GitHub can
-replace a run that is still queued when a newer one starts in the same group, so
-start the second only after the first reports success.
+success before starting the migration push. The workflow refuses to combine the two in one dispatch, and both
+dispatches share one concurrency group. GitHub can replace a run that is still
+queued when a newer one starts in the same group, so start the second only after
+the first reports success.
 
 A worker deployed first answers `503` on `PGRST202` until that migration lands.
 Once the begin/finish RPCs from `20261210030000` are live, and for a case that
@@ -174,14 +180,16 @@ replace the worker first, and no purge started after the migration can come from
 the old code. Run both dispatches from the same commit, so the reviewed worker
 and the schema it depends on are the same revision.
 
-Applying the migration also marks, once, every case whose purge had started.
-Those numbers came through the holder lane that the migration stops trusting, and
-the column default would otherwise present them as verified. A started purge is
-marked even when it counts zero: the previous worker swept before it wrote, so a
-sweep killed mid-flight left a zero that looks clean. Every pre-migration case
-whose purge had started therefore reads as uncertain, and nothing lowers the
-marker afterwards. The statement runs only when the file is applied, so a case
-that never started a purge is untouched.
+`20261211100000_deletion_purge_receipt_integrity_forward.sql` also marks, once,
+every case whose purge had started. Those numbers came through the holder lane
+that the forward file stops trusting, and the column default would otherwise
+present them as verified. A started purge is marked even when it counts zero: the
+previous worker swept before it wrote, so a sweep killed mid-flight left a zero
+that looks clean. Every pre-migration case whose purge had started therefore
+reads as uncertain, and nothing lowers the marker afterwards. The statement runs
+only when the file is applied, so a case that never started a purge is untouched.
+`20261211000000` did not run that statement on a project that took its first
+text; the forward file is where it happens.
 
 ## Daily check
 

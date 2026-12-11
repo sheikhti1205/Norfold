@@ -450,3 +450,44 @@ describe("B03/B04 the purge receipt cannot be minted by a holder", () => {
     );
   });
 });
+
+describe("the forward files hold what each applied version actually ran", () => {
+  const FORWARD_PATH = join(MIGRATIONS, "20261211100000_deletion_purge_receipt_integrity_forward.sql");
+  const COMPLETION_PATH = join(MIGRATIONS, "20261211110000_deletion_request_completion_confidence.sql");
+
+  it("keeps the applied forward file free of the function it never carried", () => {
+    // The hosted ledger row for this version records 11 statements, and the
+    // completion function was added after the push that applied it. A fresh
+    // database and the hosted project must therefore execute the same file, or
+    // the tree stops describing production.
+    const forward = executable(readFileSync(FORWARD_PATH, "utf8"));
+    const created = [...forward.matchAll(/create or replace function public\.(\w+)/g)].map((m) => m[1]);
+    assert.deepEqual(
+      created,
+      ["norfold_staff_record_purge_progress", "norfold_staff_purge_receipt"],
+      "20261211100000 must define exactly the two functions its applied text carried",
+    );
+    assert.doesNotMatch(forward, /norfold_staff_complete_deletion_request/);
+  });
+
+  it("carries the completion confidence in the version that reached production", () => {
+    const completion = functionBody(
+      executable(readFileSync(COMPLETION_PATH, "utf8")),
+      "norfold_staff_complete_deletion_request",
+    );
+    assert.match(completion, /coalesce\(v_uncertain, false\) or coalesce\(v_inflight, false\)/);
+    assert.match(completion, /purge_storage_uncertain = v_uncertain/);
+    assert.match(completion, /purge_sweep_inflight = false/);
+    assert.match(completion, /'storage_uncertain', v_uncertain/);
+  });
+
+  it("does not claim the completion function in a header the ledger disagrees with", () => {
+    const completion = readFileSync(COMPLETION_PATH, "utf8");
+    assert.match(completion, /records 11 statements and no such/);
+    assert.doesNotMatch(
+      completion,
+      /exact total in both the case row and the audit row/,
+      "the body it replaces wrote neither the count nor the confidence to the audit row",
+    );
+  });
+});
