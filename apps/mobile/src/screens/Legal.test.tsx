@@ -75,6 +75,22 @@ describe("legal documents", () => {
     expect(screen.getByText(/you are responsible for what you post/i)).toBeTruthy();
   });
 
+  it("puts meetings between readers on the reader, and promises no safe counterparty", () => {
+    const { container } = render(<MemoryRouter><Terms /></MemoryRouter>);
+    const copy = container.textContent ?? "";
+    expect(copy).toMatch(/arranging a meeting[^.]*is between you and the other person/i);
+    expect(copy).toMatch(/do not run background checks/i);
+    expect(copy).toMatch(/we do not verify that a reader is who they say they are/i);
+    expect(copy).toMatch(/meet somewhere public/i);
+    expect(copy).toMatch(/we do not check them/i);
+    expect(copy).toMatch(/not responsible for what another reader does or says/i);
+    // A blanket "no responsibility for anything" clause is not enforceable
+    // against the operator's own negligence, so the document must not make one.
+    expect(copy).not.toMatch(/no responsibility (whatsoever|at all|for anything)/i);
+    expect(copy).toMatch(/cannot lawfully be limited/i);
+    expect(copy).toMatch(/do not affect the rights the law gives you/i);
+  });
+
   it("does not promise moderation tooling the app does not have", () => {
     renderScreen(<Terms />);
     // A promise about enforcement that the app cannot keep is the failure mode

@@ -29,7 +29,7 @@ export function Terms({ publicView = false }: { publicView?: boolean }) {
       backState={publicView ? { showPublic: true } : undefined}
       backLabel={publicView ? "Back to Norfold" : "Back to Settings"}
     >
-      <Paragraph>Revised 3 November 2026. Norfold was previously known as FindBack; findbackapp.social remains the current service address.</Paragraph>
+      <Paragraph>Revised 11 December 2026. Norfold was previously known as FindBack; findbackapp.social remains the current service address. This revision adds what applies when you meet another reader, and the limits of what Norfold can promise about other people.</Paragraph>
       <SettingsGroup title="What Norfold is">
         <Paragraph>
           Norfold is a place to report a lost or found item, to search what other people have
@@ -92,6 +92,40 @@ export function Terms({ publicView = false }: { publicView?: boolean }) {
         <Paragraph>
           These terms can change as the app changes. The version shown here is the one that
           applies while you use the app.
+        </Paragraph>
+      </SettingsGroup>
+
+      <SettingsGroup title="Meeting another reader">
+        <Paragraph>
+          Norfold connects people who report items. Arranging a meeting, a handover or an exchange
+          is between you and the other person: Norfold does not arrange it, attend it or supervise
+          it.
+        </Paragraph>
+        <Paragraph>
+          We do not run background checks and we do not verify that a reader is who they say they
+          are, that an item belongs to them, or what they intend to do. Treat every meeting as one
+          you decided to have: meet somewhere public, tell someone where you are going, and do not
+          send money, codes or account details in advance.
+        </Paragraph>
+      </SettingsGroup>
+
+      <SettingsGroup title="What Norfold is not responsible for">
+        <Paragraph>
+          Reports are what other people chose to write. We do not check them, and we do not confirm
+          that an item is really lost, that a found item is the one you lost, or that the person
+          claiming an item owns it. A match, a message or a claimed identity is that reader's word,
+          not ours.
+        </Paragraph>
+        <Paragraph>
+          To the extent the law allows, Norfold is not responsible for what another reader does or
+          says, for a meeting you arrange with them, for an item that is not what it was described
+          to be, or for a decision you take because of a report.
+        </Paragraph>
+        <Paragraph>
+          Norfold is also not responsible for indirect loss — such as a lost opportunity or lost
+          profit — that follows from using the app. Nothing here limits responsibility that cannot
+          lawfully be limited, including for death or personal injury caused by negligence, or for
+          fraud. If you are a consumer, these terms do not affect the rights the law gives you.
         </Paragraph>
       </SettingsGroup>
     </SettingsPage>
