@@ -43,8 +43,8 @@ end $$;
 
 -- ---------------------------------------------------------------------------
 -- Fixtures. Two admins (so the holder scoping is proved by the holder check,
--- not by the capability check), and three targets: the count path, the
--- uncertain phase, and the holder lane on an exact case.
+-- not by the capability check), and four targets: the count path, the
+-- uncertain phase, the holder lane on an exact case, and the completion path.
 -- ---------------------------------------------------------------------------
 insert into public.users (id, username, email, phone, email_verified, created_at, updated_at) values
   ('00000000-0000-4000-9b08-000000000031', 'rp_admin',  'rp_admin@example.invalid',  '+8801991800031', 1, now(), now()),
@@ -52,7 +52,8 @@ insert into public.users (id, username, email, phone, email_verified, created_at
   ('00000000-0000-4000-9b08-000000000041', 'rp_count',  'rp_count@example.invalid',  '+8801991800041', 1, now(), now()),
   ('00000000-0000-4000-9b08-000000000042', 'rp_abandon','rp_abandon@example.invalid','+8801991800042', 1, now(), now()),
   ('00000000-0000-4000-9b08-000000000043', 'rp_uncertain','rp_uncertain@example.invalid','+8801991800043', 1, now(), now()),
-  ('00000000-0000-4000-9b08-000000000044', 'rp_holder','rp_holder@example.invalid','+8801991800044', 1, now(), now());
+  ('00000000-0000-4000-9b08-000000000044', 'rp_holder','rp_holder@example.invalid','+8801991800044', 1, now(), now()),
+  ('00000000-0000-4000-9b08-000000000045', 'rp_complete','rp_complete@example.invalid','+8801991800045', 1, now(), now());
 
 insert into public.user_roles (user_id, role, granted_by, granted_at) values
   ('00000000-0000-4000-9b08-000000000031', 'ADMIN', null, '2026-12-11T00:00:00Z'),
@@ -64,7 +65,8 @@ insert into auth.users (id, email, created_at, updated_at) values
   ('00000000-0000-4000-9b08-000000000041', 'rp_count@example.invalid', now(), now()),
   ('00000000-0000-4000-9b08-000000000042', 'rp_abandon@example.invalid', now(), now()),
   ('00000000-0000-4000-9b08-000000000043', 'rp_uncertain@example.invalid', now(), now()),
-  ('00000000-0000-4000-9b08-000000000044', 'rp_holder@example.invalid', now(), now());
+  ('00000000-0000-4000-9b08-000000000044', 'rp_holder@example.invalid', now(), now()),
+  ('00000000-0000-4000-9b08-000000000045', 'rp_complete@example.invalid', now(), now());
 
 -- 1. Catalogue: the lanes have the grants the design needs, and the two new
 --    columns are present with the shape finish and the receipt read rely on.
