@@ -24,4 +24,9 @@ public final class UpdateRegistrar {
     public static void onResume(MainActivity activity) {
         // Intentionally empty.
     }
+
+    /** The Play build drops its Play launcher here; this flavour holds none. */
+    public static void release(MainActivity activity) {
+        // Intentionally empty.
+    }
 }

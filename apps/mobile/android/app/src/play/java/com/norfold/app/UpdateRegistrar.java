@@ -21,4 +21,12 @@ public final class UpdateRegistrar {
     public static void onResume(MainActivity activity) {
         PlayUpdateGate.resume(activity);
     }
+
+    /**
+     * Called from MainActivity.onDestroy. The result launcher belongs to the
+     * activity's registry and dies with it, so the gate must not keep it.
+     */
+    public static void release(MainActivity activity) {
+        PlayUpdateGate.release();
+    }
 }

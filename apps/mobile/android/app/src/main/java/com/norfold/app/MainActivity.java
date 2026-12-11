@@ -193,6 +193,9 @@ public class MainActivity extends BridgeActivity {
     }
     @Override
     public void onDestroy() {
+        // The Play build's in-app-update launcher is bound to this activity's
+        // registry; drop it with the activity. A no-op for the direct build.
+        UpdateRegistrar.release(this);
         if (immersiveDecor != null && immersiveReapply != null) {
             ViewTreeObserver observer = immersiveDecor.getViewTreeObserver();
             if (observer.isAlive()) observer.removeOnGlobalLayoutListener(immersiveReapply);
