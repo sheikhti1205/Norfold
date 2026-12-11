@@ -767,12 +767,14 @@ class NorfoldMapActivity : AppCompatActivity() {
 
     private fun useMyLocationOnce() {
         if (!isPicker || locating) return
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
-        ) {
+        // Coarse only: the app does not declare ACCESS_FINE_LOCATION, and this
+        // pin is a one-time centre for the map. The fused request below already
+        // runs at PRIORITY_BALANCED_POWER_ACCURACY, so a precise grant would
+        // change nothing the app uses.
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(
                 this,
-                arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION),
+                arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
                 LOCATION_PERMISSION_CODE,
             )
             return

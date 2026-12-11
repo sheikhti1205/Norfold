@@ -178,15 +178,18 @@
         android:maxSdkVersion="28" />
     <!--
       One-time coarse location for "Use my location once" (report pin).
-      Both entries are required: Capacitor's BridgeWebChromeClient requests
-      ACCESS_COARSE_LOCATION + ACCESS_FINE_LOCATION together and only falls
-      back to COARSE-only on API 31+ (bridge code). This app targets
-      minSdk 24, so dropping ACCESS_FINE_LOCATION would deny geolocation
-      outright on API 24-30. The WebView options are coarse
-      (enableHighAccuracy: false), so no precise fix is requested in JS.
+      COARSE only: the app never asks for a precise fix. The native pin asks
+      the fused provider at PRIORITY_BALANCED_POWER_ACCURACY, and the JS
+      adapter calls @capacitor/geolocation with enableHighAccuracy: false,
+      which selects the plugin's coarseLocation alias and accepts a coarse
+      grant on every API level (GeolocationPlugin.getAlias and
+      handlePermissionResult). The WebView navigator.geolocation bridge is not
+      used on native; if a future screen used it, that bridge asks for
+      COARSE+FINE together and would fail on API 26-30 without FINE declared.
+      Play's location declaration is triggered by ACCESS_FINE_LOCATION, so
+      this manifest must not carry it.
     -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!--
       Microphone for on-device dictation (V1 SpeechInput bridge). Required in
       the manifest: Capacitor's Bridge.validatePermissions rejects the saved

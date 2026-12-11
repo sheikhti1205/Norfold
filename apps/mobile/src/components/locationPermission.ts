@@ -13,10 +13,13 @@
  *   never attached silently: callers get it as `granted` with a non-null
  *   `accuracyMeters` and must ask the user to confirm.
  *
- * The Android runtime dialog itself is launched by Capacitor's
- * `BridgeWebChromeClient.onGeolocationPermissionsShowPrompt`, which requests
- * both `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION` (falling back to
- * coarse-only on API 31+). That is why both manifest permissions are kept.
+ * On Android this navigator path is the web fallback only: the native adapter
+ * calls @capacitor/geolocation, whose coarse alias accepts a coarse grant on
+ * every API level. The manifest declares ACCESS_COARSE_LOCATION and not FINE.
+ * Capacitor's `BridgeWebChromeClient.onGeolocationPermissionsShowPrompt`
+ * requests coarse and fine together and falls back to coarse-only on API 31+,
+ * so a WebView navigator.geolocation call would fail on API 26-30; no native
+ * screen takes that path.
  */
 
 export type LocationFailureReason =
