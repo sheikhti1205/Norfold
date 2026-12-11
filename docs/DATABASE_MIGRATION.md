@@ -110,9 +110,15 @@ Two consequences, both observed on 2026-11-14/15:
   intended definition, but any other environment that applied the earlier bytes
   will not replay them. Treat the edit as historical, documented drift.
 
-Until the integration is disabled and production migrations move behind a
-protected, CI-gated step, the rule is: a push carrying migrations must already
-be accepted locally, and every repair must be a new forward migration.
+Decision (2026-12-11): the integration stays. A push to `main` that carries a
+migration is a production deploy, so the rule below is permanent rather than a
+stopgap: a push carrying migrations must already be accepted locally, and every
+repair must be a new forward migration. A migration is complete and correct in
+the commit that first adds it, because the integration applies it minutes later,
+outside GitHub Actions. Disabling the integration and moving production
+migrations behind a protected, CI-gated step remains available if the pre-CI
+window ever causes real damage; it is a hosting change and needs an explicit
+decision.
 
 ## Auth migration progress (historical — see the cutover section below)
 
