@@ -91,7 +91,7 @@ async function flushPending() {
       const { data, error } = await bucket.createSignedUrls(keys, SIGNED_URL_TTL_SECONDS);
       if (!error && data) {
         for (const item of data) {
-          if (!item.error && item.signedUrl) urls.set(item.path, item.signedUrl);
+          if (!item.error && item.path && item.signedUrl) urls.set(item.path, item.signedUrl);
         }
       }
     } else {
