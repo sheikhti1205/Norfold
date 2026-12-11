@@ -2,17 +2,34 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createSignedUrlMock, fromBucket, auth } = vi.hoisted(() => ({
+const { createSignedUrlMock, createSignedUrlsMock, fromBucket, auth } = vi.hoisted(() => ({
   fromBucket: vi.fn(),
   auth: { getSession: vi.fn(), onAuthStateChange: vi.fn() },
   createSignedUrlMock: vi.fn(async (_key: string, _ttl: number) => ({
     data: { signedUrl: "https://signed.test/photo.jpg" } as { signedUrl: string } | null,
     error: null as { message: string } | null,
   })),
+  createSignedUrlsMock: vi.fn(async (paths: string[], _ttl: number) => ({
+    data: paths.map((path) => ({
+      path,
+      error: null as string | null,
+      signedURL: `/object/sign/${path}`,
+      signedUrl: `https://signed.test/${path.split("/").pop()}`,
+    })),
+    error: null as { message: string } | null,
+  })),
 }));
 
 vi.mock("../supabaseClient", () => ({
-  getSupabase: () => ({ auth, storage: { from: (bucket: string) => { fromBucket(bucket); return { createSignedUrl: createSignedUrlMock }; } } }),
+  getSupabase: () => ({
+    auth,
+    storage: {
+      from: (bucket: string) => {
+        fromBucket(bucket);
+        return { createSignedUrl: createSignedUrlMock, createSignedUrls: createSignedUrlsMock };
+      },
+    },
+  }),
 }));
 
 import {
@@ -29,6 +46,7 @@ const key = (suffix: string) => `11111111-1111-4111-8111-111111111111/${suffix}.
 
 beforeEach(() => {
   createSignedUrlMock.mockReset();
+  createSignedUrlsMock.mockReset();
   auth.getSession.mockReset();
   fromBucket.mockClear();
   auth.getSession.mockResolvedValue({ data: { session: { user: { id: "reader-a" } } } });
@@ -37,6 +55,15 @@ beforeEach(() => {
     data: { signedUrl: "https://signed.test/photo.jpg" },
     error: null,
   });
+  createSignedUrlsMock.mockImplementation(async (paths: string[]) => ({
+    data: paths.map((path) => ({
+      path,
+      error: null,
+      signedURL: `/object/sign/${path}`,
+      signedUrl: `https://signed.test/${path.split("/").pop()}`,
+    })),
+    error: null,
+  }));
 });
 
 describe("private comment media addresses", () => {
@@ -153,7 +180,7 @@ describe("private report media addresses", () => {
     expect(screen.getByTestId("cover").getAttribute("src")).not.toBe("https://signed.test/photo.jpg");
   });
 
-  it("resolves every concurrent key on a cold module instead of dropping all but the first", async () => {
+  it("signs every concurrent key on a cold module in one request", async () => {
     // A cold module (no adopted account yet) is what a freshly opened viewer
     // sees. `vi.resetModules` gives this test its own instance without adding
     // a reset hook to production code, and the distinct keys follow this
@@ -166,8 +193,10 @@ describe("private report media addresses", () => {
 
     // Every caller receives its own signed URL: the first caller adopting the
     // account must not invalidate the siblings that read the same session.
-    expect(urls).toEqual(keys.map(() => "https://signed.test/photo.jpg"));
-    // One round trip per key, not one for the batch and nothing for the rest.
-    expect(createSignedUrlMock).toHaveBeenCalledTimes(4);
+    expect(urls).toEqual(keys.map((value) => `https://signed.test/${value.split("/")[1]}`));
+    // One page of photos is one Storage request, not one request per photo.
+    expect(createSignedUrlsMock).toHaveBeenCalledTimes(1);
+    expect([...(createSignedUrlsMock.mock.calls[0]![0] as string[])].sort()).toEqual([...keys].sort());
+    expect(createSignedUrlMock).not.toHaveBeenCalled();
   });
 });

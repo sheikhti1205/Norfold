@@ -33,9 +33,95 @@ interface CachedMediaUrl {
 
 const cache = new Map<string, CachedMediaUrl>();
 const inFlight = new Map<string, Promise<string | null>>();
+/**
+ * Keys waiting for the next signing request.
+ *
+ * A feed page mounts all of its photos in one commit, and signing each key on
+ * its own turned one page into one Storage round trip per photo — seven of them
+ * on a measured Home navigation, around 1.2 s each on a phone network. Storage
+ * signs a list in a single request, so every key that arrives inside one short
+ * window rides the same call.
+ */
+interface PendingSignature {
+  owner: string;
+  generation: number;
+  resolve: (url: string | null) => void;
+}
+const pending = new Map<string, PendingSignature>();
+/** Long enough to collect one page's mounts, short enough to stay invisible. */
+const SIGN_BATCH_WINDOW_MS = 20;
+let flushHandle: ReturnType<typeof setTimeout> | null = null;
 let account: string | undefined;
 let authGeneration = 0;
 let listening = false;
+
+function scheduleFlush() {
+  if (flushHandle !== null) return;
+  flushHandle = setTimeout(() => {
+    flushHandle = null;
+    void flushPending();
+  }, SIGN_BATCH_WINDOW_MS);
+}
+
+/** Settle every waiting key, then drop them so a later mount signs afresh. */
+function abandonPending() {
+  if (flushHandle !== null) {
+    clearTimeout(flushHandle);
+    flushHandle = null;
+  }
+  const waiting = [...pending.values()];
+  pending.clear();
+  for (const entry of waiting) entry.resolve(null);
+}
+
+async function flushPending() {
+  if (pending.size === 0) return;
+  const batch = new Map(pending);
+  pending.clear();
+  const keys = [...batch.keys()];
+  try {
+    const sdk = getSupabase();
+    const bucket = sdk.storage.from(PRIVATE_MEDIA_BUCKET);
+    const urls = new Map<string, string>();
+    const single = keys.length === 1 ? keys[0] : undefined;
+    if (single !== undefined) {
+      const { data, error } = await bucket.createSignedUrl(single, SIGNED_URL_TTL_SECONDS);
+      if (!error && data?.signedUrl) urls.set(single, data.signedUrl);
+    } else if (typeof bucket.createSignedUrls === "function") {
+      const { data, error } = await bucket.createSignedUrls(keys, SIGNED_URL_TTL_SECONDS);
+      if (!error && data) {
+        for (const item of data) {
+          if (!item.error && item.signedUrl) urls.set(item.path, item.signedUrl);
+        }
+      }
+    } else {
+      // A client without the list call still settles every key, one request
+      // each, rather than failing the whole page.
+      await Promise.all(keys.map(async (key) => {
+        const { data, error } = await bucket.createSignedUrl(key, SIGNED_URL_TTL_SECONDS);
+        if (!error && data?.signedUrl) urls.set(key, data.signedUrl);
+      }));
+    }
+    // Signing checks the caller's read authority at request time; the account
+    // can still have changed while the request was out, and a URL signed for
+    // one account must never be painted for another.
+    const after = (await sdk.auth.getSession()).data.session?.user.id;
+    for (const [key, entry] of batch) {
+      const url = urls.get(key);
+      if (!url || entry.owner !== after || entry.generation !== authGeneration) {
+        entry.resolve(null);
+        continue;
+      }
+      cache.set(key, {
+        url,
+        expiresAt: Date.now() + SIGNED_URL_TTL_SECONDS * 1000 - REFRESH_MARGIN_MS,
+      });
+      entry.resolve(url);
+    }
+  } catch {
+    for (const entry of batch.values()) entry.resolve(null);
+  }
+}
 
 function observeAuth() {
   if (listening) return;
@@ -47,6 +133,7 @@ function observeAuth() {
       authGeneration += 1;
       cache.clear();
       inFlight.clear();
+      abandonPending();
     }
   });
 }
@@ -86,25 +173,14 @@ export function peekMediaUrl(value?: string | null): string | undefined {
 async function signOne(key: string, owner: string, generation: number): Promise<string | null> {
   const shared = inFlight.get(key);
   if (shared) return shared;
-  const task = (async () => {
-    try {
-      const { data, error } = await getSupabase()
-        .storage.from(PRIVATE_MEDIA_BUCKET)
-        .createSignedUrl(key, SIGNED_URL_TTL_SECONDS);
-      const after = (await getSupabase().auth.getSession()).data.session?.user.id;
-      if (error || !data?.signedUrl || after !== owner || generation !== authGeneration) return null;
-      cache.set(key, {
-        url: data.signedUrl,
-        expiresAt: Date.now() + SIGNED_URL_TTL_SECONDS * 1000 - REFRESH_MARGIN_MS,
-      });
-      return data.signedUrl;
-    } catch {
-      return null;
-    } finally {
-      if (generation === authGeneration) inFlight.delete(key);
-    }
-  })();
+  const task = new Promise<string | null>((resolve) => {
+    pending.set(key, { owner, generation, resolve });
+    scheduleFlush();
+  });
   inFlight.set(key, task);
+  void task.then(() => {
+    if (inFlight.get(key) === task) inFlight.delete(key);
+  });
   return task;
 }
 
@@ -135,6 +211,7 @@ export async function resolveMediaUrl(value?: string | null): Promise<string | u
     authGeneration += 1;
     cache.clear();
     inFlight.clear();
+    abandonPending();
   }
   // A fresh cached URL is the answer: re-signing per consumer would turn one
   // page of photos into one Storage round trip each.
