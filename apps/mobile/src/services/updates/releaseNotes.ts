@@ -30,6 +30,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.23.0",
+    about:
+      "This release asks for an approximate location instead of your precise one, and says plainly what meeting another reader involves.",
+    changes: [
+      "Location now asks for your area, not your exact position. Picking a point on the map still sets where a report belongs.",
+      "A page of report photos now takes one signing request instead of one per photo, so a busy report page starts loading sooner.",
+      "The terms now describe the risk of meeting someone from a report and name what Norfold is not responsible for.",
+    ],
+    features: [],
+  },
+  {
     versionName: "0.22.0",
     about:
       "This release makes an interrupted account deletion finish cleanly instead of leaving you stuck.",
