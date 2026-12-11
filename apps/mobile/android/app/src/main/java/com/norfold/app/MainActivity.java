@@ -153,6 +153,16 @@ public class MainActivity extends BridgeActivity {
         }
     }
     /**
+     * The Play build asks Google Play for its update here: Play can resume an
+     * interrupted immediate update once the activity is resumed, and the flow
+     * needs a window to attach to. The direct build's registrar is a no-op.
+     */
+    @Override
+    public void onResume() {
+        super.onResume();
+        UpdateRegistrar.onResume(this);
+    }
+    /**
      * Foreground loss withdraws keyboard insertion immediately, before the
      * WebView is asked to re-render: the IME may hold an editor session that
      * the JS page can no longer supervise.

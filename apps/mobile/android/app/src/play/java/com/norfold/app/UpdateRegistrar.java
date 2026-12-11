@@ -1,17 +1,24 @@
 package com.norfold.app;
 
 /**
- * Distribution hook for the self-updater.
+ * Distribution hook for updates.
  *
  * A Play-distributed build may not modify or replace itself (Play policy
- * 9888379), so this flavour registers no update plugin. There is no engine
- * class in src/play to reach: the whole com.norfold.app.update package is
- * compiled only for the direct flavour.
+ * 9888379), so this flavour registers no self-update plugin and the direct
+ * flavour's whole com.norfold.app.update package is not compiled into it.
+ * Play owns the bytes instead: [PlayUpdateGate] hands the reader to Google
+ * Play's own update flow, which installs the new build and restarts the app.
  */
 public final class UpdateRegistrar {
     private UpdateRegistrar() {}
 
+    /** Called from MainActivity.onCreate, before the activity is STARTED. */
     public static void register(MainActivity activity) {
-        // Intentionally empty: Google Play installs this build's updates.
+        PlayUpdateGate.install(activity);
+    }
+
+    /** Called from MainActivity.onResume, where Play may resume a flow. */
+    public static void onResume(MainActivity activity) {
+        PlayUpdateGate.resume(activity);
     }
 }

@@ -562,6 +562,11 @@ dependencies {
     // Activity. Pinned exact — never floating. The API key arrives only
     // through the manifest placeholder; MapLibre stays for snapshots.
     implementation "com.google.android.gms:play-services-maps:20.1.0"
+    // Google Play's own in-app update flow, play flavour only: PlayUpdateGate
+    // hands the reader to Play, which downloads, installs and restarts the app.
+    // The direct flavour keeps its own engine and never links this. Pinned
+    // exact — never floating.
+    playImplementation "com.google.android.play:app-update:2.1.0"
     // Google Sign-In (W0-A S1): Android Credential Manager + Google ID option.
     // Pinned exact — never floating. Stable 1.6.0 line (April 2026) +
     // googleid 1.2.0, not 1.2.1: 1.2.1 is compiled with Kotlin 2.4 metadata,
