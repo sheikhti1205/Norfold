@@ -20,7 +20,12 @@ const migrations = readdirSync(join(root, "supabase/migrations")).filter((f) => 
 const webWorkflow = readFileSync(".github/workflows/web.yml", "utf8").replace(/\r\n/g, "\n");
 
 test("the schema version is read from the one canonical source", () => {
-  assert.equal(schemaVersion(read(CAPABILITIES_PATH)), "20261211000000");
+  const newest = migrations
+    .map((name) => name.match(/^(\d{14})_/)?.[1])
+    .filter((prefix) => prefix !== undefined)
+    .sort()
+    .at(-1);
+  assert.equal(schemaVersion(read(CAPABILITIES_PATH)), newest);
   assert.throws(() => schemaVersion("export const X = 1;"), /BACKEND_SCHEMA_VERSION/);
 });
 
