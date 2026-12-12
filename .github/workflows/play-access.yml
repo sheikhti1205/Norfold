@@ -1,0 +1,39 @@
+name: Play access
+
+# Proves the publishing credential works without publishing anything: the edit
+# API is read and the track is reported. Run it after inviting the service
+# account in Play Console or rotating the key, before a release depends on it.
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Track to read
+        required: true
+        default: alpha
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Read the live track
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - name: Read the track with the publishing service account
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PLAY_SERVICE_ACCOUNT_JSON}" ]; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set, so there is no credential to check"
+            exit 1
+          fi
+          node scripts/publish-to-play.mjs --check --track "${{ inputs.track }}"
