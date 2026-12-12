@@ -1417,6 +1417,53 @@ jobs:
           echo "published_at=${PUBLISHED_AT}" >> "$GITHUB_OUTPUT"
           echo "published ${TAG} at ${PUBLISHED_AT}" >> "$GITHUB_STEP_SUMMARY"
 
+  play:
+    name: Publish the released AAB to Play
+    needs: [decide, publish]
+    # Release first, Play second: the bundle uploaded here is downloaded from the
+    # GitHub release `publish` just created, so the two artifacts cannot differ.
+    # A Play failure does not roll the release back; it fails this job visibly and
+    # `finalize` still records the release that was published.
+    if: ${{ needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.decide.outputs.version }}
+      CODE: ${{ needs.decide.outputs.version_code }}
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - name: Download the AAB from the release that was just published
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          gh release view "$TAG" --json assets --jq '.assets[].name' | sort
+          gh release download "$TAG" --pattern 'Norfold-*.aab' --dir "$RUNNER_TEMP/play-asset"
+          ls -l "$RUNNER_TEMP/play-asset"
+      - name: Upload, roll out and verify on the alpha track
+        run: |
+          set -euo pipefail
+          if [ -z "${PLAY_SERVICE_ACCOUNT_JSON}" ]; then
+            echo "::notice::PLAY_SERVICE_ACCOUNT_JSON is not set; the release stays GitHub-only"
+            echo "Play: no service-account key in this repository, so nothing was uploaded." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          AAB=$(ls "$RUNNER_TEMP"/play-asset/Norfold-*.aab)
+          node scripts/publish-to-play.mjs \
+            --aab "$AAB" \
+            --version-code "$CODE" \
+            --track alpha \
+            --notes "Norfold ${VERSION}. Full notes: https://github.com/${{ github.repository }}/releases/tag/v${VERSION}"
+
   finalize:
     name: Finalise the release state
     needs: [decide, prepare, publish]
