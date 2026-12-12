@@ -81,6 +81,12 @@ insert into public.chat_conversations(id, user_a, user_b, initiated_by, updated_
 create temp table wem4_seen(label text primary key, n integer);
 grant select, insert on wem4_seen to authenticated;
 
+-- The app reaches these tables through SECURITY DEFINER RPCs, so the
+-- authenticated role holds no direct table grant. Grant it inside this
+-- transaction only: the fixture proves the rewritten policy, not the ACL, and
+-- the rollback leaves no grant behind.
+grant select on public.chat_conversations to authenticated;
+
 set local role authenticated;
 select pg_temp.wem4_act_as('00000000-0000-4000-9a15-000000000001');
 insert into wem4_seen

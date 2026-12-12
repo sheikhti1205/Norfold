@@ -45,6 +45,29 @@ function functionBody(header) {
   return { header: code.slice(start, asAt), body: code.slice(bodyStart, bodyEnd) };
 }
 
+/**
+ * The revision lives in whichever migration last defines the function. A later
+ * bump is a new forward migration, so read the newest definition instead of
+ * pinning the file that first created the gate.
+ */
+function latestPolicyVersion() {
+  const files = readdirSync(join(ROOT, MIGRATIONS))
+    .filter((name) => /^\d+_.*\.sql$/.test(name))
+    .sort()
+    .reverse();
+  for (const name of files) {
+    const text = stripComments(read(join(MIGRATIONS, name)));
+    const start = text.indexOf("create or replace function public.norfold_policy_version()");
+    if (start < 0) continue;
+    const asAt = text.indexOf("as $$", start);
+    if (asAt < 0) continue;
+    const bodyEnd = text.indexOf("$$;", asAt);
+    if (bodyEnd < 0) continue;
+    return text.slice(asAt + "as $$".length, bodyEnd).match(/select '([^']+)'::text/)?.[1];
+  }
+  return undefined;
+}
+
 describe("the acceptance record is minimal and account-scoped", () => {
   it("stores one version and one time per account, cascading with the profile", () => {
     const table = code.slice(
@@ -73,9 +96,8 @@ describe("the acceptance record is minimal and account-scoped", () => {
 
 describe("the server decides the revision", () => {
   it("keeps one version constant and labels it the same in the app", () => {
-    const { body } = functionBody("create or replace function public.norfold_policy_version()");
-    const version = body.match(/select '([^']+)'::text/)?.[1];
-    assert.ok(version, "the function returns a literal revision");
+    const version = latestPolicyVersion();
+    assert.ok(version, "the newest definition returns a literal revision");
 
     const client = read(CLIENT);
     const label = client.match(/export const POLICY_VERSION = "([^"]+)";/)?.[1];
