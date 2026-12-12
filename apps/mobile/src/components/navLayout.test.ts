@@ -62,10 +62,16 @@ describe("navRouteFor", () => {
 });
 
 describe("resolveNavLayoutForRoute", () => {
-  it("gives Automatic the top header only when the base layout is Bottom", () => {
-    expect(resolveNavLayoutForRoute("auto", false, "chat-list")).toBe("top");
+  it("leaves Automatic at its own answer until the option is enabled", () => {
+    expect(resolveNavLayoutForRoute("auto", false, "chat-list")).toBe("bottom");
     expect(resolveNavLayoutForRoute("auto", true, "chat-list")).toBe("rail");
     expect(resolveNavLayoutForRoute("auto", true, "chat-thread")).toBe("rail");
+  });
+
+  it("gives Automatic the top header in Chats once the option is enabled", () => {
+    expect(resolveNavLayoutForRoute("auto", false, "chat-list", true)).toBe("top");
+    expect(resolveNavLayoutForRoute("auto", true, "chat-list", true)).toBe("rail");
+    expect(resolveNavLayoutForRoute("auto", true, "chat-thread", true)).toBe("rail");
   });
 
   it("keeps Automatic's responsive answer on routes outside Chats", () => {
@@ -74,11 +80,17 @@ describe("resolveNavLayoutForRoute", () => {
   });
 
   it("moves only Bottom to the top in Chats while the option is enabled", () => {
-    expect(resolveNavLayoutForRoute("rail", false, "chat-list")).toBe("rail");
-    expect(resolveNavLayoutForRoute("top", false, "chat-list")).toBe("top");
-    expect(resolveNavLayoutForRoute("bottom", false, "chat-list")).toBe("top");
-    expect(resolveNavLayoutForRoute("bottom", true, "chat-thread")).toBe("top");
-    expect(resolveNavLayoutForRoute("bottom", true, "other")).toBe("bottom");
+    expect(resolveNavLayoutForRoute("rail", false, "chat-list", true)).toBe("rail");
+    expect(resolveNavLayoutForRoute("top", false, "chat-list", true)).toBe("top");
+    expect(resolveNavLayoutForRoute("bottom", false, "chat-list", true)).toBe("top");
+    expect(resolveNavLayoutForRoute("bottom", true, "chat-thread", true)).toBe("top");
+    expect(resolveNavLayoutForRoute("bottom", true, "other", true)).toBe("bottom");
+  });
+
+  it("moves nothing once the option is off", () => {
+    expect(resolveNavLayoutForRoute("rail", false, "chat-list", false)).toBe("rail");
+    expect(resolveNavLayoutForRoute("bottom", false, "chat-list", false)).toBe("bottom");
+    expect(resolveNavLayoutForRoute("bottom", true, "chat-thread", false)).toBe("bottom");
   });
 });
 
@@ -118,8 +130,18 @@ describe("useNavLayout", () => {
     expect(renderHook(() => useNavLayout()).result.current).toBe("top");
   });
 
-  it("is route-aware when given a pathname: Automatic uses the top header in Chats", () => {
+  it("leaves Automatic at the bottom bar in Chats by default", () => {
     setWidth(COMPACT_MAX_PX - 1);
+    const { result } = renderHook(() => useNavLayout("/chats"));
+    expect(result.current).toBe("bottom");
+  });
+
+  it("gives Automatic the top header in Chats once the switch is on", () => {
+    setWidth(COMPACT_MAX_PX - 1);
+    localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_APPEARANCE, topNavInChats: true, topNavInChatsChosen: true }),
+    );
     const { result } = renderHook(() => useNavLayout("/chats"));
     expect(result.current).toBe("top");
   });
@@ -141,18 +163,34 @@ describe("useNavLayout", () => {
 });
 
 describe("useStoredNavLayout", () => {
-  it("reports the top header for Chats when Automatic would use Bottom", () => {
+  it("reports the bottom bar for Chats while the option is off", () => {
     setWidth(COMPACT_MAX_PX - 1);
     const chats = renderHook(() => useStoredNavLayout("/chats"));
-    expect(chats.result.current).toBe("top");
+    expect(chats.result.current).toBe("bottom");
     cleanup();
     const other = renderHook(() => useStoredNavLayout("/my"));
     expect(other.result.current).toBe("bottom");
   });
 
+  it("reports the top header for Chats once the switch is on", () => {
+    setWidth(COMPACT_MAX_PX - 1);
+    localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_APPEARANCE, topNavInChats: true, topNavInChatsChosen: true }),
+    );
+    const { result } = renderHook(() => useStoredNavLayout("/chats"));
+    expect(result.current).toBe("top");
+  });
+
   it("updates both layout readers when a Bottom user opts out", () => {
     setWidth(1024);
-    const settings = { ...DEFAULT_APPEARANCE, navLayout: "bottom", navLayoutChosen: true } as const;
+    const settings = {
+      ...DEFAULT_APPEARANCE,
+      navLayout: "bottom",
+      navLayoutChosen: true,
+      topNavInChats: true,
+      topNavInChatsChosen: true,
+    } as const;
     saveAppearance(settings);
     const { result } = renderHook(() => [useNavLayout("/chats/peer"), useStoredNavLayout("/chats/peer")]);
     expect(result.current).toEqual(["top", "top"]);
