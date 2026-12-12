@@ -223,7 +223,10 @@ async function main() {
     const live = await readTrack(call, pkg, track);
     const codes = (live.releases ?? []).flatMap((release) => release.versionCodes ?? []);
     console.log(`play: ${pkg} ${track} track holds ${codes.length} release(s): ${codes.join(", ") || "none"}`);
-    console.log(`play: service account ${credentials.client_email} can read the app edit`);
+    // Nothing from the credentials object is printed: the key file is the only
+    // place those fields exist, and a log line derived from it is clear-text
+    // logging even when the field itself is not secret.
+    console.log("play: the publishing credential can read the app edit");
     return;
   }
 

@@ -21,9 +21,15 @@ class FakeMap {
 const API: GoogleMapsApi = { maps: { Map: FakeMap } };
 
 function injectedScripts(): HTMLScriptElement[] {
-  return Array.from(document.head.querySelectorAll("script")).filter((script) =>
-    script.src.includes("maps.googleapis.com"),
-  );
+  return Array.from(document.head.querySelectorAll("script")).filter((script) => {
+    // Host equality, not a substring: `maps.googleapis.com.evil.test` must not
+    // count as the loader's own script in this harness.
+    try {
+      return new URL(script.src).host === "maps.googleapis.com";
+    } catch {
+      return false;
+    }
+  });
 }
 
 function lastScript(): HTMLScriptElement {

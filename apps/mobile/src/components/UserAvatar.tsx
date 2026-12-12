@@ -33,6 +33,26 @@ const RETRY_BUDGET = 1;
  *  on its own. Still one retry: the budget is shared by every trigger. */
 const RETRY_GRACE_MS = 3000;
 
+/**
+ * The only URL this component will paint. `avatar_url` is profile data, so it
+ * is not trusted as an attribute value: an absolute http(s) URL is resolved and
+ * re-serialised, and anything else (`javascript:`, `data:`, `blob:`, garbage)
+ * falls through to the initials tier instead of reaching `<img src>`.
+ */
+export function safeAvatarUrl(value: string | null | undefined): string | null {
+  const raw = (value ?? "").trim();
+  if (!raw) return null;
+  const base = typeof window === "undefined" ? "https://norfold.invalid" : window.location.origin;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw, base);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+  return parsed.href;
+}
+
 /** Neutral person glyph used when there is neither an image nor a username. */
 function GenericAvatarGlyph({ size }: { size: number }) {
   return (
@@ -66,7 +86,7 @@ function GenericAvatarGlyph({ size }: { size: number }) {
  * retry loads; the retry image is an overlay until `onLoad` promotes it.
  */
 export function UserAvatar({ avatarUrl, username, size = 40, className = "", shape = "squircle" }: UserAvatarProps) {
-  const url = avatarUrl ?? null;
+  const url = safeAvatarUrl(avatarUrl);
   const [failure, setFailure] = useState<{ url: string; retries: number } | null>(null);
   const [retrying, setRetrying] = useState(false);
   const name = (username ?? "").trim();
