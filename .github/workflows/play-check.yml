@@ -1,0 +1,40 @@
+name: Play check
+
+# Proves the Play publishing credential without uploading anything.
+#
+# The release workflow's `play` job stays silent when the secret is missing, so a
+# broken or uninvited service account would only surface on a real release night,
+# after the GitHub release already exists. This runs the same read path by hand:
+# it exchanges the key for a token, opens an edit, reads the alpha track and
+# discards the edit. Nothing is uploaded and no Console change is touched, so it
+# is safe to run while a review or a saved change is open.
+#
+# Run it with: gh workflow run play-check.yml
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Read the alpha track with the publishing key
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - name: Read the alpha track
+        run: |
+          set -euo pipefail
+          if [ -z "${PLAY_SERVICE_ACCOUNT_JSON}" ]; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set; no key to check"
+            exit 1
+          fi
+          node scripts/publish-to-play.mjs --check
