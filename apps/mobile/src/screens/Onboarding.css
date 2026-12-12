@@ -81,3 +81,5 @@
   .fb-onboarding-rule { margin-top: 1.5rem; }
 }
 @media (prefers-reduced-motion: reduce) { .fb-onboarding-primary, .fb-onboarding-primary svg, .fb-onboarding-steps li > span { transition: none; } .fb-onboarding-primary:hover svg, .fb-onboarding-primary:focus-visible svg { transform: none; } }
+html.fb-reduce-motion .fb-onboarding-primary, html.fb-reduce-motion .fb-onboarding-primary svg, html.fb-reduce-motion .fb-onboarding-steps li > span { transition: none; }
+html.fb-reduce-motion .fb-onboarding-primary:hover svg, html.fb-reduce-motion .fb-onboarding-primary:focus-visible svg { transform: none; }

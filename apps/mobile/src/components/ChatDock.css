@@ -561,6 +561,9 @@
      reader just pressed. */
   .fb-chat-dock-window { animation: fb-chat-dock-enter .16s cubic-bezier(.2, 0, 0, 1); }
 }
+html.fb-reduce-motion .fb-chat-dock-rail-stack > *,
+html.fb-reduce-motion .fb-chat-dock-rail-strip,
+html.fb-reduce-motion .fb-chat-dock-window { animation: none; }
 @keyframes fb-chat-dock-rise {
   from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }

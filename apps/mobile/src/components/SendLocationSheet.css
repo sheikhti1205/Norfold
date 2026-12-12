@@ -1,0 +1,38 @@
+/* Map-first "Send location" surface. Buttons and copy use the shared Tailwind
+   tokens; this file owns only the geometry the keyless map needs. */
+
+.fb-send-location-map {
+  position: absolute;
+  inset: 0;
+  /* The raster grid is a fixed 3x3 window: the container paints the edge while
+     a drag exposes it instead of showing a transparent hole. */
+  background: var(--fb-surface-container);
+}
+
+.fb-send-location-map-layer {
+  position: absolute;
+  inset: 0;
+}
+
+/* The map owns the pan gesture. Without this a drag scrolls the sheet or
+   triggers the browser's own pinch zoom instead of moving the pin. */
+.fb-send-location-drag {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fb-send-location-drag:active {
+  cursor: grabbing;
+}
+
+/* Touch and pen must not start a native image drag of the tiles underneath. */
+.fb-send-location-map img {
+  pointer-events: none;
+  -webkit-user-drag: none;
+}

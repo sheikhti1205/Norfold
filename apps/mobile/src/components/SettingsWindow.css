@@ -138,6 +138,7 @@
 @media (prefers-reduced-motion: reduce) {
   .fb-settings-window-search { animation: none; }
 }
+html.fb-reduce-motion .fb-settings-window-search { animation: none; }
 
 /* Compact: below 600 CSS px, exactly the boundary the shell's navigation uses
    (`min-width: 600px`). The layer is anchored to `<main>`'s content box and the

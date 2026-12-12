@@ -73,6 +73,7 @@
 @media (prefers-reduced-motion: reduce) {
   .lp-progress span { animation-duration: 2.6s; }
 }
+html.fb-reduce-motion .lp-progress span { animation-duration: 2.6s; }
 
 /* The list and the action rows are one overlay surface: same border, radius
    and elevation. Rows separate by spacing only, never by rules. */

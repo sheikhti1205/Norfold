@@ -85,3 +85,7 @@
   .fb-chat-details-resize,
   .fb-chat-details-resize::before { transition:none; }
 }
+html.fb-reduce-motion .fb-chat-workspace,
+html.fb-reduce-motion .fb-chat-details,
+html.fb-reduce-motion .fb-chat-details-resize,
+html.fb-reduce-motion .fb-chat-details-resize::before { transition:none; }

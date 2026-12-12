@@ -70,3 +70,4 @@
 @media (prefers-reduced-motion: reduce) {
   .fb-report-preview-photo img { transition: none; }
 }
+html.fb-reduce-motion .fb-report-preview-photo img { transition: none; }

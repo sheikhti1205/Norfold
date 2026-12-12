@@ -41,6 +41,8 @@
   .fb-notification-rail { animation: none; }
   .fb-notification-rail-label { transition: none; }
 }
+html.fb-reduce-motion .fb-notification-rail { animation: none; }
+html.fb-reduce-motion .fb-notification-rail-label { transition: none; }
 
 .fb-notification-rail-action {
   position: relative;

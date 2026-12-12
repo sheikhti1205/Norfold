@@ -419,3 +419,6 @@
     transition: opacity 0.12s ease;
   }
 }
+html.fb-reduce-motion .fb-profile-handle-status {
+  transition: none;
+}

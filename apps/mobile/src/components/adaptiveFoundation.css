@@ -224,6 +224,7 @@
 @media (prefers-reduced-motion: reduce) {
   .fb-split-view:has(.fb-chat-page) > .fb-split-resize::before { transition: none; }
 }
+html.fb-reduce-motion .fb-split-view:has(.fb-chat-page) > .fb-split-resize::before { transition: none; }
 .fb-composer-shell { container: composer / inline-size; min-width: 0; width: 100%; border: 1px solid var(--fb-outline-variant); background: var(--fb-surface); border-radius: 20px; }
 /* The comment composer's avatar belongs to the first text line, not to the
  * top edge of a shell that grows with the draft. The offset is derived from

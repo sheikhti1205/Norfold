@@ -120,5 +120,8 @@
 @media (prefers-reduced-motion:reduce) {
   .fb-chat-voice-progress-fill { transition:none; }
 }
+html.fb-reduce-motion .fb-voice-panel-remaining,
+html.fb-reduce-motion .fb-voice-sending { animation: none; }
+html.fb-reduce-motion .fb-chat-voice-progress-fill { transition: none; }
 @keyframes fb-voice-warning { from { opacity:.25; } to { opacity:1; } }
 @keyframes fb-voice-spin { to { transform:rotate(360deg); } }

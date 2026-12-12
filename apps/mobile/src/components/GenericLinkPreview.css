@@ -549,3 +549,7 @@
     transition: none;
   }
 }
+html.fb-reduce-motion .fb-linkp-embed-trigger,
+html.fb-reduce-motion .fb-linkp-embed-close {
+  transition: none;
+}

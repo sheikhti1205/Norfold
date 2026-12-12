@@ -67,6 +67,9 @@
     transition: none;
   }
 }
+html.fb-reduce-motion .fb-account-avatar {
+  transition: none;
+}
 
 /* Adding a sign-in password to an account created with Google. The fields sit
    inside the settings row group, so the form keeps the row rhythm. */

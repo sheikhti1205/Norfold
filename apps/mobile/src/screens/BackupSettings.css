@@ -151,3 +151,5 @@
   .fb-backup-chevron { transition: none; }
   .fb-backup-progress::after { left: 0; width: 100%; opacity: 0.45; animation: none; }
 }
+html.fb-reduce-motion .fb-backup-chevron { transition: none; }
+html.fb-reduce-motion .fb-backup-progress::after { left: 0; width: 100%; opacity: 0.45; animation: none; }

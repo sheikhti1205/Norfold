@@ -311,6 +311,10 @@
     transition: none;
   }
 }
+html.fb-reduce-motion .fb-yt-play,
+html.fb-reduce-motion .fb-yt-caption {
+  transition: none;
+}
 
 .fb-yt-poster:focus-visible,
 .fb-yt-expand:focus-visible,

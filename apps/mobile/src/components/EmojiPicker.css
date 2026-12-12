@@ -488,3 +488,4 @@
 @media (prefers-reduced-motion: reduce) {
   .fb-picker-preview { animation: none; }
 }
+html.fb-reduce-motion .fb-picker-preview { animation: none; }

@@ -301,3 +301,6 @@ summary.fb-settings-nested-summary:hover {
     transition: none;
   }
 }
+html.fb-reduce-motion .fb-settings-nested-summary .fb-settings-nested-chevron {
+  transition: none;
+}

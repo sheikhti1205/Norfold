@@ -59,6 +59,7 @@
 @media (prefers-reduced-motion: reduce) {
   .fb-attachment-disclosure svg { transition: none; }
 }
+html.fb-reduce-motion .fb-attachment-disclosure svg { transition: none; }
 
 /* Inline shortcuts. The strip scrolls rather than wrapping or pushing the
    field past its floor, so a 320px row never overflows. */
@@ -97,6 +98,7 @@
 @media (prefers-reduced-motion: reduce) {
   .fb-composer-pane { transition: none; }
 }
+html.fb-reduce-motion .fb-composer-pane { transition: none; }
 .fb-composer-pane .fb-expression-dock {
   min-height: 0;
   /* The pane's height is definite, so the palette fills exactly it. */
