@@ -735,10 +735,16 @@ describe("Shell nav hide/show with focusability (Wave A)", () => {
 describe("Shell adaptive navigation", () => {
   const initialWidth = window.innerWidth;
 
-  function storeNavLayout(navLayout: "auto" | "top" | "bottom" | "rail") {
+  function storeNavLayout(navLayout: "auto" | "top" | "bottom" | "rail", topNavInChats = false) {
     localStorage.setItem(
       APPEARANCE_STORAGE_KEY,
-      JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout, navLayoutChosen: true }),
+      JSON.stringify({
+        ...DEFAULT_APPEARANCE,
+        navLayout,
+        navLayoutChosen: true,
+        topNavInChats,
+        topNavInChatsChosen: true,
+      }),
     );
   }
 
@@ -1072,10 +1078,18 @@ describe("Shell adaptive navigation", () => {
     expect(navLayouts()).toEqual([]);
     expect(document.querySelector(".fb-app-viewport")?.getAttribute("data-nav-top")).toBeNull();
     thread.unmount();
-    // The chat list still gets Automatic's top header at the same width.
+    // The chat list starts on the bottom bar, the default since 2026-12-12.
     const chats = renderShell("/chats");
-    expect(navLayouts()).toEqual(["top"]);
+    expect(navLayouts()).toEqual(["bottom"]);
     chats.unmount();
+  });
+
+  it("gives the compact chat list the top header once the switch is on", () => {
+    setWidth(800);
+    storeNavLayout("auto", true);
+    stubMatchMedia(false);
+    renderShell("/chats");
+    expect(navLayouts()).toEqual(["top"]);
   });
 
   it("classifies the trailing-slash chat list as the list, so its header stays", () => {
@@ -1083,7 +1097,7 @@ describe("Shell adaptive navigation", () => {
     // still the chat list, never a thread: below the medium breakpoint it must
     // keep the app-level header instead of falling into the thread band.
     setWidth(800);
-    storeNavLayout("auto");
+    storeNavLayout("auto", true);
     stubMatchMedia(false);
     renderShell("/chats/");
     expect(navLayouts()).toEqual(["top"]);
@@ -1141,7 +1155,7 @@ describe("Shell adaptive navigation", () => {
 
   it("drops the Chats header in the same commit as the bar when the route leaves Chats", () => {
     setWidth(800);
-    storeNavLayout("bottom");
+    storeNavLayout("bottom", true);
     renderShell("/my");
     expect(navLayouts()).toEqual(["bottom"]);
 
@@ -1739,10 +1753,16 @@ describe("Shell chat dock host (R19 T3)", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
   }
 
-  function storeNavLayout(navLayout: "auto" | "top" | "bottom" | "rail") {
+  function storeNavLayout(navLayout: "auto" | "top" | "bottom" | "rail", topNavInChats = false) {
     localStorage.setItem(
       APPEARANCE_STORAGE_KEY,
-      JSON.stringify({ ...DEFAULT_APPEARANCE, navLayout, navLayoutChosen: true }),
+      JSON.stringify({
+        ...DEFAULT_APPEARANCE,
+        navLayout,
+        navLayoutChosen: true,
+        topNavInChats,
+        topNavInChatsChosen: true,
+      }),
     );
   }
 

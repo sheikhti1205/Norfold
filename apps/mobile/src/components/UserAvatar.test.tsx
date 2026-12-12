@@ -37,7 +37,10 @@ describe("UserAvatar", () => {
     fireEvent.error(view.container.querySelector("img")!);
     expect(screen.getByText("TE")).toBeTruthy();
     view.rerender(<UserAvatar avatarUrl="fixed.png" username="tester" />);
-    expect(view.container.querySelector("img")?.getAttribute("src")).toBe("fixed.png");
+    // A relative value is resolved before it reaches <img src>.
+    expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
+      new URL("fixed.png", window.location.origin).href,
+    );
   });
 
   it("retries a transient failure on the same URL and keeps the fallback painted until it loads", () => {
@@ -67,7 +70,9 @@ describe("UserAvatar", () => {
     expect(view.container.querySelector("img")).toBeNull();
 
     view.rerender(<UserAvatar avatarUrl="fresh.png" username="tester" />);
-    expect(view.container.querySelector("img")?.getAttribute("src")).toBe("fresh.png");
+    expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
+      new URL("fresh.png", window.location.origin).href,
+    );
   });
 
   it("retries a broken URL at most once and never loops", () => {
