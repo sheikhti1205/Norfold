@@ -170,7 +170,7 @@ export function AppearanceSettings() {
           title="Use top navigation in Chats"
           description="Moves the bottom navigation to the top in Chats. Only applies when Bottom is in use."
           checked={settings.topNavInChats}
-          onChange={(topNavInChats) => update({ topNavInChats })}
+          onChange={(topNavInChats) => update({ topNavInChats, topNavInChatsChosen: true })}
         />
       </SettingsGroup>
 

@@ -152,7 +152,14 @@ export interface AppearanceSettings {
   navLayout: NavLayout;
   /** Device-local acknowledgement, never an account preference. */
   navLayoutChosen: boolean;
+  /**
+   * Move Bottom to the top of Chats. Off by default since 2026-12-12: the
+   * top bar was the old default and it was not wanted, so a stored value only
+   * counts once the reader has actually used the switch. Device-local.
+   */
   topNavInChats: boolean;
+  /** True once the reader has used the Chats switch; see `topNavInChats`. */
+  topNavInChatsChosen: boolean;
   reactionAppearance: ReactionAppearance;
   /**
    * The wide navigation rail, pinned open as a labelled panel instead of the
@@ -204,7 +211,8 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   immersive: true,
   navLayout: "auto",
   navLayoutChosen: false,
-  topNavInChats: true,
+  topNavInChats: false,
+  topNavInChatsChosen: false,
   reactionAppearance: "adaptive",
   railPinned: false,
   railWidth: RAIL_WIDTH_DEFAULT,
@@ -258,6 +266,13 @@ export function migrateAppearance(value: unknown): AppearanceSettings {
   const navLayout: NavLayout = storedLayout === null || (storedLayout === "bottom" && !navLayoutChosen)
     ? DEFAULT_APPEARANCE.navLayout
     : storedLayout;
+  // Top navigation in Chats was the old default, so a stored `true` without the
+  // marker cannot be told apart from "never touched it". Count it only when the
+  // reader used the switch; otherwise the new default (off) applies.
+  const topNavInChatsChosen = parsed.topNavInChatsChosen === true;
+  const topNavInChats = topNavInChatsChosen && typeof parsed.topNavInChats === "boolean"
+    ? parsed.topNavInChats
+    : DEFAULT_APPEARANCE.topNavInChats;
   return {
     accent: migrateAccent(parsed.accent),
     accentSource: parsed.accentSource === "system" ? "system" : "preset",
@@ -268,7 +283,8 @@ export function migrateAppearance(value: unknown): AppearanceSettings {
     immersive: typeof parsed.immersive === "boolean" ? parsed.immersive : DEFAULT_APPEARANCE.immersive,
     navLayout,
     navLayoutChosen,
-    topNavInChats: typeof parsed.topNavInChats === "boolean" ? parsed.topNavInChats : DEFAULT_APPEARANCE.topNavInChats,
+    topNavInChats,
+    topNavInChatsChosen,
     // Absent means a pre-existing device, which has been seeing the colorful
     // row all along; only a fresh install starts on the adaptive default.
     reactionAppearance: isReactionAppearance(parsed.reactionAppearance) ? parsed.reactionAppearance
