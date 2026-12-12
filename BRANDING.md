@@ -79,8 +79,9 @@ splash and real notification status/shade/lockscreen in light/dark. These remain
 unpassed without observations; this asset change does not authorize an APK,
 version bump or release.
 
-Current README screenshots are explicitly historical. GitHub social preview,
-console-only email template logos and store graphics are separate admin surfaces;
-a repository commit cannot claim to have updated them. If configured, use the
-current public `norfold-birdleaf-v1-512.png` or the generated canonical asset;
-never add remote email image tracking just to display a logo.
+README screenshots are the Play listing graphics for the closed testing track,
+not raw device captures. GitHub social preview, console-only email template logos
+and other store graphics are separate admin surfaces; a repository commit cannot
+claim to have updated them. If configured, use the current public
+`norfold-birdleaf-v1-512.png` or the generated canonical asset; never add remote
+email image tracking just to display a logo.

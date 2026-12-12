@@ -1,20 +1,43 @@
 {
-  "capturedAt": "2026-10-30T07:32:20Z",
-  "scope": "browser fixtures with synthetic reports; not native-device or real-account acceptance",
-  "rendererVerifiedAtSource": "066e40b88f3eb3ccafa506201190dce14e02ca98",
-  "productionSourceFilesVerified": 454,
+  "downloadedAt": "2026-12-12",
+  "source": "Google Play Console store listing, default en-US, closed testing",
+  "scope": "marketing composites for the closed testing store listing, made with synthetic demo accounts and stock demo photos; not raw device captures",
   "images": [
     {
-      "file": "search-light.png",
-      "width": 320,
-      "height": 844,
-      "sha256": "f0448b02018dda41b9266e1c0ff5f2ff8205a5d6b97477e3d518cfe7f67e1262"
+      "file": "home-feed.jpg",
+      "width": 720,
+      "height": 1279,
+      "sha256": "714e7caea8619678eaaadecf9ce432eaf3a2193b8f2c72bdf5909f2e1770f60f"
     },
     {
-      "file": "search-black.png",
-      "width": 390,
-      "height": 844,
-      "sha256": "8ba386fd96006eda15aa7fc25fab538b8def38dbe87025161089ebb69e0df2f0"
+      "file": "report-detail.jpg",
+      "width": 720,
+      "height": 1280,
+      "sha256": "388e96822e50112bdee28cc4401451651876dcfed17306d42e1045fe4f31a442"
+    },
+    {
+      "file": "quick-access.jpg",
+      "width": 720,
+      "height": 1280,
+      "sha256": "13e2558af5030a72d5f2e010d88a764f377c954edb34f7d86f330c8a80e97c99"
+    },
+    {
+      "file": "settings.jpg",
+      "width": 720,
+      "height": 1280,
+      "sha256": "3af0ec664f3b78a97fdb6476d08b659d07f93ae07218c118de73435561c55b49"
+    },
+    {
+      "file": "chats-list.jpg",
+      "width": 720,
+      "height": 1279,
+      "sha256": "99be8b3966a8277d5ddce12f1f74dc948e7c3068fd9bdb03f16ce3dcf4663858"
+    },
+    {
+      "file": "conversation.jpg",
+      "width": 720,
+      "height": 1280,
+      "sha256": "94d926b76a14b18454c45f7c320a3b6f4e654db9a92bf9551af486a6f89ec073"
     }
   ]
 }

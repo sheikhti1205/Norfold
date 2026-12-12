@@ -52,8 +52,11 @@ resolved.
   never a literal.
 
 CI supplies the key from the `GOOGLE_MAPS_ANDROID_API_KEY` secret. The key is
-restricted to the app's package and release SHA-1. It is compiled into the APK,
-so it must never be committed.
+restricted to the app's package and to both certificates a device can hold: the
+release certificate that signs direct installs, and the Play app-signing
+certificate that Google re-signs Play-delivered builds with. A restriction that
+listed only the release certificate would authorise the direct APKs and reject
+the Play build. The key is compiled into the APK, so it must never be committed.
 
 ### Web
 

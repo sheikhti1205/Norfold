@@ -4,7 +4,9 @@
 
 [![CI](https://github.com/sheikhti1205/Norfold/actions/workflows/ci.yml/badge.svg)](https://github.com/sheikhti1205/Norfold/actions/workflows/ci.yml)
 
-**Status: pre-public beta.** Install builds only from a published GitHub release.
+**Status: pre-public beta.** Android builds reach testers through a closed
+Google Play testing track, and each release also attaches APKs to its GitHub
+release.
 
 Norfold (formerly FindBack) is a local-first lost-and-found network for reporting, matching and recovering lost items.
 
@@ -16,16 +18,23 @@ Web links to shared reports: <https://findbackapp.social>
 
 ## Screenshots
 
-Browser captures with synthetic reports in light and true-black themes, from
-an earlier beta (capture details are in the manifest). They predate later UI
-changes and do not show the current build, a physical device or real accounts.
+These are the Google Play listing graphics for the closed testing track. They
+were made with synthetic demo accounts and stock demo photos, then assembled as
+marketing composites, so they are not raw captures from a device.
 
 <p>
-  <img src="docs/screenshots/search-light.png" width="240" alt="Earlier-beta search results for synthetic lost and found items in the light theme" />
-  <img src="docs/screenshots/search-black.png" width="293" alt="Earlier-beta search results for synthetic lost and found items in the true-black theme" />
+  <img src="docs/screenshots/home-feed.jpg" width="280" alt="Home feed with a found keys report, a lost umbrella report, a reaction row and the bottom navigation bar" />
+  <img src="docs/screenshots/report-detail.jpg" width="280" alt="One report open, showing its photos, community rating, reactions and comment entry" />
+  <img src="docs/screenshots/quick-access.jpg" width="280" alt="Quick access sheet over the feed, with shortcuts to create a report, insights, activity, people, liked and disliked reports, saved reports and recovered items" />
 </p>
 
-Capture dimensions and checksums: [screenshot manifest](docs/screenshots/manifest.json).
+<p>
+  <img src="docs/screenshots/settings.jpg" width="280" alt="Settings list covering account, version history, devices, chat, personalization, notifications, accessibility and feed layout" />
+  <img src="docs/screenshots/chats-list.jpg" width="280" alt="Chats list with All, inbox, archive and requests filters" />
+  <img src="docs/screenshots/conversation.jpg" width="280" alt="A conversation containing a shared GIF and a found-report card" />
+</p>
+
+Image dimensions and checksums: [screenshot manifest](docs/screenshots/manifest.json).
 
 ## How it works
 
@@ -78,15 +87,22 @@ Meeting a stranger to hand over an item has real risks. Verify ownership before 
 
 ## Install
 
-Android is the primary target. Install only builds published on the GitHub
-Releases page.
+Android is the primary target. There are two ways to install it.
+
+- **Closed testing on Google Play.** The track is open to opted-in testers. It
+  is not a public listing, so the app is not generally available in the store.
+- **GitHub Releases.** Every release attaches per-ABI and universal APKs to its
+  release page. These install directly, without Play.
 
 ## Project status
 
-The current source version is `0.16.0-beta.3`. The app works, and CI runs the
-automated checks that cover its main flows. What is still unproven is behaviour
-under real conditions: two accounts using the app together, one account signed in
-on several devices, and physical Android hardware.
+The current version is `0.23.0` (`versionCode` 101093, released 2026-12-11). A
+release is cut from `main` and attached to a GitHub release; when the Play
+credential is configured, the same bundle is uploaded to the testing track. The
+app works, and CI runs the automated checks that cover its main flows. What is
+still unproven is behaviour under real conditions: two accounts using the app
+together, one account signed in on several devices, and physical Android
+hardware.
 
 See [ROADMAP.md](ROADMAP.md) for direction.
 
