@@ -30,6 +30,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    versionName: "0.23.1",
+    about:
+      "This release leaves the chat tab as you left it: the top bar stays off unless you choose it there.",
+    changes: [
+      "Chats no longer turns on the top bar by itself. Automatic, top, bottom and side navigation are still in Appearance, and only a choice you make there changes it.",
+      "A profile photo you pick now appears in the preview before you save it.",
+      "Avatars, link previews and the map load only from addresses the app trusts.",
+    ],
+    features: [],
+  },
+  {
     versionName: "0.23.0",
     about:
       "This release asks for an approximate location instead of your precise one, and says plainly what meeting another reader involves.",

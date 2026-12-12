@@ -8,6 +8,16 @@ From 0.17.0 onward these entries carry the same text the app shows in Updates,
 which `apps/mobile/src/services/updates/releaseNotes.ts` owns; change the app
 notes first, then mirror them here.
 
+## 0.23.1
+
+This release leaves the chat tab as you left it: the top bar stays off unless you
+choose it there.
+
+- Chats no longer turns on the top bar by itself. Automatic, top, bottom and side
+  navigation are still in Appearance, and only a choice you make there changes it.
+- A profile photo you pick now appears in the preview before you save it.
+- Avatars, link previews and the map load only from addresses the app trusts.
+
 ## 0.23.0
 
 This release asks for an approximate location instead of your precise one, and
