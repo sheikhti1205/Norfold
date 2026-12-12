@@ -66,6 +66,17 @@ play: the publishing credential can read the app edit
 
 The script prints nothing derived from the key itself.
 
+The same read runs in CI, which is the check that proves the secret the release
+workflow will actually use:
+
+```powershell
+gh workflow run play-check.yml --ref main
+gh run list --workflow play-check.yml --limit 1
+```
+
+It fails when the secret is absent, and it prints the alpha track when the key
+works. Run it after any key rotation, and once before a release night.
+
 ## Store it
 
 ```powershell
