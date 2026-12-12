@@ -33,18 +33,28 @@ node --check scripts/device-harness/apk-provenance.mjs && echo "OK apk-provenanc
 node --check scripts/device-harness/write-manifest.mjs && echo "OK write-manifest"
 ```
 
-## 2. Norfold_API36 emulator (Norfolk lab)
+## 2. Norfold_Play36 emulator (Norfolk lab)
+
+One resizable AVD covers phone, foldable, tablet and desktop. It is the
+`google_apis_playstore` image, so Play-delivered installs are testable here —
+which is the only way to prove anything that depends on Play re-signing the
+bundle.
 
 Boot and wait (one at a time; see heavy-lock rule above):
 
 ```sh
-scripts/device-harness/devices.sh boot-emulator --avd Norfold_API36
+scripts/device-harness/devices.sh boot-emulator --avd Norfold_Play36
 # then, in order:
-emulator -avd Norfold_API36 -no-snapshot-load -no-boot-anim &
+emulator -avd Norfold_Play36 -no-snapshot-load -no-boot-anim &
 ANDROID_SERIAL=emulator-5554 adb wait-for-device
 scripts/device-harness/devices.sh wait --serial emulator-5554 --timeout 300
 scripts/device-harness/devices.sh list
 ```
+
+Resize without a second AVD, then force-stop and relaunch the app so the WebView
+reflows: `adb shell wm size 1920x1200; adb shell wm density 240` for tablet,
+`2208x1840` at `420` for foldable, `1920x1080` at `160` for desktop. `wm size
+reset; wm density reset` returns to the phone.
 
 Physical device over USB instead: connect, accept the RSA prompt,
 `scripts/device-harness/devices.sh list`, then export
@@ -108,7 +118,7 @@ node scripts/device-harness/write-manifest.mjs --dir <evidence-dir>  # re-run af
 ```
 
 `ANDROID_SERIAL`, `NORFOLD_SERIAL` (default `emulator-5554`),
-`NORFOLD_AVD` (default `Norfolk_API36`), `NORFOLD_PACKAGE` (default
+`NORFOLD_AVD` (default `Norfold_Play36`), `NORFOLD_PACKAGE` (default
 `com.norfold.app`), and `HARNESS_OUT` (default `/tmp/norfold-device-harness`)
 override defaults. `captures.sh` stubs print the manual matrix steps, run the
 automatable captures, and point at `NOTES.md` — fill those tables on device

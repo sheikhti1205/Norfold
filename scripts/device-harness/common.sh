@@ -7,8 +7,9 @@ set -euo pipefail
 
 # Package under test — single canonical value (see app/build.gradle applicationId).
 NORFOLD_PACKAGE="${NORFOLD_PACKAGE:-com.norfold.app}"
-# Emulator used for lab proofs.
-NORFOLD_AVD="${NORFOLD_AVD:-Norfolk_API36}"
+# Emulator used for lab proofs. Play Store image: a Play-delivered install is the
+# only proof for anything that depends on Play's re-signing.
+NORFOLD_AVD="${NORFOLD_AVD:-Norfold_Play36}"
 NORFOLD_SERIAL="${NORFOLD_SERIAL:-emulator-5554}"
 
 # Evidence root. The orchestrator (run-device-proof.sh) overrides OUT_DIR with
