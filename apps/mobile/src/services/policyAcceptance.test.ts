@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -135,14 +135,21 @@ describe("loadPolicyStatus", () => {
 });
 
 describe("server/client revision parity", () => {
-  it("labels the exact revision the migration's function requires", () => {
-    const sql = readFileSync(
-      join(repoRoot, "supabase", "migrations", "20261207130000_policy_acceptance.sql"),
-      "utf8",
-    ).replace(/\r\n/g, "\n");
-    const body = sql.slice(
-      sql.indexOf("create or replace function public.norfold_policy_version()"),
-      sql.indexOf("comment on function public.norfold_policy_version()"),
+  it("labels the exact revision the newest migration's function requires", () => {
+    // The revision lives in whichever migration last defines the function; a
+    // later bump is a new forward migration, so the parity check follows the
+    // directory instead of pinning one filename.
+    const migrations = join(repoRoot, "supabase", "migrations");
+    const defining = readdirSync(migrations)
+      .filter((name) => /^\d+_.*\.sql$/.test(name))
+      .sort()
+      .reverse()
+      .map((name) => readFileSync(join(migrations, name), "utf8").replace(/\r\n/g, "\n"))
+      .find((text) => text.includes("create or replace function public.norfold_policy_version()"));
+    expect(defining).toBeDefined();
+    const body = defining!.slice(
+      defining!.indexOf("create or replace function public.norfold_policy_version()"),
+      defining!.indexOf("comment on function public.norfold_policy_version()"),
     );
     const version = body.match(/select '([^']+)'::text/)?.[1];
     expect(version).toBeDefined();

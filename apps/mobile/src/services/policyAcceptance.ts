@@ -10,7 +10,7 @@ import { getSupabase } from "./supabaseClient";
  * against in tests; it never overrides the server. Bump both together when the
  * documents are revised.
  */
-export const POLICY_VERSION = "2026-12-07";
+export const POLICY_VERSION = "2026-12-11";
 
 export interface PolicyStatus {
   /** The revision the server currently requires. */

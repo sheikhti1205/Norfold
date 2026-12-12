@@ -169,7 +169,7 @@ begin
 
   select * into v_status from public.norfold_policy_status_client();
   perform pg_temp.fb_policy_assert(
-    v_status.required_version = '2026-12-07'
+    v_status.required_version = '2026-12-11'
       and v_status.accepted_version is null
       and v_status.accepted_at is null,
     'status reports the required version and no acceptance');
@@ -235,8 +235,8 @@ begin
   -- Acceptance is recorded against the server revision, not a caller value.
   select * into v_status from public.norfold_accept_client_policies();
   perform pg_temp.fb_policy_assert(
-    v_status.required_version = '2026-12-07'
-      and v_status.accepted_version = '2026-12-07'
+    v_status.required_version = '2026-12-11'
+      and v_status.accepted_version = '2026-12-11'
       and v_status.accepted_at is not null,
     'accept returns the stored current row');
   perform pg_temp.fb_policy_assert(
@@ -254,7 +254,7 @@ begin
   update public.policy_acceptances set policy_version = '2020-01-01' where user_id = u2;
   select * into v_status from public.norfold_accept_client_policies();
   perform pg_temp.fb_policy_assert(
-    v_status.accepted_version = '2026-12-07'
+    v_status.accepted_version = '2026-12-11'
       and v_status.accepted_at > '2000-01-01T00:00:00Z'::timestamptz,
     'a revision change stores the new version and time');
 
