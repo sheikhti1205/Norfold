@@ -4,6 +4,240 @@ Norfold is **beta / pre-public**. The entries below are the user-facing release
 record, and version numbers follow the published releases. They track real
 evolution and do not imply a stable release.
 
+From 0.17.0 onward these entries carry the same text the app shows in Updates,
+which `apps/mobile/src/services/updates/releaseNotes.ts` owns; change the app
+notes first, then mirror them here.
+
+## 0.23.0
+
+This release asks for an approximate location instead of your precise one, and
+says plainly what meeting another reader involves.
+
+- Location now asks for your area, not your exact position. Picking a point on
+  the map still sets where a report belongs.
+- A page of report photos now takes one signing request instead of one per
+  photo, so a busy report page starts loading sooner.
+- The terms now describe the risk of meeting someone from a report and name what
+  Norfold is not responsible for.
+
+## 0.22.0
+
+This release makes an interrupted account deletion finish cleanly instead of
+leaving you stuck.
+
+- If an account deletion stopped after your profile was removed, the app now
+  opens a screen that finishes the deletion instead of asking you to set up a
+  profile again.
+- Deletion stops accepting new file records as soon as it is admitted: a record
+  that already reached the database finishes first, and any record that starts
+  afterwards is refused. The cleanup does not certify that the bucket ends up
+  completely empty.
+- If you asked us to delete an account you can no longer sign in to, that
+  request can now be carried out from our side.
+
+## 0.21.1
+
+This release fixes the crashes and dead ends around maps, Google sign-in and
+chat files.
+
+- Opening a map no longer crashes the screen on Android.
+- If the Google account sheet cannot list an account, sign-in now offers
+  Google's own page in your browser and says why. Cancelling ends the flow
+  instead of opening a browser tab behind you.
+- The app checks what a file actually contains before playing it inline, not
+  only what its name claims.
+- A reply that reaches the screen but cannot be saved to this device now says so
+  instead of looking saved.
+- When you change who can contact you more than once, your newest choice is the
+  one that stays.
+
+## 0.21.0
+
+This release lets you take the Insights page with you, and messages send
+reliably again.
+
+- Insights has an Export PDF button. On Android the file is saved to Downloads;
+  on the web it downloads to your computer.
+- The exported page carries the same counts, charts and rating summary the
+  screen shows, so the file cannot disagree with the app.
+- Messages send reliably again: a rules check on the server had been rejecting
+  every new message.
+- New: export your Insights summary as a PDF file.
+
+## 0.20.1
+
+This release fixes signing in with Google on a phone that could not show the
+account sheet.
+
+- When the Google account sheet closes without listing an account, the app now
+  opens Google's own sign-in page instead of saying sign-in is unavailable.
+- Phones where the account sheet already works take the same path as before.
+
+## 0.20.0
+
+This release makes signing in with Google dependable, and the privacy notice now
+names every service the app actually contacts.
+
+- Signing in with Google no longer waits forever if the account sheet closes
+  without an answer. The app tries once more, then tells you what went wrong
+  instead of leaving a spinner.
+- The privacy notice separates the map used by the picker from the one used by
+  small report previews, and names the services that load pictures and embeds on
+  your device.
+- You can report a bad AI answer straight from the chat transcript.
+- Publishing a report now asks you to accept the rules first.
+
+## 0.19.4
+
+This release brings sign-in and links back into the app: a link that belongs to
+Norfold now opens Norfold instead of a browser tab.
+
+- A recovery link, a shared link, or the return step of signing in with Google
+  opens the app rather than a browser page.
+- The Play build is recognised when Android checks which app owns a Norfold
+  link, so the link no longer falls through to the browser.
+
+## 0.19.3
+
+This release fixes opening a report: tapping a report now keeps it open instead
+of returning you to the feed.
+
+- A report opened from the feed, a notification, a chat or a shared link stays on
+  screen.
+- On a phone a report opens as its own page, and Back returns you to the feed
+  you left.
+
+## 0.19.2
+
+This release trims the installed app: the build now leaves out code and
+resources nothing in Norfold uses, so it takes less space on your phone.
+
+- The app ships without unused code and resources, so the installed size is
+  smaller.
+
+## 0.19.1
+
+This release tidies the Updates page on a phone: its heading now fits the header
+instead of trailing off.
+
+- The Updates page uses a short name, so its heading is not cut short beside the
+  header controls.
+
+## 0.19.0
+
+This release is about the shape of the app: chat, search and settings share one
+rounded surface, attachments sit inside the composer, the phone bar spans the
+screen, and links arrive already drawn.
+
+- Several photos sent together now all arrive, instead of the first one holding
+  back the rest.
+- A photo that is still on its way says it is loading instead of claiming it is
+  unavailable.
+- Documents you pick wait in the composer as a named chip, each with one remove
+  control, and are uploaded only when you send.
+- Messages, link cards and media never take more than 70% of the conversation
+  width, and each keeps its own proportions.
+- A link arrives with its preview already drawn, and scrolling back no longer
+  opens an empty card while the detail loads.
+- Chat lists, conversation info, settings and search results use the same
+  rounded surface, with real spacing and inset dividers instead of full-width
+  lines.
+- Changing mute in a conversation happens in the background: the conversation
+  stays readable and its other actions stay available.
+- The phone bottom bar spans the whole width, and names every destination only
+  when all four names fit.
+- Chats can use a top bar, a floating bottom bar or a side rail, chosen in
+  Appearance and kept across sessions.
+- Profile edits save in place, the camera control opens the photo picker
+  directly, and phone verification opens beside the number.
+- Reports and feedback accept PDF and plain-text documents, and the attachment
+  row names the file and the size it may take.
+- An Android update now downloads and installs with its progress shown in place,
+  instead of failing as soon as it starts.
+- New: send several photos at once and watch each one arrive.
+- New: attach PDF or text documents to a report, a chat message or a feedback
+  note.
+- New: choose automatic, top, bottom or side navigation in Appearance.
+- New: find people and past conversations with one shared search that keeps each
+  screen's own scope.
+- New: receive Android updates inside the app and see the download and install
+  progress where you started it.
+
+## 0.18.1
+
+This release is a small fix you can see: photos inside posts and comments load
+the first time you open the app.
+
+- Photos inside a post or a comment now come up the first time you open the app,
+  instead of staying blank until you open that page again.
+
+## 0.18.0
+
+This release is about moving files and messages in and out of Norfold: share
+from another app, save a photo or document to the device, and clear or forward
+several messages at once.
+
+- The strip above content no longer starts blank at the top edge: pages begin
+  clear of the camera cutout and scroll under it.
+- The emoji, sticker and GIF pane keeps the height you chose for each account
+  and screen shape, so it reopens where you left it, and you can drag it to a
+  new height.
+- The picker uses smaller tiles that keep whole columns at any width, and shows
+  a larger preview when you hold a tile on a phone or rest on it with a mouse.
+- A voice note shows progress on each bar, seeks when you drag the waveform or
+  use the arrow keys, and offers a speed control while it plays.
+- A link card with no usable picture shows a small site icon instead of an empty
+  image area.
+- Downloaded models use the same row layout as Settings, with one action at the
+  end and a reserved line for download progress.
+- A failed Android update now names the cause: the connection, free space,
+  install permission, an incompatible build, or a download that could not be
+  verified.
+- Android updates now download instead of failing as soon as they start.
+- New: share a file or photo to Norfold from another app's share sheet.
+- New: save a delivered file or photo to your device, or download it on the web.
+- New: select several messages in a conversation and delete them for yourself
+  in one step.
+- New: choose whether the app hides the status and navigation bars in
+  Appearance.
+- New: select several messages in a conversation and forward them to another
+  conversation, one after another.
+
+## 0.17.1
+
+This release updates one of the tools the project uses while it is built.
+Nothing you see or do in the app changes.
+
+- A development-only library that reads file patterns during the build was
+  updated to a release that fixes a limit on how many patterns one call can
+  handle. It is not part of the app that ships.
+
+## 0.17.0
+
+This release is about getting in and staying in touch: sign-up and sign-in
+finish in one step, chat keeps both people in time, and an Android phone gives
+the whole screen to the page.
+
+- Creating an account saves the password you chose once and keeps you signed in,
+  and the confirmation link in the email lands back in the app with you signed
+  in.
+- Changing your password in Settings saves straight to the account, with no reset
+  email and no lost session.
+- A sent message appears as soon as the server accepts it instead of waiting for
+  the mailbox to refresh, and a dropped connection reconnects on its own.
+- Chat notifications name the person and show the message, and they clear when
+  you read that conversation.
+- On Android the app draws edge to edge and hides the status and navigation
+  bars; a swipe from the edge brings them back for a moment.
+- The Google Play build is updated by Play alone and no longer installs updates
+  itself; the direct download still updates in the app.
+- The landscape layout rounds the column beside the navigation rail, so the rail
+  and the page no longer meet in a square edge.
+- New: reply to a chat straight from its notification.
+- New: request account deletion from a public page that works without signing
+  in.
+
+
 ## 0.16.0-beta.3
 
 - Chat opens in a compact window that floats over the page you were on. Start
