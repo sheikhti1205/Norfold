@@ -271,6 +271,12 @@ jobs:
         # probe proves the trigger and the status/accept RPCs on the disposable
         # chain applied above.
         run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_20261207130000_policy_acceptance.sql
+      - name: Six policies evaluate auth.uid() once and keep their boundary
+        # NF-FRESH-015 / wem.4: lint 0003 flagged six policies for a per-row
+        # auth call. The probe proves every call is now a statement-level
+        # initplan and that the participant boundary still allows and denies
+        # the same rows on the disposable chain.
+        run: node scripts/sql-behavior.mjs --probe supabase/tests/verify_20261212091000_rls_initplan.sql
       - name: AI answer reports keep a digest and moderate without the answer
         # NF-FRESH-004: the optional BYOK chat needs an in-product report path.
         # The probe proves the receipt, the default (no answer text), the
