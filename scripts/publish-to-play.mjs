@@ -19,7 +19,7 @@
 //
 // Tests: scripts/publish-to-play.test.mjs
 import { createSign } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -158,10 +158,13 @@ async function accessToken(credentials) {
   const response = await fetch(TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion,
-    }),
+    // Built by hand: URLSearchParams is not in the lint config's Node globals,
+    // and this body has two fixed fields.
+    body:
+      "grant_type=" +
+      encodeURIComponent("urn:ietf:params:oauth:grant-type:jwt-bearer") +
+      "&assertion=" +
+      encodeURIComponent(assertion),
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -173,7 +176,7 @@ async function accessToken(credentials) {
   return body.access_token;
 }
 
-function api(token, version) {
+function api(token) {
   return async function call(path, init = {}) {
     const response = await fetch(path, {
       ...init,
@@ -185,7 +188,6 @@ function api(token, version) {
       const reason = body?.error?.message ?? text.slice(0, 400);
       throw Error(`${init.method ?? "GET"} ${new URL(path).pathname} failed: HTTP ${response.status} ${reason}`);
     }
-    void version;
     return body;
   };
 }
@@ -273,7 +275,6 @@ async function main() {
   }
   console.log(`play: verified ${track} now holds ${codes.join(", ")}`);
   if (process.env.GITHUB_STEP_SUMMARY) {
-    const { appendFileSync } = await import("node:fs");
     appendFileSync(
       process.env.GITHUB_STEP_SUMMARY,
       `\nPlay: published versionCode ${args.versionCode} to the ${track} track; the track now holds ${codes.join(", ")}.\n`,
