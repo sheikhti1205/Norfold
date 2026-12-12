@@ -20,6 +20,7 @@
     "scan:secrets": "node scripts/scan-secrets.mjs --history",
     "scan:secrets:tree": "node scripts/scan-secrets.mjs",
     "scan:apk": "node scripts/scan-apk.mjs",
+    "play:check": "node scripts/publish-to-play.mjs --check",
     "release:resolve": "node scripts/release/resolve-release.mjs"
   },
   "engines": {
