@@ -23,6 +23,11 @@ export interface UserAvatarProps {
   className?: string;
   /** Profile pictures are squircles; a circle is opt-in. */
   shape?: "circle" | "squircle";
+  /**
+   * Paint a `blob:` URL as well. Only for a URL this app just created from a
+   * local File (`URL.createObjectURL`) — never for profile data.
+   */
+  allowObjectUrl?: boolean;
 }
 
 /** One automatic retry per URL: enough to recover a transient failure, too few
@@ -39,7 +44,10 @@ const RETRY_GRACE_MS = 3000;
  * re-serialised, and anything else (`javascript:`, `data:`, `blob:`, garbage)
  * falls through to the initials tier instead of reaching `<img src>`.
  */
-export function safeAvatarUrl(value: string | null | undefined): string | null {
+export function safeAvatarUrl(
+  value: string | null | undefined,
+  { allowObjectUrl = false }: { allowObjectUrl?: boolean } = {},
+): string | null {
   const raw = (value ?? "").trim();
   if (!raw) return null;
   const base = typeof window === "undefined" ? "https://norfold.invalid" : window.location.origin;
@@ -49,6 +57,7 @@ export function safeAvatarUrl(value: string | null | undefined): string | null {
   } catch {
     return null;
   }
+  if (parsed.protocol === "blob:") return allowObjectUrl ? parsed.href : null;
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
   return parsed.href;
 }
@@ -85,8 +94,8 @@ function GenericAvatarGlyph({ size }: { size: number }) {
  * instance of the same avatar recovered. The fallback stays painted while a
  * retry loads; the retry image is an overlay until `onLoad` promotes it.
  */
-export function UserAvatar({ avatarUrl, username, size = 40, className = "", shape = "squircle" }: UserAvatarProps) {
-  const url = safeAvatarUrl(avatarUrl);
+export function UserAvatar({ avatarUrl, username, size = 40, className = "", shape = "squircle", allowObjectUrl = false }: UserAvatarProps) {
+  const url = safeAvatarUrl(avatarUrl, { allowObjectUrl });
   const [failure, setFailure] = useState<{ url: string; retries: number } | null>(null);
   const [retrying, setRetrying] = useState(false);
   const name = (username ?? "").trim();

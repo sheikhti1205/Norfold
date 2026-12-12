@@ -161,12 +161,14 @@ describe("AppearanceSettings", () => {
   it("keeps the Chats override separate from the saved Bottom choice", () => {
     const view = renderScreen();
     const toggle = () => screen.getByRole("switch", { name: /use top navigation in chats/i });
-    expect(toggle().getAttribute("aria-checked")).toBe("true");
+    // Off by default since 2026-12-12; the switch is what turns it on.
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
     act(() => { toggle().click(); });
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
     act(() => { screen.getByRole("radio", { name: /^Bottom$/ }).click(); });
     view.unmount();
     renderScreen();
-    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
     expect((screen.getByRole("radio", { name: /^Bottom$/ }) as HTMLInputElement).checked).toBe(true);
   });
 

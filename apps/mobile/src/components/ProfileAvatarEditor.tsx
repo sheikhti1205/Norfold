@@ -206,7 +206,14 @@ export function ProfileAvatarEditor({ size = 104 }: ProfileAvatarEditorProps) {
   return (
     <div className="fb-profile-portrait-editor">
       <div className="fb-profile-portrait">
-        <UserAvatar avatarUrl={shownAvatar} username={user.username} size={size} />
+        <UserAvatar
+          avatarUrl={shownAvatar}
+          username={user.username}
+          size={size}
+          // The preview is this component's own object URL for the chosen
+          // file, not profile data.
+          allowObjectUrl={previewUrl !== null}
+        />
         <button
           type="button"
           className="fb-profile-portrait-edit"
